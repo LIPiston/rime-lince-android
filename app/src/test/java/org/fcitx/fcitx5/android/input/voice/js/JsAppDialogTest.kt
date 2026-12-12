@@ -230,6 +230,33 @@ class JsAppDialogTest {
         } finally { dialog.dismiss() }
     }
 
+    @Test fun hostHeaderRemovesOnlyALeadingNestedDuplicateAndPreservesScriptActions() {
+        val service = Robolectric.buildService(FcitxInputMethodService::class.java).get()
+        val events = mutableListOf<String>()
+        val tools = JsAppPanelTools("2048",
+            listOf(JsAppPanelEntry(JsAppButtonBinding.Target("js:llm-assistant", "llm_assistant"), "AI 助手")), { _ -> })
+        val dialog = JsAppDialog(service, { id, _ -> events += id }, { service.jsAppInputConnection = null }, tools = tools)
+        fun spec(title: String) = Json.parseToJsonElement("""{"layout":{"type":"column","children":[
+            {"type":"row","children":[
+                {"type":"column","weight":1,"children":[{"type":"text","text":"$title","size":20}]},
+                {"type":"button","id":"restart","label":"新游戏"},
+                {"type":"button","id":"fold","label":"收起"}]},
+            {"type":"text","text":"2048"}]}}""").jsonObject
+        try {
+            dialog.render(spec("2048"))
+            val views = descendants(dialog.findViewById(android.R.id.content))
+            // The host and body status remain. Only the leading nested heading is removed.
+            assertEquals(2, views.filterIsInstance<TextView>().count { it.text.toString() == "2048" })
+            views.filterIsInstance<MaterialButton>().single { it.tag == "restart" }.performClick()
+            views.filterIsInstance<MaterialButton>().single { it.tag == "fold" }.performClick()
+            assertEquals(listOf("restart", "fold"), events)
+
+            dialog.render(spec("本局成绩"))
+            assertTrue(descendants(dialog.findViewById(android.R.id.content)).filterIsInstance<TextView>()
+                .any { it.text.toString() == "本局成绩" })
+        } finally { dialog.dismiss() }
+    }
+
     private fun descendants(view: View): List<View> = listOf(view) + if (view is ViewGroup) {
         (0 until view.childCount).flatMap { descendants(view.getChildAt(it)) }
     } else emptyList()

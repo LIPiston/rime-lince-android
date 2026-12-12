@@ -542,12 +542,7 @@ internal class JsAppDialog(
                 }
             } else null
             // 插件按 Foxy 的「没有宿主标题栏」约定写了自己的标题文本；这里已经有同名标题栏，重复的一行只会挤掉内容。
-            if (legacyTitle == null && scriptColumn != null && scriptColumn.childCount > 0) {
-                val duplicate = scriptColumn.getChildAt(0) as? TextView
-                if (duplicate != null && duplicate.text?.toString()?.trim() == tools?.title?.trim()) {
-                    scriptColumn.removeView(duplicate)
-                }
-            }
+            if (legacyTitle == null && scriptColumn != null) removeDuplicateScriptTitle(scriptColumn)
             headerForTools(scriptHeader, legacyTitle).apply { insertSwitcher(shortcuts) }
         }
         layoutColumn = scriptColumn ?: headerView?.let {
@@ -570,6 +565,18 @@ internal class JsAppDialog(
         maxHeightDp = (spec["maxHeight"] as? JsonPrimitive)?.intOrNull?.coerceIn(96, 600) ?: 360
         applyBounds()
         setBusy(busy)
+    }
+
+    private fun removeDuplicateScriptTitle(column: LinearLayout) {
+        var leading: View = column.getChildAt(0) ?: return
+        // A leading title may be wrapped in a weighted column beside script actions.
+        // Remove only that text, keeping the containers, weights and controls in place.
+        while (leading is LinearLayout && leading !is JsAppHeaderRow) {
+            leading = leading.getChildAt(0) ?: return
+        }
+        if (leading is JsAppPanelTitle && leading.text.toString().trim() == tools?.title?.trim()) {
+            (leading.parent as ViewGroup).removeView(leading)
+        }
     }
 
     private fun headerForTools(scriptHeader: JsAppHeaderRow?, legacyTitle: TextView?): JsAppHeaderRow {
@@ -892,7 +899,12 @@ internal class JsAppDialog(
         text = if (onlyIcon) "" else value; contentDescription = value; textSize = 14f; isAllCaps = false
         minWidth = dp(48); minimumWidth = dp(48); minHeight = dp(48); minimumHeight = dp(48)
         insetTop = 0; insetBottom = 0; cornerRadius = dp(24)
-        maxLines = 2; ellipsize = TextUtils.TruncateAt.END
+        // Foxy labels can use explicit blank lines to size and center their content.
+        // Override the settings theme's two-line limit so these labels measure in full.
+        setSingleLine(false)
+        maxLines = Int.MAX_VALUE
+        ellipsize = null
+        gravity = Gravity.CENTER
         setPadding(dp(if (onlyIcon) 12 else 16), 0, dp(if (onlyIcon) 12 else 16), 0)
         setTextColor(foreground)
         drawable?.let {
