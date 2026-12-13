@@ -15,11 +15,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.runBlocking
 import org.fcitx.fcitx5.android.FcitxApplication
 import org.fcitx.fcitx5.android.core.Action
 import org.fcitx.fcitx5.android.core.FcitxAPI
 import org.fcitx.fcitx5.android.core.FcitxEvent
+import org.fcitx.fcitx5.android.core.FcitxImmediateState
 import org.fcitx.fcitx5.android.core.FormattedText
 import org.fcitx.fcitx5.android.core.InputMethodEntry
 import org.fcitx.fcitx5.android.daemon.FcitxConnection
@@ -83,7 +83,7 @@ class InputViewFloatingTest {
     private val connection = object : FcitxConnection {
         override val interactiveDispatcher = Dispatchers.Unconfined
         override val lifecycleScope = scope
-        override fun <T> runImmediately(block: suspend FcitxAPI.() -> T): T = runBlocking { block(api) }
+        override fun <T> runImmediately(block: FcitxImmediateState.() -> T): T = block(api)
         override suspend fun <T> runOnReady(block: suspend FcitxAPI.() -> T): T = block(api)
         override fun runIfReady(block: suspend FcitxAPI.() -> Unit) = Unit
     }

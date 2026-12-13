@@ -28,7 +28,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
 
 /** Original frontend contract implemented directly on librime's single owner thread. */
-class DirectRimeBackend(context: Context) : InputEngine {
+class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnapshotSource {
     private val context = FcitxApplication.getInstance().directBootAwareContext
     private val directBootMode = FcitxApplication.getInstance().isDirectBootMode
     private val owner = Executors.newSingleThreadExecutor { Thread(it, "rime-main") }.asCoroutineDispatcher()
@@ -230,6 +230,8 @@ class DirectRimeBackend(context: Context) : InputEngine {
     override val statusAreaActionsCached get() = publicationState.statusAreaActionsCached
     override val clientPreeditCached get() = publicationState.clientPreeditCached
     override val inputPanelCached get() = publicationState.inputPanelCached
+
+    override fun frontendPublicationFrame() = publicationState.publicationFrame()
 
     init {
         // Emission is independent of the native owner. A slow UI never drops commits

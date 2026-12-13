@@ -1532,7 +1532,7 @@ end
                 }
                 val service = inputView()!!.service
                 val secondSchemaAction = connection.runImmediately {
-                    SubModeManager.resolveSchemaMenuEntries(statusArea()).first { it.first == "第二方案" }.second
+                    SubModeManager.resolveSchemaMenuEntries(statusAreaActionsCached).first { it.first == "第二方案" }.second
                 }
                 var focusLosses = 0
                 val listener = ViewTreeObserver.OnWindowFocusChangeListener { focused -> if (!focused) focusLosses++ }
@@ -1560,7 +1560,7 @@ end
                         val choice = menuChoice()
                         assertNotNull("Schema menu disappeared after showing", choice)
                         val secondSelected = connection.runImmediately {
-                            SubModeManager.resolveSelectedSchemaAction(statusArea()) == secondSchemaAction
+                            SubModeManager.resolveSelectedSchemaAction(statusAreaActionsCached) == secondSchemaAction
                         }
                         instrumentation.runOnMainSync {
                             assertEquals("Menu selection must use the engine schema, including password mode",
@@ -1591,7 +1591,7 @@ end
                     }
                     await("Touch must activate the selected schema and dismiss its menu") {
                         menuChoice() == null && connection.runImmediately {
-                            SubModeManager.resolveSelectedSchemaAction(statusArea()) == secondSchemaAction
+                            SubModeManager.resolveSelectedSchemaAction(statusAreaActionsCached) == secondSchemaAction
                         }
                     }
                     assertEquals("Password editors must retain direct-input presentation",

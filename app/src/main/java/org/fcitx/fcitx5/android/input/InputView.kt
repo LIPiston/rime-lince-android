@@ -3663,9 +3663,9 @@ class InputView(
     }
 
     override fun onStartHandleFcitxEvent() {
-        val inputPanelData = fcitx.runImmediately { inputPanelCached }
-        val inputMethodEntry = fcitx.runImmediately { inputMethodEntryCached }
-        val statusAreaActions = fcitx.runImmediately { statusAreaActionsCached }
+        val (inputPanelData, inputMethodEntry, statusAreaActions) = fcitx.runImmediately {
+            Triple(inputPanelCached, inputMethodEntryCached, statusAreaActionsCached)
+        }
         arrayOf(
             FcitxEvent.InputPanelEvent(inputPanelData),
             FcitxEvent.IMChangeEvent(inputMethodEntry),

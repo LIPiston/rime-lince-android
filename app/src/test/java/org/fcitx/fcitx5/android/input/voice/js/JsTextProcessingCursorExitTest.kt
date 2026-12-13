@@ -74,7 +74,7 @@ class JsTextProcessingCursorExitTest {
             })
             service.fcitx = object : FcitxConnection {
                 override val lifecycleScope = scope
-                override fun <T> runImmediately(block: suspend FcitxAPI.() -> T): T = runBlocking { block(api) }
+                override fun <T> runImmediately(block: org.fcitx.fcitx5.android.core.FcitxImmediateState.() -> T): T = block(api)
                 override suspend fun <T> runOnReady(block: suspend FcitxAPI.() -> T): T = block(api)
                 override fun runIfReady(block: suspend FcitxAPI.() -> Unit) = Unit
             }

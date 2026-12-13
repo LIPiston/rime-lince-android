@@ -459,7 +459,7 @@ class SettingsEntryNavigationTest {
 /** Navigation and entry placement do not require starting a native input engine. */
 private class SettingsNavigationDaemonDelegate(private val api: FcitxAPI? = null) : FcitxDaemonTestDelegate {
     override fun connect(name: String): FcitxConnection = object : FcitxConnection {
-        override fun <T> runImmediately(block: suspend FcitxAPI.() -> T): T = error("Unexpected engine read")
+        override fun <T> runImmediately(block: org.fcitx.fcitx5.android.core.FcitxImmediateState.() -> T): T = error("Unexpected engine read")
         override suspend fun <T> runOnReady(block: suspend FcitxAPI.() -> T): T = api?.let { block(it) } ?: awaitCancellation()
         override fun runIfReady(block: suspend FcitxAPI.() -> Unit) {}
         override val lifecycleScope = CoroutineScope(Dispatchers.Unconfined)
