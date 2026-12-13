@@ -4,6 +4,9 @@
  */
 package org.fcitx.fcitx5.android.input.keyboard
 
+import org.fcitx.fcitx5.android.input.config.timeP4ConfigWork
+import org.fcitx.fcitx5.android.utils.P4ViewTiming
+
 import android.annotation.SuppressLint
 import android.os.Build
 
@@ -183,43 +186,51 @@ abstract class BaseKeyboard(
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
-        if (!::keyRows.isInitialized) return
-        val letterKeys = keyRows.asSequence().flatMap { it.children }
-            .filterIsInstance<TextKeyView>()
-            .filter { it.visibility == View.VISIBLE && it.measuredWidth > 0 && it.measuredHeight > 0 &&
-                it.iconLayer?.isLetterIcon == true }
-            .toList()
-        val shrinkLimit = letterKeys.mapNotNull { it.iconLayer?.shrinkToFitSizePx }.minOrNull()
-        val sharedSize = shrinkLimit?.let { limit ->
-            minOf(limit, letterKeys.mapNotNull { it.iconLayer?.preferredVisibleLetterSizePx }.minOrNull() ?: limit)
-        }
-        for (key in letterKeys) {
-            if (key.iconLayer?.applySharedLetterSize(sharedSize) == true) {
-                // Re-measure the changed icon inside the already sized keycap.
-                key.forceLayout()
-                key.measure(
-                    MeasureSpec.makeMeasureSpec(key.measuredWidth, MeasureSpec.EXACTLY),
-                    MeasureSpec.makeMeasureSpec(key.measuredHeight, MeasureSpec.EXACTLY)
-                )
+        timeP4ConfigWork("view.keyboard.on_measure", javaClass.simpleName, P4ViewTiming.viewId(this)) {
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+            if (!::keyRows.isInitialized) return
+            val letterKeys = keyRows.asSequence().flatMap { it.children }
+                .filterIsInstance<TextKeyView>()
+                .filter { it.visibility == View.VISIBLE && it.measuredWidth > 0 && it.measuredHeight > 0 &&
+                    it.iconLayer?.isLetterIcon == true }
+                .toList()
+            val shrinkLimit = letterKeys.mapNotNull { it.iconLayer?.shrinkToFitSizePx }.minOrNull()
+            val sharedSize = shrinkLimit?.let { limit ->
+                minOf(limit, letterKeys.mapNotNull { it.iconLayer?.preferredVisibleLetterSizePx }.minOrNull() ?: limit)
+            }
+            for (key in letterKeys) {
+                if (key.iconLayer?.applySharedLetterSize(sharedSize) == true) {
+                    // Re-measure the changed icon inside the already sized keycap.
+                    key.forceLayout()
+                    key.measure(
+                        MeasureSpec.makeMeasureSpec(key.measuredWidth, MeasureSpec.EXACTLY),
+                        MeasureSpec.makeMeasureSpec(key.measuredHeight, MeasureSpec.EXACTLY)
+                    )
+                }
             }
         }
     }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
-        if (changed) cancelStrokeGesture()
-        super.onLayout(changed, left, top, right, bottom)
-        val keys = (if (::keyRows.isInitialized) keyRows else emptyList()).asSequence().flatMap { it.children }.filterIsInstance<KeyView>().toList()
-        val inputView = getService()?.inputView
-        val cornerScale = (inputView?.keyboardCornerScale ?: 1f) *
-            if (layoutVariant.isSplit) 1f - splitGapPercent() else 1f
-        keys.forEach { it.updateCornerScale(cornerScale) }
-        val hints = keys.asSequence().flatMap { it.visibleDirectionalHints() }.toList()
-        val size = if (keys.any { it.hasPatchHintArea }) {
-            hints.map { it.fittingHintSizePx() }.filter { it > 0f }.minOrNull()
-        } else null
-        hints.forEach { it.sharedHintSizePx = size }
-        captureStatisticsLayout()
+        timeP4ConfigWork("view.keyboard.on_layout", javaClass.simpleName, P4ViewTiming.viewId(this)) {
+            if (changed) cancelStrokeGesture()
+            super.onLayout(changed, left, top, right, bottom)
+            val keys = (if (::keyRows.isInitialized) keyRows else emptyList()).asSequence().flatMap { it.children }.filterIsInstance<KeyView>().toList()
+            val inputView = getService()?.inputView
+            val cornerScale = (inputView?.keyboardCornerScale ?: 1f) *
+                if (layoutVariant.isSplit) 1f - splitGapPercent() else 1f
+            keys.forEach { it.updateCornerScale(cornerScale) }
+            val hints = keys.asSequence().flatMap { it.visibleDirectionalHints() }.toList()
+            val size = if (keys.any { it.hasPatchHintArea }) {
+                hints.map { it.fittingHintSizePx() }.filter { it > 0f }.minOrNull()
+            } else null
+            hints.forEach { it.sharedHintSizePx = size }
+            captureStatisticsLayout()
+        }
+    }
+
+    override fun draw(canvas: android.graphics.Canvas) {
+        timeP4ConfigWork("view.keyboard.draw", javaClass.simpleName, P4ViewTiming.viewId(this)) { super.draw(canvas) }
     }
 
     private fun captureStatisticsLayout() {

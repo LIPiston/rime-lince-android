@@ -109,7 +109,7 @@ object ConfigProviders {
         if (themeFontsetName == normalized) return
         themeFontsetName = normalized
         restartWatching()
-        notifyListeners(fontsetListeners)
+        notifyListeners(fontsetListeners, "fontset")
     }
 
     fun fontsetFile(): File? {
@@ -131,12 +131,14 @@ object ConfigProviders {
         UserJsonConfigStore.writeFontsetPathMap(pathMap, fontsetFile())
 
     @Synchronized
-    private fun notifyListeners(listeners: Set<() -> Unit>) {
+    private fun notifyListeners(listeners: Set<() -> Unit>, subject: String) {
         if (listeners.isEmpty()) return
         val snapshot = listeners.toList()
         mainHandler.post {
             snapshot.forEach { listener ->
-                runCatching { listener() }
+                runCatching {
+                    timeP4ConfigWork("config.listener.call", subject) { listener() }
+                }
             }
         }
     }
@@ -170,7 +172,7 @@ object ConfigProviders {
         // ensureWatching() only replaces the font watcher when the selected profile path
         // changes. Restarting every config observer here needlessly closes unrelated watches.
         ensureWatching()
-        notifyListeners(fontsetListeners)
+        notifyListeners(fontsetListeners, "fontset")
     }
 
     @Synchronized
@@ -256,13 +258,13 @@ object ConfigProviders {
                 watchedButtonsLayoutFileName = buttonsLayoutFileName
                 configWatcher = DirectoryObservers.shared.subscribe(configDir, FILE_EVENTS) { _, path ->
                     if (path == null || path == watchedTextLayoutFileName) {
-                        notifyListeners(textLayoutListeners)
+                        notifyListeners(textLayoutListeners, "text-layout")
                     }
                     if (path == null || path == watchedPopupPresetFileName) {
-                        notifyListeners(popupPresetListeners)
+                        notifyListeners(popupPresetListeners, "popup-preset")
                     }
                     if (path == null || path == watchedButtonsLayoutFileName) {
-                        notifyListeners(buttonsLayoutListeners)
+                        notifyListeners(buttonsLayoutListeners, "buttons-layout")
                     }
                 }
             }
@@ -284,7 +286,7 @@ object ConfigProviders {
                 iconWatcher = DirectoryObservers.shared.subscribe(iconBaseDir, FILE_EVENTS) { _, path ->
                     val watched = watchedIconFileNames
                     if (path == null || watched.isEmpty() || path in watched) {
-                        notifyListeners(iconChangeListeners)
+                        notifyListeners(iconChangeListeners, "icons")
                     }
                 }
                 watchedIconBaseDir = dirPath
@@ -306,7 +308,7 @@ object ConfigProviders {
                 watchedFontsetFileName = fileName
                 fontWatcher = DirectoryObservers.shared.subscribe(fontDir, FILE_EVENTS) { _, path ->
                     if (path == null || path == watchedFontsetFileName) {
-                        notifyListeners(fontsetListeners)
+                        notifyListeners(fontsetListeners, "fontset")
                     }
                 }
             }

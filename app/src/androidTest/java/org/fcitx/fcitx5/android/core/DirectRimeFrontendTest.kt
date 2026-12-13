@@ -1691,6 +1691,7 @@ end
         var restoreHintPresentationCallback: (() -> Unit)? = null
         val hintPanels = java.util.concurrent.ConcurrentLinkedQueue<org.json.JSONObject>()
         var hintEvents: Job? = null
+        val observedServices = linkedSetOf<org.fcitx.fcitx5.android.input.FcitxInputMethodService>()
         data class AndroidBinding(val service: org.fcitx.fcitx5.android.input.FcitxInputMethodService, val generation: Int)
         // isActive(editor) changes in the client before the IME receives onStartInput.
         // Observe that actual Android callback, without waiting for native readiness.
@@ -1700,8 +1701,8 @@ end
             var binding: AndroidBinding? = null
             instrumentation.runOnMainSync {
                 fun find(view: View) {
-                    if (binding != null || !view.isShown) return
-                    if (view is InputView) {
+                    if (view is InputView) observedServices += view.service
+                    if (binding == null && view.isShown && view is InputView) {
                         val service = view.service
                         val info = service.currentInputEditorInfo
                         if (service.isInputViewShown && service.editorSession.capture()?.isCurrent() == true &&
@@ -2144,6 +2145,7 @@ end
                 maps.contains("libFcitx5Utils.so") || maps.contains("libFcitx5Config.so") ||
                 maps.contains("libnative-lib.so") || maps.contains("librime.so"))
         } finally {
+            androidBinding() // Include any still-attached service before finishing the editor.
             hintEvents?.cancelAndJoin()
             instrumentation.runOnMainSync {
                 restoreHintPresentationCallback?.invoke()
@@ -2162,6 +2164,28 @@ end
             }
             if (previous.isNotBlank() && previous != "null") shell("ime set $previous")
             if (!enabled) shell("ime disable $component")
+            activity?.let { opened ->
+                await("The keyboard test activity must reach onDestroy") {
+                    var destroyed = false
+                    instrumentation.runOnMainSync { destroyed = opened.isDestroyed }
+                    destroyed
+                }
+                if (previous.isNotBlank() && previous != "null" && previous != component) {
+                    assertTrue("The keyboard scenario must observe its IME service", observedServices.isNotEmpty())
+                    // ime set returns before onFinishInput/onDestroy. Late callbacks would
+                    // invalidate the next API-only test's binding during native maintenance.
+                    await("The previous keyboard service must finish teardown before the next test") {
+                        var destroyed = false
+                        instrumentation.runOnMainSync {
+                            destroyed = observedServices.all {
+                                it.lifecycle.currentState == androidx.lifecycle.Lifecycle.State.DESTROYED
+                            }
+                        }
+                        destroyed
+                    }
+                }
+            }
+            instrumentation.waitForIdleSync()
         }
     }
     @Test fun profileImportSelectionAndMigration(): Unit = runBlocking {

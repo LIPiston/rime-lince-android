@@ -5,6 +5,9 @@
 
 package org.fcitx.fcitx5.android.input
 
+import org.fcitx.fcitx5.android.input.config.timeP4ConfigWork
+import org.fcitx.fcitx5.android.utils.P4ViewTiming
+
 import android.annotation.SuppressLint
 import android.content.SharedPreferences
 import android.content.res.Configuration
@@ -148,6 +151,26 @@ class InputView(
     fcitx: FcitxConnection,
     theme: Theme
 ) : BaseInputView(service, fcitx, theme), org.fcitx.fcitx5.android.input.keyboard.StrokeAuxBarHost {
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        timeP4ConfigWork("view.input.on_measure", "InputView", P4ViewTiming.viewId(this)) {
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        }
+    }
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        timeP4ConfigWork("view.input.on_layout", "InputView", P4ViewTiming.viewId(this)) {
+            super.onLayout(changed, left, top, right, bottom)
+        }
+    }
+
+    override fun draw(canvas: Canvas) {
+        timeP4ConfigWork("view.input.draw", "InputView", P4ViewTiming.viewId(this)) { super.draw(canvas) }
+    }
+
+    override fun dispatchDraw(canvas: Canvas) {
+        timeP4ConfigWork("view.input.dispatch_draw", "InputView", P4ViewTiming.viewId(this)) { super.dispatchDraw(canvas) }
+    }
 
     private val keyBorder by ThemeManager.prefs.keyBorder
 

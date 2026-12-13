@@ -110,6 +110,14 @@ jobs:
           cp tools/input-perf/CadenceCandidateTapTest.kt "$target"
           ./gradlew :app:assembleFxDebug :app:compileFxDebugAndroidTestKotlin :app:lintFxDebug
 
+      - name: Compile the instrumentation-only P4 InputView harness
+        run: |
+          target=app/src/androidTest/java/org/fcitx/fcitx5/android/core/P4InputViewScenarioTest.kt
+          test ! -e "$target"
+          trap 'rm -f "$target"' EXIT
+          cp tools/input-perf/P4InputViewScenarioTest.kt "$target"
+          ./gradlew :app:compileFxDebugAndroidTestKotlin
+
       - name: Reject legacy native dependencies and backend classes
         run: |
           python3 tools/verify-direct-rime-apk.py app/build/outputs/apk/fx/debug/*.apk

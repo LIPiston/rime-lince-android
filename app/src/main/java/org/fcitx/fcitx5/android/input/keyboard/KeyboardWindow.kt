@@ -118,8 +118,12 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(KeyboardWin
         val keyboard = when (name) {
             // Seed the instance with the current input method so its first layout pass already
             // resolves the custom layout instead of building the default one twice.
-            TextKeyboard.Name -> TextKeyboard(context, theme, TextKeyboard.ime)
-            NumberKeyboard.Name -> NumberKeyboard(context, theme)
+            TextKeyboard.Name -> org.fcitx.fcitx5.android.utils.P4ViewTiming.span("view.keyboard.construct", "TextKeyboard") {
+                TextKeyboard(context, theme, TextKeyboard.ime)
+            }
+            NumberKeyboard.Name -> org.fcitx.fcitx5.android.utils.P4ViewTiming.span("view.keyboard.construct", "NumberKeyboard") {
+                NumberKeyboard(context, theme)
+            }
             else -> return null
         }
         keyboards[name] = keyboard
