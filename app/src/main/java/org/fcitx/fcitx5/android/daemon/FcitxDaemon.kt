@@ -145,8 +145,10 @@ object FcitxDaemon {
     private fun mkConnection(name: String) = DaemonFcitxConnection(name, clients, engine, fcitxImpl)
 
     private val lock = ReentrantLock()
+    private val controlPlaneIdle = lock.newCondition()
 
     private val clients = mutableMapOf<String, FcitxConnection>()
+    private var controlPlaneLeases = 0
     private var userDataIoInProgress = false
     private var shutdownRequested = false
 
@@ -155,7 +157,34 @@ object FcitxDaemon {
 
     /** Check on the engine owner before updating resources; backup waits for that owner to stop. */
     internal fun requireUserDataAvailable() = lock.withLock {
-        check(!userDataIoInProgress) { "用户数据正在备份或恢复，请完成后重试万象更新" }
+        check(!userDataIoInProgress) { "用户数据正在备份或恢复，请完成后重试" }
+    }
+
+    /** Revalidation point for owner-critical management commits during daemon shutdown. */
+    internal fun requireNotShuttingDown() = lock.withLock {
+        check(!shutdownRequested) { "The input engine is shutting down." }
+    }
+
+    /**
+     * Excludes backup/restore while a management control plane prepares or publishes files.
+     * The lease is process-local and non-reentrant; callers must not expose it to input code.
+     */
+    internal fun controlPlaneLease(): AutoCloseable {
+        lock.withLock {
+            check(!userDataIoInProgress) { "用户数据正在备份或恢复，请完成后重试" }
+            check(!shutdownRequested) { "The input engine is shutting down." }
+            controlPlaneLeases++
+        }
+        var released = false
+        return AutoCloseable {
+            lock.withLock {
+                if (!released) {
+                    released = true
+                    controlPlaneLeases--
+                    if (controlPlaneLeases == 0) controlPlaneIdle.signal()
+                }
+            }
+        }
     }
 
     /**
@@ -260,7 +289,16 @@ object FcitxDaemon {
         lock.withLock {
             check(!userDataIoInProgress) { "A user data backup or restore is already in progress." }
             check(!shutdownRequested) { "The input engine is shutting down." }
+            // Mark exclusion first so new control planes fail fast, then drain leases that
+            // already started. Only after that point may the engine owner be stopped.
             userDataIoInProgress = true
+            var draining = true
+            try {
+                while (controlPlaneLeases > 0) controlPlaneIdle.await()
+                draining = false
+            } finally {
+                if (draining) userDataIoInProgress = false
+            }
         }
         try {
             engine.stop()

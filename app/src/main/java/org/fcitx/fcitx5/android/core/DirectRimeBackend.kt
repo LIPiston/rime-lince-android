@@ -45,6 +45,13 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
     private val bindingLock = Any()
     private val keyGate = InputKeyGate()
     private data class Binding(val generation: Long, val program: String, val flags: CapabilityFlags, val needsRime: Boolean)
+    private class ImportProfilePreparation(
+        val archivePath: String,
+        val destinationPath: String,
+        val registeredProfiles: Set<String>,
+    ) {
+        var transaction: RimeProfileImportTransaction? = null
+    }
     @Volatile private var binding: Binding? = null
     override val inputSession get() = epoch.get()
     override fun invalidateInputSession(): Long {
@@ -184,7 +191,7 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
                 }
             }
             override fun leaveMaintenance() { maintenance = false; keyGate.running(started) }
-            override suspend fun onOwner(operation: () -> Unit) = this@DirectRimeBackend.onOwner(operation)
+            override suspend fun <T> onOwner(operation: () -> T) = this@DirectRimeBackend.onOwner(operation)
             override fun clearBinding(generation: Long) = this@DirectRimeBackend.clearBinding(generation)
             override fun publishMaintenanceStatus(generation: Long) {
                 publicationState.clearStatusActions()
@@ -900,7 +907,13 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
     override suspend fun getAddonConfig(addon: String) = getImConfig(addon)
     override suspend fun setAddonConfig(addon: String, config: RawConfig) = setImConfig(addon, config)
     override suspend fun getImConfig(key: String) = onOwner { config.describe() }
-    override suspend fun setImConfig(key: String, config: RawConfig) { onOwner { this.config.setOptions(config); refreshPresentation() } }
+    override suspend fun setImConfig(key: String, config: RawConfig) {
+        onOwner {
+            org.fcitx.fcitx5.android.daemon.FcitxDaemon.requireUserDataAvailable()
+            this.config.setOptions(config)
+            refreshPresentation()
+        }
+    }
     override suspend fun addons() = arrayOf(
         AddonInfo("rime", context.getString(R.string.direct_rime_ime_name),
             context.getString(R.string.rime_settings), AddonCategory.InputMethod, true, true, true, false)
@@ -996,27 +1009,43 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
                     { DirectRimeManagementCommands.externalPath(config) },
                     { DirectRimeManagementCommands.newName(config) })
             }
-            "import-profile" -> maintain {
-                require(!directBootMode) { "首次解锁前不能导入 Rime 工作目录" }
-                engineRepository.requireProfileMutationIdle()
-                engineRepository.requireBuiltinForProfileSwitch()
-                val command = DirectRimeManagementCommands.importProfile(config)
-                val destinationPath = command.destinationPath
-                val parent = if (destinationPath.isBlank()) {
-                    this.config.dataRoot.canonicalFile
-                } else {
-                    File(destinationPath).canonicalFile
-                }
-                val profiles = this.config.directoryState().findByName("Profiles")?.value
-                    .orEmpty().lineSequence().filter(String::isNotBlank).toSet()
-                val transaction = RimeProfileImportTransaction.prepare(
-                    command.archivePath,
-                    File(context.cacheDir, "rime-import"),
-                    parent,
-                    profiles,
-                )
-                profileOperations.installImported(transaction)
-            }
+            "import-profile" -> maintenanceCoordinator.runStaged(
+                controlPlaneLease = { org.fcitx.fcitx5.android.daemon.FcitxDaemon.controlPlaneLease() },
+                prologue = {
+                    require(!directBootMode) { "首次解锁前不能导入 Rime 工作目录" }
+                    engineRepository.requireProfileMutationIdle()
+                    engineRepository.requireBuiltinForProfileSwitch()
+                    val command = DirectRimeManagementCommands.importProfile(config)
+                    val profiles = this.config.directoryState().findByName("Profiles")?.value
+                        .orEmpty().lineSequence().filter(String::isNotBlank).toSet()
+                    ImportProfilePreparation(command.archivePath, command.destinationPath, profiles)
+                },
+                stage = { preparation ->
+                    val parent = if (preparation.destinationPath.isBlank()) {
+                        this.config.dataRoot.canonicalFile
+                    } else {
+                        File(preparation.destinationPath).canonicalFile
+                    }
+                    val transaction = RimeProfileImportTransaction.prepare(
+                        preparation.archivePath,
+                        File(context.cacheDir, "rime-import"),
+                        parent,
+                        preparation.registeredProfiles,
+                    )
+                    preparation.transaction = transaction
+                    profileOperations.stageImported(transaction)
+                    transaction
+                },
+                revalidate = { _, _ ->
+                    require(started) { "输入引擎已停止，导入已取消" }
+                    org.fcitx.fcitx5.android.daemon.FcitxDaemon.requireNotShuttingDown()
+                    org.fcitx.fcitx5.android.daemon.FcitxDaemon.requireUserDataAvailable()
+                    engineRepository.requireProfileMutationIdle()
+                    engineRepository.requireBuiltinForProfileSwitch()
+                },
+                commit = { _, transaction -> profileOperations.commitImported(transaction) },
+                abandon = { preparation -> preparation.transaction?.recoverAfterFailure() ?: Unit },
+            )
         }
     }
 }
