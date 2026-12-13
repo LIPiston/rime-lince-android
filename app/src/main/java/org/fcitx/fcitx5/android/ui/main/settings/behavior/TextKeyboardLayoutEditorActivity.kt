@@ -3693,7 +3693,7 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
         val normalized = UserConfigFiles.normalizeTextKeyboardLayoutProfile(profile) ?: return null
         if (activate) {
             AppPrefs.getInstance().keyboard.textKeyboardLayoutProfile.setValue(normalized)
-            ConfigProviders.provider = ConfigProviders.provider
+            ConfigProviders.refreshConfigTargets()
         }
         currentLayoutProfile = normalized
         layoutFile = UserConfigFiles.textKeyboardLayoutJson(normalized)

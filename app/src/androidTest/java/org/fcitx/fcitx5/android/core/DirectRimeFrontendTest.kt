@@ -1432,20 +1432,15 @@ end
         val prefs = AppPrefs.getInstance()
         val oldFloating = prefs.candidates.mode.getValue()
         val oldLayout = prefs.keyboard.textKeyboardLayoutProfile.getValue()
+        val fixtureText = "1237" // Synthetic text shared by the four editor types.
         val imm = context.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as InputMethodManager
         var activity: RimeImportActivity? = null
         fun descendants(view: View): Sequence<View> = sequence {
             yield(view)
             if (view is ViewGroup) for (i in 0 until view.childCount) yieldAll(descendants(view.getChildAt(i)))
         }
-        fun inputView(): InputView? {
-            var result: InputView? = null
-            instrumentation.runOnMainSync {
-                result = WindowInspector.getGlobalWindowViews().asSequence()
-                    .flatMap(::descendants).filterIsInstance<InputView>().firstOrNull { it.isShown }
-            }
-            return result
-        }
+        fun shownInputView() = WindowInspector.getGlobalWindowViews().asSequence().flatMap(::descendants)
+            .filterIsInstance<InputView>().firstOrNull { it.isShown }
         fun menuChoice(): RadioButton? {
             var result: RadioButton? = null
             instrumentation.runOnMainSync {
@@ -1475,7 +1470,7 @@ end
                 }
                 instrumentation.runOnMainSync {
                     editor.inputType = type
-                    editor.setText("1237") // Disposable fixture, never a user's password.
+                    editor.setText(fixtureText)
                     editor.setSelection(editor.length())
                     editor.requestFocus()
                 }
@@ -1503,34 +1498,44 @@ end
                     try { assertTrue(instrumentation.uiAutomation.injectInputEvent(event, true)) }
                     finally { event.recycle() }
                 }
-                instrumentation.runOnMainSync { imm.showSoftInput(editor, InputMethodManager.SHOW_IMPLICIT) }
+                // setInputType can request a connection with the previous round's text and selection.
+                // Bind after the real focus gesture and final cursor, before exercising the menu.
+                val previousGeneration = connection.runImmediately { inputSession }
+                instrumentation.runOnMainSync {
+                    editor.setSelection(editor.length())
+                    imm.restartInput(editor)
+                    imm.showSoftInput(editor, InputMethodManager.SHOW_IMPLICIT)
+                }
                 var generation = Long.MIN_VALUE
                 var stableSince = SystemClock.uptimeMillis()
                 var editorState = ""
+                var settledView: InputView? = null
                 try {
                     await("Password editor $type must own a settled, visible IME") {
-                        val next = connection.runImmediately { inputSession }
-                        if (next != generation) { generation = next; stableSince = SystemClock.uptimeMillis() }
-                        var ready = false
                         instrumentation.runOnMainSync {
-                            ready = host.hasWindowFocus() && editor.hasFocus() && imm.isActive(editor)
-                            val views = WindowInspector.getGlobalWindowViews().asSequence().flatMap(::descendants)
-                                .filterIsInstance<InputView>().map {
-                                    "shown=${it.isShown},imeShown=${it.service.isInputViewShown},type=${it.service.currentInputEditorInfo?.inputType}"
-                                }.toList()
-                            editorState = "window=${host.hasWindowFocus()},focus=${editor.hasFocus()},active=${imm.isActive(editor)},views=$views"
+                            val view = shownInputView()
+                            val info = view?.service?.currentInputEditorInfo
+                            val visible = view?.service?.isInputViewShown == true
+                            val focused = host.hasWindowFocus() && editor.hasFocus() && imm.isActive(editor)
+                            val next = connection.runImmediately { inputSession }
+                            val bound = focused && visible && next != previousGeneration && info != null &&
+                                info.packageName == host.packageName && info.fieldId == editor.id && info.inputType == type &&
+                                info.initialSelStart == fixtureText.length && info.initialSelEnd == fixtureText.length
+                            val now = SystemClock.uptimeMillis()
+                            if (!bound || generation != next) stableSince = now
+                            generation = next
+                            editorState = "focused=$focused,visible=$visible,generation=$next,type=${info?.inputType}," +
+                                "field=${info?.fieldId},selection=[${info?.initialSelStart},${info?.initialSelEnd}]"
+                            if (focused && !visible) imm.showSoftInput(editor, InputMethodManager.SHOW_IMPLICIT)
+                            if (bound && now - stableSince >= 750) settledView = view
                         }
-                        val visible = inputView()?.service?.isInputViewShown == true
-                        if (ready && !visible)
-                            instrumentation.runOnMainSync { imm.showSoftInput(editor, InputMethodManager.SHOW_IMPLICIT) }
-                        ready && visible &&
-                            SystemClock.uptimeMillis() - stableSince >= 750
+                        settledView != null
                     }
                 } catch (failure: AssertionError) {
                     shell("screencap -p /data/local/tmp/schema-editor-$type-failure.png")
                     throw AssertionError("${failure.message}; $editorState; ime=${shell("settings get secure default_input_method")}", failure)
                 }
-                val service = inputView()!!.service
+                val service = requireNotNull(settledView).service
                 val secondSchemaAction = connection.runImmediately {
                     SubModeManager.resolveSchemaMenuEntries(statusAreaActionsCached).first { it.first == "第二方案" }.second
                 }
@@ -1545,7 +1550,7 @@ end
                             assertTrue(editor.hasFocus())
                             assertEquals("The tested editor type must reach the IME", type, service.currentInputEditorInfo.inputType)
                             assertTrue("Menu must keep the keyboard visible", service.isInputViewShown)
-                            assertEquals("Opening a menu must not change editor text", "1237", editor.text.toString())
+                            assertEquals("Opening a menu must not change editor text", fixtureText, editor.text.toString())
                         }
                         assertEquals("Opening/closing menus must not rebind the editor", generation,
                             connection.runImmediately { inputSession })
@@ -1652,7 +1657,9 @@ end
             }
             shell("input keyevent KEYCODE_BACK")
             await("Back must hide the keyboard normally when no menu is open") {
-                inputView()?.service?.isInputViewShown != true
+                var visible = false
+                instrumentation.runOnMainSync { visible = shownInputView()?.service?.isInputViewShown == true }
+                !visible
             }
         } finally {
             activity?.let { instrumentation.runOnMainSync { it.finish() } }

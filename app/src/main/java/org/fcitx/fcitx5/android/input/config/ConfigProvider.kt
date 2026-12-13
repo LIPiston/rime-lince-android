@@ -41,8 +41,10 @@ object DefaultConfigProvider : ConfigProvider {
 
 object ConfigProviders {
     private val mainHandler = Handler(Looper.getMainLooper())
-    private const val FILE_EVENTS = FileObserver.CLOSE_WRITE or FileObserver.MODIFY or
-        FileObserver.MOVED_TO or FileObserver.MOVED_FROM or FileObserver.CREATE or
+    // CREATE and MODIFY can observe a partially written file; completion arrives through
+    // CLOSE_WRITE, while atomic publication arrives through MOVED_TO.
+    private const val FILE_EVENTS = FileObserver.CLOSE_WRITE or
+        FileObserver.MOVED_TO or FileObserver.MOVED_FROM or
         FileObserver.DELETE or FileObserver.DELETE_SELF or FileObserver.MOVE_SELF
 
     @Volatile
@@ -51,6 +53,12 @@ object ConfigProviders {
             field = value
             restartWatching()
         }
+
+    /**
+     * Re-resolve provider file targets after an external preference change without
+     * discarding unrelated watcher state.
+     */
+    fun refreshConfigTargets() = ensureWatching()
 
     @Volatile
     private var configWatcher: DirectoryObserverRegistry.Subscription? = null
