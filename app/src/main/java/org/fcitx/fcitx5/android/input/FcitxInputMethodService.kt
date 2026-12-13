@@ -1605,11 +1605,13 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
             styledColorOrDefault(android.R.attr.colorAccent, DefaultHighlightColor).alpha(0.4f)
         InputFeedbacks.syncSystemPrefs()
         applyPendingThemeIfPossible()
+        inputView?.onFloatingWindowShown()
     }
 
     override fun onWindowHidden() {
         textProcessing.detach()
         inputView?.clearTypingEffects()
+        inputView?.onFloatingWindowHidden()
         FcitxDaemon.setKeyboardWindowVisible(false)
         super.onWindowHidden()
     }

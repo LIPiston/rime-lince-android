@@ -1310,7 +1310,7 @@
     <string name="floating_keyboard_enabled">启用浮动键盘</string>
     <string name="floating_keyboard_enabled_summary">键盘脱离屏幕底部，位置可自由拖动</string>
     <string name="floating_move_handle_auto_hide">自动隐藏移动把手</string>
-    <string name="floating_move_handle_auto_hide_summary">浮动键盘闲置 3 秒后隐藏移动把手；双击横向或纵向尺寸调节把手可重新显示。</string>
+    <string name="floating_move_handle_auto_hide_summary">浮动键盘闲置 3 秒后隐藏底部移动把手和重置按钮；轻触底栏可重新显示。</string>
     <string name="one_hand_keyboard_enabled">启用单手键盘</string>
     <string name="one_hand_keyboard_enabled_summary">键盘缩窄到一侧，方便单手拇指触达</string>
     <string name="one_hand_keyboard_on_right">靠右显示</string>
@@ -1606,4 +1606,6 @@
     <string name="icon_theme_category_enable_title">启用%1$s自定义图标</string>
     <string name="icon_theme_category_enabled_description">关闭后，这类按键恢复系统内置图标</string>
     <string name="icon_theme_category_empty">本分类还没有已自定义的图标</string>
+    <string name="floating_keyboard_drag">移动浮动键盘；双击或无障碍长按可停靠</string>
+    <string name="floating_keyboard_reset_size">重置当前方向的浮动键盘大小</string>
 </resources>
