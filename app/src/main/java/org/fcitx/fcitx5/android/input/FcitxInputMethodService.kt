@@ -477,7 +477,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         val newInputView = P4ViewTiming.span("view.input.construct", "InputView") {
             InputView(this, fcitx, theme)
         }
-        P4ViewTiming.span("view.input.bind", "InputView", P4ViewTiming.viewId(newInputView)) {
+        P4ViewTiming.spanLazy("view.input.bind", { "InputView" }, { P4ViewTiming.viewId(newInputView) }) {
             setInputView(newInputView)
             inputDeviceManager.setInputView(newInputView)
             inputView = newInputView
@@ -490,7 +490,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         val newCandidatesView = P4ViewTiming.span("view.candidates.construct", "CandidatesView") {
             CandidatesView(this, fcitx, theme)
         }
-        P4ViewTiming.span("view.candidates.bind", "CandidatesView", P4ViewTiming.viewId(newCandidatesView)) {
+        P4ViewTiming.spanLazy("view.candidates.bind", { "CandidatesView" }, { P4ViewTiming.viewId(newCandidatesView) }) {
             // replace CandidatesView manually
             contentView.removeView(candidatesView)
             // put CandidatesView directly under content view

@@ -79,7 +79,7 @@ class PagedCandidatesUi(
         }
 
         override fun onBindViewHolder(holder: UiHolder, position: Int) =
-            org.fcitx.fcitx5.android.utils.P4ViewTiming.span("candidate.bind", "floating", org.fcitx.fcitx5.android.utils.P4ViewTiming.viewId(holder.itemView)) {
+            org.fcitx.fcitx5.android.utils.P4ViewTiming.spanLazy("candidate.bind", { "floating" }, { org.fcitx.fcitx5.android.utils.P4ViewTiming.viewId(holder.itemView) }) {
             when (holder) {
                 is UiHolder.Candidate -> {
                     val candidate = data.candidates[position]

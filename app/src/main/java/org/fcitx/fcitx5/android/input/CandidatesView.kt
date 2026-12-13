@@ -5,7 +5,6 @@
 
 package org.fcitx.fcitx5.android.input
 
-import org.fcitx.fcitx5.android.input.config.timeP4ConfigWork
 import org.fcitx.fcitx5.android.utils.P4ViewTiming
 
 import android.annotation.SuppressLint
@@ -204,7 +203,7 @@ class CandidatesView(
     }
 
     override fun draw(canvas: Canvas) {
-        timeP4ConfigWork("view.candidates.draw", "CandidatesView", P4ViewTiming.viewId(this)) {
+        P4ViewTiming.spanLazy("view.candidates.draw", { "CandidatesView" }, { P4ViewTiming.viewId(this) }) {
             val effect = jellyEffect
             if (effect?.isDeformed != true) super.draw(canvas)
             else effect.transform(canvas) { super.draw(it) }
@@ -265,7 +264,7 @@ class CandidatesView(
     private val cursorViewportClip = Rect()
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        timeP4ConfigWork("view.candidates.on_measure", javaClass.simpleName, P4ViewTiming.viewId(this)) {
+        P4ViewTiming.spanLazy("view.candidates.on_measure", { javaClass.simpleName }, { P4ViewTiming.viewId(this) }) {
             super.onMeasure(
                 limitMeasureSpec(widthMeasureSpec, cursorViewportWidth),
                 limitMeasureSpec(heightMeasureSpec, cursorViewportHeight)
@@ -274,7 +273,7 @@ class CandidatesView(
     }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
-        timeP4ConfigWork("view.candidates.on_layout", "CandidatesView", P4ViewTiming.viewId(this)) {
+        P4ViewTiming.spanLazy("view.candidates.on_layout", { "CandidatesView" }, { P4ViewTiming.viewId(this) }) {
             super.onLayout(changed, left, top, right, bottom)
         }
     }

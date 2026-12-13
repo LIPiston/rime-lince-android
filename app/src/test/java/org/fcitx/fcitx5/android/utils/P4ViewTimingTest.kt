@@ -3,6 +3,7 @@ package org.fcitx.fcitx5.android.utils
 
 import android.app.Application
 import org.json.JSONObject
+import org.fcitx.fcitx5.android.BuildConfig
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -21,6 +22,96 @@ class P4ViewTimingTest {
     }
 
     private fun JSONObject.record(index: Int = 0) = getJSONArray("records").getJSONObject(index)
+
+    @Test fun lazyMetadataRequiresAnActiveRunAndWorkAlwaysRunsOnce() {
+        var subjects = 0
+        var identities = 0
+        var calls = 0
+        fun measure() = P4ViewTiming.spanLazy("metadata-contract", {
+            subjects++; "subject"
+        }, {
+            identities++; 7L
+        }) {
+            calls++; "result"
+        }
+        assertEquals("result", measure())
+        assertEquals(1, calls)
+        assertEquals(0, subjects)
+        assertEquals(0, identities)
+
+        val started = P4ViewTiming.begin("metadata-sampling")
+        val report: JSONObject
+        try {
+            assertEquals(BuildConfig.INPUT_DIAGNOSTICS, started)
+            assertEquals("result", measure())
+        } finally {
+            report = P4ViewTiming.finishJson()
+        }
+        val expected = if (BuildConfig.INPUT_DIAGNOSTICS) 1 else 0
+        assertEquals(expected, subjects)
+        assertEquals(expected, identities)
+        assertEquals(expected, report.getJSONArray("records").length())
+        if (started) {
+            assertEquals("subject", report.record().getString("subject"))
+            assertEquals(7L, report.record().getLong("viewId"))
+        }
+        assertEquals("result", measure())
+        assertEquals(3, calls)
+        assertEquals(expected, subjects)
+        assertEquals(expected, identities)
+    }
+
+    @Test fun recorderReplacementDuringMetadataDoesNotCaptureOldWork() {
+        val started = P4ViewTiming.begin("first")
+        var previous: JSONObject? = null
+        var calls = 0
+        val current: JSONObject
+        try {
+            P4ViewTiming.spanLazy("old-work", {
+                previous = P4ViewTiming.finishJson()
+                assertTrue(P4ViewTiming.begin("next"))
+                "old-subject"
+            }) { calls++ }
+        } finally {
+            current = P4ViewTiming.finishJson()
+        }
+        assertEquals(BuildConfig.INPUT_DIAGNOSTICS, started)
+        assertEquals(1, calls)
+        assertEquals(0, current.getJSONArray("records").length())
+        if (started) {
+            val closed = checkNotNull(previous)
+            assertEquals("first", closed.getString("runId"))
+            assertEquals(0, closed.getJSONArray("records").length())
+            assertEquals("next", current.getString("runId"))
+        } else {
+            assertNull(previous)
+        }
+    }
+
+    @Test fun lazySpanPreservesExceptionIdentityAndNonLocalReturn() {
+        val expected = IllegalStateException("work failure")
+        var calls = 0
+        val started = P4ViewTiming.begin("control-flow")
+        val report: JSONObject
+        try {
+            val actual = assertThrows(IllegalStateException::class.java) {
+                P4ViewTiming.spanLazy("throw-contract") { calls++; throw expected }
+            }
+            assertSame(expected, actual)
+            fun returnsThroughSpan(): Int {
+                P4ViewTiming.spanLazy("return-contract") { calls++; return 42 }
+            }
+            assertEquals(42, returnsThroughSpan())
+        } finally {
+            report = P4ViewTiming.finishJson()
+        }
+        assertEquals(2, calls)
+        assertEquals(if (started) 2 else 0, report.getJSONArray("records").length())
+        if (started) {
+            assertEquals("threw", report.record(0).getString("status"))
+            assertEquals("returned", report.record(1).getString("status"))
+        }
+    }
 
     @Test fun nestedSpansRemainInclusiveAndRetainParents() {
         val clock = Clock()

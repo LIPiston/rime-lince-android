@@ -58,7 +58,7 @@ class InputBroadcaster : InputUniqueComponent<InputBroadcaster>(InputBroadcaster
 
     override fun onCandidateUpdate(data: CandidateListEvent.Data) = P4ViewTiming.span("candidate.broadcast.list") {
         receivers.forEach { receiver ->
-            P4ViewTiming.span("candidate.receiver.list", receiver.javaClass.simpleName) { receiver.onCandidateUpdate(data) }
+            P4ViewTiming.spanLazy("candidate.receiver.list", { receiver.javaClass.simpleName }) { receiver.onCandidateUpdate(data) }
         }
     }
 
@@ -67,7 +67,7 @@ class InputBroadcaster : InputUniqueComponent<InputBroadcaster>(InputBroadcaster
         // A paging receiver must not render a synthetic first-page/highlight state first.
         val list = CandidateListEvent.Data(total = -1, candidates = data.candidates)
         receivers.forEach { receiver ->
-            P4ViewTiming.span("candidate.receiver.paged", receiver.javaClass.simpleName) {
+            P4ViewTiming.spanLazy("candidate.receiver.paged", { receiver.javaClass.simpleName }) {
                 if (receiver is PagedCandidateReceiver) receiver.onPagedCandidateUpdate(data)
                 else receiver.onCandidateUpdate(list)
             }

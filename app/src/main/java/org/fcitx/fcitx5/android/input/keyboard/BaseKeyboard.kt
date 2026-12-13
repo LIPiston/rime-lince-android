@@ -4,7 +4,6 @@
  */
 package org.fcitx.fcitx5.android.input.keyboard
 
-import org.fcitx.fcitx5.android.input.config.timeP4ConfigWork
 import org.fcitx.fcitx5.android.utils.P4ViewTiming
 
 import android.annotation.SuppressLint
@@ -186,7 +185,7 @@ abstract class BaseKeyboard(
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        timeP4ConfigWork("view.keyboard.on_measure", javaClass.simpleName, P4ViewTiming.viewId(this)) {
+        P4ViewTiming.spanLazy("view.keyboard.on_measure", { javaClass.simpleName }, { P4ViewTiming.viewId(this) }) {
             super.onMeasure(widthMeasureSpec, heightMeasureSpec)
             if (!::keyRows.isInitialized) return
             val letterKeys = keyRows.asSequence().flatMap { it.children }
@@ -212,7 +211,7 @@ abstract class BaseKeyboard(
     }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
-        timeP4ConfigWork("view.keyboard.on_layout", javaClass.simpleName, P4ViewTiming.viewId(this)) {
+        P4ViewTiming.spanLazy("view.keyboard.on_layout", { javaClass.simpleName }, { P4ViewTiming.viewId(this) }) {
             if (changed) cancelStrokeGesture()
             super.onLayout(changed, left, top, right, bottom)
             val keys = (if (::keyRows.isInitialized) keyRows else emptyList()).asSequence().flatMap { it.children }.filterIsInstance<KeyView>().toList()
@@ -230,7 +229,7 @@ abstract class BaseKeyboard(
     }
 
     override fun draw(canvas: android.graphics.Canvas) {
-        timeP4ConfigWork("view.keyboard.draw", javaClass.simpleName, P4ViewTiming.viewId(this)) { super.draw(canvas) }
+        P4ViewTiming.spanLazy("view.keyboard.draw", { javaClass.simpleName }, { P4ViewTiming.viewId(this) }) { super.draw(canvas) }
     }
 
     private fun captureStatisticsLayout() {

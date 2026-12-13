@@ -31,6 +31,10 @@ object P4ViewTiming {
 
     fun start(name: String, subject: String? = null, viewId: Long? = null): Token? {
         val recorder = active ?: return null
+        return start(recorder, name, subject, viewId)
+    }
+
+    private fun start(recorder: P4TimingRecorder, name: String, subject: String?, viewId: Long?): Token? {
         val record = recorder.start(name, subject, viewId) ?: return null
         val traced = recorder.traceSections
         if (traced) Trace.beginSection(("p4." + name).take(127))
@@ -46,12 +50,33 @@ object P4ViewTiming {
     /** Non-suspend block intentionally: CPU is sampled only on the thread doing this work. */
     inline fun <T> span(name: String, subject: String? = null, viewId: Long? = null, work: () -> T): T {
         if (!BuildConfig.INPUT_DIAGNOSTICS) return work()
-        val token = start(name, subject, viewId)
+        return withToken(start(name, subject, viewId), work)
+    }
+
+    /** Capture the sampling run before deriving labels so a later run cannot inherit this span. */
+    internal inline fun <T> spanLazy(
+        name: String,
+        subject: () -> String? = { null },
+        viewId: () -> Long? = { null },
+        block: () -> T
+    ): T {
+        if (!BuildConfig.INPUT_DIAGNOSTICS) return block()
+        val recorder = active ?: return block()
+        return withToken(start(recorder, name, subject(), viewId()), block)
+    }
+
+    @PublishedApi
+    internal inline fun <T> withToken(token: Token?, block: () -> T): T {
+        if (token == null) return block()
         var status = "returned"
-        try { return work() } catch (failure: Throwable) {
+        try {
+            return block()
+        } catch (failure: Throwable) {
             status = "threw"
             throw failure
-        } finally { end(token, status) }
+        } finally {
+            end(token, status)
+        }
     }
 
     fun viewId(view: Any): Long? = if (active == null) null else System.identityHashCode(view).toLong()

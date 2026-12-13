@@ -49,6 +49,8 @@ The dedicated scenario validates the real active window, token, geometry, cached
 
 ## View and CPU attribution
 
+Candidate delivery, binding, and view callbacks compute diagnostic labels and view identities only while a sampling run is active in a diagnostics build. The callback takes the recorder at entry. If that run ends during metadata collection, the work still executes once and a later run receives no span for it.
+
 Join a view record only to a uniquely containing phase interval by timestamps. Ignore producer phase labels for attribution. An interval crossing boundaries retains its full inclusive wall/CPU values, lists overlaps and remains unassigned; never split or duplicate its CPU across phases. Parent and child inclusive durations are not additive.
 
 Process CPU and per-thread view CPU are independent measurements. Thread CPU requires matching positive thread IDs, a valid returned record and consistent wall interval. Cross-thread, thrown, unfinished, lost or absent data remains an explicit issue; missing values are `null`. A zero is meaningful only when actually observed and validated. Wall minus thread CPU is an unattributed residual, not scheduler wait, lock contention, I/O time or any causal attribution.

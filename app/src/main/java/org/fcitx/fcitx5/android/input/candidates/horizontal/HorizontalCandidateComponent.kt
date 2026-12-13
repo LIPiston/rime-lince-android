@@ -375,7 +375,7 @@ class HorizontalCandidateComponent :
             candidateIndexBadgeContent,
         ) {
             override fun onBindViewHolder(holder: CandidateViewHolder, position: Int) =
-                org.fcitx.fcitx5.android.utils.P4ViewTiming.span("candidate.bind", "horizontal", org.fcitx.fcitx5.android.utils.P4ViewTiming.viewId(holder.itemView)) {
+                org.fcitx.fcitx5.android.utils.P4ViewTiming.spanLazy("candidate.bind", { "horizontal" }, { org.fcitx.fcitx5.android.utils.P4ViewTiming.viewId(holder.itemView) }) {
                 super.onBindViewHolder(holder, position)
                 holder.itemView.updateLayoutParams<FlexboxLayoutManager.LayoutParams> {
                     minWidth = layoutMinWidth
