@@ -15,6 +15,7 @@ import java.util.Locale
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.TimeUnit
 
 /**
  * 应用日志写入器，将日志异步写入文件
@@ -50,7 +51,9 @@ object LogSink {
         executor = executor,
         flush = { writer?.flush() },
         reportDropped = { count ->
-            writeEvent('W', "LogSink", "Dropped $count noncritical log events because the writer queue was full",
+            // The counter also covers bounded engine records (critical entries that gave up
+            // waiting), so it must not claim they were all noncritical.
+            writeEvent('W', "LogSink", "Dropped $count log events because the writer queue was full",
                 null, System.currentTimeMillis(), android.os.Process.myTid())
         }
     )
@@ -103,6 +106,41 @@ object LogSink {
             characters = tag.length.toLong() + message.length
         ) { writeEvent(level, tag, message, throwable, timestamp, tid) }
     }
+
+    /**
+     * Engine log record, written from the native owner thread that also processes keystrokes.
+     *
+     * Errors normally wait for room in the queue; here they wait for at most
+     * [ENGINE_LOG_MAX_WAIT_MS] and are dropped afterwards, because a stalled writer must not
+     * become an input stall. The budget is per record, so a burst of engine errors against a
+     * writer that is not draining would stall the owner once per record: after one record times
+     * out, later ones drop at once until [ENGINE_LOG_STALL_COOLDOWN_NANOS] has passed.
+     */
+    fun logFromEngine(level: Char, tag: String, message: String) {
+        if (!initialized) return
+        val timestamp = System.currentTimeMillis()
+        val tid = android.os.Process.myTid()
+        val critical = level == 'E' || level == 'F'
+        val maxWait = if (System.nanoTime() < engineLogStallUntilNanos) 0L else ENGINE_LOG_MAX_WAIT_MS
+        val accepted = pending.logBounded(
+            critical = critical,
+            characters = tag.length.toLong() + message.length,
+            maxWaitMillis = maxWait
+        ) { writeEvent(level, tag, message, null, timestamp, tid) }
+        // Only a record that was given a budget, waited for room and gave up proves the writer is
+        // stalled. Noncritical records are dropped on sight without waiting: arming the cooldown
+        // on them would take the bounded wait away from real errors for the whole window.
+        if (critical && !accepted && maxWait > 0L) {
+            engineLogStallUntilNanos = System.nanoTime() + ENGINE_LOG_STALL_COOLDOWN_NANOS
+        }
+    }
+
+    /** Set while the writer is known to be stalled; engine records must not wait again yet. */
+    @Volatile
+    private var engineLogStallUntilNanos = 0L
+
+    private const val ENGINE_LOG_MAX_WAIT_MS = 50L
+    private const val ENGINE_LOG_STALL_COOLDOWN_NANOS = 1_000_000_000L
     private fun writeEvent(level: Char, tag: String, message: String, throwable: Throwable?, timestamp: Long, tid: Int) {
         ensureWriter()
         for (line in formatLogLines(level, tag, message, throwable, timestamp, tid)) {
@@ -307,6 +345,11 @@ internal class LogSinkWriteQueue(
     private var scheduled = false
     private var accepting = true
 
+    private companion object {
+        /** Negative means "wait until there is room", the behaviour of barriers and errors. */
+        const val UNBOUNDED_WAIT = -1L
+    }
+
     init {
         require(capacity > 0 && maxCharacters > 0 && batchSize > 0)
     }
@@ -314,11 +357,26 @@ internal class LogSinkWriteQueue(
     fun log(critical: Boolean, characters: Long, action: () -> Unit): Boolean =
         enqueue(critical, characters, closing = false, action)
 
+    /**
+     * Critical payload that must never stall its caller for long.
+     *
+     * Waits at most [maxWaitMillis] for room and then drops, like a noncritical entry. Used by the
+     * engine log bridge, which runs on the native owner thread that also processes keystrokes.
+     */
+    fun logBounded(critical: Boolean, characters: Long, maxWaitMillis: Long, action: () -> Unit): Boolean =
+        enqueue(critical, characters, closing = false, action, maxWaitMillis)
+
     fun control(action: () -> Unit): Boolean = enqueue(true, 0, closing = false, action)
 
     fun close(action: () -> Unit): Boolean = enqueue(true, 0, closing = true, action)
 
-    private fun enqueue(critical: Boolean, characters: Long, closing: Boolean, action: () -> Unit): Boolean {
+    private fun enqueue(
+        critical: Boolean,
+        characters: Long,
+        closing: Boolean,
+        action: () -> Unit,
+        maxWaitMillis: Long = UNBOUNDED_WAIT
+    ): Boolean {
         require(characters >= 0)
         var interrupted = false
         try {
@@ -328,9 +386,22 @@ internal class LogSinkWriteQueue(
                     if (dropped < Long.MAX_VALUE) dropped++
                     return@synchronized false
                 }
+                val deadline = if (maxWaitMillis >= 0L) {
+                    System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(maxWaitMillis)
+                } else null
                 while (queue.size >= capacity && accepting) {
                     try {
-                        lock.wait()
+                        if (deadline == null) {
+                            lock.wait()
+                        } else {
+                            // Charge interrupted waits and short wakeups to the same budget.
+                            val remaining = deadline - System.nanoTime()
+                            if (remaining <= 0L) {
+                                if (dropped < Long.MAX_VALUE) dropped++
+                                return@synchronized false
+                            }
+                            TimeUnit.NANOSECONDS.timedWait(lock, remaining)
+                        }
                     } catch (_: InterruptedException) {
                         // An error or export/clear boundary must not disappear on cancellation.
                         interrupted = true

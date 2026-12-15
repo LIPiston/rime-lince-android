@@ -53,16 +53,20 @@ class RimeSchemePayloadTest {
     @Test fun archiveDetectionUsesBytesAndPreservesSchemeSubdirectoriesAndExclusions() {
         val payload = stage(root(), zip("ice-main/ice.schema.yaml" to "schema", "ice-main/cn_dicts/base.dict.yaml" to "dict",
             "ice-main/lua/filter.lua" to "lua", "ice-main/default.custom.yaml" to "private override",
+            "ice-main/wanxiang_abbrev.dict.yaml" to "personal abbreviations",
             "ice-main/user.yaml" to "runtime", "ice-main/ice.userdb/123" to "database", "ice-main/build/schema.bin" to "build"))
         assertEquals(setOf("ice.schema.yaml", "cn_dicts/base.dict.yaml", "lua/filter.lua"),
             payload.walkTopDown().filter(File::isFile).map { it.relativeTo(payload).invariantSeparatorsPath }.toSet())
     }
 
     @Test fun callersCanRetainTheWrapperAndExplicitlyChooseResourceOverrides() {
-        val payload = stage(root(), zip("wrapper/default.custom.yaml" to "config", "wrapper/installation.yaml" to "state"),
+        val payload = stage(root(), zip("wrapper/default.custom.yaml" to "config", "wrapper/installation.yaml" to "state",
+            "wrapper/wanxiang_abbrev.dict.yaml" to "personal abbreviations"),
             task().copy(stripRoot = false, excludes = ""))
         assertEquals("config", File(payload, "wrapper/default.custom.yaml").readText())
         assertFalse(File(payload, "wrapper/installation.yaml").exists())
+        // The user's abbreviation dictionary is never an update asset, whatever the exclude rules say.
+        assertFalse(File(payload, "wrapper/wanxiang_abbrev.dict.yaml").exists())
     }
 
     @Test fun excludingMetadataMustNotTurnARealLuaDirectoryIntoAnArchiveWrapper() {

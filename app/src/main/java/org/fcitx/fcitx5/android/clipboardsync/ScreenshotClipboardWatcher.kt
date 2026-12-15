@@ -52,7 +52,10 @@ class ScreenshotClipboardWatcher(
 
     private val handler = Handler(Looper.getMainLooper())
     private val prefs = PreferenceManager.getDefaultSharedPreferences(context)
+    // Written from the main thread, read from the poll coroutine on Dispatchers.IO.
+    @Volatile
     private var registered = false
+    @Volatile
     private var startedAtSeconds = 0L
     private val handledScreenshotKeys = linkedSetOf<String>()
     private val inFlightScreenshotKeys = mutableSetOf<String>()

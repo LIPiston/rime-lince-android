@@ -79,11 +79,20 @@ class FcitxApplication : Application(), androidx.work.Configuration.Provider {
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.action != Intent.ACTION_SHUTDOWN) return
             Timber.d("Device shutting down, closing the input engine...")
-            try {
-                FcitxDaemon.shutdownFcitx()
-            } catch (e: Exception) {
-                Timber.e(e, "Failed to close the input engine during device shutdown")
-            }
+            // shutdownFcitx() joins the native maintenance thread, which can take seconds while a
+            // deployment or a sync is running. onReceive runs on the main thread, so keep the
+            // broadcast pending and finalize the engine on a background thread instead of
+            // blocking the main thread into an ANR.
+            val pendingResult = runCatching { goAsync() }.getOrNull()
+            Thread({
+                try {
+                    FcitxDaemon.shutdownFcitx()
+                } catch (e: Exception) {
+                    Timber.e(e, "Failed to close the input engine during device shutdown")
+                } finally {
+                    pendingResult?.finish()
+                }
+            }, "fcitx-shutdown").start()
         }
     }
 

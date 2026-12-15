@@ -34,6 +34,9 @@ class FcitxApplicationShutdownTest {
         receiver.onReceive(application, Intent(Intent.ACTION_SCREEN_OFF))
         assertEquals(0, shutdowns)
         receiver.onReceive(application, Intent(Intent.ACTION_SHUTDOWN))
+        // The engine is finalized on a background thread now; wait for it to finish.
+        val deadline = System.currentTimeMillis() + 5_000
+        while (shutdowns == 0 && System.currentTimeMillis() < deadline) Thread.sleep(10)
         assertEquals(1, shutdowns)
     }
 }

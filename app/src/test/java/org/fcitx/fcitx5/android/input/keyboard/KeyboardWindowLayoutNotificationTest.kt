@@ -12,6 +12,9 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.runBlocking
 import org.fcitx.fcitx5.android.FcitxApplication
 import org.fcitx.fcitx5.android.core.Action
+import org.fcitx.fcitx5.android.core.CandidateActionContext
+import org.fcitx.fcitx5.android.core.CandidateSelectionTarget
+import org.fcitx.fcitx5.android.core.CandidateWord
 import org.fcitx.fcitx5.android.core.FcitxAPI
 import org.fcitx.fcitx5.android.core.FcitxEvent
 import org.fcitx.fcitx5.android.core.FormattedText
@@ -19,18 +22,25 @@ import org.fcitx.fcitx5.android.core.InputMethodEntry
 import org.fcitx.fcitx5.android.daemon.FcitxConnection
 import org.fcitx.fcitx5.android.data.prefs.SplitKeyboardStateManager
 import org.fcitx.fcitx5.android.data.theme.ThemePreset
+import org.fcitx.fcitx5.android.input.CandidatesView
 import org.fcitx.fcitx5.android.input.FcitxInputMethodService
 import org.fcitx.fcitx5.android.input.InputView
 import org.fcitx.fcitx5.android.input.bar.KawaiiBarComponent
+import org.fcitx.fcitx5.android.input.broadcast.PagedCandidateReceiver
 import org.fcitx.fcitx5.android.input.broadcast.PreeditEmptyStateComponent
+import org.fcitx.fcitx5.android.input.dependency.InputUniqueComponent
 import org.fcitx.fcitx5.android.input.wm.InputWindowManager
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.editor.EditorApplicationShadow
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.mechdancer.dependency.DynamicScope
+import org.mechdancer.dependency.plusAssign
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -43,8 +53,10 @@ import org.robolectric.util.ReflectionHelpers
 class KeyboardWindowLayoutNotificationTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
     private val entry = InputMethodEntry("rime")
-    private val panel = FcitxEvent.InputPanelEvent.Data()
-    private val eventFlow = MutableSharedFlow<FcitxEvent<*>>()
+    private var panel = FcitxEvent.InputPanelEvent.Data()
+    private var candidateContext = CandidateActionContext(1, 3)
+    private var candidateEvent: FcitxEvent<*>? = null
+    private val eventFlow = MutableSharedFlow<FcitxEvent<*>>(extraBufferCapacity = 1)
     private var nextImmediateRead = 0
     private var activeImmediateRead = -1
     private val immediateReadProperties = mutableMapOf<Int, MutableSet<String>>()
@@ -61,8 +73,10 @@ class KeyboardWindowLayoutNotificationTest {
             "getStatusAreaActionsCached" -> emptyArray<Action>()
             "getClientPreeditCached" -> FormattedText.Empty
             "getInputPanelCached" -> panel
+            "getCandidateEventCached" -> candidateEvent
+            "getCandidateActionContext" -> candidateContext
             "isReady", "getAcceptsInput" -> true
-            "getInputSession" -> 1L
+            "getInputSession" -> candidateContext.inputSession
             "translate" -> args?.firstOrNull() as? String ?: ""
             else -> defaultValue(method.returnType)
         }
@@ -145,6 +159,8 @@ class KeyboardWindowLayoutNotificationTest {
 
         val frameKeys = setOf(
             "getInputPanelCached",
+            "getClientPreeditCached",
+            "getCandidateEventCached",
             "getInputMethodEntryCached",
             "getStatusAreaActionsCached"
         )
@@ -152,6 +168,98 @@ class KeyboardWindowLayoutNotificationTest {
         assertFalse(immediateReadProperties.values.any { read ->
             read.any { key -> key in frameKeys } && !read.containsAll(frameKeys)
         })
+    }
+
+    @Test
+    fun restartingViewsReplayOneCurrentPageAndClearThePreviousSession() {
+        val input = createInputView()
+        val floating = CandidatesView(input.service, connection, ThemePreset.PixelLight)
+        val receiver = CandidateReceiver()
+        val components = ReflectionHelpers.getField<DynamicScope>(input, "scope")
+        components += receiver
+        val word = CandidateWord("1", "你", "").apply {
+            selectionTarget = CandidateSelectionTarget(candidateContext, 0, global = false)
+        }
+        val page = FcitxEvent.PagedCandidateEvent.Data.Empty.copy(candidates = arrayOf(word), cursorIndex = 0)
+        panel = panel.copy(preedit = FormattedText(arrayOf("ni"), intArrayOf(0), 2))
+        candidateEvent = FcitxEvent.PagedCandidateEvent(page).apply {
+            inputSession = candidateContext.inputSession
+            candidateActionContext = candidateContext
+        }
+        fun replay() {
+            input.handleEvents = true
+            floating.handleEvents = true
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+        try {
+            replay()
+            assertSame(page, receiver.updates.single())
+            assertSame(page, ReflectionHelpers.getField<Any>(floating, "paged"))
+            assertSame(panel, ReflectionHelpers.getField<Any>(floating, "inputPanel"))
+            for (view in listOf(input, floating)) {
+                assertEquals(candidateContext, ReflectionHelpers.getField<Any>(view, "displayedCandidateContext"))
+            }
+
+            input.handleEvents = false
+            floating.handleEvents = false
+            candidateContext = CandidateActionContext(2, 3)
+            replay()
+            assertSame(FcitxEvent.PagedCandidateEvent.Data.Empty, receiver.updates[1])
+            assertSame(FcitxEvent.PagedCandidateEvent.Data.Empty, ReflectionHelpers.getField<Any>(floating, "paged"))
+            assertEquals(FcitxEvent.InputPanelEvent.Data(), ReflectionHelpers.getField<Any>(floating, "inputPanel"))
+            for (view in listOf(input, floating)) {
+                assertNull(ReflectionHelpers.getField<Any?>(view, "displayedCandidateContext"))
+            }
+        } finally {
+            ReflectionHelpers.callInstanceMethod<Unit>(floating, "onDetachedFromWindow")
+        }
+    }
+
+    @Test
+    fun candidateUpdateDuringInitialRenderIsDeliveredAfterTheCachedPage() {
+        val input = createInputView()
+        val nextPage = FcitxEvent.PagedCandidateEvent.Data.Empty.copy(hasNext = true)
+        val receiver = CandidateReceiver {
+            assertTrue(eventFlow.tryEmit(FcitxEvent.PagedCandidateEvent(nextPage)))
+        }
+        val components = ReflectionHelpers.getField<DynamicScope>(input, "scope")
+        components += receiver
+        input.handleEvents = true
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf(FcitxEvent.PagedCandidateEvent.Data.Empty, nextPage), receiver.updates)
+        input.handleEvents = false
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(0, eventFlow.subscriptionCount.value)
+    }
+
+    @Test
+    fun listReplayRejectsAnExpiredVersionAndAnUnboundEvent() {
+        val input = createInputView()
+        val receiver = CandidateReceiver()
+        val components = ReflectionHelpers.getField<DynamicScope>(input, "scope")
+        components += receiver
+        val list = FcitxEvent.CandidateListEvent.Data(1, arrayOf(CandidateWord("1", "你", "")))
+        candidateEvent = FcitxEvent.CandidateListEvent(list).apply {
+            inputSession = candidateContext.inputSession
+            candidateActionContext = candidateContext
+        }
+        ReflectionHelpers.callInstanceMethod<Unit>(input, "onStartHandleFcitxEvent")
+        candidateContext = candidateContext.copy(version = 4)
+        ReflectionHelpers.callInstanceMethod<Unit>(input, "onStartHandleFcitxEvent")
+        candidateEvent = FcitxEvent.CandidateListEvent(list).apply { candidateActionContext = candidateContext }
+        ReflectionHelpers.callInstanceMethod<Unit>(input, "onStartHandleFcitxEvent")
+        val empty = FcitxEvent.PagedCandidateEvent.Data.Empty
+        assertEquals(listOf(list, empty, empty), receiver.updates)
+    }
+
+    private class CandidateReceiver(private val onFirstPage: () -> Unit = {}) :
+        InputUniqueComponent<CandidateReceiver>(CandidateReceiver::class), PagedCandidateReceiver {
+        val updates = mutableListOf<Any>()
+        override fun onCandidateUpdate(data: FcitxEvent.CandidateListEvent.Data) { updates += data }
+        override fun onPagedCandidateUpdate(data: FcitxEvent.PagedCandidateEvent.Data) {
+            updates += data
+            if (updates.size == 1) onFirstPage()
+        }
     }
 
     @Test

@@ -40,6 +40,31 @@ class ClipboardUrlHistoryTest {
         }
     }
 
+    @Test fun zeroHistoryLimitClearsOnlyNotifyingSuggestions() = runBlocking {
+        val limit = AppPrefs.getInstance().clipboard.clipboardHistoryLimitLocal
+        val previousLimit = limit.getValue()
+        val previousEntry = ClipboardManager.lastEntry
+        limit.setValue(0)
+        ClipboardManager.init(appContext)
+        try {
+            val other = ClipboardEntry(id = 7, text = "previous suggestion", pinned = true)
+            ClipboardManager.lastEntry = other
+            val silent = requireNotNull(ClipboardManager.importLocalEntry("silent", notifyListeners = false))
+            assertTrue(silent.id > 0 && silent.deleted)
+            assertSame(other, ClipboardManager.lastEntry)
+            val trimmed = requireNotNull(ClipboardManager.importLocalEntry("new copy"))
+            assertTrue(trimmed.id > 0 && trimmed.deleted)
+            assertNull(ClipboardManager.get(trimmed.id))
+            assertNull(ClipboardManager.lastEntry)
+            assertEquals(0, ClipboardManager.itemCount)
+        } finally {
+            limit.setValue(previousLimit)
+            ClipboardManager.lastEntry = previousEntry
+            finishWork()
+            ClipboardManager.closeDatabase()
+        }
+    }
+
     @Test fun firstSystemCopyIsFilteredWithoutPluginsAndPluginsSeeTheFilteredUrl() = runBlocking {
         ClipboardManager.init(appContext)
         val oldTransformer = ClipboardManager.transformer

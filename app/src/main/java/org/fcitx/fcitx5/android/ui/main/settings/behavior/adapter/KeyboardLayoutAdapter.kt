@@ -184,7 +184,9 @@ class KeyboardLayoutAdapter(
             setPadding(context.dp(12), context.dp(4), context.dp(12), context.dp(12))
         }
         val header = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
-        val dragHandle = EditorUi.icon(context, R.drawable.ic_baseline_drag_handle_24, R.string.layout_editor_move_row) { }
+        // Labelled for what it actually does: a tap opens the row settings (see setupRowViewHolder),
+        // dragging the row needs a long press.
+        val dragHandle = EditorUi.icon(context, R.drawable.ic_baseline_drag_handle_24, R.string.layout_editor_drag_row_long_press) { }
         val rowLabel = TextView(context).apply {
             setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_TitleSmall)
             setTextColor(context.settingsColor(com.google.android.material.R.attr.colorOnSurfaceVariant))

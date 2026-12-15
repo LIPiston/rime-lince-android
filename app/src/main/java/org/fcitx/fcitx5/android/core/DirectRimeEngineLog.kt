@@ -12,7 +12,10 @@ import org.fcitx.fcitx5.android.utils.LogSink
  * the running process keeps the level that process already applied.
  */
 object DirectRimeEngineLog {
-    fun persist(level: Char, message: String) = LogSink.log(level, "rime.direct-android", message)
+    // The native bridge calls this on the rime owner thread, which also runs keystrokes: use the
+    // bounded path so a stalled log writer cannot stall input.
+    fun persist(level: Char, message: String) =
+        LogSink.logFromEngine(level, "rime.direct-android", message)
 
     /** INFO: librime's INFO, WARNING and ERROR records. */
     const val INFO = 0

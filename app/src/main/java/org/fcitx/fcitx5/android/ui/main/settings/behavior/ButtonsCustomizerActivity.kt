@@ -27,6 +27,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.addCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import org.fcitx.fcitx5.android.ui.common.SettingsUiActivity
 import com.google.android.material.appbar.MaterialToolbar as Toolbar
@@ -221,6 +222,8 @@ class ButtonsCustomizerActivity : SettingsUiActivity() {
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
         supportActionBar?.setTitle(R.string.edit_buttons)
 
+        // Intercept back before any state loads, so an unsaved exit is always caught.
+        onBackPressedDispatcher.addCallback(this) { attemptExit() }
 
         loadState()
         // Restore the in-progress edit after a configuration change instead of silently
@@ -260,7 +263,7 @@ class ButtonsCustomizerActivity : SettingsUiActivity() {
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean = when (item.itemId) {
         android.R.id.home -> {
-            finish()
+            attemptExit()
             true
         }
         MENU_SAVE_ID -> {
@@ -1292,6 +1295,27 @@ class ButtonsCustomizerActivity : SettingsUiActivity() {
 
     private fun updateSaveButtonState() {
         saveMenuItem?.isEnabled = items != originalItems
+    }
+
+    private fun hasUnsavedChanges(): Boolean = items != originalItems
+
+    /**
+     * Leave the editor, asking first when the button layout was edited but never saved.
+     *
+     * Both the toolbar home button and the system back gesture come through here: with
+     * predictive back enabled, an [android.app.Activity.onBackPressed] override is never called.
+     */
+    private fun attemptExit() {
+        if (!hasUnsavedChanges()) {
+            finish()
+            return
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.unsaved_changes_title)
+            .setMessage(R.string.unsaved_changes_message)
+            .setPositiveButton(R.string.unsaved_changes_discard) { _, _ -> finish() }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
     }
 
     private val VIEW_TYPE_BUTTON_ITEM = 1

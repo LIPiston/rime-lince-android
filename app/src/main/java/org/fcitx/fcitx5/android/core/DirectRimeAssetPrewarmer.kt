@@ -65,7 +65,10 @@ internal class DirectRimeAssetPrewarmer(private val context: Context, private va
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Logx.d(LogTag.RimeAssetPrewarm, "Optional asset prewarm stopped", e)
+                // No throwable on purpose: LogSink treats a record that carries one as critical and
+                // waits for queue room without a bound, and this catch runs on the owner scope that
+                // also handles keystrokes. The type and message keep the reason.
+                Logx.d(LogTag.RimeAssetPrewarm, "Optional asset prewarm stopped: $e")
             }
         }.also { it.start() }
     }
@@ -93,10 +96,8 @@ internal class DirectRimeAssetPrewarmer(private val context: Context, private va
             runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND) }
         }
         try {
-            for (path in assets.relativePaths) {
+            for (file in resolveCandidates(assets)) {
                 jobContext.ensureActive()
-                val local = assets.profile.resolve(path)
-                val file = if (local.exists()) local else assets.shared.resolve(path)
                 try {
                     val fd = Os.open(file.path, OsConstants.O_RDONLY or OsConstants.O_CLOEXEC or
                         OsConstants.O_NOFOLLOW or OsConstants.O_NONBLOCK, 0)
@@ -142,10 +143,31 @@ internal class DirectRimeAssetPrewarmer(private val context: Context, private va
         }
     }
 
-    private companion object {
+    internal companion object {
         const val START_DELAY_MS = 200L
-        const val MAX_BYTES = 512L * 1024 * 1024
+        // Ceiling for both the budget and a single file. [budget] already subtracts the system
+        // low-memory threshold (or an eighth of total memory) from available memory, so this only
+        // bounds high-memory devices: Wanxiang's language model alone is ~399 MiB and its tables
+        // add ~54 MiB, which left almost no headroom under the former 512 MiB cap and silently
+        // dropped a model that grew past it.
+        const val MAX_BYTES = 1024L * 1024 * 1024
         const val CHUNK_BYTES = 1024 * 1024
         const val PRESSURE_CHECK_BYTES = 32L * 1024 * 1024
+
+        /**
+         * Existing files for [Assets.relativePaths], largest first.
+         *
+         * A file that does not fit the remaining budget is skipped as a whole (see [warm]), so
+         * the language model — which is what a keystroke waits on — must be offered the budget
+         * before the small tables. Missing paths are kept at the end and fail fast in [warm].
+         */
+        fun resolveCandidates(assets: Assets): List<File> =
+            assets.relativePaths
+                .map { path ->
+                    val local = assets.profile.resolve(path)
+                    if (local.exists()) local else assets.shared.resolve(path)
+                }
+                .distinctBy { it.path }
+                .sortedByDescending { it.length() }
     }
 }

@@ -16,10 +16,13 @@ import androidx.tracing.trace
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.fcitx.fcitx5.android.core.FcitxEvent
 import org.fcitx.fcitx5.android.core.CandidateActionContext
+import org.fcitx.fcitx5.android.core.FormattedText
+import org.fcitx.fcitx5.android.core.FrontendPublicationFrame
 import org.fcitx.fcitx5.android.daemon.FcitxConnection
 import org.fcitx.fcitx5.android.daemon.FcitxDisconnectedException
 import org.fcitx.fcitx5.android.data.InputFeedbacks
@@ -45,12 +48,35 @@ abstract class BaseInputView(
     val theme: Theme
 ) : ConstraintLayout(service) {
 
-    /**
-     * Update UI (from cached events in FcitxAPI) to match fcitx's state, before ready to receive real events
-     */
+    /** Restore presentation after subscription and before delivering live events. */
     protected abstract fun onStartHandleFcitxEvent()
 
     protected abstract fun handleFcitxEvent(it: FcitxEvent<*>)
+
+    protected fun captureDisplayFrame(): FrontendPublicationFrame {
+        val frame = fcitx.runImmediately {
+            val event = candidateEventCached
+            // The editor epoch can advance before the owner clears its published composition.
+            // A panel without candidates can be an unbound startup or maintenance hint.
+            val current = when (event) {
+                null -> true
+                is FcitxEvent.PagedCandidateEvent, is FcitxEvent.CandidateListEvent ->
+                    event.inputSession != 0L && event.inputSession == inputSession &&
+                        event.candidateActionContext == candidateActionContext && isReady
+                else -> false
+            }
+            FrontendPublicationFrame(
+                inputMethodEntryCached,
+                statusAreaActionsCached,
+                if (current) clientPreeditCached else FormattedText.Empty,
+                if (current) inputPanelCached else FcitxEvent.InputPanelEvent.Data(),
+                if (current) event else null,
+            )
+        }
+        invalidateCandidateActionMenu()
+        displayedCandidateContext = frame.candidateEvent?.candidateActionContext
+        return frame
+    }
 
     private var eventHandlerJob: Job? = null
 
@@ -59,40 +85,42 @@ abstract class BaseInputView(
             // A view can outlive its connection by a moment (service teardown, fcitx restart).
             // Since C31 that surfaces as FcitxDisconnectedException instead of a
             // CancellationException, so it has to be caught rather than left to crash.
-            val events = try {
+            try {
+                // A publication during the initial render must already have a subscriber.
                 fcitx.runImmediately { eventFlow }
+                    .onSubscription { onStartHandleFcitxEvent() }
+                    .collect { deliverLiveEvent(it) }
             } catch (e: FcitxDisconnectedException) {
                 Timber.d(e, "fcitx event flow unavailable for this view")
-                return@launch
-            }
-            events.collect {
-                if (!org.fcitx.fcitx5.android.daemon.FcitxDaemon.isCurrentInputSession(it.inputSession)) return@collect
-                when (it) {
-                    is FcitxEvent.CandidateListEvent, is FcitxEvent.PagedCandidateEvent -> {
-                        invalidateCandidateActionMenu()
-                        displayedCandidateContext = it.candidateActionContext
-                    }
-                    is FcitxEvent.IMChangeEvent -> invalidateCandidateActionMenu()
-                    else -> Unit
-                }
-                // Phase 0 perf tracing: main-thread collection start/end per event.
-                trace("collectFcitxEvent") {
-                    handleFcitxEvent(it)
-                }
             }
         }
+    }
+
+    private fun deliverLiveEvent(event: FcitxEvent<*>) {
+        if (!org.fcitx.fcitx5.android.daemon.FcitxDaemon.isCurrentInputSession(event.inputSession)) return
+        when (event) {
+            is FcitxEvent.CandidateListEvent, is FcitxEvent.PagedCandidateEvent -> {
+                invalidateCandidateActionMenu()
+                displayedCandidateContext = event.candidateActionContext
+            }
+            is FcitxEvent.IMChangeEvent -> invalidateCandidateActionMenu()
+            else -> Unit
+        }
+        trace("collectFcitxEvent") { handleFcitxEvent(event) }
     }
 
     var handleEvents = false
         set(value) {
             field = value
             if (field) {
-                onStartHandleFcitxEvent()
-                if (eventHandlerJob == null) {
+                if (eventHandlerJob?.isActive == true) {
+                    onStartHandleFcitxEvent()
+                } else {
                     setupFcitxEventHandler()
                 }
             } else {
                 invalidateCandidateActionMenu()
+                displayedCandidateContext = null
                 eventHandlerJob?.cancel()
                 eventHandlerJob = null
             }

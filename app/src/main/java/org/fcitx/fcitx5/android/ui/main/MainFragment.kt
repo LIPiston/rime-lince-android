@@ -213,7 +213,8 @@ class MainFragment : PaddingPreferenceFragment() {
                 addDestinationPreference(
                     R.string.about,
                     R.drawable.ic_baseline_info_24,
-                    SettingsRoute.About
+                    SettingsRoute.About,
+                    R.string.about_summary
                 )
             }
 

@@ -9,10 +9,13 @@ import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import java.io.File
 import java.util.TimeZone
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -43,36 +46,42 @@ class WebDavSyncWorker(context: Context, parameters: WorkerParameters) :
         }
     }
 
-    private suspend fun runSync(preferences: WebDavSyncPreferences, manual: Boolean): Result =
+    private suspend fun runSync(preferences: WebDavSyncPreferences, manual: Boolean): Result {
+        val context = applicationContext
+        val config = preferences.load()
+        if (config == null || !config.isValid()) {
+            return reportFailure(preferences, manual, context.getString(R.string.webdav_sync_invalid_url))
+        }
+        if (!manual && !preferences.loadSchedule().enabled) return Result.success()
+
+        if (manual) runCatching { setForeground(rimeForegroundInfo()) }
+        runCatching { setProgress(workDataOf(PROGRESS_PHASE to PHASE_RIME)) }
+        currentCoroutineContext().ensureActive()
+        return try {
+            WebDavRimeSync.withSyncDirectory { syncDir ->
+                // Check and create only the root reported by Rime, while backup still waits.
+                if (syncDir == null || (!syncDir.isDirectory && !syncDir.mkdirs()) || !syncDir.isDirectory) {
+                    return@withSyncDirectory reportFailure(
+                        preferences, manual, context.getString(R.string.webdav_sync_no_local_dir)
+                    )
+                }
+                runCatching { setProgress(workDataOf(PROGRESS_PHASE to PHASE_MIRROR)) }
+                if (manual) runCatching { setForeground(foregroundInfo(0, 0, "")) }
+                mirror(config, syncDir, preferences, manual)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Timber.w(e, "WebDAV sync failed")
+            reportFailure(preferences, manual, e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName)
+        }
+    }
+
+    private suspend fun mirror(
+        config: WebDavConfig, syncDir: File, preferences: WebDavSyncPreferences, manual: Boolean
+    ): Result =
         coroutineScope {
             val context = applicationContext
-            val config = preferences.load()
-            if (config == null || !config.isValid()) {
-                return@coroutineScope reportFailure(
-                    preferences,
-                    manual,
-                    context.getString(R.string.webdav_sync_invalid_url)
-                )
-            }
-            val schedule = preferences.loadSchedule()
-            if (!schedule.enabled && !manual) return@coroutineScope Result.success()
-
-            // Ask the active Rime engine to write its snapshots first, then mirror the exact
-            // sync root it reports (including every installation ID directory below it).
-            if (manual) runCatching { setForeground(rimeForegroundInfo()) }
-            runCatching { setProgress(workDataOf(PROGRESS_PHASE to PHASE_RIME)) }
-            val syncDir = WebDavRimeSync.syncUserData()
-            runCatching { setProgress(workDataOf(PROGRESS_PHASE to PHASE_MIRROR)) }
-            if (manual) runCatching { setForeground(foregroundInfo(0, 0, "")) }
-
-            if (syncDir == null || (!syncDir.isDirectory && !syncDir.mkdirs()) || !syncDir.isDirectory) {
-                return@coroutineScope reportFailure(
-                    preferences,
-                    manual,
-                    context.getString(R.string.webdav_sync_no_local_dir)
-                )
-            }
-
             // The engine reports progress from a plain callback; the channel serialises the
             // WorkManager calls (which are suspending) onto this coroutine.
             val progress = Channel<Progress>(Channel.CONFLATED)
@@ -166,19 +175,6 @@ class WebDavSyncWorker(context: Context, parameters: WorkerParameters) :
                         )
                     )
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Timber.w(e, "WebDAV sync failed")
-                val message = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
-                if (manual || preferences.notifyOnResult) {
-                    WebDavNotifications.showResult(
-                        context,
-                        context.getString(R.string.webdav_notify_failed_title),
-                        message
-                    )
-                }
-                Result.failure(workDataOf(OUT_ERROR to message))
             } finally {
                 progress.close()
                 pump.join()

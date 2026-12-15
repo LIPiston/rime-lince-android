@@ -2,11 +2,24 @@
 package org.fcitx.fcitx5.android.daemon
 
 import android.content.Context
+import androidx.work.ListenableWorker
+import androidx.work.impl.utils.futures.SettableFuture
+import androidx.work.testing.TestListenableWorkerBuilder
+import androidx.work.workDataOf
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.fcitx.fcitx5.android.FcitxApplication
 import org.fcitx.fcitx5.android.core.FcitxLifecycleRegistry
 import org.fcitx.fcitx5.android.core.DirectRimeBackend
 import org.fcitx.fcitx5.android.core.FcitxLifecycle
+import org.fcitx.fcitx5.android.data.webdav.WebDavConfig
+import org.fcitx.fcitx5.android.data.webdav.WebDavRimeSync
+import org.fcitx.fcitx5.android.data.webdav.WebDavSyncPreferences
+import org.fcitx.fcitx5.android.data.webdav.WebDavSyncWorker
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.editor.EditorApplicationShadow
 import org.junit.After
 import org.junit.Assert.*
@@ -14,11 +27,13 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.annotation.Resetter
 import org.robolectric.util.ReflectionHelpers
+import java.io.File
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -50,6 +65,9 @@ internal class ControlPlaneEngineShadow {
     @Implementation fun getLifecycle() = current().lifecycle
     @Implementation fun start() = current().start()
     @Implementation fun stop() = current().stop()
+    @Implementation fun requestStop() = Unit
+    @Implementation suspend fun synchronizeUserDataAndGetDirectory(): String =
+        File(RuntimeEnvironment.getApplication().cacheDir, "rime-sync").absolutePath
 }
 
 /** Keep the daemon's real lock, condition, lease counter and guard transitions; replace only native ownership. */
@@ -125,6 +143,65 @@ class FcitxDaemonControlPlaneLeaseTest {
 
     private fun assertRejected(block: () -> Unit) {
         assertTrue(runCatching(block).exceptionOrNull() is IllegalStateException)
+    }
+
+    @Test fun webDavWorkerReportsBackupBeforeWaitingForEngineReadiness() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        WebDavSyncPreferences(context).save(WebDavConfig("https://dav.invalid/", "sync", "", ""))
+        fun immediate() = SettableFuture.create<Void>().apply { set(null) }
+        val request = TestListenableWorkerBuilder.from(context, WebDavSyncWorker::class.java)
+            .setInputData(workDataOf(WebDavSyncWorker.MANUAL to true))
+            .setProgressUpdater { _, _, _ -> immediate() }
+            .setForegroundUpdater { _, _, _ -> immediate() }
+            .build()
+        FcitxDaemon.beginUserDataBackup()
+        try {
+            val result = withTimeout(5_000) { request.doWork() }
+            assertTrue(result is ListenableWorker.Result.Failure)
+            val failure = result as ListenableWorker.Result.Failure
+            assertEquals("用户数据正在备份或恢复，请完成后重试", failure.outputData.getString(WebDavSyncWorker.OUT_ERROR))
+            assertNull(FcitxDaemon.getFirstConnectionOrNull())
+            assertEquals(0, starts.get())
+        } finally {
+            FcitxDaemon.finishUserDataBackup()
+        }
+    }
+
+    @Test fun cancellingWebDavWhileWaitingForReadyReleasesBackup() = runBlocking {
+        val sync = launch(start = CoroutineStart.UNDISPATCHED) {
+            WebDavRimeSync.withSyncDirectory { fail("The engine never became ready") }
+        }
+        assertEquals(1, starts.get())
+        assertEquals(1, lock.withLock { leaseCount() })
+        val backup = beginBackup()
+        try {
+            awaitDrain()
+            assertEquals(0, stops.get())
+            sync.cancelAndJoin()
+            backup.get(5, TimeUnit.SECONDS)
+            assertNull(FcitxDaemon.getFirstConnectionOrNull())
+            assertEquals(1, stops.get())
+            FcitxDaemon.finishUserDataBackup()
+        } finally {
+            sync.cancelAndJoin()
+            backup.cancel(true)
+        }
+    }
+
+    @Test fun webDavKeepsItsLeaseThroughTheMirrorAfterDisconnecting() = runBlocking {
+        lifecycle.postEvent(FcitxLifecycle.Event.ON_START)
+        lifecycle.postEvent(FcitxLifecycle.Event.ON_READY)
+        val failure = IllegalStateException("mirror failed")
+        val result = runCatching {
+            WebDavRimeSync.withSyncDirectory { directory ->
+                assertEquals(File(RuntimeEnvironment.getApplication().cacheDir, "rime-sync"), directory)
+                assertNull(FcitxDaemon.getFirstConnectionOrNull())
+                assertEquals(1, lock.withLock { leaseCount() })
+                throw failure
+            }
+        }
+        assertSame(failure, result.exceptionOrNull())
+        assertEquals(0, lock.withLock { leaseCount() })
     }
 
     @Test(timeout = 10_000) fun backupStopsOnlyAfterTheLastLeaseAndRejectsNewWorkWhileDraining() {

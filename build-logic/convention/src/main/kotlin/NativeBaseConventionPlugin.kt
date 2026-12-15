@@ -13,7 +13,6 @@ import org.gradle.kotlin.dsl.register
 open class NativeBaseConventionPlugin : Plugin<Project> {
 
     override fun apply(target: Project) {
-        val prebuiltDir = target.rootProject.projectDir.resolve("native/rime-sdk")
         target.tasks.configureEach {
             if (name.startsWith("configureCMake") || name.startsWith("buildCMake") || name == "preBuild") {
                 dependsOn(target.rootProject.tasks.named("prepareRimeSdk"))
@@ -30,11 +29,9 @@ open class NativeBaseConventionPlugin : Plugin<Project> {
                 @Suppress("UnstableApiUsage")
                 externalNativeBuild {
                     cmake {
-                        arguments(
-                            "-DANDROID_STL=c++_shared",
-                            "-DVERSION_NAME=${Versions.baseVersionName}",
-                            "-DPREBUILT_DIR=${prebuiltDir.absolutePath}"
-                        )
+                        // The SDK root is fixed by direct-rime/src/main/cpp/CMakeLists.txt (PREBUILT);
+                        // do not pass -D values it does not read.
+                        arguments("-DANDROID_STL=c++_shared")
                     }
                 }
             }

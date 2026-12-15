@@ -50,7 +50,7 @@ class EditTextIntPreference(context: Context) : EditTextPreference(context) {
     init {
         setOnBindEditTextListener {
             it.setText(textForValue())
-            it.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            it.inputType = InputType.TYPE_CLASS_NUMBER
             it.keyListener = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 DigitsKeyListener.getInstance(Locale.ROOT, min < 0, false)
             } else {
@@ -61,6 +61,17 @@ class EditTextIntPreference(context: Context) : EditTextPreference(context) {
     }
 
     private fun fitValue(v: Int) = if (v < min) min else if (v > max) max else v
+
+    /**
+     * Whether [text] is a number inside [min]..[max].
+     *
+     * The dialog uses this to keep itself open and show an error; without it an empty or
+     * out-of-range input closed the dialog and silently changed nothing.
+     */
+    fun acceptsText(text: String?): Boolean {
+        val value = text?.trim()?.toIntOrNull(10) ?: return false
+        return value in min..max
+    }
 
     override fun setText(text: String?) {
         val value = text?.toIntOrNull(10) ?: return

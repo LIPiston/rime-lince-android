@@ -104,6 +104,20 @@ bool safeComponent(const std::string& value) {
            value.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-") ==
                std::string::npos;
 }
+// A translator namespace is only a config path prefix, so it may be nested ("a/b"); each segment
+// still has to be a plain name. The values read under it are what reach the filesystem, and those
+// are checked with safeComponent on their own.
+bool safeConfigPath(const std::string& value) {
+    size_t start = 0;
+    while (true) {
+        const auto slash = value.find('/', start);
+        if (!safeComponent(slash == std::string::npos ? value.substr(start)
+                                                      : value.substr(start, slash - start)))
+            return false;
+        if (slash == std::string::npos) return true;
+        start = slash + 1;
+    }
+}
 int readConfigString(RimeApi* api, RimeConfig* config, const char* key, std::string& value) {
     char buffer[512]{};
     if (!api->config_get_string || !api->config_get_string(config, key, buffer, sizeof(buffer)))
@@ -1249,8 +1263,9 @@ bool Engine::deploymentUsable() {
         schema.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-") != std::string::npos)
         return false;
     const auto compiled = build / (schema + ".schema.yaml");
-    if (!std::filesystem::is_regular_file(compiled, ec) ||
-        std::filesystem::file_size(compiled, ec) == 0) return false;
+    // nonEmptyResource also rejects a size query that failed: file_size reports an error as
+    // (uintmax_t)-1, which the old `== 0` test read as a non-empty file.
+    if (!nonEmptyResource(compiled)) return false;
     // A compiled schema YAML appears before its dictionaries finish compiling. EVO can write
     // it and then fail on the dictionary unit, so also require the active schema's main
     // dictionary table, mirroring what the first keystroke needs.
@@ -1264,8 +1279,7 @@ bool Engine::deploymentUsable() {
     if (!readConfigString(api_, &config, "translator/dictionary", dict) || !safeComponent(dict))
         return false;
     const auto table = build / (dict + ".table.bin");
-    if (!std::filesystem::is_regular_file(table, ec) ||
-        std::filesystem::file_size(table, ec) == 0) return false;
+    if (!nonEmptyResource(table)) return false;
     // The compiler writes the table before the prism. A failure in the prism stage leaves a
     // non-empty table behind, but Dictionary::Load needs both. Resolve the same resource name
     // DictionaryComponent uses: translator/prism, translator/prisms, the input_types group,
@@ -1302,8 +1316,7 @@ bool Engine::deploymentUsable() {
         }
         if (!safeComponent(prismName)) return false;
         const auto compiledPrism = build / (prismName + ".prism.bin");
-        return std::filesystem::is_regular_file(compiledPrism, ec) &&
-               std::filesystem::file_size(compiledPrism, ec) > 0;
+        return nonEmptyResource(compiledPrism);
     }
     // Older imported engines expose no map/list iteration. Keep the previous conservative
     // check there instead of treating every scheme as usable.
@@ -1319,8 +1332,7 @@ bool Engine::deploymentUsable() {
     if (resetType < 0) return false;
     if (resetType == 0 && appendType("input_types/enabled/@0") < 0) return false;
     const auto compiledPrism = build / (prism + ".prism.bin");
-    return std::filesystem::is_regular_file(compiledPrism, ec) &&
-           std::filesystem::file_size(compiledPrism, ec) > 0;
+    return nonEmptyResource(compiledPrism);
 }
 void Engine::acceptUsableDeployment() {
     if (!deployFailed_.load() || !deploymentUsable()) return;
@@ -1364,15 +1376,62 @@ std::vector<std::string> Engine::prewarmAssets() {
     RimeConfig config{};
     if (!api_->schema_open(schema, &config)) return result;
     ScopeExit cleanup([&] { api_->config_close(&config); });
-    auto add = [&](const char* key, const char* directory, const char* extension) {
-        auto name = safe(api_->config_get_cstring(&config, key));
-        if (name.empty() || name == "." || name == ".." ||
-            name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-") != std::string::npos)
-            return;
-        result.push_back(directory + name + extension);
+    auto push = [&](const std::string& path) {
+        if (std::find(result.begin(), result.end(), path) == result.end()) result.push_back(path);
     };
-    add("translator/dictionary", "build/", ".table.bin");
+    auto add = [&](const std::string& key, const char* directory, const char* extension) {
+        const auto name = safe(api_->config_get_cstring(&config, key.c_str()));
+        if (!safeComponent(name)) return;
+        push(directory + name + extension);
+    };
+    // The language model dominates the footprint, so list it first: the frontend spends its
+    // budget in this order and skips files it cannot cover.
     add("grammar/language", "", ".gram");
+    const bool prismsResolvable = RIME_API_AVAILABLE(api_, config_begin_map) &&
+        RIME_API_AVAILABLE(api_, config_begin_list) && RIME_API_AVAILABLE(api_, config_next) &&
+        RIME_API_AVAILABLE(api_, config_end) && RIME_API_AVAILABLE(api_, config_list_size);
+    // Dictionary and prism of one translator namespace. The prism candidates mirror
+    // DictionaryComponent::ResolvePrismName (see deploymentUsable): without a configured prism it
+    // is <dict>, or <dict>.<algebra key> when the dictionary has an algebra map; with one it is
+    // <prism> or the qualified <dict>.<prism>; translator/prisms names one per input type.
+    // Candidates that do not exist are left to the frontend, which skips them.
+    auto addTranslator = [&](const std::string& nameSpace) {
+        if (!safeConfigPath(nameSpace)) return;
+        const auto dict = safe(api_->config_get_cstring(&config, (nameSpace + "/dictionary").c_str()));
+        if (!safeComponent(dict)) return;
+        push("build/" + dict + ".table.bin");
+        PrismConfig prism;
+        if (!prismsResolvable || !prism.load(api_, &config, nameSpace) ||
+            (prism.name.empty() && prism.selections.empty())) {
+            push("build/" + dict + ".prism.bin");
+            std::vector<std::string> algebra;
+            if (prismsResolvable &&
+                readConfigMapKeys(api_, &config, "build/dictionaries/" + dict + "/algebra", algebra) &&
+                !algebra.empty() && safeComponent(algebra.front()))
+                push("build/" + dict + "." + algebra.front() + ".prism.bin");
+            return;
+        }
+        auto addPrism = [&](const std::string& name) {
+            if (!safeComponent(name)) return;
+            push("build/" + name + ".prism.bin");
+            if (safeComponent(dict + "." + name)) push("build/" + dict + "." + name + ".prism.bin");
+        };
+        if (!prism.name.empty()) addPrism(prism.name);
+        for (const auto& selection : prism.selections) addPrism(selection.name);
+    };
+    addTranslator("translator");
+    if (RIME_API_AVAILABLE(api_, config_list_size)) {
+        const auto translators = api_->config_list_size(&config, "engine/translators");
+        for (size_t i = 0; i < translators; ++i) {
+            const auto spec = safe(api_->config_get_cstring(&config, ("engine/translators/@" + std::to_string(i)).c_str()));
+            // "component@namespace": the part after the first '@' is the config section the
+            // instance reads, the part before it is only the registered class. A bare component
+            // reads the default namespace, which addTranslator("translator") already covers.
+            const auto at = spec.find('@');
+            if (at == std::string::npos) continue;
+            addTranslator(spec.substr(at + 1));
+        }
+    }
     return result;
 }
 

@@ -662,10 +662,12 @@ data object ReloadConfigAction : ButtonAction() {
         view: View?,
         onActionComplete: (() -> Unit)?
     ) {
-        fcitx.launchOnReady { f ->
-            f.reloadConfig()
+        // Reloading the configuration is an engine operation: it belongs to the same ordered
+        // queue as keys so it cannot run between a queued key and its result.
+        service.postFcitxJob {
+            reloadConfig()
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                SubtypeManager.syncWith(f.enabledIme())
+                SubtypeManager.syncWith(enabledIme())
             }
             service.lifecycleScope.launch {
                 android.widget.Toast.makeText(service, R.string.done, android.widget.Toast.LENGTH_SHORT).show()

@@ -47,12 +47,22 @@ class KeyJellyEffect(
     private var deformation = 0f
     val isDeformed: Boolean get() = deformation.absoluteValue >= 0.001f
     private var tilt = 0f
-    private var animator: ValueAnimator? = null
+    // One animator per key for its whole life: a press used to allocate a new ValueAnimator plus
+    // two listener references, and typing fast interleaves presses on several keys.
+    private val animatorDelegate = lazy {
+        ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = durationMs.coerceIn(100L, 1000L)
+            interpolator = curve
+            addUpdateListener(this@KeyJellyEffect)
+            addListener(this@KeyJellyEffect)
+        }
+    }
+    private val animator: ValueAnimator by animatorDelegate
     private val curve = JellyCurve(amplitude.coerceIn(0.1f, 0.8f))
 
     /** 按键按下：根据触点相对键心的方向决定倾斜方向。 */
     fun start(x: Float, y: Float) {
-        animator?.cancel()
+        animator.cancel()
         val cx = view.width * 0.5f
         val cy = view.height * 0.5f
         if (maxTiltDeg > 0f) {
@@ -64,13 +74,8 @@ class KeyJellyEffect(
             tilt = 0f
         }
         deformation = 0f
-        ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = durationMs.coerceIn(100L, 1000L)
-            interpolator = curve
-            addUpdateListener(this@KeyJellyEffect)
-            addListener(this@KeyJellyEffect)
-            start()
-        }.also { animator = it }
+        animator.currentPlayTime = 0L
+        animator.start()
     }
 
     override fun onAnimationUpdate(animation: ValueAnimator) {
@@ -108,8 +113,8 @@ class KeyJellyEffect(
     }
 
     fun cancel() {
-        animator?.cancel()
-        animator = null
+        // Only stop it when one was ever created; the instance is reused by the next start().
+        if (animatorDelegate.isInitialized()) animator.cancel()
         deformation = 0f
     }
 

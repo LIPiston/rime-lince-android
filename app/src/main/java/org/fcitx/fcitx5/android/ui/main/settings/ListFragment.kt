@@ -170,12 +170,38 @@ class ListFragment : Fragment() {
     }
 
     override fun onDestroy() {
-        val items = Array(ui.entries.size) { RawConfig("$it", ui.entries[it]!!.toString()) }
-        parentFragmentManager.setFragmentResult(
-            descriptor.name,
-            Bundle().apply { putParcelableArray(descriptor.name, items) }
-        )
+        // Hand a result back only when the list actually changed: merely opening a list page used
+        // to rewrite the engine configuration, rename every sub-item to its index and turn the
+        // engine's "True"/"False" into "true"/"false".
+        val items = buildResultItems()
+        val originals = cfg.subItems.orEmpty()
+        val changed = items.size != originals.size ||
+            items.indices.any { items[it].name != originals[it].name || items[it].value != originals[it].value }
+        if (changed) {
+            parentFragmentManager.setFragmentResult(
+                descriptor.name,
+                Bundle().apply { putParcelableArray(descriptor.name, items) }
+            )
+        }
         super.onDestroy()
+    }
+
+    private val isBoolList: Boolean
+        get() = (descriptor as? ConfigDescriptor.ConfigList)?.ty?.subtype is ConfigType.TyBool
+
+    private fun buildResultItems(): Array<RawConfig> {
+        val originals = cfg.subItems.orEmpty()
+        val bool = isBoolList
+        return Array(ui.entries.size) { index ->
+            val current = ui.entries[index]!!.toString()
+            val original = originals.getOrNull(index)
+            val value = when {
+                original != null && original.value == current -> original.value
+                bool -> if (current == "true") "True" else "False"
+                else -> current
+            }
+            RawConfig(original?.name ?: index.toString(), value)
+        }
     }
 
     companion object {

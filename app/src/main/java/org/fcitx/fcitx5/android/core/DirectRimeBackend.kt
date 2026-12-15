@@ -151,6 +151,9 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
     private var appliedNoLearning: Boolean? = null
     private var bindingKeys = 0
     private var bindingSelections = 0
+    // Written on the owner, read on the caller's dispatcher (select() evaluates its argument
+    // before entering the owner).
+    @Volatile
     private var pagingMode = 1
     private var schemas = emptyList<Pair<String, String>>()
     private var optionRows = emptyList<List<String>>()
@@ -237,6 +240,7 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
     override val statusAreaActionsCached get() = publicationState.statusAreaActionsCached
     override val clientPreeditCached get() = publicationState.clientPreeditCached
     override val inputPanelCached get() = publicationState.inputPanelCached
+    override val candidateEventCached get() = publicationState.lastCandidateEvent
 
     override fun frontendPublicationFrame() = publicationState.publicationFrame()
 
@@ -564,7 +568,7 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
             context.getString(R.string.direct_rime_ime_name))
     }
     private fun showUnavailable(message: String) {
-        events.offer(publicationState.showUnavailable(message))
+        events.offer(publicationState.showUnavailable(message, inputSession))
     }
 
     override suspend fun sendKey(sym: Int, states: UInt, code: Int, up: Boolean, timestamp: Int) {

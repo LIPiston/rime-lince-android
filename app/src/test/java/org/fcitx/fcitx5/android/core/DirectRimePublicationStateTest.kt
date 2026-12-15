@@ -12,6 +12,23 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DirectRimePublicationStateTest {
+
+    @Test fun deduplicatedCandidatesKeepTheirSessionAndSelectionContext() {
+        val state = state()
+        val first = snapshot(generation = 7, handled = true)
+        build(state, first)
+        val firstPage = requireNotNull(state.lastCandidateEvent)
+        assertEquals(7L, firstPage.inputSession)
+        val next = Snapshot.reusePresentation(first, 2)
+        assertTrue(build(state, next, first).isEmpty())
+        val cached = state.lastCandidateEvent as FcitxEvent.PagedCandidateEvent
+        assertEquals("你", cached.data.candidates.single().text)
+        assertEquals(7L, cached.inputSession)
+        assertSame(cached, state.publicationFrame().candidateEvent)
+        assertEquals(firstPage.candidateActionContext, cached.candidateActionContext)
+        assertEquals(cached.candidateActionContext, cached.data.candidates.single().selectionTarget?.context)
+    }
+
     private val initialEntry = InputMethodEntry("Before binding")
     private val entry = InputMethodEntry("Rime")
     private val menuInputs = mutableListOf<Snapshot>()
@@ -194,6 +211,7 @@ class DirectRimePublicationStateTest {
         val ime = state.inputMethodEntryCached
 
         val cleared = state.clearBinding(8)
+        assertNull(state.publicationFrame().candidateEvent)
 
         assertEquals(listOf(FcitxEvent.EventType.ClientPreedit, FcitxEvent.EventType.InputPanel,
             FcitxEvent.EventType.PagedCandidate), cleared.map { it.eventType })
@@ -270,7 +288,7 @@ class DirectRimePublicationStateTest {
         val actions = state.statusAreaActionsCached
         val version = state.candidateVersion
 
-        val unavailable = state.showUnavailable("准备失败")
+        val unavailable = state.showUnavailable("准备失败", 7)
 
         assertEquals(listOf(FcitxEvent.EventType.InputPanel), unavailable.map { it.eventType })
         assertEquals(0L, unavailable.single().inputSession)
@@ -417,9 +435,12 @@ class DirectRimePublicationStateTest {
         assertSame(ime, frame.inputMethodEntry)
         assertSame(actions, frame.statusAreaActions)
 
-        state.showUnavailable("准备失败")
+        state.showUnavailable("准备失败", 8)
 
         assertEquals("准备失败", state.inputPanelCached.auxUp.toString())
+        assertSame(FormattedText.Empty, state.clientPreeditCached)
+        assertNull(state.lastCandidateEvent)
+        assertEquals(7L, frame.candidateEvent?.inputSession)
         assertSame(client, frame.clientPreedit)
         assertSame(panel, frame.inputPanel)
         assertSame(ime, frame.inputMethodEntry)

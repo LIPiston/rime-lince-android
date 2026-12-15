@@ -21,8 +21,10 @@ object UserDataBackupManager {
         try {
             val state = connection.runOnReady {
                 save()
+                val external = appContext.getExternalFilesDir(null)
+                    ?: throw java.io.IOException("External storage is unavailable")
                 RimeDataDirectoryState.fromConfig(getAddonSubConfig("rime", "profile-manager"),
-                    appContext.getExternalFilesDir(null)!!.resolve("data"))
+                    external.resolve("data"))
             }
             val ready = withContext(Dispatchers.IO) {
                 UserDataBackupArchive.prepare(appContext.cacheDir,

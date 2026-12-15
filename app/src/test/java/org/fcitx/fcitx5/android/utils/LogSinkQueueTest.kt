@@ -62,6 +62,34 @@ class LogSinkQueueTest {
     }
 
     @Test
+    fun interruptionsDoNotRestartTheBoundedWaitOrLoseTheInterruptFlag() {
+        val executor = ManualExecutor()
+        val drops = mutableListOf<Long>()
+        val queue = LogSinkWriteQueue(executor, capacity = 1, flush = {}, reportDropped = { drops.add(it) })
+        assertTrue(queue.log(false, 1) {})
+        val ready = CountDownLatch(1)
+        var accepted = true
+        var interrupted = false
+        val writer = Thread {
+            Thread.currentThread().interrupt()
+            ready.countDown()
+            accepted = queue.logBounded(true, 1, 100L) {}
+            interrupted = Thread.currentThread().isInterrupted
+        }.apply { isDaemon = true; start() }
+        assertTrue(ready.await(5, TimeUnit.SECONDS))
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2)
+        while (writer.isAlive && System.nanoTime() < deadline) {
+            writer.interrupt()
+            writer.join(10)
+        }
+        assertFalse("writer still blocked after repeated interrupts", writer.isAlive)
+        assertFalse(accepted)
+        assertTrue(interrupted)
+        executor.runAll()
+        assertEquals(listOf(1L), drops)
+    }
+
+    @Test
     fun errorsWaitForRoomAndRemainInOrderWithoutTruncation() {
         val executor = ManualExecutor()
         val events = mutableListOf<String>()
@@ -124,5 +152,38 @@ class LogSinkQueueTest {
         assertFalse(queue.log(true, 1) { error("must not execute") })
         assertFalse(queue.control { error("must not execute") })
         assertFalse(queue.close { error("must not execute") })
+    }
+
+    @Test
+    fun boundedCriticalEntryDropsAfterItsWaitBudgetInsteadOfStallingTheCaller() {
+        val executor = ManualExecutor()
+        val drops = mutableListOf<Long>()
+        val queue = LogSinkWriteQueue(executor, capacity = 1, flush = {}, reportDropped = { drops.add(it) })
+        assertTrue(queue.logBounded(true, 1, 20L) { })
+        // The writer never runs, so the queue stays full for the whole budget.
+        val startedAt = System.nanoTime()
+        assertFalse(queue.logBounded(true, 1, 20L) { error("retained after the wait budget") })
+        val waitedMs = (System.nanoTime() - startedAt) / 1_000_000L
+        assertTrue("waited only $waitedMs ms", waitedMs >= 15L)
+        executor.runAll()
+        assertEquals(listOf(1L), drops)
+    }
+
+    @Test
+    fun boundedCriticalEntryStillWaitsWhenRoomAppearsInTime() {
+        val executor = ManualExecutor()
+        val events = mutableListOf<String>()
+        val queue = LogSinkWriteQueue(executor, capacity = 1, flush = {}, reportDropped = { error("dropped") })
+        assertTrue(queue.log(false, 1) { events.add("first") })
+        val accepted = CountDownLatch(1)
+        val producer = Thread {
+            if (queue.logBounded(true, 1, 5_000L) { events.add("error") }) accepted.countDown()
+        }.apply { isDaemon = true; start() }
+        Thread.sleep(50)
+        executor.runAll()
+        assertTrue(accepted.await(5, TimeUnit.SECONDS))
+        producer.join(5000)
+        executor.runAll()
+        assertEquals(listOf("first", "error"), events)
     }
 }

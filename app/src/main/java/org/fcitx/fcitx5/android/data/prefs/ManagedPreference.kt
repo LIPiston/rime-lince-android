@@ -7,6 +7,7 @@ package org.fcitx.fcitx5.android.data.prefs
 import android.content.SharedPreferences
 import androidx.core.content.edit
 import org.fcitx.fcitx5.android.utils.WeakHashSet
+import timber.log.Timber
 import kotlin.properties.ReadWriteProperty
 import kotlin.reflect.KProperty
 
@@ -62,6 +63,22 @@ abstract class ManagedPreference<T : Any>(
         listeners.forEach { it.onChange(key, newValue) }
     }
 
+    @Volatile
+    private var readFailureReported = false
+
+    /**
+     * Report a failed read once per preference.
+     *
+     * A read must never write. Repairing the stored value on failure silently resets what the
+     * user configured and fires every change listener, and a listener that reads the same key
+     * would walk straight back into this branch.
+     */
+    protected fun reportReadFailure(error: Throwable) {
+        if (readFailureReported) return
+        readFailureReported = true
+        Timber.w(error, "Preference '%s' could not be read; falling back to the default", key)
+    }
+
     class PBool(sharedPreferences: SharedPreferences, key: String, defaultValue: Boolean) :
         ManagedPreference<Boolean>(sharedPreferences, key, defaultValue) {
 
@@ -73,7 +90,7 @@ abstract class ManagedPreference<T : Any>(
             return try {
                 sharedPreferences.getBoolean(key, defaultValue)
             } catch (e: Exception) {
-                setValue(defaultValue)
+                reportReadFailure(e)
                 defaultValue
             }
         }
@@ -94,7 +111,7 @@ abstract class ManagedPreference<T : Any>(
             return try {
                 sharedPreferences.getString(key, defaultValue)!!
             } catch (e: Exception) {
-                setValue(defaultValue)
+                reportReadFailure(e)
                 defaultValue
             }
         }
@@ -121,7 +138,7 @@ abstract class ManagedPreference<T : Any>(
                     codec.decode(it)
                 } ?: defaultValue
             } catch (e: Exception) {
-                setValue(defaultValue)
+                reportReadFailure(e)
                 defaultValue
             }
         }
@@ -143,7 +160,7 @@ abstract class ManagedPreference<T : Any>(
             return try {
                 sharedPreferences.getInt(key, defaultValue)
             } catch (e: Exception) {
-                setValue(defaultValue)
+                reportReadFailure(e)
                 defaultValue
             }
         }
@@ -163,7 +180,7 @@ abstract class ManagedPreference<T : Any>(
             return try {
                 sharedPreferences.getFloat(key, defaultValue)
             } catch (e: Exception) {
-                setValue(defaultValue)
+                reportReadFailure(e)
                 defaultValue
             }
         }
@@ -187,7 +204,7 @@ abstract class ManagedPreference<T : Any>(
             return try {
                 sharedPreferences.getStringSet(key, defaultValue) ?: defaultValue
             } catch (e: Exception) {
-                setValue(defaultValue)
+                reportReadFailure(e)
                 defaultValue
             }
         }

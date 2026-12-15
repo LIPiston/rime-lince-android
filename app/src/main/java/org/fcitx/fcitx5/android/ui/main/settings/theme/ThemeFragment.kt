@@ -113,6 +113,12 @@ class ThemeFragment : Fragment() {
             } else {
                 ThemeManager.prefs.fixedDarkMode.getValue()
             }
+        // The system file picker can outlive this instance (rotation). The themes it will write
+        // are resolved by name again, so an export does not silently produce nothing.
+        savedInstanceState?.let { state ->
+            beingExported = state.getString(STATE_EXPORT_LIGHT)?.let { ThemeManager.getTheme(it) as? Theme.Custom }
+            beingExportedDark = state.getString(STATE_EXPORT_DARK)?.let { ThemeManager.getTheme(it) as? Theme.Custom }
+        }
 
         shareImportManager = ThemeShareImportManager(
             fragment = this,
@@ -130,7 +136,8 @@ class ThemeFragment : Fragment() {
 
         monetEditorLauncher = registerForActivityResult(MonetThemeEditorActivity.Contract()) { result ->
             if (result == null) return@registerForActivityResult
-            lifecycleScope.launch {
+            // refreshFamilies() touches views, so the refresh must not outlive the view.
+            viewLifecycleOwner.lifecycleScope.launch {
                 ThemeManager.refreshThemes()
                 refreshFamilies()
             }
@@ -203,6 +210,8 @@ class ThemeFragment : Fragment() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putBoolean(STATE_PREVIEW_DARK, previewDarkMode)
+        outState.putString(STATE_EXPORT_LIGHT, beingExported?.name)
+        outState.putString(STATE_EXPORT_DARK, beingExportedDark?.name)
     }
 
     private fun fitPreviewWithin(maxWidth: Int, maxHeight: Int) {
@@ -1213,6 +1222,8 @@ class ThemeFragment : Fragment() {
 
     companion object {
         private const val STATE_PREVIEW_DARK = "preview_dark_mode"
+        private const val STATE_EXPORT_LIGHT = "export_light"
+        private const val STATE_EXPORT_DARK = "export_dark"
         internal const val REQUEST_THEME_ACTION = "theme_library_action"
         internal const val THEME_ACTION = "action"
         internal const val ACTION_ADD = "add"

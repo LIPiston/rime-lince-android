@@ -38,6 +38,9 @@ abstract class CandidateTabActionsAdapter(val theme: Theme, val indicatorStyle: 
 
     @SuppressLint("NotifyDataSetChanged")
     fun updateTabs(newTabs: List<CandidateAction>) {
+        // Called from every input panel update while the expanded window is open; rebinding both
+        // tab rows for an unchanged list only costs a layout pass.
+        if (tabs == newTabs) return
         tabs = newTabs
         notifyDataSetChanged()
     }

@@ -147,7 +147,10 @@ object FcitxDaemon {
     private val lock = ReentrantLock()
     private val controlPlaneIdle = lock.newCondition()
 
-    private val clients = mutableMapOf<String, FcitxConnection>()
+    // Mutations still happen under [lock]; reads do not, and they run on the main thread while
+    // scheme-update workers and WebDAV sync connect/disconnect on background threads. A plain
+    // LinkedHashMap can throw ConcurrentModificationException on the reading side.
+    private val clients = java.util.concurrent.ConcurrentHashMap<String, FcitxConnection>()
     private var controlPlaneLeases = 0
     private var userDataIoInProgress = false
     private var shutdownRequested = false
@@ -188,10 +191,24 @@ object FcitxDaemon {
     }
 
     /**
+     * Start the engine under the same lock that admits the lease. Otherwise backup could start
+     * draining the lease first and prevent connect() from starting the engine we are waiting for.
+     */
+    internal fun connectForControlPlane(name: String): Pair<FcitxConnection, AutoCloseable> = lock.withLock {
+        val lease = controlPlaneLease()
+        try {
+            connect(name) to lease
+        } catch (error: Throwable) {
+            lease.close()
+            throw error
+        }
+    }
+
+    /**
      * Create a connection
      */
     fun connect(name: String): FcitxConnection = lock.withLock {
-        if (name in clients)
+        if (clients.containsKey(name))
             return@withLock clients.getValue(name)
         if (engineMayRun()) {
             Timber.d("FcitxDaemon start fcitx")
@@ -206,7 +223,7 @@ object FcitxDaemon {
      * Dispose the connection
      */
     fun disconnect(name: String): Unit = lock.withLock {
-        if (name !in clients)
+        if (!clients.containsKey(name))
             return
         clients -= name
         if (clients.isEmpty() && engineMayRun()) {

@@ -40,8 +40,9 @@ interface ClipboardDao {
     @Query("SELECT * FROM ${ClipboardEntry.TABLE_NAME} WHERE id=:id AND deleted=0 LIMIT 1")
     suspend fun get(id: Int): ClipboardEntry?
 
-    @Query("SELECT * FROM ${ClipboardEntry.TABLE_NAME} WHERE rowId=:rowId AND deleted=0 LIMIT 1")
-    suspend fun get(rowId: Long): ClipboardEntry?
+    // Import needs the staged URI even when retention immediately soft-deletes the new row.
+    @Query("SELECT * FROM ${ClipboardEntry.TABLE_NAME} WHERE rowId=:rowId LIMIT 1")
+    suspend fun getInsertedRow(rowId: Long): ClipboardEntry
 
     @Query("SELECT * FROM ${ClipboardEntry.TABLE_NAME} WHERE deleted=0 AND (:hideFavorites=0 OR pinned=0) ORDER BY pinned DESC, timestamp DESC, id DESC")
     fun allEntries(hideFavorites: Boolean): PagingSource<Int, ClipboardEntry>

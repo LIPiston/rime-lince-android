@@ -4,6 +4,7 @@
  */
 package org.fcitx.fcitx5.android.ui.main
 
+import android.os.SystemClock
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
 import org.fcitx.fcitx5.android.daemon.FcitxConnection
@@ -28,13 +29,29 @@ class MainViewModel : ViewModel() {
      */
     private var pendingPreferenceScrollKey: String? = null
 
+    /** [SystemClock.uptimeMillis] at the time of the last [requestPreferenceScroll]. */
+    private var pendingPreferenceScrollRequestedAt = 0L
+
     /** 请求目标页滚动到指定偏好项。 */
     fun requestPreferenceScroll(key: String) {
         pendingPreferenceScrollKey = key
+        pendingPreferenceScrollRequestedAt = SystemClock.uptimeMillis()
     }
 
-    /** 读取待滚动键但不消费。 */
-    fun peekPendingPreferenceScrollKey(): String? = pendingPreferenceScrollKey
+    /**
+     * 读取待滚动键但不消费。
+     *
+     * 超过 [PENDING_SCROLL_TIMEOUT_MS] 仍未被任何页面认领的键直接作废：主题页这类
+     * 目的地从不消费它，留着会让之后进入的任意页面莫名滚动一段。
+     */
+    fun peekPendingPreferenceScrollKey(): String? {
+        val key = pendingPreferenceScrollKey ?: return null
+        if (SystemClock.uptimeMillis() - pendingPreferenceScrollRequestedAt > PENDING_SCROLL_TIMEOUT_MS) {
+            pendingPreferenceScrollKey = null
+            return null
+        }
+        return key
+    }
 
     /**
      * 消费待滚动键。
@@ -52,5 +69,10 @@ class MainViewModel : ViewModel() {
 
     override fun onCleared() {
         FcitxDaemon.disconnect(javaClass.name)
+    }
+
+    private companion object {
+        /** Long enough for an engine-configured page to finish building its list. */
+        const val PENDING_SCROLL_TIMEOUT_MS = 10_000L
     }
 }

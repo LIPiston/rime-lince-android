@@ -286,6 +286,7 @@ void selectBuiltinEngine() { selectedIdentity.clear(); }
 
 EngineLibraryInfo probeExternalEngine(int fd, const std::string& entry,
                                       const std::string& identity) {
+    if (!validIdentity(identity)) throw std::invalid_argument("外部引擎身份无效");
     // isolatedProcess cannot mmap(PROT_EXEC) an inode owned by the main app even when the
     // already-open descriptor is passed over Binder. Copy the statically verified bytes into a
     // sealed memfd owned by the isolated UID, then load exactly that immutable snapshot.

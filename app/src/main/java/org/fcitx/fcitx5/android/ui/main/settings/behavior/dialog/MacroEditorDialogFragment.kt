@@ -1295,6 +1295,7 @@ class MacroEditorDialogFragment : DialogFragment() {
                     }
                     textSize = 14f
                     setPadding(requireContext().dp(10), requireContext().dp(8), requireContext().dp(10), requireContext().dp(8))
+                    minHeight = requireContext().dp(48)
                     gravity = Gravity.CENTER
                     background = android.graphics.drawable.GradientDrawable().apply {
                         setColor(chipColor)
@@ -1615,6 +1616,7 @@ class MacroEditorDialogFragment : DialogFragment() {
                         text = displayList[index]
                         textSize = 14f
                         setPadding(requireContext().dp(12), requireContext().dp(8), requireContext().dp(12), requireContext().dp(8))
+                        minHeight = requireContext().dp(48)
                         gravity = Gravity.CENTER
                         background = android.graphics.drawable.GradientDrawable().apply {
                             setColor(if (isHighlighted) primaryColor else buttonColor)

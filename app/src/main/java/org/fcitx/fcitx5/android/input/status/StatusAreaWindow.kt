@@ -247,10 +247,12 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(Statu
                                 context, it.uniqueName, it.displayName
                             )
                         }
-                        StatusAreaEntry.Android.Type.ReloadConfig -> fcitx.launchOnReady { f ->
-                            f.reloadConfig()
+                        StatusAreaEntry.Android.Type.ReloadConfig -> service.postFcitxJob {
+                            // Same ordered queue as keys: a reload must not run between a queued
+                            // key and its result.
+                            reloadConfig()
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                                SubtypeManager.syncWith(f.enabledIme())
+                                SubtypeManager.syncWith(enabledIme())
                             }
                             service.lifecycleScope.launch {
                                 Toast.makeText(service, R.string.done, Toast.LENGTH_SHORT).show()

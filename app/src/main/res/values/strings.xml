@@ -66,6 +66,7 @@
     <string name="no_more_input_methods">没有输入法可供切换</string>
     <string name="add_more_input_methods">您想添加更多输入法吗？</string>
     <string name="about">关于</string>
+    <string name="about_summary">版本、许可与项目信息</string>
     <string name="faq">常见问题</string>
     <string name="current_version">当前版本</string>
     <string name="real_time_logs">实时日志</string>
@@ -226,7 +227,6 @@
     <string name="candidate_bar_highlight_inset">候选栏高亮边距</string>
     <string name="key_horizontal_margin">按键横向边距</string>
     <string name="key_vertical_margin">按键纵向边距</string>
-    <string name="configure">配置</string>
     <string name="choose_image">选择图片…</string>
     <string name="add_background_image">添加背景图片…</string>
     <string name="change_background_image">更换背景图片…</string>
@@ -324,7 +324,6 @@
     <string name="candidates_preset_relaxed">宽松</string>
     <string name="candidates_preset_applied">已套用「%1$s」预设</string>
 
-    <string name="monet_editor_unavailable">当前设备不支持自定义颜色映射</string>
     <string name="theme_export_this">导出此主题</string>
     <string name="new_theme">新增主题</string>
     <string name="theme_all_skins">全部皮肤</string>
@@ -355,32 +354,10 @@
     <string name="theme_fixed_dark_summary">当前固定为暗色皮肤，点按可切换为亮色</string>
     <string name="theme_batch_delete">批量删除皮肤…</string>
     <string name="theme_library_batch_delete">批量删除</string>
-    <string name="theme_batch_delete_title">批量删除皮肤</string>
-    <string name="theme_batch_delete_message">浅色和深色变体按套显示。选择后还会再次确认。</string>
-    <string name="theme_batch_family_item">%1$s（%2$s）</string>
-    <string name="theme_batch_family_light_dark">浅色 + 深色</string>
-    <string name="theme_batch_family_light">浅色</string>
-    <string name="theme_batch_family_dark">深色</string>
     <string name="theme_batch_select_all">全选</string>
     <string name="theme_batch_clear_selection">取消全选</string>
-    <string name="theme_batch_delete_next">继续</string>
-    <string name="theme_batch_delete_confirm_title">确认删除皮肤</string>
     <string name="theme_batch_delete_confirm_message">将删除 %1$d 个浅/深色皮肤变体。删除后无法撤销。</string>
-    <string name="theme_batch_delete_confirm">删除所选</string>
-    <string name="theme_batch_delete_partial_title">部分皮肤未能删除</string>
-    <string name="theme_batch_delete_empty">没有可删除的自定义主题</string>
-    <string name="theme_batch_delete_empty_selection">至少选择一个主题</string>
-    <string name="theme_batch_import_limit">一次最多选择 %1$d 个主题包</string>
-    <string name="theme_batch_zip_only">请选择 .tgskin 或 .zip 主题文件</string>
-    <string name="theme_batch_read_failed">无法读取文件</string>
-    <string name="theme_unknown_file">未命名文件</string>
-    <string name="theme_batch_import_failed">导入失败</string>
-    <string name="theme_batch_import_result_title">主题导入结果</string>
     <string name="theme_batch_import_summary">成功导入 %1$d 个配色，%2$d 个文件失败。</string>
-    <string name="theme_batch_migrated_count">其中 %1$d 个主题已迁移到当前格式。</string>
-    <string name="theme_batch_imported_item">成功：%1$s</string>
-    <string name="theme_batch_failed_item">失败：%1$s</string>
-    <string name="theme_batch_more_items">其余 %1$d 项未展开。</string>
     <string name="theme_name">主题名称</string>
     <string name="theme_copy_name">%1$s 副本</string>
     <string name="theme_copy_short_name">主题副本</string>
@@ -679,12 +656,6 @@
     <string name="custom_key_sound_import">导入音频</string>
     <string name="custom_key_sound_invalid">请选择受支持的音频文件</string>
     <string name="clipboard_return_after_paste">粘贴后返回</string>
-    <string name="theme_message_follow_system_day_night_mode_enabled">“跟随系统夜间模式”已启用，不能手动更换主题。</string>
-    <string name="disable_it">禁用它</string>
-    <string name="theme_kit_title">应用成套主题？</string>
-    <string name="theme_kit_message">这套主题还带有配套的键盘布局、图标主题、按键副字体与键帽风格，是否与“%1$s”一并应用？</string>
-    <string name="theme_kit_apply_all">一并应用</string>
-    <string name="theme_kit_theme_only">仅应用配色</string>
     <string name="reset_keyboard_on_focus_change">焦点改变时切换回键盘</string>
     <string name="export_user_data">导出用户数据</string>
     <string name="restore_data_ready">用户数据已就绪</string>
@@ -866,6 +837,8 @@
     <string name="text_keyboard_layout_aux_bar_bottom">底部</string>
     <string name="text_keyboard_layout_aux_bar_above_preedit">预编辑上方</string>
     <string name="text_keyboard_layout_aux_bar_keys_title">辅助栏按键</string>
+    <string name="text_keyboard_layout_aux_bar_add_key">添加辅助栏按键</string>
+    <string name="text_keyboard_layout_aux_bar_key_description">%1$s，长按删除</string>
     <string name="text_keyboard_layout_aux_bar_keys_hint">无标签页时在辅助栏显示。点按编辑，长按删除。</string>
     <string name="text_keyboard_layout_aux_bar_keys_empty">暂无辅助栏按键，点按 + 添加。</string>
     <string name="text_keyboard_layout_aux_bar_keys_delete_confirm">确认删除此辅助栏按键？</string>
@@ -896,6 +869,9 @@
     <string name="cancel">取消</string>
     <string name="saved">已保存</string>
     <string name="save_failed">保存失败</string>
+    <string name="unsaved_changes_title">是否放弃未保存的修改？</string>
+    <string name="unsaved_changes_message">您有未保存的编辑。现在离开将会丢失它们。</string>
+    <string name="unsaved_changes_discard">放弃</string>
     <string name="text_keyboard_layout_add_layout">添加布局</string>
     <string name="text_keyboard_layout_add_row">添加行</string>
     <string name="text_keyboard_layout_add_key">添加按键</string>
@@ -1297,7 +1273,7 @@
     <string name="settings_group_data_summary">应用数据管理、用户词库同步</string>
     <string name="data_backup_user_data_category">应用数据管理</string>
     <string name="settings_group_advanced">高级</string>
-    <string name="settings_group_advanced_summary">附加组件、兼容性开关与开发者选项</string>
+    <string name="settings_group_advanced_summary">兼容性开关与开发者选项</string>
 
     <!-- 键盘形态：分体、浮动与单手 -->
     <string name="keyboard_modes_title">分体、浮动与单手键盘</string>
@@ -1587,12 +1563,8 @@
     <string name="clipboard_extract_summary">每项另存为一条剪贴板记录</string>
     <string name="clipboard_category_bar_expand">展开剪贴板分类栏</string>
     <string name="clipboard_category_bar_collapse">收起剪贴板分类栏</string>
-    <string name="theme_family_follow">随系统切换浅深配色</string>
-    <string name="theme_family_title">%1$s · 浅/深双模</string>
     <string name="theme_standalone_bar">独立圆角顶栏背景</string>
     <string name="theme_bar_surface_image">使用整条顶栏贴图</string>
-    <string name="theme_export_bundle">整套皮肤（.tgskin，含绑定字体与图标）</string>
-    <string name="theme_export_single">当前配色（.zip）</string>
     <string name="theme_color_backspace_text">退格键文字</string>
     <string name="theme_color_backspace_icon">退格键图标</string>
     <string name="fontset_bound_profile">皮肤字体集：%1$s</string>

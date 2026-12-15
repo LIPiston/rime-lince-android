@@ -3685,16 +3685,13 @@ class InputView(
     }
 
     override fun onStartHandleFcitxEvent() {
-        val (inputPanelData, inputMethodEntry, statusAreaActions) = fcitx.runImmediately {
-            Triple(inputPanelCached, inputMethodEntryCached, statusAreaActionsCached)
-        }
-        arrayOf(
-            FcitxEvent.InputPanelEvent(inputPanelData),
-            FcitxEvent.IMChangeEvent(inputMethodEntry),
-            FcitxEvent.StatusAreaEvent(
-                FcitxEvent.StatusAreaEvent.Data(statusAreaActions, inputMethodEntry)
-            )
-        ).forEach { handleFcitxEvent(it) }
+        val frame = captureDisplayFrame()
+        preeditEmptyState.updatePreeditEmptyState(frame.clientPreedit, frame.inputPanel.preedit)
+        broadcaster.onInputPanelUpdate(frame.inputPanel)
+        val candidates = frame.candidateEvent ?: FcitxEvent.PagedCandidateEvent(FcitxEvent.PagedCandidateEvent.Data.Empty)
+        handleFcitxEvent(candidates)
+        broadcaster.onImeUpdate(frame.inputMethodEntry)
+        broadcaster.onStatusAreaUpdate(frame.statusAreaActions)
     }
 
     override fun handleFcitxEvent(it: FcitxEvent<*>) {

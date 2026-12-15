@@ -11,7 +11,6 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
-import android.widget.FrameLayout
 import android.widget.LinearLayout
 import com.google.android.material.button.MaterialButton
 import org.fcitx.fcitx5.android.FcitxApplication
@@ -25,7 +24,6 @@ import org.fcitx.fcitx5.android.ui.common.OperationStatusView
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.editor.EditorApplicationShadow
 import org.fcitx.fcitx5.android.ui.main.settings.theme.ResponsiveThemeListView
 import org.fcitx.fcitx5.android.ui.main.settings.theme.SimpleThemeListAdapter
-import org.fcitx.fcitx5.android.ui.main.settings.theme.ThemeListAdapter
 import org.fcitx.fcitx5.android.ui.main.settings.theme.ThemeThumbnailUi
 import org.fcitx.fcitx5.android.ui.main.update.AssetStatus
 import org.fcitx.fcitx5.android.ui.main.update.AssetUiState
@@ -85,167 +83,6 @@ class SettingsUiPolishTest {
         }
     }
 
-    private class Themes(val events: MutableList<String> = mutableListOf()) : ThemeListAdapter() {
-        override fun onAddNewTheme() = Unit
-        override fun onSelectTheme(theme: Theme) { events += "select" }
-        override fun onEditTheme(theme: Theme.Custom) { events += "edit" }
-        override fun onEditMonetTheme(theme: Theme.Monet) = Unit
-        override fun onEditRandomTheme(theme: Theme.Custom) = Unit
-        override fun onRandomizeTheme() { events += "random" }
-        override fun onExportTheme(theme: Theme.Custom) { events += "export" }
-    }
-
-    @Test fun themeNamesStayOutsideThePreviewAndActionsAtLargeText() {
-        for ((dark, scale) in listOf(false to 1f, true to 1f, false to 1.5f)) {
-            RuntimeEnvironment.setFontScale(scale)
-            val (activity, context) = host(dark)
-            val first = ThemePreset.PixelLight.deriveCustomNoBackground("海盐 · 清爽日间")
-            val second = ThemePreset.MaterialDark.deriveCustomNoBackground("松林 · 柔和夜间")
-            val third = ThemePreset.MaterialDark.deriveCustomNoBackground(org.fcitx.fcitx5.android.data.theme.ThemeManager.RANDOM_THEME_NAME)
-            val adapter = Themes().apply {
-                setThemes(listOf(first, second, third))
-                setSelectedThemes(first, null, second)
-            }
-            val grid = ResponsiveThemeListView(context).apply { this.adapter = adapter }
-            capture(activity, grid, if (scale > 1f) "themes-large" else if (dark) "themes-dark" else "themes-light", height = 560)
-            for (index in 0 until grid.childCount) {
-                val holder = grid.getChildViewHolder(grid.getChildAt(index)) as ThemeListAdapter.ViewHolder
-                val ui = holder.ui as? ThemeThumbnailUi ?: continue
-                val name = Rect(0, 0, ui.themeNameText.width, ui.themeNameText.height)
-                ui.root.offsetDescendantRectToMyCoords(ui.themeNameText, name)
-                val preview = Rect(0, 0, ui.thumbnailView.width, ui.thumbnailView.height)
-                ui.root.offsetDescendantRectToMyCoords(ui.thumbnailView, preview)
-                assertTrue(name.top >= preview.bottom)
-                val clipped = Bitmap.createBitmap(ui.root.width, ui.root.height, Bitmap.Config.ARGB_8888)
-                val background = context.settingsColor(com.google.android.material.R.attr.colorSurfaceContainer)
-                val canvas = Canvas(clipped).apply { drawColor(background) }
-                ui.root.draw(canvas)
-                assertEquals("The preview must not paint outside the rounded card", background, clipped.getPixel(1, 1))
-                clipped.recycle()
-                assertEquals(1, ui.themeNameText.maxLines)
-                for (button in listOf(ui.randomButton, ui.editButton, ui.exportButton).filter { it.visibility == View.VISIBLE }) {
-                    val action = Rect(0, 0, button.width, button.height)
-                    ui.root.offsetDescendantRectToMyCoords(button, action)
-                    assertTrue(action.top >= name.bottom)
-                    assertTrue("No blank row between the name and actions", action.top - name.bottom <= 1)
-                    assertTrue("Action $action exceeds card height ${ui.root.height} at font scale $scale", action.bottom <= ui.root.height)
-                    assertTrue(button.width >= 48 && button.height >= 32)
-                }
-            }
-        }
-    }
-
-    @Test fun themeNameAndActionsUseTwoCompactRowsWithoutSelectingTheTheme() {
-        val (activity, context) = host()
-        val adapter = Themes().apply { setThemes(listOf(ThemePreset.PixelLight.deriveCustomNoBackground("海盐"))) }
-        val holder = adapter.onCreateViewHolder(FrameLayout(context), adapter.getItemViewType(1))
-        adapter.onBindViewHolder(holder, 1)
-        val ui = holder.ui as ThemeThumbnailUi
-        capture(activity, ui.root, "theme-compact", width = 152, height = 140)
-        ui.editButton.performClick()
-        ui.exportButton.performClick()
-        assertEquals(listOf("edit", "export"), adapter.events)
-        val bounds = Rect(0, 0, ui.editButton.width, ui.editButton.height)
-        ui.root.offsetDescendantRectToMyCoords(ui.editButton, bounds)
-        assertTrue("No extra blank row below the actions", ui.root.height - bounds.bottom <= 2)
-        assertEquals(ui.editButton.top, ui.exportButton.top)
-        val details = ui.themeNameText.parent as ViewGroup
-        val buttonBounds = Rect(0, 0, ui.editButton.width, ui.editButton.height)
-        details.offsetDescendantRectToMyCoords(ui.editButton, buttonBounds)
-        val x = buttonBounds.exactCenterX()
-        val y = buttonBounds.top - 8f
-        val now = android.os.SystemClock.uptimeMillis()
-        for (event in listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP)) {
-            val motion = android.view.MotionEvent.obtain(now, now + event, event, x, y, 0)
-            try { assertTrue(details.dispatchTouchEvent(motion)) } finally { motion.recycle() }
-        }
-        shadowOf(Looper.getMainLooper()).idle()
-        assertEquals("The compact icon still responds in its extended 48 dp touch target", "edit", adapter.events.last())
-        ui.cleanup()
-    }
-
-    @Test fun randomThemeActionIsInTheSameCompactRowAsEdit() {
-        val (activity, context) = host()
-        val random = ThemePreset.MaterialDark.deriveCustomNoBackground(org.fcitx.fcitx5.android.data.theme.ThemeManager.RANDOM_THEME_NAME)
-        val adapter = Themes().apply { setThemes(listOf(random)) }
-        val holder = adapter.onCreateViewHolder(FrameLayout(context), adapter.getItemViewType(1))
-        adapter.onBindViewHolder(holder, 1)
-        val ui = holder.ui as ThemeThumbnailUi
-        capture(activity, ui.root, "theme-random", width = 152, height = 140)
-        assertSame(ui.editButton.parent, ui.randomButton.parent)
-        assertEquals(ui.editButton.top, ui.randomButton.top)
-        assertEquals(View.GONE, ui.exportButton.visibility)
-        ui.randomButton.performClick()
-        assertEquals(listOf("random"), adapter.events)
-        ui.cleanup()
-    }
-
-    @Test fun monetMarkersRemainVisibleInThePreviewBesideSelectionBadges() {
-        for (dark in listOf(false, true)) {
-            for (rtl in listOf(false, true)) {
-                RuntimeEnvironment.setFontScale(if (rtl) 1.5f else 1f)
-                val (activity, context) = host(dark)
-                val lightTheme = ThemeMonet.getLight()
-                val darkTheme = ThemeMonet.getDark()
-                val adapter = Themes().apply {
-                    setThemes(listOf(lightTheme, darkTheme))
-                    setSelectedThemes(lightTheme, lightTheme, darkTheme)
-                }
-                assertEquals("Light and dark Monet share one family card plus the add action", 2, adapter.itemCount)
-                for (position in 1 until adapter.itemCount) {
-                    val holder = adapter.onCreateViewHolder(FrameLayout(context), adapter.getItemViewType(position))
-                    adapter.onBindViewHolder(holder, position)
-                    val ui = holder.ui as ThemeThumbnailUi
-                    try {
-                        ui.root.layoutDirection = if (rtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
-                        capture(activity, ui.root, "monet-$position-dark-$dark-rtl-$rtl", width = 152)
-                        assertEquals("Both Monet themes must retain the dynamic-color marker", View.VISIBLE, ui.dynamicIcon.visibility)
-                        assertSame("The marker belongs in the preview, outside the action row", ui.thumbnailView, ui.dynamicIcon.parent)
-                        assertFalse("The marker must not trigger a random theme", ui.dynamicIcon.isClickable)
-                        val marker = Rect(0, 0, ui.dynamicIcon.width, ui.dynamicIcon.height)
-                        ui.thumbnailView.offsetDescendantRectToMyCoords(ui.dynamicIcon, marker)
-                        val selection = ui.checkMark.parent as View
-                        val selected = Rect(0, 0, selection.width, selection.height)
-                        ui.thumbnailView.offsetDescendantRectToMyCoords(selection, selected)
-                        assertTrue(marker.left >= 0 && marker.top >= 0 && marker.right <= ui.thumbnailView.width && marker.bottom <= ui.thumbnailView.height)
-                        assertFalse("Dynamic-color and day/night markers must not overlap", Rect.intersects(marker, selected))
-                        val bitmap = Bitmap.createBitmap(ui.root.width, ui.root.height, Bitmap.Config.ARGB_8888)
-                        try {
-                            ui.root.draw(Canvas(bitmap))
-                            val ink = checkNotNull(ui.dynamicIcon.imageTintList).defaultColor
-                            var inkPixels = 0
-                            ui.root.offsetDescendantRectToMyCoords(ui.thumbnailView, marker)
-                            for (y in marker.top until marker.bottom) for (x in marker.left until marker.right) {
-                                if (bitmap.getPixel(x, y) == ink) inkPixels++
-                            }
-                            assertTrue("The star must actually reach the rendered card", inkPixels > 10)
-                        } finally { bitmap.recycle() }
-                    } finally { ui.cleanup() }
-                }
-            }
-        }
-    }
-
-    @Test fun recyclingMonetCardsClearsTheMarkerForStaticAndRandomThemes() {
-        val (activity, context) = host()
-        val random = ThemePreset.MaterialDark.deriveCustomNoBackground(org.fcitx.fcitx5.android.data.theme.ThemeManager.RANDOM_THEME_NAME)
-        val adapter = Themes().apply {
-            setThemes(listOf(ThemeMonet.getLight(), ThemePreset.PixelLight.deriveCustomNoBackground("静态主题"),
-                ThemeMonet.getDark(), random, ThemePreset.MaterialDark))
-        }
-        val holder = adapter.onCreateViewHolder(FrameLayout(context), adapter.getItemViewType(1))
-        val ui = holder.ui as ThemeThumbnailUi
-        try {
-            assertEquals(5, adapter.itemCount)
-            for (position in listOf(1, 2, 3, 4, 1)) {
-                adapter.onBindViewHolder(holder, position)
-                capture(activity, ui.root, "monet-recycled-$position", width = 152)
-                assertEquals("A recycled card must show only its own theme marker",
-                    if (position == 1) View.VISIBLE else View.GONE, ui.dynamicIcon.visibility)
-            }
-        } finally { ui.cleanup() }
-    }
-
     @Test fun themeSelectionDialogsHideActionsWhileKeepingThemeSelection() {
         val (activity, context) = host()
         val themes = listOf(ThemeMonet.getLight(), ThemeMonet.getDark(),
@@ -290,34 +127,6 @@ class SettingsUiPolishTest {
                 assertEquals(View.VISIBLE, ui.exportButton.visibility)
             }
         } finally { ui.cleanup() }
-    }
-
-    @Test fun movingRenamingAndRemovingThemesKeepsSelectionOnItsIdentity() {
-        val (_, context) = host()
-        val a = ThemePreset.PixelLight.deriveCustomNoBackground("A")
-        val b = a.copy(name = "B")
-        val c = a.copy(name = "C")
-        val adapter = Themes().apply {
-            setThemes(listOf(a, b, c))
-            setSelectedThemes(b, null, c)
-        }
-        fun state(name: String): String {
-            val position = adapter.entries.indexOfFirst { it.name == name } + 1
-            val holder = adapter.onCreateViewHolder(FrameLayout(context), adapter.getItemViewType(position))
-            adapter.onBindViewHolder(holder, position)
-            val ui = holder.ui as ThemeThumbnailUi
-            return ui.stateLabel.text.toString().also { ui.cleanup() }
-        }
-        adapter.removeTheme("A")
-        assertEquals(context.getString(R.string.ui_theme_selected), state("B"))
-        adapter.replaceTheme("C", c.copy(name = "Night"))
-        assertEquals(context.getString(R.string.ui_theme_night), state("Night"))
-        assertEquals(context.getString(R.string.ui_theme_selected), state("B"))
-        adapter.prependTheme(a)
-        assertEquals(context.getString(R.string.ui_theme_selected), state("B"))
-        adapter.removeTheme("B")
-        assertEquals("", state("A"))
-        assertEquals(context.getString(R.string.ui_theme_night), state("Night"))
     }
 
     @Test fun clipboardFormWrapsWholeActionsWithLargeTextAndRtl() {

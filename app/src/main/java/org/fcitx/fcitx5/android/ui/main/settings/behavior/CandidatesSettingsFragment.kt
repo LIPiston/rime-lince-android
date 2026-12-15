@@ -9,6 +9,8 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 
 import androidx.preference.Preference
 import androidx.preference.PreferenceScreen
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.prefs.ManagedPreferenceFragment
@@ -76,7 +78,19 @@ class CandidatesSettingsFragment : ManagedPreferenceFragment(AppPrefs.getInstanc
         // 为什么不用 `SeekBarPreference.value = x`：那会**再写一次偏好**，
         // 等于把「刷新显示」和「修改数据」混在一起，将来改预设逻辑容易写出回环。
         // 本页总共 8 项，重建的代价可以忽略，且不会漏掉任何一项。
+        val list = listView
+        val layoutManager = list?.layoutManager as? LinearLayoutManager
+        val firstPosition = layoutManager?.findFirstVisibleItemPosition() ?: RecyclerView.NO_POSITION
+        val firstOffset = firstPosition.takeIf { it != RecyclerView.NO_POSITION }
+            ?.let { layoutManager?.findViewByPosition(it)?.top } ?: 0
         onCreatePreferences(null, null)
+        // 重建会把列表弹回顶部，用户滚到中部选预设后不该被迫滚回去。
+        if (firstPosition != RecyclerView.NO_POSITION) {
+            list?.post {
+                (list.layoutManager as? LinearLayoutManager)
+                    ?.scrollToPositionWithOffset(firstPosition, firstOffset)
+            }
+        }
     }
 
     private companion object {

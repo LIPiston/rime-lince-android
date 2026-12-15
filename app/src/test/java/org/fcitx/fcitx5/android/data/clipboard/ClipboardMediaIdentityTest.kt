@@ -13,6 +13,7 @@ import androidx.core.content.FileProvider
 import org.robolectric.shadows.ShadowContentResolver
 import kotlinx.coroutines.runBlocking
 import org.fcitx.fcitx5.android.FcitxApplication
+import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.editor.EditorApplicationShadow
 import org.fcitx.fcitx5.android.utils.appContext
 import org.junit.Assert.*
@@ -34,6 +35,7 @@ import java.nio.file.LinkOption
     instrumentedPackages = ["androidx.core.content.FileProvider"])
 @SQLiteMode(SQLiteMode.Mode.NATIVE)
 class ClipboardMediaIdentityTest {
+
     @Test fun aMutableSourceRequiresMatchingBytesWhileUnchangedCopiesReuseTheSnapshot() = runBlocking {
         ClipboardManager.init(appContext)
         val folder = File(appContext.cacheDir, "media-identity-${UUID.randomUUID()}")
@@ -74,6 +76,21 @@ class ClipboardMediaIdentityTest {
             val sameAlias = ClipboardManager.importLocalEntry(alias, "image/png", 400L)!!
             assertEquals(changed.id, sameAlias.id)
             assertEquals(changed.id, ClipboardManager.importLocalEntry(changed.text, "image/png", 500L)!!.id)
+            val limit = AppPrefs.getInstance().clipboard.clipboardHistoryLimitMedia
+            val previousLimit = limit.getValue()
+            try {
+                limit.setValue(0)
+                source.writeText("image-C")
+                val trimmed = requireNotNull(ClipboardManager.importLocalEntry(uri, "image/png", 600L))
+                assertTrue(trimmed.id > 0 && trimmed.deleted)
+                assertNull(ClipboardManager.get(trimmed.id))
+                assertNull(ClipboardManager.lastEntry)
+                assertTrue(trimmed.text.startsWith(stagedPrefix))
+                val staged = appContext.contentResolver.openInputStream(Uri.parse(trimmed.text))!!
+                assertEquals("image-C", staged.bufferedReader().use { it.readText() })
+            } finally {
+                limit.setValue(previousLimit)
+            }
         } finally {
             ShadowContentResolver.registerProviderInternal(authority, null)
             ShadowContentResolver.registerProviderInternal(stagedAuthority, null)

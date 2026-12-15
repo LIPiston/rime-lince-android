@@ -92,6 +92,7 @@ class ImmediateConnectionTest {
                 statusAreaActionsCached,
                 clientPreeditCached,
                 inputPanelCached,
+                requireNotNull(candidateEventCached),
             )
         }
 
@@ -101,6 +102,7 @@ class ImmediateConnectionTest {
         assertSame(firstFrame.statusAreaActions, captured[1])
         assertSame(firstFrame.clientPreedit, captured[2])
         assertSame(firstFrame.inputPanel, captured[3])
+        assertSame(firstFrame.candidateEvent, captured[4])
         assertEquals(1, frameReads)
     }
 
@@ -111,6 +113,7 @@ class ImmediateConnectionTest {
             arrayOf(Action(1, false, false, false, marker, "", marker, marker, null)),
             text,
             FcitxEvent.InputPanelEvent.Data(text, FormattedText.Empty, FormattedText.Empty, emptyArray()),
+            FcitxEvent.PagedCandidateEvent(FcitxEvent.PagedCandidateEvent.Data.Empty),
         )
     }
 }

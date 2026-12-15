@@ -21,8 +21,11 @@ internal object RimeSchemePayload {
         require(path.length <= 1024 && path.none(Char::isISOControl)) { "无效的资源路径" }
         val parts = path.lowercase(Locale.ROOT).split('/')
         require(parts.all { it.toByteArray().size <= 240 }) { "资源文件名过长" }
+        // wanxiang_abbrev.dict.yaml is the user's abbreviation dictionary (editable in the advanced
+        // editor and never an update asset for WanxiangPayload either); a generic recipe must not
+        // replace it, whatever its exclude rules say.
         return parts.none { it.startsWith('.') || it in setOf("build", "sync") || ".userdb" in it } &&
-            parts.last() !in setOf("user.yaml", "installation.yaml")
+            parts.last() !in setOf("user.yaml", "installation.yaml", "wanxiang_abbrev.dict.yaml")
     }
 
     /** Also bounds skipped members and archive padding, so excluded entries cannot bypass limits. */

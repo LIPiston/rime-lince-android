@@ -39,6 +39,8 @@ class LayoutNameInputActivity : SettingsUiActivity() {
         const val EXTRA_COPY_SOURCE_DEFAULT = "copy_source_default"
         const val EXTRA_RESULT_LAYOUT_NAME = "result_layout_name"
         const val EXTRA_RESULT_COPY_SOURCE = "result_copy_source"
+        private const val STATE_NAME = "state_name"
+        private const val STATE_COPY_SOURCE = "state_copy_source"
 
         private const val MENU_SAVE_ID = 9101
     }
@@ -54,6 +56,9 @@ class LayoutNameInputActivity : SettingsUiActivity() {
     private var copySourceSpinner: Spinner? = null
     private var copySources: List<String> = emptyList()
     private var copySourceLabels: List<String> = emptyList()
+
+    private var restoredName: String? = null
+    private var restoredCopySource: String? = null
 
     private val content by lazy {
         LinearLayout(this).apply {
@@ -73,7 +78,9 @@ class LayoutNameInputActivity : SettingsUiActivity() {
                 hint = intent.getStringExtra(EXTRA_HINT).orEmpty().ifBlank {
                     getString(R.string.text_keyboard_layout_layout_name_hint)
                 }
-                setText(intent.getStringExtra(EXTRA_INITIAL_VALUE).orEmpty())
+                // Restored explicitly: a rotation or a dark-mode switch used to drop the typed
+                // name, which is all this page collects.
+                setText(restoredName ?: intent.getStringExtra(EXTRA_INITIAL_VALUE).orEmpty())
                 setSelection(text?.length ?: 0)
             }
             addView(input, LinearLayout.LayoutParams(matchParent, wrapContent))
@@ -97,7 +104,8 @@ class LayoutNameInputActivity : SettingsUiActivity() {
                 adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
                 copySourceSpinner = MaterialSpinner(this@LayoutNameInputActivity).apply {
                     this.adapter = adapter
-                    val defaultValue = intent.getStringExtra(EXTRA_COPY_SOURCE_DEFAULT).orEmpty()
+                    val defaultValue = restoredCopySource
+                        ?: intent.getStringExtra(EXTRA_COPY_SOURCE_DEFAULT).orEmpty()
                     val defaultIndex = copySources.indexOf(defaultValue).takeIf { it >= 0 } ?: 0
                     setSelection(defaultIndex)
                 }
@@ -116,6 +124,8 @@ class LayoutNameInputActivity : SettingsUiActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        restoredName = savedInstanceState?.getString(STATE_NAME)
+        restoredCopySource = savedInstanceState?.getString(STATE_COPY_SOURCE)
         setContentView(root)
         setSupportActionBar(toolbar)
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
@@ -123,6 +133,14 @@ class LayoutNameInputActivity : SettingsUiActivity() {
             getString(R.string.text_keyboard_layout_add_layout)
         }
 
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(STATE_NAME, input.text?.toString())
+        copySourceSpinner?.selectedItemPosition
+            ?.let { copySources.getOrNull(it) }
+            ?.let { outState.putString(STATE_COPY_SOURCE, it) }
     }
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {

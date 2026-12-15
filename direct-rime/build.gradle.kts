@@ -13,7 +13,14 @@ android {
         versionCode = 1
         versionName = "0.1-experimental"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        ndk { abiFilters += providers.gradleProperty("buildABI").getOrElse("arm64-v8a").split(",") }
+        // Same acceptance as the main build's BUILD_ABI/buildABI selection, which lives in
+        // build-logic and is not on this module's buildscript classpath.
+        val supportedAbis = setOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
+        val buildAbis = providers.gradleProperty("buildABI").getOrElse("arm64-v8a").split(",").map(String::trim)
+        require(buildAbis.all { it.isNotEmpty() && it in supportedAbis }) {
+            "buildABI must contain a non-empty comma-separated list of ${supportedAbis.joinToString()}."
+        }
+        ndk { abiFilters += buildAbis.distinct() }
         externalNativeBuild.cmake {
             arguments("-DANDROID_STL=c++_shared")
         }

@@ -116,7 +116,8 @@ object UserDataManager {
 
     private val sharedPrefsDir get() = File(appContext.applicationInfo.dataDir, "shared_prefs")
     private val dataBasesDir get() = File(appContext.applicationInfo.dataDir, "databases")
-    private val externalDir get() = appContext.getExternalFilesDir(null)!!
+    private val externalDir get() = appContext.getExternalFilesDir(null)
+        ?: throw IOException("External storage is unavailable")
     private val recentlyUsedDir get() = appContext.filesDir.resolve(RecentlyUsed.DIR_NAME)
 
     @OptIn(ExperimentalSerializationApi::class)

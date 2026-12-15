@@ -66,6 +66,7 @@
     <string name="layout_editor_layout_select">键盘布局</string>
     <string name="layout_editor_schema_select">输入方案</string>
     <string name="layout_editor_move_row">移动整行</string>
+    <string name="layout_editor_drag_row_long_press">长按拖动整行</string>
     <string name="layout_editor_key_menu">按键操作</string>
     <string name="layout_editor_row_menu">整行操作</string>
     <string name="layout_editor_delete_row">删除整行</string>

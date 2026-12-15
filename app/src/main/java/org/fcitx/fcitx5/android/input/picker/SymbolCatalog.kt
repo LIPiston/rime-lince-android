@@ -146,6 +146,16 @@ object SymbolCatalogs {
         }
     }
 
+    /**
+     * Preload the currently selected catalogs off the main thread.
+     *
+     * The panel builds its chips while its view is constructed, so the first open otherwise reads
+     * and parses the asset on the main thread.
+     */
+    fun warm() {
+        SymbolCatalogType.entries.forEach { get(it) }
+    }
+
     private fun load(type: SymbolCatalogType, selection: String): SymbolCatalog {
         if (selection != UserConfigFiles.SYMBOL_CATALOG_BUILTIN) {
             val catalog = loadUserCatalog(type, selection)

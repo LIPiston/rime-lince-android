@@ -380,9 +380,9 @@ object PreferenceScreenFactory {
             val currentDir = try {
                 conn.runOnReady {
                     val raw = getAddonSubConfig("rime", "profile-manager")
-                    val state = RimeDataDirectoryState.fromConfig(
-                        raw, context.getExternalFilesDir(null)!!.resolve("data")
-                    )
+                    val external = context.getExternalFilesDir(null)
+                        ?: throw java.io.IOException("External storage is unavailable")
+                    val state = RimeDataDirectoryState.fromConfig(raw, external.resolve("data"))
                     state.paths.getValue(state.current)
                 }
             } catch (e: Exception) {

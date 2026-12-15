@@ -12,6 +12,7 @@ data class FrontendPublicationFrame(
     val statusAreaActions: Array<Action>,
     val clientPreedit: FormattedText,
     val inputPanel: FcitxEvent.InputPanelEvent.Data,
+    val candidateEvent: FcitxEvent<*>? = null,
 )
 
 /**
@@ -31,7 +32,7 @@ internal class DirectRimePublicationState(
     }
 
     private var publishedGeneration = Long.MIN_VALUE
-    private var candidateEventCached: FcitxEvent<*>? = null
+    val lastCandidateEvent get() = frontendFrame.candidateEvent
     private val frameLock = Any()
     @Volatile var candidateVersion = 0L
         private set
@@ -58,22 +59,14 @@ internal class DirectRimePublicationState(
         forceCandidates: Boolean = false,
         statistics: InputOperationStatistics? = null,
         statisticsKey: Int? = null,
-    ): List<FcitxEvent<*>> {
+    ): List<FcitxEvent<*>> = synchronized(frameLock) {
         val newSession = isNewSession(value.generation)
-        val imeChanged: Boolean
-        val statusChanged: Boolean
-        val clientChanged: Boolean
-        val panelChanged: Boolean
-        val actions: Array<Action>
-        synchronized(frameLock) {
-            val currentFrame = frontendFrame
-            imeChanged = ime != currentFrame.inputMethodEntry
-            statusChanged = newSession || optionsChanged || imeChanged || currentFrame.statusAreaActions.isEmpty()
-            actions = if (statusChanged) buildStatusActions(value) else currentFrame.statusAreaActions
-            clientChanged = newSession || client != currentFrame.clientPreedit
-            panelChanged = newSession || panel != currentFrame.inputPanel
-            frontendFrame = FrontendPublicationFrame(ime, actions, client, panel)
-        }
+        val currentFrame = frontendFrame
+        val imeChanged = ime != currentFrame.inputMethodEntry
+        val statusChanged = newSession || optionsChanged || imeChanged || currentFrame.statusAreaActions.isEmpty()
+        val actions = if (statusChanged) buildStatusActions(value) else currentFrame.statusAreaActions
+        val clientChanged = newSession || client != currentFrame.clientPreedit
+        val panelChanged = newSession || panel != currentFrame.inputPanel
 
         val batch = mutableListOf<FcitxEvent<*>>()
         if (statistics != null && statisticsKey != null && value.ready)
@@ -95,7 +88,7 @@ internal class DirectRimePublicationState(
             previous?.strokeSequence != value.strokeSequence || previous?.strokeEpoch != value.strokeEpoch ||
             previous?.strokeAvailable != value.strokeAvailable || previous?.strokeTruncated != value.strokeTruncated ||
             previous?.preedit != value.preedit || previous?.cursorBytes != value.cursorBytes ||
-            candidateEvent != candidateEventCached
+            candidateEvent != currentFrame.candidateEvent
         if (invalidateCandidates) candidateVersion++
         val candidateContext = CandidateActionContext(value.generation, candidateVersion)
         candidates.forEachIndexed { index, candidate ->
@@ -103,13 +96,15 @@ internal class DirectRimePublicationState(
             candidate.selectionTarget = CandidateSelectionTarget(candidateContext, index, global = false)
         }
         candidateEvent.candidateActionContext = candidateContext
+        // A deduplicated page is still replayable even when it is absent from this batch.
+        candidateEvent.inputSession = value.generation
         if (invalidateCandidates || forceCandidates) batch += candidateEvent
-        candidateEventCached = candidateEvent
         if (imeChanged) batch += FcitxEvent.IMChangeEvent(ime)
         if (statusChanged) batch += FcitxEvent.StatusAreaEvent(FcitxEvent.StatusAreaEvent.Data(actions, ime))
         batch.forEach { it.inputSession = value.generation }
         publishedGeneration = value.generation
-        return batch
+        frontendFrame = FrontendPublicationFrame(ime, actions, client, panel, candidateEvent)
+        batch
     }
 
     fun clearBinding(generation: Long): List<FcitxEvent<*>> {
@@ -117,12 +112,12 @@ internal class DirectRimePublicationState(
             frontendFrame = frontendFrame.copy(
                 clientPreedit = FormattedText.Empty,
                 inputPanel = FcitxEvent.InputPanelEvent.Data(),
+                candidateEvent = null,
             )
+            candidateVersion++
+            publishedGeneration = Long.MIN_VALUE
             frontendFrame
         }
-        candidateEventCached = null
-        candidateVersion++
-        publishedGeneration = Long.MIN_VALUE
         // Keep the menu and input-method entry until a new binding publishes their replacements.
         return listOf(
             FcitxEvent.ClientPreeditEvent(clearedFrame.clientPreedit),
@@ -149,7 +144,7 @@ internal class DirectRimePublicationState(
         return listOf(FcitxEvent.InputPanelEvent(panel).apply { inputSession = generation })
     }
 
-    fun showUnavailable(message: String): List<FcitxEvent<*>> {
+    fun showUnavailable(message: String, generation: Long): List<FcitxEvent<*>> {
         val hint = if (message.isEmpty()) FormattedText.Empty else {
             FormattedText(arrayOf(message), intArrayOf(0), message.length)
         }
@@ -157,7 +152,12 @@ internal class DirectRimePublicationState(
             FormattedText.Empty, hint, FormattedText.Empty, emptyArray(),
         )
         synchronized(frameLock) {
-            frontendFrame = frontendFrame.copy(inputPanel = panel)
+            // On restart the hint is live even if the last composition belongs to a stopped engine.
+            frontendFrame = if (isNewSession(generation)) {
+                frontendFrame.copy(clientPreedit = FormattedText.Empty, inputPanel = panel, candidateEvent = null)
+            } else {
+                frontendFrame.copy(inputPanel = panel)
+            }
         }
         // Startup/lifecycle panels retain their existing unbound event semantics.
         return listOf(FcitxEvent.InputPanelEvent(panel))

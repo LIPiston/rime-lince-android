@@ -100,9 +100,9 @@ open class PreeditUi(
      * 字体设定回到键盘、打出第一个编码时，这一帧就会用上新字号，不会先按旧字号画一次。
      * 无变化时只做一次 [FontProviders.fontGeneration] 读，开销可忽略。
      */
-    private fun refreshConfiguredFontIfNeeded() {
+    private fun refreshConfiguredFontIfNeeded(): Boolean {
         val generation = FontProviders.fontGeneration
-        if (generation == appliedFontGeneration) return
+        if (generation == appliedFontGeneration) return false
         appliedFontGeneration = generation
         applyConfiguredFont(upView)
         applyConfiguredFont(downView)
@@ -110,6 +110,7 @@ open class PreeditUi(
         cursorSpanCache = null
         upView.requestLayout()
         downView.requestLayout()
+        return true
     }
 
     private val upView = createTextView()
@@ -264,9 +265,21 @@ open class PreeditUi(
         view.visibility = if (visible) View.VISIBLE else View.GONE
     }
 
+    /**
+     * Panel the two text views were last rendered for.
+     *
+     * [update] is called for candidate-only events too, where the panel is the very object that
+     * was rendered a moment ago; rebuilding its spans and re-setting both text views then only
+     * costs a relayout. Cleared whenever the configured font changes, because the rendered spans
+     * were built for the old font.
+     */
+    private var appliedPanel: FcitxEvent.InputPanelEvent.Data? = null
+
     fun update(inputPanel: FcitxEvent.InputPanelEvent.Data) {
         pendingHintId = inputPanel.statusHintId.takeIf { inputPanel.auxUp.isNotEmpty() } ?: 0
-        refreshConfiguredFontIfNeeded()
+        if (refreshConfiguredFontIfNeeded()) appliedPanel = null
+        if (appliedPanel == inputPanel) return
+        appliedPanel = inputPanel
         val activeBkg = theme.genericActiveBackgroundColor
         val upString: SpannedString
         val upCursor: Int

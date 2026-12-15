@@ -31,7 +31,6 @@ class CandidateSelectionQueueTest {
 
     @Test fun queuedTapKeepsItsDisplayedVersionAndItsNativeIndexOrigin() = runBlocking {
         val backend = DirectRimeBackend(RuntimeEnvironment.getApplication())
-        val publicationState: DirectRimePublicationState = ReflectionHelpers.getField(backend, "publicationState")
         FcitxDaemonTestShadow.install(CandidateQueueDaemonDelegate(backend))
         val owner: ExecutorCoroutineDispatcher = ReflectionHelpers.getField(backend, "owner")
         val ownerScope: CoroutineScope = ReflectionHelpers.getField(backend, "engineScope")
@@ -64,7 +63,7 @@ class CandidateSelectionQueueTest {
             queueConsumer = service.startFcitxJobQueue()
 
             fun displayedTarget(): CandidateSelectionTarget {
-                val event: FcitxEvent.PagedCandidateEvent = ReflectionHelpers.getField(publicationState, "candidateEventCached")
+                val event = backend.candidateEventCached as FcitxEvent.PagedCandidateEvent
                 return requireNotNull(event.data.candidates[0].selectionTarget)
             }
             val startupOrder = mutableListOf<String>()

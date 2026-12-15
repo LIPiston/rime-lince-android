@@ -22,6 +22,7 @@ class ClipboardSettingsFragment : ManagedPreferenceFragment(AppPrefs.getInstance
                 title = context.getString(R.string.clipboard_sync_settings)
                 summary = context.getString(R.string.clipboard_sync_settings_summary)
                 isIconSpaceReserved = false
+                widgetLayoutResource = R.layout.preference_settings_navigation
                 setOnPreferenceClickListener {
                     startActivity(Intent(context, ClipboardSyncSettingsActivity::class.java))
                     true

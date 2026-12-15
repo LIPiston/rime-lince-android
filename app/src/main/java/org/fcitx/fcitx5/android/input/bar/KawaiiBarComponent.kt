@@ -398,6 +398,12 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
 
     private var voiceInputSubtype: Pair<String, InputMethodSubtype>? = null
 
+    /** Whether [voiceInputSubtype] holds a resolved answer (null is a valid answer). */
+    private var voiceSubtypeResolved = false
+
+    /** The preference value [voiceInputSubtype] was resolved for. */
+    private var voiceSubtypeResolvedFor: String? = null
+
     private val switchToVoiceInputCallback = View.OnClickListener {
         Logx.i(LogTag.Voice,
             "toolbar voice click preferred=$preferredVoiceInput " +
@@ -438,7 +444,10 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
                 service.clearVoiceComposingText()
                 idleUi.hideVoiceStatus()
             }
-            refreshVoiceInputButton()
+            // The picker may have changed the enabled input methods or the preference, so drop
+            // the resolved subtype; the config file itself is untouched.
+            voiceSubtypeResolved = false
+            refreshVoiceInputButton(reloadFromFile = false)
         })
     }
 
@@ -450,11 +459,26 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
         showVoiceInputPicker()
     }
 
+    /**
+     * Last parsed buttons layout config.
+     *
+     * The file only changes through the [ConfigProviders] watcher (which calls
+     * [reloadButtonsConfig]) or when settings writes it, so re-reading and re-parsing it on every
+     * [onImeUpdate] — i.e. on every Shift tap — was pure main-thread disk I/O plus
+     * deserialization. Callers that only need to re-derive state from the same file pass
+     * `reloadFromFile = false` and reuse this snapshot.
+     */
+    private var cachedButtonsConfig: ButtonsLayoutConfig? = null
+
     // Load buttons config from file or use default. The Status Area is opened by IdleUi's
     // fixed left-side control, so legacy "more" entries are excluded from the button row.
-    private fun loadButtonsConfig(): Triple<List<ConfigurableButton>, ConfigurableButton, ConfigurableButton> {
-        val snapshot = ConfigProviders.readButtonsLayoutConfig<ButtonsLayoutConfig>()
-        val config = snapshot?.value ?: ButtonsLayoutConfig.default()
+    private fun loadButtonsConfig(reloadFromFile: Boolean = true): Triple<List<ConfigurableButton>, ConfigurableButton, ConfigurableButton> {
+        val config = if (reloadFromFile || cachedButtonsConfig == null) {
+            (ConfigProviders.readButtonsLayoutConfig<ButtonsLayoutConfig>()?.value
+                ?: ButtonsLayoutConfig.default()).also { cachedButtonsConfig = it }
+        } else {
+            cachedButtonsConfig!!
+        }
         val configuredButtons = config.displayedKawaiiBarButtons()
         val buttonsWithoutPasswordVoice = if (isPasswordField) {
             configuredButtons.filterNot { it.id == "voice_input" }
@@ -689,7 +713,11 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
 
     // Reload Kawaii Bar buttons config (called when config file changes)
     fun reloadButtonsConfig() {
-        val (newButtons, newToolbarToggle, newHideKeyboard) = loadButtonsConfig()
+        applyButtonsConfig(loadButtonsConfig(reloadFromFile = true))
+    }
+
+    private fun applyButtonsConfig(loaded: Triple<List<ConfigurableButton>, ConfigurableButton, ConfigurableButton>) {
+        val (newButtons, newToolbarToggle, newHideKeyboard) = loaded
         val buttonsChanged = newButtons != currentButtonsConfig
         val systemButtonsChanged = newToolbarToggle != currentToolbarToggleConfig ||
             newHideKeyboard != currentHideKeyboardConfig
@@ -1040,7 +1068,7 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             idleUi.inlineSuggestionsBar.clear()
         }
-        refreshVoiceInputButton()
+        refreshVoiceInputButton(reloadFromFile = true)
         evalIdleUiState()
     }
 
@@ -1048,12 +1076,22 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
         asciiMode = ime.uniqueName == DirectRimeInputMethodEntryCache.IME_ID &&
             ime.subMode.name == DirectRimeInputMethodEntryCache.LATIN_MODE_NAME
         _idleUi?.buttonsUi?.setAsciiMode(asciiMode)
-        refreshVoiceInputButton()
+        // Only the ASCII-mode icon changed: the config file and the enabled IME list are the
+        // same as when this session started, so derive the buttons from the cached snapshot.
+        refreshVoiceInputButton(reloadFromFile = false)
     }
 
-    private fun refreshVoiceInputButton() {
-        voiceInputSubtype = InputMethodUtil.findVoiceSubtype(preferredVoiceInput)
-        reloadButtonsConfig()
+    private fun refreshVoiceInputButton(reloadFromFile: Boolean) {
+        // findVoiceSubtype() asks the system IMMS for the enabled input method list; the answer
+        // only changes when the user enables/disables an IME or edits the preference, both of
+        // which are covered by onStartInput. Re-resolving on every Shift tap was wasted IPC.
+        val preferred = preferredVoiceInput
+        if (reloadFromFile || !voiceSubtypeResolved || voiceSubtypeResolvedFor != preferred) {
+            voiceInputSubtype = InputMethodUtil.findVoiceSubtype(preferred)
+            voiceSubtypeResolved = true
+            voiceSubtypeResolvedFor = preferred
+        }
+        applyButtonsConfig(loadButtonsConfig(reloadFromFile))
     }
 
     override fun onPreeditEmptyStateUpdate(empty: Boolean) {

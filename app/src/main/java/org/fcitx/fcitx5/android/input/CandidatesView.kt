@@ -178,14 +178,17 @@ class CandidatesView(
                 showCandidateActionMenu(target.index, text, view, global = target.global, expectedContext = target.context)
             }
         },
-        onPrevPage = { fcitx.launchOnReady { it.offsetCandidatePage(-1) } },
-        onNextPage = { fcitx.launchOnReady { it.offsetCandidatePage(1) } },
+        onPrevPage = { service.postCandidatePaging(-1) },
+        onNextPage = { service.postCandidatePaging(1) },
         highlightRadius = dp(highlightRadius).toFloat()
     )
 
     override fun onStartHandleFcitxEvent() {
-        val inputPanelData = fcitx.runImmediately { inputPanelCached }
-        handleFcitxEvent(FcitxEvent.InputPanelEvent(inputPanelData))
+        val frame = captureDisplayFrame()
+        inputPanel = frame.inputPanel
+        paged = (frame.candidateEvent as? FcitxEvent.PagedCandidateEvent)?.data
+            ?: FcitxEvent.PagedCandidateEvent.Data.Empty
+        updateUi()
     }
 
     override fun handleFcitxEvent(it: FcitxEvent<*>) {
@@ -244,7 +247,18 @@ class CandidatesView(
         }
     }
 
+    /**
+     * Orientation the two roots were last constrained for.
+     *
+     * [androidx.constraintlayout.widget.ConstraintLayout.LayoutParams] rewrites request a layout
+     * unconditionally, and [updateUi] runs for both the panel and the candidate event of every
+     * keystroke, so the unchanged case used to re-solve the whole window four times per key.
+     */
+    private var appliedReversed: Boolean? = null
+
     private fun updatePreeditPosition(reversed: Boolean) {
+        if (appliedReversed == reversed) return
+        appliedReversed = reversed
         preeditUi.root.updateLayoutParams<ConstraintLayout.LayoutParams> {
             topToTop = if (reversed) ConstraintLayout.LayoutParams.UNSET else ConstraintLayout.LayoutParams.PARENT_ID
             topToBottom = if (reversed) candidatesUi.root.id else ConstraintLayout.LayoutParams.UNSET

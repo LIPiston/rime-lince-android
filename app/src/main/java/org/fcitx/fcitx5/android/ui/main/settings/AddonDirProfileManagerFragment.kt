@@ -17,11 +17,14 @@ import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.Settings
 import android.text.InputType
+import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ProgressBar
+import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
@@ -166,9 +169,9 @@ class AddonDirProfileManagerFragment : Fragment() {
             getAddonSubConfig(args.addon, args.path)
         }
         val cfg = raw.findByName("cfg") ?: raw
-        val state = RimeDataDirectoryState.fromConfig(
-            raw, requireContext().getExternalFilesDir(null)!!.resolve("data")
-        )
+        val external = requireContext().getExternalFilesDir(null)
+            ?: throw java.io.IOException("External storage is unavailable")
+        val state = RimeDataDirectoryState.fromConfig(raw, external.resolve("data"))
         val error = cfg.findByName("Error")?.value.orEmpty()
         return ManagerState(
             current = state.current,
@@ -179,6 +182,7 @@ class AddonDirProfileManagerFragment : Fragment() {
     }
 
     private suspend fun renderLatestState() {
+        showBusy()
         val state = try {
             loadState()
         } catch (e: CancellationException) {
@@ -186,9 +190,11 @@ class AddonDirProfileManagerFragment : Fragment() {
         } catch (e: Exception) {
             Timber.w(e, "Failed to load addon dir profile state")
             if (isAdded) requireContext().toast(e)
+            showFailure()
             return
         }
         latestState = state
+        if (!isAdded) return
         if (state.error.isNotBlank()) {
             requireContext().toast(state.error)
         }
@@ -357,18 +363,49 @@ class AddonDirProfileManagerFragment : Fragment() {
             items.add(RawConfig("ExternalPath", externalPath))
         }
         Timber.d("Profile action: $action, external=${externalPath != null}")
+        // The engine call can take seconds while it moves directories; without this the page
+        // stays interactive and a second tap submits the same action again.
+        showBusy()
         try {
             viewModel.fcitx.runOnReady {
                 setAddonSubConfig(args.addon, args.path, RawConfig(items.toTypedArray()))
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: FcitxDisconnectedException) {
             Timber.w("Skip rendering after disconnected action '$action': $e")
+            showFailure()
             return
         } catch (e: Exception) {
-            // surface the failure instead of crashing on the follow-up render
-            requireContext().toast(e)
+            // Surface the failure instead of crashing on the follow-up render, then re-read the
+            // real state: one rejected action must not leave the page as a dead error row.
+            if (isAdded) requireContext().toast(e)
+            renderLatestState()
             return
         }
         renderLatestState()
+    }
+
+    private fun showBusy() {
+        val container = containerView ?: return
+        container.removeAllViews()
+        container.addView(ProgressBar(requireContext()).apply {
+            isIndeterminate = true
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER
+            )
+        })
+    }
+
+    private fun showFailure() {
+        val container = containerView ?: return
+        val padding = (24 * resources.displayMetrics.density).toInt()
+        container.removeAllViews()
+        container.addView(TextView(requireContext()).apply {
+            setText(R.string.direct_rime_config_unavailable)
+            setPadding(padding, padding, padding, padding)
+        })
     }
 }

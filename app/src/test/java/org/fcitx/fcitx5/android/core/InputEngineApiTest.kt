@@ -34,6 +34,7 @@ class InputEngineApiTest {
             arrayOf(Action(1, false, false, false, marker, "", marker, marker, null)),
             text,
             FcitxEvent.InputPanelEvent.Data(text, FormattedText.Empty, FormattedText.Empty, emptyArray()),
+            FcitxEvent.CandidateListEvent(FcitxEvent.CandidateListEvent.Data(1, arrayOf(CandidateWord("1", marker, "")))),
         )
     }
 
@@ -103,6 +104,7 @@ class InputEngineApiTest {
             assertSame(firstFrame.statusAreaActions, immediate.statusAreaActionsCached)
             assertSame(firstFrame.clientPreedit, immediate.clientPreeditCached)
             assertSame(firstFrame.inputPanel, immediate.inputPanelCached)
+            assertSame(firstFrame.candidateEvent, immediate.candidateEventCached)
         }
         assertEquals(42L, immediate.inputSession)
         assertTrue(immediate.acceptsInput)

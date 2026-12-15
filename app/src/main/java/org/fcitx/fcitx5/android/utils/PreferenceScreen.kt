@@ -67,6 +67,24 @@ fun PreferenceGroup.addPreference(
     addPreference(Preference(context).apply { setup(title, summary, icon, onClick) })
 }
 
+/**
+ * Row that opens another page.
+ *
+ * Same as [addPreference] plus the navigation arrow, so a destination row cannot be mistaken for
+ * a plain switch or action.
+ */
+fun PreferenceGroup.addNavigationPreference(
+    @StringRes title: Int,
+    @StringRes summary: Int? = null,
+    @DrawableRes icon: Int? = null,
+    onClick: () -> Unit
+) {
+    addPreference(Preference(context).apply {
+        setup(context.getString(title), summary?.let(context::getString), icon, onClick)
+        widgetLayoutResource = org.fcitx.fcitx5.android.R.layout.preference_settings_navigation
+    })
+}
+
 fun PreferenceGroup.addPreference(
     @StringRes title: Int,
     summary: String,

@@ -9,15 +9,21 @@ import android.view.View
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.core.view.allViews
+import androidx.fragment.app.Fragment
+import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import kotlinx.coroutines.job
 import org.fcitx.fcitx5.android.FcitxApplication
+import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.BundledPresets
 import org.fcitx.fcitx5.android.data.prefs.SplitKeyboardStateManager
+import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.data.theme.ThemeFamily
 import org.fcitx.fcitx5.android.data.theme.ThemeFilesManager
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.data.theme.ThemePreset
+import org.fcitx.fcitx5.android.data.theme.ThemeStoragePaths
 import org.fcitx.fcitx5.android.ui.common.SettingsUiActivity
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.editor.EditorApplicationShadow
 import org.junit.Assert.*
@@ -32,12 +38,70 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowDialog
 import org.robolectric.util.ReflectionHelpers
+import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "zh-rCN-w360dp-h800dp-mdpi", application = FcitxApplication::class,
     shadows = [EditorApplicationShadow::class])
 class ThemeLibraryUiTest {
+    @Test fun qrWriteFailureShowsImportErrorWithoutPublishingTheme() = checkQrSave(detach = false)
+    @Test fun qrSaveAfterDetachPublishesThemeWithoutCallingTheView() = checkQrSave(detach = true)
+
+    private fun checkQrSave(detach: Boolean) {
+        val activity = Robolectric.buildActivity(Host::class.java).setup()
+        val host = activity.get()
+        val fragment = Fragment(android.R.layout.simple_list_item_1)
+        var callbackReceived = false
+        val manager = ThemeShareImportManager(fragment, { null }) { _, _, _ -> callbackReceived = true }
+        val name = if (detach) "QR detached view" else "QR failed write"
+        val theme = ThemePreset.PixelLight.deriveCustomNoBackground(name)
+        val file = ThemeStoragePaths.json(FcitxApplication.getInstance().themeFilesDirectory, theme.name)
+        val temp = File(file.parentFile, "${file.name}.tmp")
+        val main = shadowOf(Looper.getMainLooper())
+        try {
+            host.supportFragmentManager.beginTransaction().add(android.R.id.content, fragment).commitNow()
+            main.idle()
+            assertNull(ThemeManager.getTheme(theme.name))
+            val viewJob = fragment.viewLifecycleOwner.lifecycleScope.coroutineContext.job
+            if (!detach) assertTrue(temp.mkdirs())
+            // saveThemeFiles is synchronized. Keep it pending until the view has been removed.
+            synchronized(ThemeFilesManager) {
+                ReflectionHelpers.callInstanceMethod<Void>(
+                    manager, "importDecodedTheme",
+                    ReflectionHelpers.ClassParameter.from(Theme.Custom::class.java, theme),
+                    ReflectionHelpers.ClassParameter.from(Boolean::class.javaPrimitiveType!!, false)
+                )
+                main.idle()
+                if (detach) host.supportFragmentManager.beginTransaction().remove(fragment).commitNow()
+            }
+            val deadline = System.nanoTime() + 5_000_000_000L
+            while (viewJob.children.any() && System.nanoTime() < deadline) {
+                Thread.sleep(5)
+                main.idle()
+            }
+            assertFalse("Import did not complete", viewJob.children.any())
+            assertFalse(callbackReceived)
+            if (detach) {
+                assertTrue(file.isFile)
+                assertNotNull(ThemeManager.getTheme(theme.name))
+            } else {
+                assertFalse(file.exists())
+                assertNull(ThemeManager.getTheme(theme.name))
+                val dialog = ShadowDialog.getLatestDialog() as AlertDialog
+                assertTrue(dialog.isShowing)
+                val title = dialog.findViewById<TextView>(androidx.appcompat.R.id.alertTitle)
+                assertEquals(host.getString(R.string.import_error), title?.text.toString())
+                dialog.dismiss()
+            }
+        } finally {
+            activity.pause().stop().destroy()
+            temp.delete()
+            file.delete()
+            ThemeManager.refreshThemes(ThemeFilesManager.listThemes())
+        }
+    }
+
     class Host : SettingsUiActivity()
 
     @Before fun initializePreviewKeyboard() { SplitKeyboardStateManager.init(RuntimeEnvironment.getApplication()) }

@@ -22,6 +22,7 @@ import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import org.fcitx.fcitx5.android.ui.common.SettingsUiActivity
 import com.google.android.material.appbar.MaterialToolbar as Toolbar
+import androidx.activity.addCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -29,6 +30,7 @@ import androidx.core.view.updatePadding
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -43,7 +45,9 @@ import org.fcitx.fcitx5.android.ui.main.settings.behavior.share.QrChunkCollector
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.share.QrScanOptions
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.utils.LayoutJsonUtils
 import splitties.dimensions.dp
+import org.fcitx.fcitx5.android.utils.FileUtil
 import org.fcitx.fcitx5.android.utils.settingsColor
+import timber.log.Timber
 import splitties.views.backgroundColor
 import splitties.views.dsl.core.add
 import splitties.views.dsl.core.matchParent
@@ -118,6 +122,8 @@ class PopupEditorActivity : SettingsUiActivity() {
     private data class Draft(val file: String?, val baseline: Map<String, List<String>>, val entries: Map<String, List<String>>)
     private val draftState by lazy { org.fcitx.fcitx5.android.ui.main.settings.behavior.data.EditorDraftState(this, "popup") }
     private var saveMenuItem: MenuItem? = null
+    private var exportMenuItem: MenuItem? = null
+    private var savingEntries: Map<String, List<String>>? = null
     private var adapter: PopupAdapter? = null
     private val qrChunkCollector = QrChunkCollector()
 
@@ -146,6 +152,8 @@ class PopupEditorActivity : SettingsUiActivity() {
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
         supportActionBar?.setTitle(R.string.edit_popup_preset)
 
+        // Intercept back before any state loads, so an unsaved exit is always caught.
+        onBackPressedDispatcher.addCallback(this) { attemptExit() }
 
         loadState()
         draftState.read(savedInstanceState)?.let { payload ->
@@ -175,8 +183,8 @@ class PopupEditorActivity : SettingsUiActivity() {
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
         saveMenuItem = menu.add(Menu.NONE, MENU_SAVE_ID, Menu.NONE, "${getString(R.string.save)}")
         saveMenuItem?.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS or MenuItem.SHOW_AS_ACTION_WITH_TEXT)
-        menu.add(Menu.NONE, MENU_QR_EXPORT_ID, Menu.NONE, getString(R.string.text_keyboard_layout_qr_export))
-            .setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
+        exportMenuItem = menu.add(Menu.NONE, MENU_QR_EXPORT_ID, Menu.NONE, getString(R.string.text_keyboard_layout_qr_export))
+        exportMenuItem?.setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
         menu.add(Menu.NONE, MENU_QR_IMPORT_SCAN_ID, Menu.NONE, getString(R.string.text_keyboard_layout_qr_import_scan))
             .setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
         menu.add(Menu.NONE, MENU_QR_IMPORT_IMAGE_ID, Menu.NONE, getString(R.string.text_keyboard_layout_qr_import_image))
@@ -187,15 +195,11 @@ class PopupEditorActivity : SettingsUiActivity() {
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean = when (item.itemId) {
         android.R.id.home -> {
-            finish()
+            attemptExit()
             true
         }
-        MENU_SAVE_ID -> {
-            savePopupPreset()
-            true
-        }
-        MENU_QR_EXPORT_ID -> {
-            exportPopupAsQrLongImage()
+        MENU_SAVE_ID, MENU_QR_EXPORT_ID -> {
+            savePopupPreset(export = item.itemId == MENU_QR_EXPORT_ID)
             true
         }
         MENU_QR_IMPORT_SCAN_ID -> {
@@ -562,59 +566,72 @@ class PopupEditorActivity : SettingsUiActivity() {
             .show()
     }
 
-    private fun savePopupPreset(): Boolean {
+    private fun savePopupPreset(export: Boolean) {
+        if (savingEntries != null) return
         val file = popupFile ?: run {
             showToast(getString(R.string.cannot_resolve_popup_preset))
-            return false
+            return
         }
-        if (!hasChanges() && file.exists() && file.length() > 0) {
-            return true
-        }
-        file.parentFile?.mkdirs()
 
-        val jsonElement = JsonObject(entries.toSortedMap().mapValues { (_, v) ->
-            JsonArray(v.map { JsonPrimitive(it) })
-        })
-
-        file.writeText(LayoutJsonUtils.formatJsonCompact(jsonElement) + "\n")
-        ConfigProviders.ensureWatching()
-        showToast(getString(R.string.popup_preset_saved_at))
-        originalEntries = normalizedEntries()
+        // Editing can continue during IO. Only the snapshot that reaches disk becomes the baseline.
+        val snapshot = normalizedEntries()
+        val changed = snapshot != originalEntries
+        savingEntries = snapshot
         updateSaveButtonState()
-        return true
+        lifecycleScope.launch {
+            try {
+                val written = withContext(Dispatchers.IO) {
+                    if (!changed && file.isFile && file.length() > 0) return@withContext false
+                    val json = JsonObject(snapshot.mapValues { (_, values) ->
+                        JsonArray(values.map { JsonPrimitive(it) })
+                    })
+                    FileUtil.writeAtomically(file, LayoutJsonUtils.formatJsonCompact(json) + "\n")
+                    true
+                }
+                if (written) {
+                    originalEntries = snapshot
+                    ConfigProviders.ensureWatching()
+                    showToast(getString(R.string.popup_preset_saved_at))
+                }
+                if (export) exportPopupAsQrLongImage(file)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.w(e, "Failed to save popup preset %s", file.name)
+                showToast(getString(R.string.save_failed))
+            } finally {
+                savingEntries = null
+                updateSaveButtonState()
+            }
+        }
     }
 
     private fun showToast(message: String) {
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
     }
 
-    private fun exportPopupAsQrLongImage() {
-        lifecycleScope.launch {
-            runCatching {
-                if (!savePopupPreset()) {
-                    throw IllegalStateException(getString(R.string.save_failed))
-                }
-                val file = popupFile ?: throw IllegalStateException(getString(R.string.cannot_resolve_popup_preset))
-                withContext(Dispatchers.Default) {
-                    JsonFileQrShareManager.encodeSavedJsonFileToLongImage(
-                        file = file,
-                        transferType = LayoutQrTransferCodec.TRANSFER_TYPE_POPUP,
-                        typeLabel = getString(R.string.qr_payload_type_popup),
-                        nameLabel = file.name
-                    )
-                }
-            }.onSuccess { (longImage, _) ->
-                val uri = JsonFileQrShareManager.saveLongImageToShareCache(this@PopupEditorActivity, longImage, "popup-preset-qr")
-                val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                    type = "image/png"
-                    putExtra(Intent.EXTRA_STREAM, uri)
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                }
-                startActivity(Intent.createChooser(sendIntent, getString(R.string.text_keyboard_layout_qr_share_title)))
-                showToast(getString(R.string.text_keyboard_layout_qr_exported))
-            }.onFailure {
-                showToast(getString(R.string.text_keyboard_layout_qr_export_failed, it.localizedMessage ?: ""))
+    private suspend fun exportPopupAsQrLongImage(file: File) {
+        try {
+            val (longImage, _) = withContext(Dispatchers.Default) {
+                JsonFileQrShareManager.encodeSavedJsonFileToLongImage(
+                    file = file,
+                    transferType = LayoutQrTransferCodec.TRANSFER_TYPE_POPUP,
+                    typeLabel = getString(R.string.qr_payload_type_popup),
+                    nameLabel = file.name
+                )
             }
+            val uri = JsonFileQrShareManager.saveLongImageToShareCache(this, longImage, "popup-preset-qr")
+            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "image/png"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(Intent.createChooser(sendIntent, getString(R.string.text_keyboard_layout_qr_share_title)))
+            showToast(getString(R.string.text_keyboard_layout_qr_exported))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            showToast(getString(R.string.text_keyboard_layout_qr_export_failed, e.localizedMessage ?: ""))
         }
     }
 
@@ -749,13 +766,34 @@ class PopupEditorActivity : SettingsUiActivity() {
     private fun normalizedEntries(): Map<String, List<String>> =
         entries.toSortedMap().mapValues { (_, value) -> value.toList() }
 
-    private fun hasChanges(): Boolean = normalizedEntries() != originalEntries
+    private fun hasChanges(): Boolean {
+        // Reverting to the old baseline during a write still leaves a draft if the write succeeds.
+        val pending = savingEntries
+        return (pending != null && pending != originalEntries) || normalizedEntries() != originalEntries
+    }
 
     private fun updateSaveButtonState() {
-        saveMenuItem?.let { menuItem ->
-            menuItem.isEnabled = hasChanges()
-            menuItem.title = getString(R.string.save)
+        saveMenuItem?.isEnabled = savingEntries == null && hasChanges()
+        exportMenuItem?.isEnabled = savingEntries == null
+    }
+
+    /**
+     * Leave the editor, asking first when the preset was edited but never saved.
+     *
+     * Both the toolbar home button and the system back gesture come through here: with
+     * predictive back enabled, an [android.app.Activity.onBackPressed] override is never called.
+     */
+    private fun attemptExit() {
+        if (!hasChanges()) {
+            finish()
+            return
         }
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.unsaved_changes_title)
+            .setMessage(R.string.unsaved_changes_message)
+            .setPositiveButton(R.string.unsaved_changes_discard) { _, _ -> finish() }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
     }
 
     /**

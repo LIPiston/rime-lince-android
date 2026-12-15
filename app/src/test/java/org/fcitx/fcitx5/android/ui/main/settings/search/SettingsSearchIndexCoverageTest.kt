@@ -212,12 +212,13 @@ class SettingsSearchIndexCoverageTest {
     /**
      * 解析形如 `val xxx = <工厂>(R.string.TITLE, "key", ...)` 的偏好声明。
      *
-     * 只认「第一参数是字符串资源、第二参数是字面量键」的写法；用变量传键的项
-     * （如剪贴板的 `remoteKey`）不会被匹配到——有意为之的保守策略。
+     * 只认「第一参数是字符串资源、其后第一个字面量是键」的写法；`twinInt` 在标题与键之间
+     * 还有一个 `R.string`（横竖屏标签），同样要匹配到。用变量传键的项（如剪贴板的
+     * `remoteKey`）不会被匹配到——有意为之的保守策略。
      */
     private fun parsePreferenceTitles(file: File): List<String> {
         val regex = Regex(
-            """(?:switch|int|float|string|enumList|twinInt|themePreference|switchPref|list)\s*\(\s*R\.string\.([A-Za-z0-9_]+)\s*,\s*"[a-z0-9_]+""""
+            """(?:switch|int|float|string|enumList|twinInt|themePreference|switchPref|list)\s*\(\s*R\.string\.([A-Za-z0-9_]+)\s*,\s*(?:R\.string\.[A-Za-z0-9_]+\s*,\s*)?"[a-z0-9_]+""""
         )
         return regex.findAll(file.readText()).map { it.groupValues[1] }.toList()
     }

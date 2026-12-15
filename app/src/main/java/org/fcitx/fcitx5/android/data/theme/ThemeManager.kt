@@ -453,6 +453,16 @@ object ThemeManager {
         publishSavedTheme(theme)
     }
 
+    /** Write an imported theme on IO and publish it on Main, where the theme lists live. */
+    suspend fun saveImportedTheme(theme: Theme.Custom) {
+        require(theme.name != RANDOM_THEME_NAME) { "The random theme must be copied before saving" }
+        // Cancellation must not split the file write from its publication.
+        withContext(NonCancellable) {
+            withContext(Dispatchers.IO) { ThemeFilesManager.saveThemeFiles(theme) }
+            withContext(Dispatchers.Main.immediate) { publishSavedTheme(theme) }
+        }
+    }
+
     private fun publishSavedTheme(theme: Theme.Custom) {
         themeListRevision++
         customThemes.indexOfFirst { it.name == theme.name }.also {

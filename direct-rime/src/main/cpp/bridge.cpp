@@ -227,6 +227,8 @@ extern "C" JNIEXPORT void JNICALL JNI_OnUnload(JavaVM* vm, void*) {
 #ifdef DIRECT_RIME_HAS_LOG_HANDLER
     env->DeleteGlobalRef(nativeLogClass);
     nativeLogClass = nullptr;
+    persistLog = nullptr;
+    logVm = nullptr;
 #endif
     env->DeleteGlobalRef(snapshotClass);
     env->DeleteGlobalRef(stringArrayClass);

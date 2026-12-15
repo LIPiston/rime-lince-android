@@ -13,6 +13,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.navigation.fragment.findNavController
 import androidx.preference.PreferenceScreen
 import androidx.preference.isEmpty
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -28,6 +29,7 @@ import org.fcitx.fcitx5.android.ui.common.withLoadingDialog
 import org.fcitx.fcitx5.android.ui.main.MainViewModel
 import org.fcitx.fcitx5.android.ui.main.settings.search.scrollToPendingPreference
 import org.fcitx.fcitx5.android.utils.addPreference
+import timber.log.Timber
 
 abstract class FcitxPreferenceFragment : PaddingPreferenceFragment() {
     abstract fun getPageTitle(): String
@@ -116,47 +118,61 @@ abstract class FcitxPreferenceFragment : PaddingPreferenceFragment() {
         }
         val context = requireContext()
         lifecycleScope.withLoadingDialog(context) {
-            raw = fcitx.runOnReady { obtainConfig(this) }
-            val hasCfgDesc = raw.findByName("cfg") != null && raw.findByName("desc") != null
-            val requiredExternalProtocol = maxRequiredExternalProtocol(raw)
-            val protocolCompatible = requiredExternalProtocol <= supportedExternalProtocol
-            configLoaded = hasCfgDesc && protocolCompatible
-            preferenceScreen = if (configLoaded) {
-                PreferenceScreenFactory.create(
-                    preferenceManager,
-                    parentFragmentManager,
-                    raw,
-                    ::save,
-                    ::decoratePreferenceScreen,
-                    ::postDecoratePreferenceScreen
-                ).apply {
-                    if (isEmpty()) {
-                        addPreference(R.string.no_config_options)
+            try {
+                raw = fcitx.runOnReady { obtainConfig(this) }
+                val hasCfgDesc = raw.findByName("cfg") != null && raw.findByName("desc") != null
+                val requiredExternalProtocol = maxRequiredExternalProtocol(raw)
+                val protocolCompatible = requiredExternalProtocol <= supportedExternalProtocol
+                configLoaded = hasCfgDesc && protocolCompatible
+                preferenceScreen = if (configLoaded) {
+                    PreferenceScreenFactory.create(
+                        preferenceManager,
+                        parentFragmentManager,
+                        raw,
+                        ::save,
+                        ::decoratePreferenceScreen,
+                        ::postDecoratePreferenceScreen
+                    ).apply {
+                        if (isEmpty()) {
+                            addPreference(R.string.no_config_options)
+                        }
+                    }
+                } else if (hasCfgDesc && !protocolCompatible) {
+                    preferenceManager.createPreferenceScreen(context).apply {
+                        decoratePreferenceScreen(this)
+                        addPreference(
+                            R.string.config_protocol_not_supported_title,
+                            context.getString(
+                                R.string.config_protocol_not_supported_summary,
+                                requiredExternalProtocol,
+                                supportedExternalProtocol
+                            )
+                        )
+                    }
+                } else {
+                    preferenceManager.createPreferenceScreen(context).apply {
+                        decoratePreferenceScreen(this)
+                        addPreference(R.string.direct_rime_config_unavailable)
                     }
                 }
-            } else if (hasCfgDesc && !protocolCompatible) {
-                preferenceManager.createPreferenceScreen(context).apply {
-                    decoratePreferenceScreen(this)
-                    addPreference(
-                        R.string.config_protocol_not_supported_title,
-                        context.getString(
-                            R.string.config_protocol_not_supported_summary,
-                            requiredExternalProtocol,
-                            supportedExternalProtocol
-                        )
-                    )
-                }
-            } else {
-                preferenceManager.createPreferenceScreen(context).apply {
+                // 搜索跳转的滚动定位。本页的列表是**异步**建成的（要等引擎返回 `desc` 树），
+                // 所以只能放在赋值 `preferenceScreen` 之后——若像其它页那样写在
+                // `onViewCreated` 末尾，那时 `preferenceScreen` 还是空的，`findPreference`
+                // 必然找不到目标项，表现为「跳对了页面但不滚动」且无日志。
+                scrollToPendingPreference(viewModel)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                // The engine may not be ready yet, or the connection may be gone (e.g. a process
+                // restart). Show the same readable row as an unusable config instead of letting
+                // the exception escape to the uncaught handler and killing the settings page.
+                Timber.w(error, "Unable to obtain engine config for %s", javaClass.simpleName)
+                configLoaded = false
+                preferenceScreen = preferenceManager.createPreferenceScreen(context).apply {
                     decoratePreferenceScreen(this)
                     addPreference(R.string.direct_rime_config_unavailable)
                 }
             }
-            // 搜索跳转的滚动定位。本页的列表是**异步**建成的（要等引擎返回 `desc` 树），
-            // 所以只能放在赋值 `preferenceScreen` 之后——若像其它页那样写在
-            // `onViewCreated` 末尾，那时 `preferenceScreen` 还是空的，`findPreference`
-            // 必然找不到目标项，表现为「跳对了页面但不滚动」且无日志。
-            scrollToPendingPreference(viewModel)
         }
     }
 

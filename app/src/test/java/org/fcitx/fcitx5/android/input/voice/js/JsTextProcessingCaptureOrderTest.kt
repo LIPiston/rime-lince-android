@@ -208,4 +208,19 @@ class JsTextProcessingCaptureOrderTest {
             assertEquals(0, h.finishes)
         }
     }
+
+    @Test fun detachDropsConsumedKeysSoOrderedKeysEndWithTheCapture() {
+        Harness().use { h ->
+            val consumed = ReflectionHelpers.getField<MutableSet<Triple<Int, Int, Boolean>>>(
+                h.controller, "consumedKeys")
+            // A physical key-down this capture consumed and whose key-up has not arrived yet.
+            consumed += Triple(65, 0, false)
+            assertTrue(h.controller.needsOrderedKeys)
+
+            h.controller.detach(preserve = false)
+
+            assertTrue(consumed.isEmpty())
+            assertFalse(h.controller.needsOrderedKeys)
+        }
+    }
 }

@@ -11,6 +11,7 @@ import androidx.annotation.StringRes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.fcitx.fcitx5.android.R
+import timber.log.Timber
 
 fun Context.toast(string: String, duration: Int = Toast.LENGTH_SHORT) {
     Toast.makeText(this, string, duration).show()
@@ -21,7 +22,10 @@ fun Context.toast(@StringRes resId: Int, duration: Int = Toast.LENGTH_SHORT) {
 }
 
 fun Context.toast(t: Throwable, duration: Int = Toast.LENGTH_SHORT) {
-    toast(t.localizedMessage ?: t.stackTraceToString(), duration)
+    // A stack trace in a Toast is unreadable to the user and exposes internals; keep it in the
+    // log and show the message (or a generic line when there is none).
+    Timber.w(t, "toast(Throwable)")
+    toast(t.localizedMessage ?: getString(R.string.unknown_error), duration)
 }
 
 suspend fun <T> Context.toast(result: Result<T>, duration: Int = Toast.LENGTH_SHORT) {

@@ -433,6 +433,11 @@ internal class JsTextProcessingController(private val service: FcitxInputMethodS
         sourceLease?.cancel()
         sourceLease = null
         model.clear()
+        // Key-downs this capture consumed are only waiting for their key-up, and that swallow
+        // belongs to a capture that no longer exists. Left behind, a pending entry keeps
+        // needsOrderedKeys true for the rest of the session and can swallow an unrelated key-up.
+        // A confirm that consumes its key after this point re-adds its own entry.
+        consumedKeys.clear()
         preedit = FormattedText.Empty
         voicePartial = ""
         projected = false

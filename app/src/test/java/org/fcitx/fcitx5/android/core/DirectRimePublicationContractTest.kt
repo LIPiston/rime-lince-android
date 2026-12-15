@@ -127,7 +127,8 @@ class DirectRimePublicationContractTest {
         ReflectionHelpers.setField(publicationState, "candidateVersion", 13L)
         ReflectionHelpers.setField(publicationState, "publishedGeneration", generation)
         val cachedCandidate = FcitxEvent.PagedCandidateEvent(FcitxEvent.PagedCandidateEvent.Data.Empty)
-        ReflectionHelpers.setField(publicationState, "candidateEventCached", cachedCandidate)
+        ReflectionHelpers.setField(publicationState, "frontendFrame",
+            publicationState.publicationFrame().copy(candidateEvent = cachedCandidate))
         val client = backend.clientPreeditCached
         val panel = backend.inputPanelCached
         val ime = backend.inputMethodEntryCached
@@ -145,7 +146,7 @@ class DirectRimePublicationContractTest {
         assertSame(initial, ReflectionHelpers.getField<Snapshot>(backend, "snapshot"))
         assertEquals(13L, backend.candidateActionContext.version)
         assertEquals(generation, ReflectionHelpers.getField<Long>(publicationState, "publishedGeneration"))
-        assertSame(cachedCandidate, ReflectionHelpers.getField<FcitxEvent<*>>(publicationState, "candidateEventCached"))
+        assertSame(cachedCandidate, backend.candidateEventCached)
         assertSame(client, backend.clientPreeditCached)
         assertSame(panel, backend.inputPanelCached)
         assertSame(ime, backend.inputMethodEntryCached)
@@ -156,7 +157,8 @@ class DirectRimePublicationContractTest {
         ReflectionHelpers.setField(publicationState, "candidateVersion", 21L)
         ReflectionHelpers.setField(publicationState, "publishedGeneration", generation)
         val cachedCandidate = FcitxEvent.PagedCandidateEvent(FcitxEvent.PagedCandidateEvent.Data.Empty)
-        ReflectionHelpers.setField(publicationState, "candidateEventCached", cachedCandidate)
+        ReflectionHelpers.setField(publicationState, "frontendFrame",
+            publicationState.publicationFrame().copy(candidateEvent = cachedCandidate))
         val client = backend.clientPreeditCached
         val panel = backend.inputPanelCached
         val ime = backend.inputMethodEntryCached
@@ -174,7 +176,7 @@ class DirectRimePublicationContractTest {
         assertEquals(2L, ReflectionHelpers.getField<Snapshot>(backend, "snapshot").revision)
         assertEquals(21L, backend.candidateActionContext.version)
         assertEquals(generation, ReflectionHelpers.getField<Long>(publicationState, "publishedGeneration"))
-        assertSame(cachedCandidate, ReflectionHelpers.getField<FcitxEvent<*>>(publicationState, "candidateEventCached"))
+        assertSame(cachedCandidate, backend.candidateEventCached)
         assertSame(client, backend.clientPreeditCached)
         assertSame(panel, backend.inputPanelCached)
         assertSame(ime, backend.inputMethodEntryCached)

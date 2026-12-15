@@ -49,7 +49,12 @@ object SyncFilterPrefs {
                 maxTextChars != null
 
         val maxFileSizeBytes: Long?
-            get() = maxFileSizeValue?.times(maxFileSizeUnit.bytes)
+            get() = maxFileSizeValue?.let { value ->
+                // An unchecked multiply wraps for absurd inputs and would then reject everything
+                // (or nothing). Saturate instead.
+                if (value > Long.MAX_VALUE / maxFileSizeUnit.bytes) Long.MAX_VALUE
+                else value * maxFileSizeUnit.bytes
+            }
     }
 
     fun ensureDefaults(prefs: SharedPreferences) {

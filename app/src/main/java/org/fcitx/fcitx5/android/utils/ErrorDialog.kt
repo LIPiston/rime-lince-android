@@ -11,6 +11,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.fcitx.fcitx5.android.R
+import timber.log.Timber
 
 suspend fun Context.importErrorDialog(message: String) {
     withContext(Dispatchers.Main.immediate) {
@@ -24,7 +25,9 @@ suspend fun Context.importErrorDialog(message: String) {
 }
 
 suspend fun Context.importErrorDialog(t: Throwable) {
-    importErrorDialog(t.localizedMessage ?: t.stackTraceToString())
+    // Keep the stack trace in the log; the dialog only shows what a user can act on.
+    Timber.w(t, "importErrorDialog")
+    importErrorDialog(t.localizedMessage ?: getString(R.string.unknown_error))
 }
 
 suspend fun Context.importErrorDialog(@StringRes resId: Int, vararg formatArgs: Any?) {

@@ -19,6 +19,7 @@ import org.fcitx.fcitx5.android.input.keyboard.MacroStep
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.FontsetEditorActivity
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.PopupEditorActivity
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.dialog.MacroEditorDialogFragment
+import org.fcitx.fcitx5.android.utils.FileUtil
 import kotlinx.serialization.json.Json
 import org.junit.Assert.*
 import org.junit.Test
@@ -34,6 +35,61 @@ import org.robolectric.util.ReflectionHelpers
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [23, 28], application = FcitxApplication::class, shadows = [EditorApplicationShadow::class])
 class StandaloneEditorDraftTest {
+
+    @Test fun editingDuringPopupSaveKeepsTheLaterDraftDirtyAndBlocksOverlappingExports() {
+        val editor = Robolectric.buildActivity(PopupEditorActivity::class.java).setup()
+        val activity = editor.get()
+        val file = requireNotNull(UserConfigFiles.popupPresetJson())
+        val previous = file.takeIf { it.isFile }?.readBytes()
+        try {
+            val main = shadowOf(Looper.getMainLooper())
+            main.idle()
+            val entries = popupEntries(activity)
+            entries["draft-key"] = mutableListOf("before")
+            val menu = MenuBuilder(activity)
+            activity.onCreateOptionsMenu(menu)
+            val save = menu.getItem(0)
+            val export = menu.getItem(1)
+            fun assertBackConfirmsDiscard() {
+                activity.onBackPressedDispatcher.onBackPressed()
+                assertFalse(activity.isFinishing)
+                val dialog = ShadowDialog.getLatestDialog() as AlertDialog
+                assertTrue(dialog.isShowing)
+                dialog.dismiss()
+            }
+
+            // Hold the real writer at the file boundary until the list has changed in place.
+            val locks = ReflectionHelpers.getStaticField<Array<Any>>(FileUtil::class.java, "writeLocks")
+            val lock = locks[(file.canonicalPath.hashCode() and Int.MAX_VALUE) % locks.size]
+            synchronized(lock) {
+                assertTrue(activity.onOptionsItemSelected(save))
+                main.idle()
+                val values = entries.remove("draft-key")!!
+                assertBackConfirmsDiscard()
+                values[0] = "after"
+                entries["draft-key"] = values
+                ReflectionHelpers.callInstanceMethod<Void>(activity, "updateSaveButtonState")
+                assertFalse(save.isEnabled)
+                assertFalse(export.isEnabled)
+                assertTrue(activity.onOptionsItemSelected(export))
+            }
+            val deadline = System.nanoTime() + 5_000_000_000L
+            while (!export.isEnabled && System.nanoTime() < deadline) {
+                Thread.sleep(5)
+                main.idle()
+            }
+            assertTrue(export.isEnabled)
+            val saved = Json.decodeFromString<Map<String, List<String>>>(file.readText())
+            assertEquals(listOf("before"), saved["draft-key"])
+            assertEquals(listOf("after"), entries["draft-key"])
+            assertTrue(save.isEnabled)
+            assertBackConfirmsDiscard()
+        } finally {
+            finish(editor)
+            if (previous == null) file.delete() else file.writeBytes(previous)
+        }
+    }
+
     private fun parcel(state: Bundle): Bundle {
         val p = Parcel.obtain()
         return try { p.writeBundle(state); p.setDataPosition(0); p.readBundle(javaClass.classLoader)!! }

@@ -5,6 +5,7 @@ import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
+import org.fcitx.fcitx5.android.daemon.FcitxConnection
 import org.fcitx.fcitx5.android.daemon.FcitxDaemon
 import timber.log.Timber
 
@@ -20,15 +21,21 @@ object WebDavRimeSync {
     private const val CLIENT_PREFIX = "webdav-rime-sync"
     private const val TIMEOUT_MS = 120_000L
 
-    suspend fun syncUserData(): File? {
+    /** Release the engine connection after the snapshot, but protect the files through mirroring. */
+    suspend fun <T> withSyncDirectory(mirror: suspend (File?) -> T): T {
         val clientName = "$CLIENT_PREFIX-${UUID.randomUUID()}"
-        val connection = try {
-            FcitxDaemon.connect(clientName)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            return null
+        val (connection, lease) = FcitxDaemon.connectForControlPlane(clientName)
+        return lease.use {
+            val directory = try {
+                syncUserData(connection)
+            } finally {
+                runCatching { FcitxDaemon.disconnect(clientName) }
+            }
+            mirror(directory)
         }
+    }
+
+    private suspend fun syncUserData(connection: FcitxConnection): File? {
         return try {
             val directory = withTimeoutOrNull(TIMEOUT_MS) {
                 connection.runOnReady { synchronizeUserDataAndGetDirectory() }
@@ -42,8 +49,6 @@ object WebDavRimeSync {
         } catch (e: Exception) {
             Timber.w(e, "Rime user dictionary sync failed")
             null
-        } finally {
-            runCatching { FcitxDaemon.disconnect(clientName) }
         }
     }
 

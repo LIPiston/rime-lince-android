@@ -199,7 +199,7 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
     private suspend fun insertOrUpdateEntry(
         entry: ClipboardEntry,
         notifyListeners: Boolean
-    ): ClipboardEntry {
+    ): ClipboardEntry? {
         val equivalentEntry = try {
             findEquivalentRecentMediaEntry(entry)
         } catch (exception: CancellationException) {
@@ -230,39 +230,47 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
         }
         val normalizedEntry = normalizeEntry(entry)
         if (normalizedEntry.text.isBlank()) return normalizedEntry
-        return try {
-            clbDao.find(normalizedEntry.text, normalizedEntry.sensitive, normalizedEntry.source)?.let {
-                val updated = it.copy(
+        // Set as soon as the row is known to be in the database. A later failure (publishing, the
+        // item count, the timestamp update) must not report "nothing was stored", or a caller
+        // such as the screenshot watcher would retry an entry that history already has.
+        var stored: ClipboardEntry? = null
+        try {
+            val existing = clbDao.find(normalizedEntry.text, normalizedEntry.sensitive, normalizedEntry.source)
+            if (existing != null) {
+                val updated = existing.copy(
                     timestamp = normalizedEntry.timestamp,
                     originalText = normalizedEntry.originalText,
                     originalRootUri = normalizedEntry.originalRootUri,
                     type = normalizedEntry.type
                 )
+                stored = updated
                 if (notifyListeners) {
                     updateLastEntry(updated)
                 }
-                clbDao.updateTimeIfUnpinned(it.id, normalizedEntry.timestamp)
-                updated
-            } ?: run {
+                clbDao.updateTimeIfUnpinned(existing.id, normalizedEntry.timestamp)
+            } else {
                 val insertedEntry = clbDb.withTransaction {
                     val rowId = clbDao.insert(normalizedEntry)
                     removeOutdated()
-                    // new entry can be deleted immediately if clipboard limit == 0
-                    clbDao.get(rowId) ?: normalizedEntry
+                    clbDao.getInsertedRow(rowId)
                 }
+                stored = insertedEntry
                 if (notifyListeners) {
-                    updateLastEntry(insertedEntry)
+                    // A zero limit trims the row inside this transaction. The screenshot watcher
+                    // still needs the staged URI, but a suggestion must refer to live history.
+                    if (insertedEntry.deleted) clearLastEntry() else updateLastEntry(insertedEntry)
                 }
                 updateItemCount()
-                insertedEntry
             }
+        } catch (exception: CancellationException) {
+            throw exception
         } catch (exception: Exception) {
-            Timber.w("Failed to update clipboard database: $exception")
-            if (notifyListeners) {
-                updateLastEntry(normalizedEntry)
-            }
-            normalizedEntry
+            // Only a failed find or insert leaves [stored] null: publishing an entry that never
+            // reached the database would put a row with id 0 in the suggestion bar, which a later
+            // delete or clear could never match.
+            Timber.w(exception, "Failed to update clipboard database")
         }
+        return stored
     }
 
     /**

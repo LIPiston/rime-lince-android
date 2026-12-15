@@ -110,6 +110,7 @@ import org.fcitx.fcitx5.android.input.cursor.CursorTracker
 import org.fcitx.fcitx5.android.input.keyboard.SpaceLongPressBehavior
 import org.fcitx.fcitx5.android.input.keyboard.StickyModifierController
 import org.fcitx.fcitx5.android.input.keyboard.TextKeyboard
+import org.fcitx.fcitx5.android.input.picker.SymbolCatalogs
 import org.fcitx.fcitx5.android.input.voice.VoiceInputProviderManager
 import org.fcitx.fcitx5.android.utils.InputMethodUtil
 import org.fcitx.fcitx5.android.utils.ClipboardSharedContent
@@ -124,6 +125,7 @@ import org.fcitx.fcitx5.android.utils.isTypeNull
 import org.fcitx.fcitx5.android.utils.monitorCursorAnchor
 import org.fcitx.fcitx5.android.utils.styledColorOrDefault
 import org.fcitx.fcitx5.android.utils.styledFloat
+import org.fcitx.fcitx5.android.utils.timberDebugEnabled
 import org.fcitx.fcitx5.android.utils.userManager
 import org.fcitx.fcitx5.android.utils.withBatchEdit
 import splitties.bitflags.hasFlag
@@ -839,6 +841,9 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     fun postCandidateSelection(target: org.fcitx.fcitx5.android.core.CandidateSelectionTarget): Job =
         postCandidateSelection { selectCandidateIfCurrent(target.index, target.global, target.context) }
 
+    /** Page turns belong to the editor and key ticket captured before queueing them, like selections. */
+    fun postCandidatePaging(delta: Int): Job = postFcitxKeyJob("candidate-page") { offsetCandidatePage(delta) }
+
     /** A character pick belongs to the editor and key ticket captured before queueing it. */
     fun commitCandidateCharacter(character: String): Job {
         val token = editorSession.capture() ?: return Job().apply { complete() }
@@ -984,7 +989,16 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
             }
             events.collect { event ->
                 if (!FcitxDaemon.isCurrentInputSession(event.inputSession)) return@collect
-                androidx.tracing.trace("rime.direct.consume") { handleFcitxEvent(event) }
+                if (event is FcitxEvent.CandidateListEvent || event is FcitxEvent.PagedCandidateEvent ||
+                    event is FcitxEvent.StatusAreaEvent
+                ) {
+                    // The service has no branch for these: they are presentation events for the
+                    // candidate and status views. Diagnostics still record the delivery, but the
+                    // traced dispatch per keystroke is skipped.
+                    inputDeliveryDiagnostics.received(event)
+                } else {
+                    androidx.tracing.trace("rime.direct.consume") { handleFcitxEvent(event) }
+                }
                 if (event is FcitxEvent.InputBarrierEvent) textProcessingEvents.value = event.id
             }
         }
@@ -1006,6 +1020,9 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
             androidx.core.content.ContextCompat.RECEIVER_EXPORTED
         )
         Logx.i(LogTag.Voice, "registered floating voice receiver actions=$voiceIntentFilter")
+        // The symbol panel reads and parses its catalog while building its view; warm the
+        // catalogs in the background so the first open is not a main-thread read.
+        lifecycleScope.launch(Dispatchers.IO) { SymbolCatalogs.warm() }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             postFcitxJob {
                 SubtypeManager.syncWith(enabledIme())
@@ -1773,8 +1790,10 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         // It must not leave a physical KeyEvent in the cache when the engine forwards it.
         if (!virtualMacroKey) cachedKeyEvents.put(timestamp, forwardedEvent)
         val sym = KeySym.fromKeyEvent(forwardedEvent)
-        Timber.v("forwardKeyEvent: keyCode=%d scanCode=%d action=%d unicodeChar=%d sym=%s",
-            forwardedEvent.keyCode, forwardedEvent.scanCode, forwardedEvent.action, forwardedEvent.unicodeChar, sym)
+        if (timberDebugEnabled) {
+            Timber.v("forwardKeyEvent: keyCode=%d scanCode=%d action=%d unicodeChar=%d sym=%s",
+                forwardedEvent.keyCode, forwardedEvent.scanCode, forwardedEvent.action, forwardedEvent.unicodeChar, sym)
+        }
         if (sym != null) {
             var states = if (preserveModifierState) {
                 keyStatesFromEventRaw(forwardedEvent)
@@ -2004,8 +2023,10 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
             KeyEvent.FLAG_FROM_SYSTEM, // flags: mark as coming from system hardware
             InputDevice.SOURCE_KEYBOARD // source: physical keyboard
         )
-        Timber.v("sendSimulatedKeyEvent: keyCode=%d scanCode=%d action=%d unicodeChar=%d",
-            keyCode, scanCode, action, event.unicodeChar)
+        if (timberDebugEnabled) {
+            Timber.v("sendSimulatedKeyEvent: keyCode=%d scanCode=%d action=%d unicodeChar=%d",
+                keyCode, scanCode, action, event.unicodeChar)
+        }
         forwardKeyEvent(event, preserveModifierState = true, virtualMacroKey = virtualMacroKey)
         if (fromMacro) {
             inputView?.clearKawaiiBarFocusAfterMacro()
@@ -2331,7 +2352,11 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         if (jsAppInputConnection != null) return
         // onUpdateSelection can left behind when user types quickly enough, eg. long press backspace
         cursorUpdateIndex += 1
-        Timber.d("onUpdateSelection: old=[$oldSelStart,$oldSelEnd] new=[$newSelStart,$newSelEnd] cand=[$candidatesStart,$candidatesEnd]")
+        // This callback fires for every composing/commit/selection update; build the message
+        // only when debug logging is on.
+        if (timberDebugEnabled) {
+            Timber.d("onUpdateSelection: old=[$oldSelStart,$oldSelEnd] new=[$newSelStart,$newSelEnd] cand=[$candidatesStart,$candidatesEnd]")
+        }
         handleCursorUpdate(
             newSelStart,
             newSelEnd,

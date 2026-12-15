@@ -9,13 +9,13 @@ import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.prefs.ManagedPreferenceFragment
 import org.fcitx.fcitx5.android.ui.main.settings.SettingsRoute
-import org.fcitx.fcitx5.android.utils.addPreference
+import org.fcitx.fcitx5.android.utils.addNavigationPreference
 import org.fcitx.fcitx5.android.utils.navigateWithAnim
 
 /** Android input/window compatibility preferences; Rime is configured from its own page. */
 class AdvancedSettingsFragment : ManagedPreferenceFragment(AppPrefs.getInstance().advanced) {
     override fun onPreferenceUiCreated(screen: PreferenceScreen) {
-        screen.addPreference(R.string.developer, icon = R.drawable.ic_baseline_code_24) {
+        screen.addNavigationPreference(R.string.developer, icon = R.drawable.ic_baseline_code_24) {
             navigateWithAnim(SettingsRoute.Developer)
         }
     }

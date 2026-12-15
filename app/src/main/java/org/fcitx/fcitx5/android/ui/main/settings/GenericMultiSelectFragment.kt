@@ -9,6 +9,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.TextView
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.activityViewModels
 import androidx.lifecycle.lifecycleScope
@@ -29,6 +30,7 @@ import org.fcitx.fcitx5.android.ui.main.MainViewModel
 import org.fcitx.fcitx5.android.ui.main.withSettingsPage
 import org.fcitx.fcitx5.android.utils.lazyRoute
 import org.fcitx.fcitx5.android.utils.toast
+import splitties.dimensions.dp
 import timber.log.Timber
 
 class GenericMultiSelectFragment : Fragment() {
@@ -50,6 +52,9 @@ class GenericMultiSelectFragment : Fragment() {
     private var dirty = false
     private var isLoading = true
 
+    /** Guards the programmatic re-check that refuses a below-minimum selection. */
+    private var revertingCheck = false
+
     private val isSchemaSelector: Boolean
         get() = args.addon == ADDON_RIME && args.path == PATH_SCHEMA_SELECTOR &&
                 args.option == OPTION_SCHEMA_ITEMS
@@ -62,21 +67,40 @@ class GenericMultiSelectFragment : Fragment() {
         val root = FrameLayout(requireContext())
         containerView = root
         lifecycleScope.launch {
-            val loaded = viewModel.fcitx.runOnReady {
-                val raw = getAddonSubConfig(args.addon, args.path)
-                val cfg = raw.findByName("cfg") ?: raw
-                val payload = cfg.findByName(args.option)?.value.orEmpty()
-                val items = parseItems(payload)
-                val current = if (isSchemaSelector) readCurrentSchema() else null
-                Timber.i(
-                    "GenericMultiSelect load addon=%s path=%s option=%s rawItems=%s payloadLen=%d",
-                    args.addon,
-                    args.path,
-                    args.option,
-                    cfg.subItems?.joinToString(",") { it.name },
-                    payload.length
-                )
-                if (isSchemaSelector) annotateSchemes(items, current) else items
+            val loaded = try {
+                viewModel.fcitx.runOnReady {
+                    val raw = getAddonSubConfig(args.addon, args.path)
+                    val cfg = raw.findByName("cfg") ?: raw
+                    val payload = cfg.findByName(args.option)?.value.orEmpty()
+                    val items = parseItems(payload)
+                    val current = if (isSchemaSelector) readCurrentSchema() else null
+                    Timber.i(
+                        "GenericMultiSelect load addon=%s path=%s option=%s rawItems=%s payloadLen=%d",
+                        args.addon,
+                        args.path,
+                        args.option,
+                        cfg.subItems?.joinToString(",") { it.name },
+                        payload.length
+                    )
+                    if (isSchemaSelector) annotateSchemes(items, current) else items
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                // Engine not ready or connection gone: an empty page plus a readable row beats
+                // letting the exception reach the uncaught handler.
+                Timber.w(error, "GenericMultiSelect load failed addon=%s path=%s", args.addon, args.path)
+                isLoading = false
+                val context = context ?: return@launch
+                val padding = context.dp(24)
+                withContext(Dispatchers.Main) {
+                    containerView?.removeAllViews()
+                    containerView?.addView(TextView(context).apply {
+                        setText(R.string.direct_rime_config_unavailable)
+                        setPadding(padding, padding, padding, padding)
+                    })
+                }
+                return@launch
             }
 
             var uiRef: BaseDynamicListUi<MultiItem>? = null
@@ -91,13 +115,23 @@ class GenericMultiSelectFragment : Fragment() {
                     // nameText already displays the item label
                     contentDescription = item.label
                     isChecked = item.selected
-                    setOnCheckedChangeListener { _, checked ->
-                        if (isLoading) return@setOnCheckedChangeListener
+                    setOnCheckedChangeListener { button, checked ->
+                        if (isLoading || revertingCheck) return@setOnCheckedChangeListener
                         val idx = uiRef?.entries?.indexOfFirst { it.id == item.id } ?: -1
-                        if (idx >= 0) {
-                            uiRef?.updateItem(idx, item.copy(selected = checked))
-                            dirty = true
+                        if (idx < 0) return@setOnCheckedChangeListener
+                        // Refuse to drop below the required selection instead of accepting the
+                        // edit and throwing it away silently when the page is left.
+                        if (!checked && args.min > 0 &&
+                            (uiRef?.entries?.count { it.selected } ?: 0) <= args.min
+                        ) {
+                            requireContext().toast(getString(R.string.generic_multiselect_min, args.min))
+                            revertingCheck = true
+                            button.isChecked = true
+                            revertingCheck = false
+                            return@setOnCheckedChangeListener
                         }
+                        uiRef?.updateItem(idx, item.copy(selected = checked))
+                        dirty = true
                     }
                 },
                 initActionButton = { item ->

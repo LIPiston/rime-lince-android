@@ -8,6 +8,7 @@ import android.graphics.Typeface
 import org.fcitx.fcitx5.android.input.config.ConfigProviders
 import org.fcitx.fcitx5.android.input.config.DefaultConfigProvider
 import org.fcitx.fcitx5.android.FcitxApplication
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
 
 interface FontProviderApi {
@@ -64,7 +65,7 @@ object FontProviders {
     private val refreshLock = Any()
     @Volatile
     private var needsRefresh = false
-    private val fontSizeResultCache = HashMap<String, Float>()
+    private val fontSizeResultCache = ConcurrentHashMap<String, ConcurrentHashMap<Float, Float>>()
 
     init {
         ensureListenerRegistered()
@@ -138,10 +139,9 @@ object FontProviders {
      * @return Font size in sp
      */
     fun getFontSize(key: String, default: Float): Float {
-        val cacheKey = "$key|$default"
-        synchronized(fontSizeResultCache) {
-            fontSizeResultCache[cacheKey]?.let { return it }
-        }
+        // Nested maps: this runs during key measurement and candidate binding, so it must not
+        // build a cache-key string or take a lock on every call.
+        fontSizeResultCache[key]?.get(default)?.let { return it }
 
         val sizeMap = provider.fontSizeMap
 
@@ -156,13 +156,11 @@ object FontProviders {
             size != null && size in 8f..72f -> size
             else -> default
         }
-        synchronized(fontSizeResultCache) {
-            // The default provider loads font sizes asynchronously. Do not retain a
-            // fallback calculated from its temporary empty map, or it can mask the
-            // configured value after preload completes.
-            if (sizeMap.isNotEmpty()) {
-                fontSizeResultCache[cacheKey] = resolved
-            }
+        // The default provider loads font sizes asynchronously. Do not retain a
+        // fallback calculated from its temporary empty map, or it can mask the
+        // configured value after preload completes.
+        if (sizeMap.isNotEmpty()) {
+            fontSizeResultCache.computeIfAbsent(key) { ConcurrentHashMap() }[default] = resolved
         }
         return resolved
     }
