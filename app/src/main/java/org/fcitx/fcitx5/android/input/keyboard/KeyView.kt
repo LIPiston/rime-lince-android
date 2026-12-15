@@ -40,6 +40,7 @@ import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.data.theme.ThemeSurfaceImage
+import org.fcitx.fcitx5.android.data.theme.ThemeSurfaceImage.ScaleMode
 import org.fcitx.fcitx5.android.data.theme.ThemePrefs.AltLabelSide
 import org.fcitx.fcitx5.android.data.theme.ThemePrefs.KeyRippleMode
 import org.fcitx.fcitx5.android.data.theme.ThemePrefs.PunctuationPosition
@@ -415,8 +416,9 @@ abstract class KeyView(
         }
         val (normalSlot, pressedSlot) = surfaceSlot()
         val images = themeKeyAddress?.let(theme::keySurfaceImages)
-        val ownNormal = images?.normal?.let { ThemeSurfaceImage.drawable(it, preservePatchHeight = images.preserveArt) }
-        val ownPressed = images?.pressed?.let { ThemeSurfaceImage.drawable(it, preservePatchHeight = images.preserveArt) }
+        val mode = if (images?.preserveArt == true) ScaleMode.PRESERVE_ART else ScaleMode.KEYCAP
+        val ownNormal = images?.normal?.let { ThemeSurfaceImage.drawable(it, mode = mode) }
+        val ownPressed = images?.pressed?.let { ThemeSurfaceImage.drawable(it, mode = mode) }
         val specialNormal = when (def.viewId) {
             R.id.button_space -> ThemeSurface.SPACE
             R.id.button_backspace -> ThemeSurface.BACKSPACE

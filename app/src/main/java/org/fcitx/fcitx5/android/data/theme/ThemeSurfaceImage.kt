@@ -20,6 +20,7 @@ import java.io.FileInputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
@@ -28,16 +29,27 @@ internal object ThemeSurfaceImage {
     private const val MAX_BYTES = 16 * 1024 * 1024
     private const val CHUNK_HEADER_BYTES = 32
     private const val NO_COLOR = 1
+    private const val FLAT_LINE_MAX_DIFF = 8
+    private const val FLAT_LINE_AVG_DIFF = 3
     private const val PATH_STAT_TTL_MS = 500L
     private val PNG_SIGNATURE = byteArrayOf(
         0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A
     )
 
-    private data class Image(
+    enum class ScaleMode { FILL, KEYCAP, PRESERVE_ART }
+
+    private class Image(
         val bitmap: Bitmap,
         val patch: NinePatch? = null,
         val labelContent: LabelContent? = null
-    )
+    ) {
+        // A PNG can be shared with a non-key surface. Inferred strips are only
+        // for drawing keycaps, never for content padding or nine-patch detection.
+        val keycapPatch by lazy {
+            val (horizontal, vertical) = keycapStrips(bitmap)
+            NinePatch(bitmap, patchChunk(bitmap.width, bitmap.height, horizontal, vertical, horizontal, vertical))
+        }
+    }
 
     private data class PathCacheEntry(
         val cacheKey: String,
@@ -120,10 +132,10 @@ internal object ThemeSurfaceImage {
 
     fun isNinePatch(path: String): Boolean = load(path)?.patch != null
 
-    fun drawable(path: String, useNinePatch: Boolean = true, preservePatchHeight: Boolean = false): Drawable? {
+    fun drawable(path: String, useNinePatch: Boolean = true, mode: ScaleMode = ScaleMode.FILL): Drawable? {
         val image = load(path) ?: return null
         if (!useNinePatch && image.patch != null) return null
-        return ImageDrawable(image, preservePatchHeight)
+        return ImageDrawable(image, mode)
     }
 
     fun decoration(path: String): Drawable? = load(path)?.let { image ->
@@ -144,19 +156,22 @@ internal object ThemeSurfaceImage {
         (drawable as? ImageDrawable)?.setPatchScale(scale)
     }
 
-    private class ImageDrawable(val image: Image, private val preservePatchHeight: Boolean) : Drawable() {
+    private class ImageDrawable(val image: Image, mode: ScaleMode) : Drawable() {
+        private val preservePatchHeight = mode == ScaleMode.PRESERVE_ART
+        private val plainKeycap = mode == ScaleMode.KEYCAP && image.patch == null
+        private val patch = if (plainKeycap) image.keycapPatch else image.patch
         private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
         private val scaledBounds = Rect()
         private val fittedBounds = android.graphics.RectF()
         private var patchScale = 1f
 
         fun setPatchScale(scale: Float) {
-            if (image.patch == null || patchScale == scale) return
+            if (patch == null || patchScale == scale) return
             patchScale = scale
             invalidateSelf()
         }
 
-        private fun virtualSize(size: Int) = (size / patchScale).roundToInt().coerceAtLeast(1)
+        private fun virtualSize(size: Int, scale: Float = patchScale) = (size / scale).roundToInt().coerceAtLeast(1)
 
         private fun fitScale(width: Int, height: Int) =
             minOf(width.toFloat() / image.bitmap.width, height.toFloat() / image.bitmap.height)
@@ -192,7 +207,6 @@ internal object ThemeSurfaceImage {
 
         override fun draw(canvas: Canvas) {
             if (bounds.isEmpty) return
-            val patch = image.patch
             if (patch == null) {
                 if (preservePatchHeight) {
                     val scale = fitScale(bounds.width(), bounds.height())
@@ -214,10 +228,15 @@ internal object ThemeSurfaceImage {
                 canvas.scale(bounds.width().toFloat() / scaledBounds.width(), scale)
                 patch.draw(canvas, scaledBounds, paint)
                 canvas.restoreToCount(save)
-            } else if (patchScale == 1f) {
-                patch.draw(canvas, bounds, paint)
             } else {
-                scaledBounds.set(0, 0, virtualSize(bounds.width()), virtualSize(bounds.height()))
+                // Shrink the corners uniformly on small keys. Only the straight
+                // strips take up any extra width or height.
+                val scale = if (plainKeycap) minOf(patchScale, fitScale(bounds.width(), bounds.height())) else patchScale
+                if (scale == 1f) {
+                    patch.draw(canvas, bounds, paint)
+                    return
+                }
+                scaledBounds.set(0, 0, virtualSize(bounds.width(), scale), virtualSize(bounds.height(), scale))
                 val save = canvas.save()
                 canvas.translate(bounds.left.toFloat(), bounds.top.toFloat())
                 canvas.scale(
@@ -314,21 +333,7 @@ internal object ThemeSurfaceImage {
             require(contentX.size <= 2 && contentY.size <= 2) { "Invalid nine-patch content markers" }
             val x = contentX.ifEmpty { horizontal }
             val y = contentY.ifEmpty { vertical }
-            val colors = segmentCount(horizontal, width) * segmentCount(vertical, height)
-            require(horizontal.size <= 254 && vertical.size <= 254 && colors <= 255) {
-                "Nine-patch has too many regions"
-            }
-            val serialized = ByteBuffer
-                .allocate(CHUNK_HEADER_BYTES + 4 * (horizontal.size + vertical.size + colors))
-                .order(ByteOrder.nativeOrder())
-                .put(1).put(horizontal.size.toByte()).put(vertical.size.toByte()).put(colors.toByte())
-                .putInt(0).putInt(0)
-                .putInt(x.first()).putInt(width - x.last())
-                .putInt(y.first()).putInt(height - y.last())
-                .putInt(0)
-            horizontal.forEach { serialized.putInt(it) }
-            vertical.forEach { serialized.putInt(it) }
-            repeat(colors) { serialized.putInt(NO_COLOR) }
+            val serialized = patchChunk(width, height, horizontal, vertical, x, y)
             val cropped = Bitmap.createBitmap(bitmap, 1, 1, width, height)
             // Without content markers, the stretch strip alone does not describe the key face.
             val padding = Insets.of(
@@ -337,12 +342,199 @@ internal object ThemeSurfaceImage {
                 contentY.lastOrNull()?.let { height - it } ?: 0
             )
             return Image(
-                cropped, NinePatch(cropped, serialized.array()),
+                cropped, NinePatch(cropped, serialized),
                 labelContent(cropped, horizontal, vertical, padding)
             )
         } finally {
             bitmap.recycle()
         }
+    }
+
+    private fun keycapStrips(bitmap: Bitmap): Pair<List<Int>, List<Int>> {
+        val width = bitmap.width
+        val height = bitmap.height
+        if (width < 4 && height < 4) {
+            return fallbackStrips(width) to fallbackStrips(height)
+        }
+        val pixels = IntArray(width * height)
+        bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+        return axisStrips(pixels, width, height, horizontal = true) to
+            axisStrips(pixels, width, height, horizontal = false)
+    }
+
+    private fun fallbackStrips(size: Int): List<Int> =
+        if (size <= 1) listOf(0, 1) else listOf((size - 1) / 2, size / 2 + 1)
+
+    private fun axisStrips(pixels: IntArray, width: Int, height: Int, horizontal: Boolean): List<Int> {
+        val size = if (horizontal) width else height
+        if (size < 4) return fallbackStrips(size)
+        val ortho = if (horizontal) height else width
+        val start = (size / 4).coerceAtLeast(1)
+        val end = (size - 1 - size / 4).coerceAtMost(size - 2)
+        val mid = size / 2
+        val maxAvgSum = ortho.toLong() * FLAT_LINE_AVG_DIFF * 2L
+        val minRunLength = if (size >= 16) 2 else 1
+        val lineSums = LongArray(size) { Long.MAX_VALUE }
+        val lineFlat = BooleanArray(size)
+
+        for (index in 1 until size - 1) {
+            var sum = 0L
+            var maxDiff = 0
+            if (horizontal) {
+                for (row in 0 until height) {
+                    val offset = row * width + index
+                    val center = pixels[offset]
+                    val prevDiff = pixelDiff(center, pixels[offset - 1])
+                    val nextDiff = pixelDiff(center, pixels[offset + 1])
+                    sum += prevDiff + nextDiff
+                    maxDiff = maxOf(maxDiff, prevDiff, nextDiff)
+                }
+            } else {
+                val rowOffset = index * width
+                val prevOffset = rowOffset - width
+                val nextOffset = rowOffset + width
+                for (col in 0 until width) {
+                    val center = pixels[rowOffset + col]
+                    val prevDiff = pixelDiff(center, pixels[prevOffset + col])
+                    val nextDiff = pixelDiff(center, pixels[nextOffset + col])
+                    sum += prevDiff + nextDiff
+                    maxDiff = maxOf(maxDiff, prevDiff, nextDiff)
+                }
+            }
+            lineSums[index] = sum
+            lineFlat[index] = maxDiff <= FLAT_LINE_MAX_DIFF && sum <= maxAvgSum
+        }
+
+        val runs = buildList {
+            var runStart = -1
+            for (index in 1 until size - 1) {
+                if (lineFlat[index]) {
+                    if (runStart < 0) runStart = index
+                } else if (runStart >= 0) {
+                    if (index - runStart >= minRunLength) add(runStart..(index - 1))
+                    runStart = -1
+                }
+            }
+            if (runStart >= 0 && size - 1 - runStart >= minRunLength) {
+                add(runStart..(size - 2))
+            }
+        }
+
+        fun bestRunIn(windowStart: Int, windowEnd: Int): IntRange? {
+            var best: IntRange? = null
+            var bestFullLength = -1
+            var bestOverlap = -1
+            var bestMinSum = Long.MAX_VALUE
+            for (run in runs) {
+                val from = maxOf(run.first, windowStart)
+                val to = minOf(run.last, windowEnd)
+                if (from > to) continue
+                val fullLength = run.last - run.first + 1
+                val overlap = to - from + 1
+                var minSum = Long.MAX_VALUE
+                for (index in from..to) {
+                    if (lineSums[index] < minSum) minSum = lineSums[index]
+                }
+                val better = when {
+                    fullLength != bestFullLength -> fullLength > bestFullLength
+                    overlap != bestOverlap -> overlap > bestOverlap
+                    else -> minSum < bestMinSum
+                }
+                if (better) {
+                    best = run
+                    bestFullLength = fullLength
+                    bestOverlap = overlap
+                    bestMinSum = minSum
+                }
+            }
+            return best
+        }
+
+        fun pickIndex(run: IntRange, windowStart: Int, windowEnd: Int): Int {
+            val from = maxOf(run.first, windowStart)
+            val to = minOf(run.last, windowEnd)
+            val target = (from + to) / 2
+            var bestIndex = target
+            var bestSum = Long.MAX_VALUE
+            var bestDistance = Int.MAX_VALUE
+            for (index in from..to) {
+                val sum = lineSums[index]
+                val distance = abs(index - target)
+                if (sum < bestSum || (sum == bestSum && distance < bestDistance)) {
+                    bestIndex = index
+                    bestSum = sum
+                    bestDistance = distance
+                }
+            }
+            return bestIndex
+        }
+
+        val firstRun = bestRunIn(start, mid - 1)
+        val secondRun = bestRunIn(mid, end)
+        return when {
+            firstRun == null && secondRun == null -> listOf(start, end + 1)
+            firstRun == null -> {
+                val picked = pickIndex(secondRun!!, start, end)
+                listOf(picked, picked + 1)
+            }
+            secondRun == null || firstRun == secondRun -> {
+                val picked = pickIndex(firstRun, start, end)
+                listOf(picked, picked + 1)
+            }
+            else -> {
+                val firstLength = firstRun.last - firstRun.first + 1
+                val secondLength = secondRun.last - secondRun.first + 1
+                val minorLimit = size / 12
+                when {
+                    firstLength < minorLimit && secondLength >= firstLength * 3 -> {
+                        val picked = pickIndex(secondRun, start, end)
+                        listOf(picked, picked + 1)
+                    }
+                    secondLength < minorLimit && firstLength >= secondLength * 3 -> {
+                        val picked = pickIndex(firstRun, start, end)
+                        listOf(picked, picked + 1)
+                    }
+                    else -> {
+                        val first = pickIndex(firstRun, start, mid - 1)
+                        val second = pickIndex(secondRun, mid, end)
+                        listOf(first, first + 1, second, second + 1)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun pixelDiff(first: Int, second: Int): Int {
+        val alphaFirst = Color.alpha(first)
+        val alphaSecond = Color.alpha(second)
+        if (alphaFirst == 0 && alphaSecond == 0) return 0
+        val alphaDiff = abs(alphaFirst - alphaSecond)
+        val redDiff = abs(Color.red(first) * alphaFirst - Color.red(second) * alphaSecond) / 255
+        val greenDiff = abs(Color.green(first) * alphaFirst - Color.green(second) * alphaSecond) / 255
+        val blueDiff = abs(Color.blue(first) * alphaFirst - Color.blue(second) * alphaSecond) / 255
+        return maxOf(alphaDiff, redDiff, greenDiff, blueDiff)
+    }
+
+    private fun patchChunk(
+        width: Int, height: Int, horizontal: List<Int>, vertical: List<Int>,
+        contentX: List<Int>, contentY: List<Int>
+    ): ByteArray {
+        val colors = segmentCount(horizontal, width) * segmentCount(vertical, height)
+        require(horizontal.size <= 254 && vertical.size <= 254 && colors <= 255) {
+            "Nine-patch has too many regions"
+        }
+        val serialized = ByteBuffer
+            .allocate(CHUNK_HEADER_BYTES + 4 * (horizontal.size + vertical.size + colors))
+            .order(ByteOrder.nativeOrder())
+            .put(1).put(horizontal.size.toByte()).put(vertical.size.toByte()).put(colors.toByte())
+            .putInt(0).putInt(0)
+            .putInt(contentX.first()).putInt(width - contentX.last())
+            .putInt(contentY.first()).putInt(height - contentY.last())
+            .putInt(0)
+        horizontal.forEach { serialized.putInt(it) }
+        vertical.forEach { serialized.putInt(it) }
+        repeat(colors) { serialized.putInt(NO_COLOR) }
+        return serialized.array()
     }
 
     private fun markers(size: Int, corner: Int, allowOptical: Boolean = false, pixel: (Int) -> Int): List<Int> =

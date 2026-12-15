@@ -6,6 +6,7 @@ import android.graphics.drawable.StateListDrawable
 import android.os.Parcelable
 import kotlinx.parcelize.Parcelize
 import kotlinx.serialization.Serializable
+import org.fcitx.fcitx5.android.data.theme.ThemeSurfaceImage.ScaleMode
 
 @Parcelize
 @Serializable
@@ -51,11 +52,14 @@ internal fun Theme.surfaceDrawable(surface: ThemeSurface, useNinePatch: Boolean 
     (this as? Theme.Custom)?.surfaceImages?.get(surface)?.let { path ->
         when (surface) {
             ThemeSurface.SPACE_DECORATION -> ThemeSurfaceImage.decoration(path)
-            // BAR 是横向长条背景，保持贴图的原始高度可避免被键盘行高拉伸变形。
-            // SPACE/SPACE_PRESSED 则必须按按键实际 bounds 拉伸：主题作者给出的空格贴图
-            // （如「增高」系列 421x140）尺寸与普通键不同，若沿用 preservePatchHeight，
-            // 会按贴图宽高比等比缩放并居中，在空格键上留下上下留白，看起来比相邻键矮一截。
-            ThemeSurface.BAR -> ThemeSurfaceImage.drawable(path, useNinePatch, preservePatchHeight = true)
+            ThemeSurface.BAR -> ThemeSurfaceImage.drawable(path, useNinePatch, ScaleMode.PRESERVE_ART)
+            // 空格与相邻按键都要填满实际键帽高度，避免宽贴图居中后在上下留白。
+            ThemeSurface.KEY, ThemeSurface.KEY_PRESSED,
+            ThemeSurface.LETTER, ThemeSurface.LETTER_PRESSED,
+            ThemeSurface.FUNCTION, ThemeSurface.FUNCTION_PRESSED,
+            ThemeSurface.ACTION, ThemeSurface.ACTION_PRESSED,
+            ThemeSurface.BACKSPACE, ThemeSurface.BACKSPACE_PRESSED,
+            ThemeSurface.SPACE, ThemeSurface.SPACE_PRESSED -> ThemeSurfaceImage.drawable(path, useNinePatch, ScaleMode.KEYCAP)
             else -> ThemeSurfaceImage.drawable(path, useNinePatch)
         }
     }

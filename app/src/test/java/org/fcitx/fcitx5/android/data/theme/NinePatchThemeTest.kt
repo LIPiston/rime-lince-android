@@ -4,6 +4,7 @@ package org.fcitx.fcitx5.android.data.theme
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.ShapeDrawable
 import android.view.View
@@ -43,11 +44,127 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import kotlin.math.abs
+import kotlin.math.hypot
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = FcitxApplication::class, shadows = [EditorApplicationShadow::class])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class NinePatchThemeTest {
+    @Test fun plainKeycapsExtendStraightEdgesAndKeepTheSideMotifInBothStates() {
+        val file = File.createTempFile("keycap", ".png", appContext.cacheDir)
+        try {
+            val source = Bitmap.createBitmap(24, 36, Bitmap.Config.ARGB_8888)
+            for (y in 0 until source.height) for (x in 0 until source.width) {
+                val edgeX = minOf(x, source.width - 1 - x)
+                val edgeY = minOf(y, source.height - 1 - y)
+                if (edgeX + edgeY < 5) continue
+                source.setPixel(x, y, when {
+                    x in 19..22 && y in 15..20 -> Color.BLUE
+                    y == 17 -> Color.RED
+                    else -> Color.WHITE
+                })
+            }
+            file.outputStream().use { source.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            val theme = ThemePreset.PixelLight.deriveCustomNoBackground("keycap").copy(
+                surfaceImages = mapOf(ThemeSurface.LETTER to file.path, ThemeSurface.CANDIDATE to file.path),
+                keySurfaceImages = mapOf("text/1/1" to KeySurfaceImages(pressed = file.path),
+                    "text/1/2" to KeySurfaceImages(normal = file.path, preserveArt = true))
+            )
+            val key = TextKeyView(appContext, theme, KeyDef.Appearance.Text("1", 20f))
+            key.themeKeyAddress = "text/1/1"
+            val background = key.getChildAt(0).background
+            fun render(width: Int, height: Int, drawable: Drawable = background): Bitmap {
+                val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                drawable.setBounds(-key.keyFaceLeftInset, -key.vMargin, width + key.keyFaceRightInset, height + key.vMargin)
+                drawable.draw(Canvas(bitmap))
+                return bitmap
+            }
+            assertFalse(ThemeSurfaceImage.isNinePatch(file.path))
+            assertFalse(key.hasPatchHintArea)
+            for (pressed in listOf(false, true)) {
+                background.state = if (pressed) intArrayOf(android.R.attr.state_pressed) else intArrayOf()
+                val wide = render(84, 36)
+                for (y in 0 until 36) for (x in 0 until 10) {
+                    assertEquals(source.getPixel(x, y), wide.getPixel(x, y))
+                    assertEquals(source.getPixel(23 - x, y), wide.getPixel(83 - x, y))
+                }
+                assertTrue((10..73).all { wide.getPixel(it, 17) == Color.RED })
+                val tall = render(24, 80)
+                assertEquals((37..42).toList(), (0 until 80).filter { tall.getPixel(20, it) == Color.BLUE })
+                assertTrue((0 until 80).all { Color.alpha(tall.getPixel(12, it)) == 255 })
+                val small = render(42, 18)
+                assertEquals(Color.WHITE, small.getPixel(3, 1))
+                assertEquals(Color.BLUE, small.getPixel(40, 9))
+                assertTrue(source.sameAs(render(24, 36)))
+            }
+            key.themeKeyAddress = "text/1/2"
+            val preserved = render(84, 36, key.getChildAt(0).background)
+            assertEquals(Color.TRANSPARENT, preserved.getPixel(8, 10))
+            assertEquals(Color.BLUE, preserved.getPixel(50, 18))
+            val candidate = theme.surfaceDrawable(ThemeSurface.CANDIDATE)!!
+            val rendered = Bitmap.createBitmap(84, 36, Bitmap.Config.ARGB_8888)
+            candidate.setBounds(0, 0, 84, 36)
+            candidate.draw(Canvas(rendered))
+            assertEquals(Color.BLUE, rendered.getPixel(72, 18))
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test fun plainKeycapsKeepCircularCapsAvoidDiagonalStrokesAndFallbackOnDenseArt() {
+        fun renderKeycap(source: Bitmap, width: Int, height: Int): Bitmap {
+            val file = File.createTempFile("keycap-edge", ".png", appContext.cacheDir)
+            try {
+                file.outputStream().use { source.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                val drawable = ThemeSurfaceImage.drawable(file.path, mode = ThemeSurfaceImage.ScaleMode.KEYCAP)!!
+                val output = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                drawable.setBounds(0, 0, width, height)
+                drawable.draw(Canvas(output))
+                return output
+            } finally {
+                file.delete()
+            }
+        }
+
+        val circle = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888)
+        for (row in 0 until 96) for (col in 0 until 96) {
+            val distance = hypot(col - 47.5, row - 47.5)
+            if (distance <= 47.5) circle.setPixel(col, row, Color.WHITE)
+        }
+        val pill = renderKeycap(circle, 288, 96)
+        assertEquals(255, Color.alpha(pill.getPixel(60, 1)))
+        assertEquals(255, Color.alpha(pill.getPixel(228, 1)))
+        assertEquals(0, Color.alpha(pill.getPixel(10, 10)))
+        assertEquals(0, Color.alpha(pill.getPixel(277, 10)))
+
+        val diagonal = Bitmap.createBitmap(96, 64, Bitmap.Config.ARGB_8888)
+        for (row in 0 until 64) for (col in 0 until 96) {
+            val edgeX = minOf(col, 95 - col)
+            val edgeY = minOf(row, 63 - row)
+            if (edgeX + edgeY < 6) continue
+            val onStroke = col in 20..44 && abs((col - 20) - (row - 20)) <= 1
+            diagonal.setPixel(col, row, if (onStroke) Color.BLACK else Color.WHITE)
+        }
+        val wideDiagonal = renderKeycap(diagonal, 240, 64)
+        val strokeColumnsAtMid = (0 until 240).filter { wideDiagonal.getPixel(it, 32) == Color.BLACK }
+        assertTrue(strokeColumnsAtMid.isNotEmpty() && strokeColumnsAtMid.last() - strokeColumnsAtMid.first() <= 6)
+
+        val dense = Bitmap.createBitmap(96, 64, Bitmap.Config.ARGB_8888)
+        for (row in 0 until 64) for (col in 0 until 96) {
+            val edgeX = minOf(col, 95 - col)
+            val edgeY = minOf(row, 63 - row)
+            if (edgeX + edgeY < 6) continue
+            val stripe = ((col + row) / 4) % 2 == 0
+            dense.setPixel(col, row, if (stripe) Color.DKGRAY else Color.LTGRAY)
+        }
+        val wideDense = renderKeycap(dense, 240, 64)
+        val transitions = (60 until 180).count { wideDense.getPixel(it, 32) != wideDense.getPixel(it - 1, 32) }
+        assertTrue(transitions >= 6)
+        assertEquals(0, Color.alpha(wideDense.getPixel(0, 0)))
+        assertEquals(0, Color.alpha(wideDense.getPixel(239, 0)))
+    }
+
     @Test fun foxyArchiveKeepsSourceMarkersAndRendersFixedCornersAfterExport() {
         val image = sourceImage()
         val imported = importTheme(archive(image)).getOrThrow().second
