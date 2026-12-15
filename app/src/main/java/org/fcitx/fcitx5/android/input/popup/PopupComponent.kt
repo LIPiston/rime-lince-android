@@ -140,7 +140,7 @@ class PopupComponent :
     private fun candidates(key: String, literal: String, schema: String, shifted: Boolean): List<PopupCandidate> {
         val profile = presets()
         return profile.resolve(key, schema, shifted, literal)?.map(profile::candidate)
-            ?: (PopupPreset[literal] ?: EmojiModifier.produceSkinTones(literal, EmojiModifier.SkinTone.Default)).orEmpty().map { PopupCandidate(it) }
+            ?: (PopupPreset[literal] ?: EmojiModifier.produceSkinTones(literal)).orEmpty().map { PopupCandidate(it) }
     }
 
     private fun showKeyboard(request: PopupAction.ShowKeyboardAction) {

@@ -174,7 +174,7 @@ internal class PickerSearch(
         }
         val query = rawQuery.trim()
         if (query.isEmpty()) {
-            render(results.initialItems, R.string.symbol_panel_no_recent)
+            render(null, R.string.symbol_panel_no_recent)
             return
         }
         render(emptyList(), R.string.loading)
@@ -187,19 +187,19 @@ internal class PickerSearch(
         }
     }
 
-    private fun render(items: List<String>, emptyMessage: Int) {
-        results.render(items)
+    private fun render(items: List<String>?, emptyMessage: Int) {
+        val count = results.render(items)
         message.setText(emptyMessage)
-        message.isVisible = items.isEmpty()
+        message.isVisible = count == 0
     }
 
-    private fun pick(raw: String) {
+    private fun pick(text: String) {
         if (!ownsEditor()) {
             dialog.dismiss()
             return
         }
         dialog.dismiss()
-        if (hasCurrentEditor() && service.jsAppInputConnection == null) panel.commit(raw)
+        if (hasCurrentEditor() && service.jsAppInputConnection == null) panel.commit(text)
     }
 
     private fun close() {

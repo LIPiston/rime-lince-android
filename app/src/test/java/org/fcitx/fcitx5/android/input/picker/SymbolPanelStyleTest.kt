@@ -25,6 +25,8 @@ import org.fcitx.fcitx5.android.input.keyboard.KeyDef
 import org.fcitx.fcitx5.android.input.keyboard.KeyView
 import org.fcitx.fcitx5.android.input.keyboard.TextKeyView
 import org.fcitx.fcitx5.android.input.keyboard.TextKeyboard
+import org.fcitx.fcitx5.android.input.popup.EmojiModifier.SkinTone
+import org.fcitx.fcitx5.android.input.popup.PopupAction
 import org.fcitx.fcitx5.android.input.popup.PopupActionListener
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.editor.EditorApplicationShadow
 import org.junit.Assert.assertEquals
@@ -208,6 +210,36 @@ class SymbolPanelStyleTest {
         }
     }
 
+    @Test fun chinesePunctuationKeysCommitTheDisplayedQuotesAndWholePairs() {
+        val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        val activity = controller.get()
+        val actions = mutableListOf<KeyAction>()
+        val panel = panel(activity, actions = { actions.add(it) })
+        try {
+            activity.setContentView(panel.root)
+            layout(panel, 360, 360)
+            val grid = grid(panel)
+            val tabs = (panel.root as ViewGroup).descendants.filterIsInstance<RecyclerView>().single { it !== grid }
+            tabs.children.single { it.contentDescription == "中文标点" }.performClick()
+            layout(panel, 360, 360)
+
+            val expected = listOf(
+                "，", "。", "、", "？", "！", "：",
+                "；", "“", "”", "‘", "’", "·",
+                "（", "）", "《", "》", "……", "——"
+            )
+            expected.forEachIndexed { position, text ->
+                val key = grid.findViewHolderForAdapterPosition(position)!!.itemView as TextKeyView
+                assertEquals(text, key.mainText.text.toString())
+                key.performClick()
+            }
+            assertEquals(expected.map { KeyAction.CommitAction(it) }, actions)
+        } finally {
+            panel.detach()
+            controller.pause().stop().destroy()
+        }
+    }
+
     @Test fun onlyHorizontalGroupBarsRespondToGridSwipes() {
         val pref = AppPrefs.getInstance().symbols.symbolPanelStyle
         val previous = pref.getValue()
@@ -260,6 +292,86 @@ class SymbolPanelStyleTest {
             assertTrue("Dragging across the grid must not insert a symbol", actions.isEmpty())
         } finally {
             pref.setValue(previous)
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun recentEmojiAndClearedSearchKeepTheExactCommittedTone() {
+        val style = AppPrefs.getInstance().symbols.symbolPanelStyle
+        val previous = style.getValue()
+        val tone = AppPrefs.getInstance().symbols.defaultEmojiSkinTone
+        val previousTone = tone.getValue()
+        val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        val activity = controller.get()
+        val actions = mutableListOf<KeyAction>()
+        val recent = RecentlyUsed(SymbolCatalogType.Emoji.recentKey, 60)
+        recent.insert("👍🏽")
+        recent.insert("👍")
+        val menus = mutableListOf<List<String>>()
+        try {
+            style.setValue(SymbolPanelStyle.Swan)
+            tone.setValue(SkinTone.Type_4)
+            val panel = SymbolPanelUi(activity, ThemeManager.DefaultTheme, SymbolCatalogType.Emoji, 6, 14f,
+                EmojiPickerPolicy(), KeyActionListener { action, _ -> actions.add(action) },
+                PopupActionListener { action ->
+                    if (action is PopupAction.ShowKeyboardAction) {
+                        menus.add((action.keyboard as KeyDef.Popup.Keyboard.Explicit).items.toList())
+                    }
+                })
+            activity.setContentView(panel.root)
+            layout(panel, 360)
+            fun clickKeys(view: RecyclerView, vararg expected: String) {
+                val keys = view.children.filterIsInstance<TextKeyView>().take(expected.size).toList()
+                assertEquals(expected.toList(), keys.map { it.mainText.text.toString() })
+                actions.clear()
+                keys.forEach { it.performClick() }
+                assertEquals(expected.map { KeyAction.CommitAction(it) }, actions)
+            }
+            clickKeys(grid(panel), "👍", "👍🏽")
+            grid(panel).children.filterIsInstance<TextKeyView>().take(2).forEach { it.performLongClick() }
+            assertEquals(2, menus.size)
+            assertTrue("👍🏽" in menus[0] && "👍" !in menus[0])
+            assertTrue("👍" in menus[1] && "👍🏽" !in menus[1])
+            val results = panel.createSearchResults(panel::commit)
+            activity.setContentView(results.view)
+            results.render(listOf("👍"))
+            layout(results.view, 360)
+            clickKeys(results.view, "👍🏽")
+            results.render(null)
+            layout(results.view, 360)
+            clickKeys(results.view, "👍", "👍🏽")
+            panel.detach()
+        } finally {
+            tone.setValue(previousTone)
+            style.setValue(previous)
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test fun clearingSearchDoesNotReactivateKeysFromBeforeTheQuery() {
+        val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        val activity = controller.get()
+        val panel = panel(activity, SymbolCatalogType.Emoji)
+        val picked = mutableListOf<String>()
+        try {
+            val results = panel.createSearchResults { picked.add(it) }
+            activity.setContentView(results.view)
+            results.render(null)
+            layout(results.view, 360)
+            val oldKey = results.view.children.filterIsInstance<TextKeyView>().first()
+
+            results.render(emptyList())
+            results.render(null)
+            oldKey.performClick()
+            assertTrue(picked.isEmpty())
+
+            layout(results.view, 360)
+            val currentKey = results.view.children.filterIsInstance<TextKeyView>().first()
+            currentKey.performClick()
+            assertEquals(listOf(currentKey.mainText.text.toString()), picked)
+        } finally {
+            panel.detach()
             controller.pause().stop().destroy()
         }
     }

@@ -21,7 +21,7 @@ interface PickerPolicy {
     fun transform(raw: String): String
 
     /**
-     * Long press options for this symbol
+     * Long press options for the text displayed on the key
      */
     fun popup(raw: String): KeyDef.Popup.Keyboard?
 
@@ -67,7 +67,7 @@ class EmojiPickerPolicy : PickerPolicy {
     }
 
     override fun popup(raw: String): KeyDef.Popup.Keyboard? {
-        val items = EmojiModifier.produceSkinTones(raw, defaultSkinTone) ?: return null
+        val items = EmojiModifier.produceSkinTones(raw) ?: return null
         return KeyDef.Popup.Keyboard.Explicit(items)
     }
 

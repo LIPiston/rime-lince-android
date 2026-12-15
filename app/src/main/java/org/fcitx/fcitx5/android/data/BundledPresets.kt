@@ -81,6 +81,11 @@ object BundledPresets {
      * 资源则只在目标文件不存在时才写出。
      */
     private val assetSizes = mapOf(
+        // 符号表由 SymbolCatalogs 直接读取。这里只登记上一版 Git 和 Windows APK 的原始字节。
+        "bundled/symbols/symbols.json" to setOf(34396, 34653),
+        "bundled/symbols/emoji.json" to setOf(19622, 19803),
+        "bundled/symbols/emoji-search.json" to setOf(340889, 365817),
+        "bundled/symbols/kaomoji.json" to setOf(30323, 30411),
         "bundled/keyboard_layouts/TextKeyboardLayout.QM-朝花.json" to setOf(75300),
         "bundled/keyboard_layouts/TextKeyboardLayout.大同-9+18+26keys.json" to setOf(13777),
         "bundled/keyboard_layouts/TextKeyboardLayout.Sandy-数字行26+万象九键.json" to setOf(36265),
@@ -105,6 +110,22 @@ object BundledPresets {
      */
     // Match only bytes verified against Git blobs or a previously built APK.
     private val originalAssetDigests = mapOf(
+        "bundled/symbols/symbols.json" to setOf(
+            "aebdbb64523ada24e4149c9c80c1ac1c47294d113c84c047bd39a369f628dfae",
+            "192825bdcf5134d7096c95e67e17d0d79989e424c664704a7a6d2df98dc30bcc"
+        ),
+        "bundled/symbols/emoji.json" to setOf(
+            "b360b3c5b5d6b0efe1d62255c00fb3e9bfda23ad8d1eb23ecd92fb053bc77e95",
+            "0fc3c954c5cf3453969206cef57e7bf578b6e9b466f542bd02adf94a2aece0ae"
+        ),
+        "bundled/symbols/emoji-search.json" to setOf(
+            "b6f9b5ef6b1a02560d72397bffe2f7d6585834efb762b729d95889f721354f2f",
+            "84d19b989a8fccfb20471f31a2de38c56111e640ea322e8e61a227a47ae4adab"
+        ),
+        "bundled/symbols/kaomoji.json" to setOf(
+            "4010e4b2d25f7015c5aa74ddd3c3e34e36eed90144ee91ee7bdfa86290ec80c5",
+            "c825dcf1c754256da3541142970b1d4d61c66299c33aef6f65dde839f3e97018"
+        ),
         "bundled/themes/水彩.json" to setOf("be8b517d41aa102aa208b0e3bf584f4ed57031b1bb3e786286f3593194b25e61", "96c8650919c640a6e772a1eb1ee82f4964903a7ac82b1c907abcd453e7ef2117"),
         "bundled/themes/Caramel Dawn.json" to setOf("68c5a56df986c25adb79cbb29977c502ea3df50c74f7a309c08caf5f95097502", "97e3de79389be0dfc454e6d806d5f1f74b92e18ad1e7707c332a6df606a877c5"),
         "bundled/themes/Caramel Ember.json" to setOf("159eb32c9061ef6ec015d59743cdf65e6f039e0ff87e6cbafac9620cba9fe52b", "63e34fcdb7e595d5436018f0131b355f11620dd2a593c4bac6a22a73f821e0ce"),

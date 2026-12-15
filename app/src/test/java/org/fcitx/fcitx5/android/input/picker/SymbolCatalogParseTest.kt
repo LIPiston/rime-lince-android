@@ -5,8 +5,10 @@
 
 package org.fcitx.fcitx5.android.input.picker
 
+import kotlinx.serialization.json.Json
 import org.junit.Assert
 import org.junit.Test
+import java.io.File
 
 class SymbolCatalogParseTest {
 
@@ -31,6 +33,74 @@ class SymbolCatalogParseTest {
         Assert.assertEquals("简体", SymbolCatalogs.resolveName(names, "zh-Hans"))
         Assert.assertEquals("臺灣", SymbolCatalogs.resolveName(names, "zh-TW"))
         Assert.assertEquals("繁體", SymbolCatalogs.resolveName(names, "zh-HK"))
+    }
+
+    @Test
+    fun bundledGroupsHaveDistinctNamesAndDistinctNonblankKeys() {
+        for (type in SymbolCatalogType.entries) {
+            val groups = bundledCatalog(type).groups
+            Assert.assertEquals(groups.size, groups.distinctBy { it.name }.size)
+            for ((name, symbols) in groups) {
+                Assert.assertFalse(name, symbols.any { it.isBlank() })
+                Assert.assertEquals(name, symbols.size, symbols.distinct().size)
+            }
+        }
+    }
+
+    private fun bundledCatalog(type: SymbolCatalogType) =
+        SymbolCatalogs.parse(File("src/main/assets", type.assetPath).readText(), "zh-CN")
+
+    @Test
+    fun bundledSymbolsKeepDistinctCharactersAndCompleteSequences() {
+        val groups = bundledCatalog(SymbolCatalogType.Symbols).groups.associate { it.name to it.symbols }
+        val punctuation = groups.getValue("中文标点")
+        Assert.assertTrue(punctuation.containsAll(listOf("〝", "〞", "〟", "﹖", "﹗", "﹤", "﹥")))
+        Assert.assertFalse("∶" in punctuation)
+        Assert.assertTrue("∶" in groups.getValue("数学"))
+        val currency = groups.getValue("货币")
+        Assert.assertTrue(currency.containsAll(listOf("￥", "¥", "$", "₹", "₽")))
+        Assert.assertFalse("र₹" in currency || "Ұ" in currency)
+        Assert.assertFalse(groups.getValue("日文").any { it == "\u3097" || it == "\u3098" })
+        Assert.assertTrue(groups.getValue("音标").containsAll(listOf("ː", "iː", "ɛə", "ɵ")))
+        Assert.assertTrue(groups.getValue("角标").joinToString("").contains("ᵖ𐞥ʳ"))
+        for ((name, range) in listOf("序号" to 'Ⓐ'..'Ⓩ', "制表" to '─'..'╿', "方块" to '▀'..'▟')) {
+            Assert.assertTrue(name, groups.getValue(name).containsAll(range.map { it.toString() }))
+        }
+    }
+
+    @Test fun emojiSearchIndexCoversEveryBundledKeyIncludingSequencesAndComponents() {
+        val catalog = bundledCatalog(SymbolCatalogType.Emoji)
+        val keys = catalog.groups.flatMap { it.symbols }
+        val file = File("src/main/assets/bundled/symbols/emoji-search.json")
+        val annotations = Json.decodeFromString<Map<String, List<String>>>(file.readText())
+        Assert.assertEquals(keys.size, keys.distinct().size)
+        Assert.assertEquals(keys.toSet(), annotations.keys)
+        Assert.assertTrue(annotations.values.all { words -> words.any { it.isNotBlank() } })
+        Assert.assertTrue(keys.containsAll(listOf("❤️‍🔥", "🧑‍🤝‍🧑", "🏴‍☠️")))
+        for ((term, emoji) in mapOf(
+            "陨石" to "🪋", "Meteor" to "🪋", "中等肤色" to "🏽", "空心心形" to "♡",
+            "家庭" to "👨‍👧", "情侣" to "👩‍❤️‍👨", "面向右边" to "🚶‍➡️",
+            "女行人" to "🚶‍♀️‍➡️", "男生跑步" to "🏃‍♂️‍➡️", "跪下的女人" to "🧎‍♀️‍➡️",
+            "坐电动轮椅的女人" to "👩‍🦼‍➡️"
+        )) {
+            Assert.assertTrue(term, emoji in searchCatalog(catalog, term, annotations))
+        }
+        Assert.assertEquals(setOf("👱", "👱‍♀️", "👱‍♂️"), searchCatalog(catalog, "金发", annotations).toSet())
+        Assert.assertTrue(searchCatalog(catalog, "摇黑棋", annotations).isEmpty())
+        Assert.assertEquals(listOf("🏴"), searchCatalog(catalog, "摇黑旗", annotations))
+        Assert.assertFalse("🚶‍➡️" in searchCatalog(catalog, "向右箭头", annotations))
+    }
+
+    @Test fun kaomojiKeepIntentionalSpacingAndCanAppearInMultipleGroups() {
+        val catalog = bundledCatalog(SymbolCatalogType.Kaomoji)
+        val keys = catalog.groups.flatMap { it.symbols }
+        Assert.assertTrue(keys.none { it != it.trim() || '\u200B' in it })
+        Assert.assertTrue("( ˙꒳˙ )♡" in searchCatalog(catalog, "爱心"))
+        Assert.assertTrue("(ﾟДﾟ≡ﾟдﾟ)!?" in searchCatalog(catalog, "其他"))
+        val shared = "(=^▽^=)"
+        Assert.assertTrue(shared in searchCatalog(catalog, "开心"))
+        Assert.assertTrue(shared in searchCatalog(catalog, "小猫"))
+        Assert.assertEquals(1, searchCatalog(catalog, shared).count { it == shared })
     }
 
     @Test

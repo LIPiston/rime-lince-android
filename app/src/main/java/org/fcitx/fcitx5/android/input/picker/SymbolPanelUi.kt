@@ -167,9 +167,12 @@ class SymbolPanelUi(
     private val gridAdapter = GridAdapter(::commit, popups = true)
 
     private sealed interface GridItem {
-        data class Symbol(val raw: String) : GridItem
+        data class Symbol(val raw: String, val recent: Boolean = false) : GridItem
         data class Header(val text: String) : GridItem
     }
+
+    // Recents store the exact committed text, including a deliberate choice of no skin tone.
+    private fun GridItem.Symbol.displayText() = if (recent) raw else policy.transform(raw)
 
     private data class KaomojiLayout(
         val textSize: Float,
@@ -213,7 +216,7 @@ class SymbolPanelUi(
                 }
                 IntArray(items.size) { position ->
                     when (val item = items[position]) {
-                        is GridItem.Symbol -> AutoScaleTextView.measureTextWidth(policy.transform(item.raw), paint)
+                        is GridItem.Symbol -> AutoScaleTextView.measureTextWidth(item.displayText(), paint)
                         is GridItem.Header -> Int.MAX_VALUE // Keep headers on their own row.
                     }
                 }
@@ -276,8 +279,9 @@ class SymbolPanelUi(
                     val lookup = layout.spanSizeLookup
                     val row = lookup.getSpanGroupIndex(position, layout.spanCount) + 1
                     val column = lookup.getSpanIndex(position, layout.spanCount) + 1
-                    (holder as GridHolder).bind(item.raw, popups, "symbol/$row/$column") {
-                        if (items === boundItems) pick(item.raw)
+                    val text = item.displayText()
+                    (holder as GridHolder).bind(text, popups, "symbol/$row/$column") {
+                        if (items === boundItems) pick(text)
                     }
                 }
             }
@@ -289,9 +293,8 @@ class SymbolPanelUi(
     private inner class GridHolder(private val keyView: TextKeyView) :
         RecyclerView.ViewHolder(keyView) {
 
-        fun bind(raw: String, popups: Boolean, surfaceAddress: String, pick: () -> Unit) {
+        fun bind(text: String, popups: Boolean, surfaceAddress: String, pick: () -> Unit) {
             keyView.themeKeyAddress = surfaceAddress
-            val text = policy.transform(raw)
             keyView.mainText.text = text
             keyView.mainText.setTextSize(TypedValue.COMPLEX_UNIT_SP, gridFontSize)
             keyView.mainText.setFontTypeFace("key_main_font")
@@ -311,7 +314,7 @@ class SymbolPanelUi(
                 }
             }
             keyView.setOnLongClickListener {
-                val popup = policy.popup(raw)
+                val popup = policy.popup(text)
                 if (popup == null) {
                     false
                 } else {
@@ -972,7 +975,7 @@ class SymbolPanelUi(
             showsEmojiIcons && hasRecent && selectedIndex == 0 -> recentEmojiItems(group, gridHeight)
             showsPickerSearch && group.symbols.isEmpty() ->
                 listOf(GridItem.Header(ctx.getString(R.string.symbol_panel_no_recent)))
-            else -> group.symbols.map { GridItem.Symbol(it) }
+            else -> group.symbols.map { GridItem.Symbol(it, recent = hasRecent && selectedIndex == 0) }
         }
     }
 
@@ -982,7 +985,7 @@ class SymbolPanelUi(
         val showHeaders = visibleHeight >= gridItemHeight + headerHeight
         if (recent.symbols.isNotEmpty()) {
             if (showHeaders) add(GridItem.Header(recent.name))
-            addAll(recent.symbols.map { GridItem.Symbol(it) })
+            addAll(recent.symbols.map { GridItem.Symbol(it, recent = true) })
         }
         val columns = (gridRecycler.layoutManager as GridLayoutManager).spanCount
         val contentHeight = if (showHeaders) visibleHeight - headerHeight else visibleHeight
@@ -998,17 +1001,19 @@ class SymbolPanelUi(
     internal data class SearchResults(
         val view: RecyclerView,
         val catalog: SymbolCatalog,
-        val initialItems: List<String>,
-        val render: (List<String>) -> Unit
+        // A cleared query restores the original mix of recents and catalog keys.
+        val render: (List<String>?) -> Int
     )
 
     internal fun createSearchResults(pick: (String) -> Unit): SearchResults {
         val results = GridAdapter(pick, popups = false)
         val view = buildGridRecycler(results)
-        val initialItems = gridAdapter.items.mapNotNull { (it as? GridItem.Symbol)?.raw }
-        return SearchResults(view, catalog.copy(groups = filteredGroups), initialItems) { symbols ->
-            results.items = symbols.map { GridItem.Symbol(it) }
-            if (symbols.isNotEmpty()) view.scrollToPosition(0)
+        val initialItems = gridAdapter.items
+        return SearchResults(view, catalog.copy(groups = filteredGroups)) { symbols ->
+            // Clicks are bound to a list instance. Restore the entries in a fresh list.
+            results.items = symbols?.map { GridItem.Symbol(it) } ?: initialItems.filterIsInstance<GridItem.Symbol>()
+            if (results.itemCount > 0) view.scrollToPosition(0)
+            results.itemCount
         }
     }
 
@@ -1017,8 +1022,7 @@ class SymbolPanelUi(
         sidebarRecycler.scrollToPosition(selectedIndex.coerceAtLeast(0))
     }
 
-    internal fun commit(raw: String) {
-        val text = policy.transform(raw)
+    internal fun commit(text: String) {
         keyActionListener.onKeyAction(KeyAction.CommitAction(text), KeyActionListener.Source.Keyboard)
         insertRecent(text)
     }

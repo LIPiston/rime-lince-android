@@ -36,6 +36,7 @@ object EmojiModifier {
     }
 
     private const val VariationSelector16 = 0xFE0F
+    private val SkinToneRange = 0x1F3FB..0x1F3FF
 
     /**
      * **Special Case 2:** Make `U+1F91D`(🤝 Handshake) in 🧑‍🤝‍🧑 not modifiable
@@ -57,8 +58,7 @@ object EmojiModifier {
     }
 
     @RequiresApi(Build.VERSION_CODES.P)
-    private fun getCodePoints(emoji: String): Pair<IntArray, BooleanArray> {
-        val codePoints = emoji.codePoints().toArray()
+    private fun modifierBases(codePoints: IntArray): BooleanArray {
         val modifiable = BooleanArray(codePoints.size) {
             UCharacter.hasBinaryProperty(codePoints[it], UProperty.EMOJI_MODIFIER_BASE)
         }
@@ -66,7 +66,26 @@ object EmojiModifier {
         if (codePoints contentEquals SpecialCase2) {
             modifiable[2] = false
         }
-        return codePoints to modifiable
+        return modifiable
+    }
+
+    // A recent or custom entry can already have a tone. Restore the base sequence
+    // before matching ZWJ special cases, including the omitted VS16 in e.g. ✌🏽 → ✌️.
+    @RequiresApi(Build.VERSION_CODES.P)
+    private fun baseCodePoints(emoji: String): IntArray {
+        val points = emoji.codePoints().toArray()
+        if (points.none { it in SkinToneRange }) return points
+        val base = ArrayList<Int>(points.size)
+        for ((index, point) in points.withIndex()) {
+            if (point !in SkinToneRange || index == 0 ||
+                !UCharacter.hasBinaryProperty(points[index - 1], UProperty.EMOJI_MODIFIER_BASE)
+            ) {
+                base.add(point)
+            } else if (shouldSkipVariationSelector16(points[index - 1])) {
+                base.add(VariationSelector16)
+            }
+        }
+        return base.toIntArray()
     }
 
     @RequiresApi(Build.VERSION_CODES.P)
@@ -105,21 +124,23 @@ object EmojiModifier {
     }
 
     fun getPreferredTone(emoji: String, tone: SkinTone): String {
-        if (!isSupported()) return emoji
-        val (codePoints, modifiable) = getCodePoints(emoji)
-        if (tone == SkinTone.Default || !isModifiable(modifiable)) return emoji
+        if (!isSupported() || tone == SkinTone.Default) return emoji
+        val codePoints = emoji.codePoints().toArray()
+        if (codePoints.any { it in SkinToneRange }) return emoji
+        val modifiable = modifierBases(codePoints)
+        if (!isModifiable(modifiable)) return emoji
         val candidate = buildEmoji(codePoints, modifiable, tone)
         return if (isValidEmoji(candidate)) candidate else emoji
     }
 
-    fun produceSkinTones(emoji: String, excludeTone: SkinTone): Array<String>? {
+    fun produceSkinTones(emoji: String): Array<String>? {
         if (!isSupported()) return null
-        val (codePoints, modifiable) = getCodePoints(emoji)
+        val codePoints = baseCodePoints(emoji)
+        val modifiable = modifierBases(codePoints)
         if (!isModifiable(modifiable)) return null
         val candidates = SkinTone.entries
-            .filter { it != excludeTone }
             .map { buildEmoji(codePoints, modifiable, it) }
-            .filter { isValidEmoji(it) }
+            .filter { it != emoji && isValidEmoji(it) }
         return if (candidates.isEmpty()) null else candidates.toTypedArray()
     }
 }

@@ -291,6 +291,7 @@
     "sarcastic"
   ],
   "🫫": [
+    "裂开",
     "打破",
     "掩饰",
     "瓦解",
@@ -304,7 +305,8 @@
     "resilience",
     "reveal",
     "tension",
-    "transformation"
+    "transformation",
+    "cracking face"
   ],
   "☺️": [
     "呵呵",
@@ -1150,6 +1152,7 @@
     "face"
   ],
   "🫩": [
+    "有眼袋",
     "厌倦",
     "困倦",
     "晚睡",
@@ -1169,7 +1172,8 @@
     "late",
     "sleepy",
     "tired",
-    "weary"
+    "weary",
+    "face with bags under eyes"
   ],
   "😵": [
     "头晕",
@@ -2034,6 +2038,7 @@
     "wtv"
   ],
   "🫪": [
+    "变形的脸",
     "惊喜",
     "惊恐",
     "惊慌",
@@ -2046,7 +2051,8 @@
     "panic",
     "shocked",
     "surprised",
-    "vulnerable"
+    "vulnerable",
+    "distorted face"
   ],
   "☠️": [
     "交叉股骨",
@@ -3193,6 +3199,7 @@
     "right"
   ],
   "🫯": [
+    "打斗云团",
     "争论",
     "吵架",
     "战斗",
@@ -3207,7 +3214,8 @@
     "disagreement",
     "fight",
     "ruckus",
-    "wrestle"
+    "wrestle",
+    "fight cloud"
   ],
   "✋": [
     "举手",
@@ -3778,6 +3786,7 @@
     "rightwards"
   ],
   "🫹": [
+    "拇指左指",
     "中性",
     "四指握住",
     "左侧",
@@ -3789,9 +3798,11 @@
     "neutral",
     "point",
     "that",
-    "this"
+    "this",
+    "leftwards thumb sign"
   ],
   "🫺": [
+    "拇指右指",
     "中性",
     "右侧",
     "四指握住",
@@ -3803,7 +3814,8 @@
     "point",
     "right",
     "that",
-    "this"
+    "this",
+    "rightwards thumb sign"
   ],
   "👏": [
     "干得好",
@@ -4345,7 +4357,6 @@
     "女",
     "女人",
     "淑女",
-    "金发",
     "adult",
     "lady",
     "woman"
@@ -4354,7 +4365,6 @@
     "女",
     "女人",
     "淑女",
-    "金发",
     "adult",
     "lady",
     "woman",
@@ -4369,7 +4379,6 @@
     "女",
     "女人",
     "淑女",
-    "金发",
     "adult",
     "lady",
     "woman",
@@ -4385,7 +4394,6 @@
     "女",
     "女人",
     "淑女",
-    "金发",
     "adult",
     "lady",
     "woman",
@@ -4403,7 +4411,6 @@
     "女",
     "女人",
     "淑女",
-    "金发",
     "adult",
     "lady",
     "woman",
@@ -4494,7 +4501,7 @@
   "🧑": [
     "中性",
     "性别中立",
-    "性格不明",
+    "性别未指定",
     "成人",
     "adult",
     "person"
@@ -4502,7 +4509,7 @@
   "🧑‍🦰": [
     "中性",
     "性别中立",
-    "性格不明",
+    "性别未指定",
     "成人",
     "adult",
     "person",
@@ -4516,7 +4523,7 @@
   "🧑‍🦱": [
     "中性",
     "性别中立",
-    "性格不明",
+    "性别未指定",
     "成人",
     "adult",
     "person",
@@ -4531,7 +4538,7 @@
   "🧑‍🦲": [
     "中性",
     "性别中立",
-    "性格不明",
+    "性别未指定",
     "成人",
     "adult",
     "person",
@@ -4548,7 +4555,7 @@
   "🧑‍🦳": [
     "中性",
     "性别中立",
-    "性格不明",
+    "性别未指定",
     "成人",
     "adult",
     "person",
@@ -6777,6 +6784,7 @@
     "zombie"
   ],
   "🫈": [
+    "毛怪",
     "多毛",
     "大型",
     "大脚怪",
@@ -6792,7 +6800,8 @@
     "hairy",
     "sasquatch",
     "woodwose",
-    "yeti"
+    "yeti",
+    "hairy creature"
   ],
   "🏃": [
     "匆忙",
@@ -6859,23 +6868,20 @@
     "run",
     "rush",
     "speed",
-    "女性符号",
-    "符号",
-    "雌性",
     "female",
-    "sign",
     "woman",
-    "东",
+    "冲刺",
+    "女",
+    "女生跑步",
+    "比赛",
+    "跑",
     "右",
-    "向右箭头",
     "方向",
-    "标识",
-    "箭头",
-    "arrow",
-    "cardinal",
     "direction",
-    "east",
-    "right"
+    "right",
+    "面向右边",
+    "向右",
+    "facing right"
   ],
   "🏃‍♂️": [
     "男",
@@ -6916,23 +6922,18 @@
     "run",
     "rush",
     "speed",
-    "男性符号",
-    "符号",
-    "雄性",
     "male",
     "man",
-    "sign",
-    "东",
+    "男",
+    "男生跑步",
+    "跑",
     "右",
-    "向右箭头",
     "方向",
-    "标识",
-    "箭头",
-    "arrow",
-    "cardinal",
     "direction",
-    "east",
-    "right"
+    "right",
+    "面向右边",
+    "向右",
+    "facing right"
   ],
   "🏃‍➡️": [
     "匆忙",
@@ -6956,17 +6957,13 @@
     "run",
     "rush",
     "speed",
-    "东",
     "右",
-    "向右箭头",
     "方向",
-    "标识",
-    "箭头",
-    "arrow",
-    "cardinal",
     "direction",
-    "east",
-    "right"
+    "right",
+    "面向右边",
+    "向右",
+    "facing right"
   ],
   "👨‍🦯": [
     "拄盲杖的男人",
@@ -7002,17 +6999,15 @@
     "cane",
     "probing",
     "white",
-    "东",
+    "拄盲杖的男人",
+    "男子",
     "右",
-    "向右箭头",
     "方向",
-    "标识",
-    "箭头",
-    "arrow",
-    "cardinal",
     "direction",
-    "east",
-    "right"
+    "right",
+    "面向右边",
+    "向右",
+    "facing right"
   ],
   "👨‍🦼": [
     "坐电动轮椅的男人",
@@ -7041,17 +7036,16 @@
     "accessibility",
     "motorized",
     "wheelchair",
-    "东",
+    "坐电动轮椅的男人",
+    "电动",
+    "男子",
     "右",
-    "向右箭头",
     "方向",
-    "标识",
-    "箭头",
-    "arrow",
-    "cardinal",
     "direction",
-    "east",
-    "right"
+    "right",
+    "面向右边",
+    "向右",
+    "facing right"
   ],
   "👨‍🦽": [
     "坐手动轮椅的男人",
@@ -7080,17 +7074,16 @@
     "accessibility",
     "manual",
     "wheelchair",
-    "东",
+    "坐手动轮椅的男人",
+    "手动",
+    "男子",
     "右",
-    "向右箭头",
     "方向",
-    "标识",
-    "箭头",
-    "arrow",
-    "cardinal",
     "direction",
-    "east",
-    "right"
+    "right",
+    "面向右边",
+    "向右",
+    "facing right"
   ],
   "👩‍🦯": [
     "女",
@@ -7112,7 +7105,6 @@
     "女",
     "女人",
     "淑女",
-    "金发",
     "adult",
     "lady",
     "woman",
@@ -7126,17 +7118,15 @@
     "cane",
     "probing",
     "white",
-    "东",
+    "女性",
+    "拄盲杖的女人",
     "右",
-    "向右箭头",
     "方向",
-    "标识",
-    "箭头",
-    "arrow",
-    "cardinal",
     "direction",
-    "east",
-    "right"
+    "right",
+    "面向右边",
+    "向右",
+    "facing right"
   ],
   "👩‍🦼": [
     "坐电动轮椅的女人",
@@ -7155,7 +7145,6 @@
     "女",
     "女人",
     "淑女",
-    "金发",
     "adult",
     "lady",
     "woman",
@@ -7165,17 +7154,16 @@
     "accessibility",
     "motorized",
     "wheelchair",
-    "东",
+    "坐电动轮椅的女人",
+    "女子",
+    "电动",
     "右",
-    "向右箭头",
     "方向",
-    "标识",
-    "箭头",
-    "arrow",
-    "cardinal",
     "direction",
-    "east",
-    "right"
+    "right",
+    "面向右边",
+    "向右",
+    "facing right"
   ],
   "👩‍🦽": [
     "坐手动轮椅的女人",
@@ -7194,7 +7182,6 @@
     "女",
     "女人",
     "淑女",
-    "金发",
     "adult",
     "lady",
     "woman",
@@ -7204,17 +7191,16 @@
     "accessibility",
     "manual",
     "wheelchair",
-    "东",
+    "坐手动轮椅的女人",
+    "女子",
+    "手动",
     "右",
-    "向右箭头",
     "方向",
-    "标识",
-    "箭头",
-    "arrow",
-    "cardinal",
     "direction",
-    "east",
-    "right"
+    "right",
+    "面向右边",
+    "向右",
+    "facing right"
   ],
   "👯": [
     "兔子服",
@@ -7542,23 +7528,21 @@
     "stroll",
     "walk",
     "walking",
-    "女性符号",
-    "符号",
-    "雌性",
     "female",
-    "sign",
     "woman",
-    "东",
+    "女",
+    "女行人",
+    "漫步",
+    "缓行",
+    "走",
+    "路人",
     "右",
-    "向右箭头",
     "方向",
-    "标识",
-    "箭头",
-    "arrow",
-    "cardinal",
     "direction",
-    "east",
-    "right"
+    "right",
+    "面向右边",
+    "向右",
+    "facing right"
   ],
   "🚶‍♂️": [
     "徒步",
@@ -7598,22 +7582,16 @@
     "stroll",
     "walk",
     "walking",
-    "男性符号",
-    "符号",
-    "雄性",
     "male",
-    "sign",
-    "东",
+    "男",
+    "男行人",
     "右",
-    "向右箭头",
     "方向",
-    "标识",
-    "箭头",
-    "arrow",
-    "cardinal",
     "direction",
-    "east",
-    "right"
+    "right",
+    "面向右边",
+    "向右",
+    "facing right"
   ],
   "🚶‍➡️": [
     "压马路",
@@ -7637,17 +7615,13 @@
     "stroll",
     "walk",
     "walking",
-    "东",
     "右",
-    "向右箭头",
     "方向",
-    "标识",
-    "箭头",
-    "arrow",
-    "cardinal",
     "direction",
-    "east",
-    "right"
+    "right",
+    "面向右边",
+    "向右",
+    "facing right"
   ],
   "🧍": [
     "人物",
@@ -7706,23 +7680,17 @@
     "kneeling",
     "knees",
     "person",
-    "女性符号",
-    "符号",
-    "雌性",
     "female",
-    "sign",
     "woman",
-    "东",
+    "女",
+    "跪下的女人",
     "右",
-    "向右箭头",
     "方向",
-    "标识",
-    "箭头",
-    "arrow",
-    "cardinal",
     "direction",
-    "east",
-    "right"
+    "right",
+    "面向右边",
+    "向右",
+    "facing right"
   ],
   "🧎‍♂️": [
     "下跪",
@@ -7743,23 +7711,17 @@
     "kneeling",
     "knees",
     "person",
-    "男性符号",
-    "符号",
-    "雄性",
     "male",
     "man",
-    "sign",
-    "东",
+    "男",
+    "跪下的男人",
     "右",
-    "向右箭头",
     "方向",
-    "标识",
-    "箭头",
-    "arrow",
-    "cardinal",
     "direction",
-    "east",
-    "right"
+    "right",
+    "面向右边",
+    "向右",
+    "facing right"
   ],
   "🧎‍➡️": [
     "下跪",
@@ -7770,17 +7732,13 @@
     "kneeling",
     "knees",
     "person",
-    "东",
     "右",
-    "向右箭头",
     "方向",
-    "标识",
-    "箭头",
-    "arrow",
-    "cardinal",
     "direction",
-    "east",
-    "right"
+    "right",
+    "面向右边",
+    "向右",
+    "facing right"
   ],
   "🧑‍🦯": [
     "拄盲杖的人",
@@ -7796,7 +7754,7 @@
   "🧑‍🦯‍➡️": [
     "中性",
     "性别中立",
-    "性格不明",
+    "性别未指定",
     "成人",
     "adult",
     "person",
@@ -7810,17 +7768,14 @@
     "cane",
     "probing",
     "white",
-    "东",
+    "拄盲杖的人",
     "右",
-    "向右箭头",
     "方向",
-    "标识",
-    "箭头",
-    "arrow",
-    "cardinal",
     "direction",
-    "east",
-    "right"
+    "right",
+    "面向右边",
+    "向右",
+    "facing right"
   ],
   "🧑‍🦼": [
     "坐电动轮椅的人",
@@ -7834,7 +7789,7 @@
   "🧑‍🦼‍➡️": [
     "中性",
     "性别中立",
-    "性格不明",
+    "性别未指定",
     "成人",
     "adult",
     "person",
@@ -7844,17 +7799,14 @@
     "accessibility",
     "motorized",
     "wheelchair",
-    "东",
+    "坐电动轮椅的人",
     "右",
-    "向右箭头",
     "方向",
-    "标识",
-    "箭头",
-    "arrow",
-    "cardinal",
     "direction",
-    "east",
-    "right"
+    "right",
+    "面向右边",
+    "向右",
+    "facing right"
   ],
   "🧑‍🦽": [
     "坐手动轮椅的人",
@@ -7868,7 +7820,7 @@
   "🧑‍🦽‍➡️": [
     "中性",
     "性别中立",
-    "性格不明",
+    "性别未指定",
     "成人",
     "adult",
     "person",
@@ -7878,24 +7830,23 @@
     "accessibility",
     "manual",
     "wheelchair",
-    "东",
+    "坐手动轮椅的人",
     "右",
-    "向右箭头",
     "方向",
-    "标识",
-    "箭头",
-    "arrow",
-    "cardinal",
     "direction",
-    "east",
-    "right"
+    "right",
+    "面向右边",
+    "向右",
+    "facing right"
   ],
   "🧑‍🩰": [
+    "芭蕾舞者",
     "舞者",
     "芭蕾",
     "芭蕾舞",
     "ballet",
-    "dancer"
+    "dancer",
+    "ballet dancer"
   ],
   "🧖": [
     "在桑拿间的人",
@@ -8891,7 +8842,9 @@
     "emotion",
     "heart",
     "love",
-    "red"
+    "red",
+    "情侣",
+    "couple"
   ],
   "👨‍❤️‍💋‍👨": [
     "兄弟",
@@ -8921,7 +8874,9 @@
     "lips",
     "mark",
     "romance",
-    "sexy"
+    "sexy",
+    "情侣",
+    "couple"
   ],
   "👨‍👦": [
     "兄弟",
@@ -8942,7 +8897,10 @@
     "kid",
     "son",
     "young",
-    "younger"
+    "younger",
+    "家庭",
+    "亲子",
+    "family"
   ],
   "👨‍👦‍👦": [
     "兄弟",
@@ -8963,7 +8921,10 @@
     "kid",
     "son",
     "young",
-    "younger"
+    "younger",
+    "家庭",
+    "亲子",
+    "family"
   ],
   "👨‍👧": [
     "兄弟",
@@ -8989,7 +8950,10 @@
     "Virgo",
     "young",
     "younger",
-    "zodiac"
+    "zodiac",
+    "家庭",
+    "亲子",
+    "family"
   ],
   "👨‍👧‍👦": [
     "兄弟",
@@ -9019,7 +8983,10 @@
     "男孩",
     "boy",
     "grandson",
-    "son"
+    "son",
+    "家庭",
+    "亲子",
+    "family"
   ],
   "👨‍👧‍👧": [
     "兄弟",
@@ -9045,7 +9012,10 @@
     "Virgo",
     "young",
     "younger",
-    "zodiac"
+    "zodiac",
+    "家庭",
+    "亲子",
+    "family"
   ],
   "👨‍👨‍👦": [
     "兄弟",
@@ -9066,7 +9036,10 @@
     "kid",
     "son",
     "young",
-    "younger"
+    "younger",
+    "家庭",
+    "亲子",
+    "family"
   ],
   "👨‍👨‍👦‍👦": [
     "兄弟",
@@ -9087,7 +9060,10 @@
     "kid",
     "son",
     "young",
-    "younger"
+    "younger",
+    "家庭",
+    "亲子",
+    "family"
   ],
   "👨‍👨‍👧": [
     "兄弟",
@@ -9113,7 +9089,10 @@
     "Virgo",
     "young",
     "younger",
-    "zodiac"
+    "zodiac",
+    "家庭",
+    "亲子",
+    "family"
   ],
   "👨‍👨‍👧‍👦": [
     "兄弟",
@@ -9143,7 +9122,10 @@
     "男孩",
     "boy",
     "grandson",
-    "son"
+    "son",
+    "家庭",
+    "亲子",
+    "family"
   ],
   "👨‍👨‍👧‍👧": [
     "兄弟",
@@ -9169,7 +9151,10 @@
     "Virgo",
     "young",
     "younger",
-    "zodiac"
+    "zodiac",
+    "家庭",
+    "亲子",
+    "family"
   ],
   "👨‍👩‍👦": [
     "兄弟",
@@ -9182,7 +9167,6 @@
     "女",
     "女人",
     "淑女",
-    "金发",
     "lady",
     "woman",
     "儿童",
@@ -9196,7 +9180,10 @@
     "kid",
     "son",
     "young",
-    "younger"
+    "younger",
+    "家庭",
+    "亲子",
+    "family"
   ],
   "👨‍👩‍👦‍👦": [
     "兄弟",
@@ -9209,7 +9196,6 @@
     "女",
     "女人",
     "淑女",
-    "金发",
     "lady",
     "woman",
     "儿童",
@@ -9223,7 +9209,10 @@
     "kid",
     "son",
     "young",
-    "younger"
+    "younger",
+    "家庭",
+    "亲子",
+    "family"
   ],
   "👨‍👩‍👧": [
     "兄弟",
@@ -9236,7 +9225,6 @@
     "女",
     "女人",
     "淑女",
-    "金发",
     "lady",
     "woman",
     "儿童",
@@ -9254,7 +9242,10 @@
     "Virgo",
     "young",
     "younger",
-    "zodiac"
+    "zodiac",
+    "家庭",
+    "亲子",
+    "family"
   ],
   "👨‍👩‍👧‍👦": [
     "兄弟",
@@ -9267,7 +9258,6 @@
     "女",
     "女人",
     "淑女",
-    "金发",
     "lady",
     "woman",
     "儿童",
@@ -9289,7 +9279,10 @@
     "男孩",
     "boy",
     "grandson",
-    "son"
+    "son",
+    "家庭",
+    "亲子",
+    "family"
   ],
   "👨‍👩‍👧‍👧": [
     "兄弟",
@@ -9302,7 +9295,6 @@
     "女",
     "女人",
     "淑女",
-    "金发",
     "lady",
     "woman",
     "儿童",
@@ -9320,13 +9312,15 @@
     "Virgo",
     "young",
     "younger",
-    "zodiac"
+    "zodiac",
+    "家庭",
+    "亲子",
+    "family"
   ],
   "👩‍❤️‍👨": [
     "女",
     "女人",
     "淑女",
-    "金发",
     "adult",
     "lady",
     "woman",
@@ -9342,13 +9336,14 @@
     "男",
     "男人",
     "bro",
-    "man"
+    "man",
+    "情侣",
+    "couple"
   ],
   "👩‍❤️‍👩": [
     "女",
     "女人",
     "淑女",
-    "金发",
     "adult",
     "lady",
     "woman",
@@ -9358,13 +9353,14 @@
     "emotion",
     "heart",
     "love",
-    "red"
+    "red",
+    "情侣",
+    "couple"
   ],
   "👩‍❤️‍💋‍👨": [
     "女",
     "女人",
     "淑女",
-    "金发",
     "adult",
     "lady",
     "woman",
@@ -9394,13 +9390,14 @@
     "男",
     "男人",
     "bro",
-    "man"
+    "man",
+    "情侣",
+    "couple"
   ],
   "👩‍❤️‍💋‍👩": [
     "女",
     "女人",
     "淑女",
-    "金发",
     "adult",
     "lady",
     "woman",
@@ -9424,13 +9421,14 @@
     "lips",
     "mark",
     "romance",
-    "sexy"
+    "sexy",
+    "情侣",
+    "couple"
   ],
   "👩‍👦": [
     "女",
     "女人",
     "淑女",
-    "金发",
     "adult",
     "lady",
     "woman",
@@ -9446,13 +9444,15 @@
     "kid",
     "son",
     "young",
-    "younger"
+    "younger",
+    "家庭",
+    "亲子",
+    "family"
   ],
   "👩‍👦‍👦": [
     "女",
     "女人",
     "淑女",
-    "金发",
     "adult",
     "lady",
     "woman",
@@ -9468,13 +9468,15 @@
     "kid",
     "son",
     "young",
-    "younger"
+    "younger",
+    "家庭",
+    "亲子",
+    "family"
   ],
   "👩‍👧": [
     "女",
     "女人",
     "淑女",
-    "金发",
     "adult",
     "lady",
     "woman",
@@ -9493,13 +9495,15 @@
     "Virgo",
     "young",
     "younger",
-    "zodiac"
+    "zodiac",
+    "家庭",
+    "亲子",
+    "family"
   ],
   "👩‍👧‍👦": [
     "女",
     "女人",
     "淑女",
-    "金发",
     "adult",
     "lady",
     "woman",
@@ -9523,13 +9527,15 @@
     "男孩",
     "boy",
     "grandson",
-    "son"
+    "son",
+    "家庭",
+    "亲子",
+    "family"
   ],
   "👩‍👧‍👧": [
     "女",
     "女人",
     "淑女",
-    "金发",
     "adult",
     "lady",
     "woman",
@@ -9548,13 +9554,15 @@
     "Virgo",
     "young",
     "younger",
-    "zodiac"
+    "zodiac",
+    "家庭",
+    "亲子",
+    "family"
   ],
   "👩‍👩‍👦": [
     "女",
     "女人",
     "淑女",
-    "金发",
     "adult",
     "lady",
     "woman",
@@ -9570,13 +9578,15 @@
     "kid",
     "son",
     "young",
-    "younger"
+    "younger",
+    "家庭",
+    "亲子",
+    "family"
   ],
   "👩‍👩‍👦‍👦": [
     "女",
     "女人",
     "淑女",
-    "金发",
     "adult",
     "lady",
     "woman",
@@ -9592,13 +9602,15 @@
     "kid",
     "son",
     "young",
-    "younger"
+    "younger",
+    "家庭",
+    "亲子",
+    "family"
   ],
   "👩‍👩‍👧": [
     "女",
     "女人",
     "淑女",
-    "金发",
     "adult",
     "lady",
     "woman",
@@ -9617,13 +9629,15 @@
     "Virgo",
     "young",
     "younger",
-    "zodiac"
+    "zodiac",
+    "家庭",
+    "亲子",
+    "family"
   ],
   "👩‍👩‍👧‍👦": [
     "女",
     "女人",
     "淑女",
-    "金发",
     "adult",
     "lady",
     "woman",
@@ -9647,13 +9661,15 @@
     "男孩",
     "boy",
     "grandson",
-    "son"
+    "son",
+    "家庭",
+    "亲子",
+    "family"
   ],
   "👩‍👩‍👧‍👧": [
     "女",
     "女人",
     "淑女",
-    "金发",
     "adult",
     "lady",
     "woman",
@@ -9672,7 +9688,10 @@
     "Virgo",
     "young",
     "younger",
-    "zodiac"
+    "zodiac",
+    "家庭",
+    "亲子",
+    "family"
   ],
   "👫": [
     "一男一女",
@@ -9942,6 +9961,33 @@
     "print",
     "safety",
     "trace"
+  ],
+  "🏻": [
+    "肤色",
+    "较浅肤色",
+    "light skin tone"
+  ],
+  "🏼": [
+    "肤色",
+    "中等-浅肤色",
+    "中等浅肤色",
+    "medium-light skin tone"
+  ],
+  "🏽": [
+    "肤色",
+    "中等肤色",
+    "medium skin tone"
+  ],
+  "🏾": [
+    "肤色",
+    "中等-深肤色",
+    "中等深肤色",
+    "medium-dark skin tone"
+  ],
+  "🏿": [
+    "肤色",
+    "较深肤色",
+    "dark skin tone"
   ],
   "🦰": [
     "姜黄色",
@@ -11311,13 +11357,15 @@
     "tentacles"
   ],
   "🫍": [
+    "虎鲸",
     "大海",
     "海洋",
     "鲸",
     "鲸鱼",
     "marine",
     "ocean",
-    "whale"
+    "whale",
+    "orca"
   ],
   "🐌": [
     "动物",
@@ -11506,6 +11554,7 @@
     "roach"
   ],
   "🫌": [
+    "帝王蝶",
     "变化",
     "希望",
     "昆虫",
@@ -11521,7 +11570,8 @@
     "insect",
     "metamorphosis",
     "migration",
-    "transformation"
+    "transformation",
+    "monarch butterfly"
   ],
   "🌷": [
     "开花",
@@ -11859,6 +11909,7 @@
     "nesting"
   ],
   "🪾": [
+    "无叶树",
     "冬天",
     "冬季",
     "干旱",
@@ -11879,7 +11930,8 @@
     "tree",
     "trunk",
     "winter",
-    "wood"
+    "wood",
+    "leafless tree"
   ],
   "🍅": [
     "水果",
@@ -12319,6 +12371,7 @@
     "veggie"
   ],
   "🫜": [
+    "根菜",
     "根",
     "甜菜",
     "素食",
@@ -12336,9 +12389,11 @@
     "salad",
     "turnip",
     "vegetable",
-    "vegetarian"
+    "vegetarian",
+    "root vegetable"
   ],
   "🫝": [
+    "酸黄瓜",
     "佐料",
     "发酵",
     "困境",
@@ -12352,7 +12407,8 @@
     "ferment",
     "gherkin",
     "relish",
-    "trouble"
+    "trouble",
+    "pickle"
   ],
   "🌭": [
     "热狗",
@@ -13807,6 +13863,7 @@
     "nature"
   ],
   "🛘": [
+    "山体滑坡",
     "危险",
     "地震",
     "塌方",
@@ -13823,7 +13880,8 @@
     "earthquake",
     "mountain",
     "mudslide",
-    "rocks"
+    "rocks",
+    "landslide"
   ],
   "🏗️": [
     "兴建",
@@ -14948,6 +15006,7 @@
     "travel"
   ],
   "🛙": [
+    "灯塔",
     "信号",
     "信标",
     "大海",
@@ -14967,7 +15026,8 @@
     "maritime",
     "navigation",
     "sea",
-    "signal"
+    "signal",
+    "lighthouse"
   ],
   "🛟": [
     "安全",
@@ -16044,6 +16104,8 @@
     "tool"
   ],
   "🪋": [
+    "陨石",
+    "流星",
     "地心引力",
     "坠落",
     "天启",
@@ -16058,7 +16120,8 @@
     "gravity",
     "rock",
     "space",
-    "star"
+    "star",
+    "meteor"
   ],
   "🪐": [
     "土星",
@@ -18172,6 +18235,7 @@
     "orchestra"
   ],
   "🪊": [
+    "长号",
     "乐器",
     "悲伤",
     "滑动",
@@ -18183,7 +18247,8 @@
     "jazz",
     "music",
     "sad",
-    "slide"
+    "slide",
+    "trombone"
   ],
   "🪕": [
     "弦乐器",
@@ -19399,6 +19464,7 @@
     "crayon"
   ],
   "🪌": [
+    "橡皮擦",
     "删除",
     "撤销",
     "擦除",
@@ -19416,7 +19482,8 @@
     "remove",
     "rub",
     "undo",
-    "writing"
+    "writing",
+    "eraser"
   ],
   "✂️": [
     "修剪",
@@ -20030,6 +20097,7 @@
     "weapon"
   ],
   "🪍": [
+    "抄网",
     "捕捉",
     "收集",
     "网罗",
@@ -20037,7 +20105,8 @@
     "catch",
     "collect",
     "mesh",
-    "trap"
+    "trap",
+    "net with handle"
   ],
   "🪏": [
     "埋",
@@ -23464,6 +23533,63 @@
     "brown",
     "square"
   ],
+  "♡": [
+    "爱心",
+    "空心心形",
+    "white heart suit",
+    "outline heart"
+  ],
+  "❥": [
+    "爱心",
+    "心形",
+    "旋转黑心",
+    "rotated heavy black heart bullet"
+  ],
+  "❦": [
+    "爱心",
+    "花饰心形",
+    "floral heart"
+  ],
+  "❧": [
+    "爱心",
+    "旋转花饰心形",
+    "rotated floral heart bullet"
+  ],
+  "ღ": [
+    "爱心",
+    "心形",
+    "格鲁吉亚字母",
+    "heart",
+    "Georgian letter ghan"
+  ],
+  "დ": [
+    "爱心",
+    "心形",
+    "格鲁吉亚字母",
+    "heart",
+    "Georgian letter don"
+  ],
+  "۵": [
+    "爱心",
+    "心形",
+    "波斯数字五",
+    "heart",
+    "Persian digit five"
+  ],
+  "ლ": [
+    "爱心",
+    "心形",
+    "格鲁吉亚字母",
+    "heart",
+    "Georgian letter las"
+  ],
+  "ও": [
+    "爱心",
+    "心形",
+    "孟加拉字母",
+    "heart",
+    "Bengali letter o"
+  ],
   "🎌": [
     "交叉旗",
     "对叉",
@@ -23477,6 +23603,7 @@
     "Japanese"
   ],
   "🏁": [
+    "黑白方格旗",
     "方格",
     "格子旗",
     "竞赛",
@@ -23492,7 +23619,8 @@
     "race",
     "racing",
     "sport",
-    "win"
+    "win",
+    "chequered flag"
   ],
   "🏳️": [
     "举白旗",
@@ -23545,7 +23673,7 @@
   ],
   "🏴": [
     "举黑旗",
-    "摇黑棋",
+    "摇黑旗",
     "黑旗",
     "黑色旗",
     "黑色旗子",
@@ -23582,41 +23710,20 @@
     "triangular"
   ],
   "🏴󠁧󠁢󠁥󠁮󠁧󠁿": [
-    "举黑旗",
-    "摇黑棋",
-    "黑旗",
-    "黑色旗",
-    "黑色旗子",
-    "黑色旗帜",
-    "black",
+    "旗",
     "flag",
-    "waving",
     "England",
     "英格兰"
   ],
   "🏴󠁧󠁢󠁳󠁣󠁴󠁿": [
-    "举黑旗",
-    "摇黑棋",
-    "黑旗",
-    "黑色旗",
-    "黑色旗子",
-    "黑色旗帜",
-    "black",
+    "旗",
     "flag",
-    "waving",
     "Scotland",
     "苏格兰"
   ],
   "🏴󠁧󠁢󠁷󠁬󠁳󠁿": [
-    "举黑旗",
-    "摇黑棋",
-    "黑旗",
-    "黑色旗",
-    "黑色旗子",
-    "黑色旗帜",
-    "black",
+    "旗",
     "flag",
-    "waving",
     "Wales",
     "威尔士"
   ],
@@ -24803,12 +24910,6 @@
     "TV",
     "Tuvalu",
     "图瓦卢"
-  ],
-  "🇹🇼": [
-    "TW",
-    "Taiwan",
-    "台湾",
-    "台灣"
   ],
   "🇹🇿": [
     "TZ",
