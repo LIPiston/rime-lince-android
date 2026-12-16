@@ -10,7 +10,19 @@ import org.fcitx.fcitx5.android.utils.readBounded
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 
 import android.net.Uri
+import android.content.res.ColorStateList
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.ArrayAdapter
+import android.widget.ImageButton
+import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
+import androidx.core.widget.ImageViewCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.preference.Preference
 import androidx.preference.PreferenceScreen
@@ -26,7 +38,9 @@ import org.fcitx.fcitx5.android.input.picker.SymbolCatalogType
 import org.fcitx.fcitx5.android.input.picker.SymbolCatalogs
 import org.fcitx.fcitx5.android.utils.appContext
 import org.fcitx.fcitx5.android.utils.queryFileName
+import org.fcitx.fcitx5.android.utils.settingsColor
 import org.fcitx.fcitx5.android.utils.toast
+import splitties.dimensions.dp
 import timber.log.Timber
 import java.io.File
 
@@ -107,29 +121,142 @@ class SymbolSettingsFragment : ManagedPreferenceFragment(AppPrefs.getInstance().
         if (current != UserConfigFiles.SYMBOL_CATALOG_BUILTIN && current !in options) {
             options += current
         }
-        val labels = options.map {
-            if (it == UserConfigFiles.SYMBOL_CATALOG_BUILTIN) builtin else it
-        }.toTypedArray()
+        var dialog: AlertDialog? = null
+        val rowRipple = TypedValue().also {
+            ctx.theme.resolveAttribute(android.R.attr.selectableItemBackground, it, true)
+        }.resourceId
+        val iconRipple = TypedValue().also {
+            ctx.theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, it, true)
+        }.resourceId
 
-        MaterialAlertDialogBuilder(ctx)
-            .setTitle(catalogTitleRes(type))
-            .setSingleChoiceItems(labels, options.indexOf(current).coerceAtLeast(0)) { dialog, which ->
-                val selected = options.getOrNull(which) ?: return@setSingleChoiceItems
-                applySelection(type, selected)
-                dialog.dismiss()
+        val adapter = object : ArrayAdapter<String>(ctx, 0, options) {
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val option = options[position]
+                val isBuiltin = option == UserConfigFiles.SYMBOL_CATALOG_BUILTIN
+                val label = if (isBuiltin) builtin else option
+
+                val row = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    minimumHeight = ctx.dp(48)
+                    setPadding(ctx.dp(20), ctx.dp(4), ctx.dp(12), ctx.dp(4))
+                    if (rowRipple != 0) setBackgroundResource(rowRipple)
+                    setOnClickListener {
+                        applySelection(type, option)
+                        dialog?.dismiss()
+                    }
+                }
+                val radio = RadioButton(ctx).apply {
+                    isChecked = option == current
+                    isClickable = false
+                    isFocusable = false
+                }
+                val title = TextView(ctx).apply {
+                    text = label
+                    setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyLarge)
+                    setTextColor(ctx.settingsColor(com.google.android.material.R.attr.colorOnSurface))
+                    setPadding(ctx.dp(12), 0, ctx.dp(8), 0)
+                }
+                row.addView(radio, LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ))
+                row.addView(title, LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
+                ))
+                if (!isBuiltin) {
+                    val deleteButton = ImageButton(ctx).apply {
+                        setImageResource(R.drawable.ic_baseline_delete_24)
+                        ImageViewCompat.setImageTintList(
+                            this,
+                            ColorStateList.valueOf(ctx.settingsColor(com.google.android.material.R.attr.colorOnSurfaceVariant))
+                        )
+                        if (iconRipple != 0) setBackgroundResource(iconRipple)
+                        contentDescription = getString(R.string.symbol_catalog_delete_item, option)
+                        setOnClickListener {
+                            confirmDeleteCatalog(type, option, dialog)
+                        }
+                    }
+                    row.addView(deleteButton, LinearLayout.LayoutParams(ctx.dp(48), ctx.dp(48)))
+                }
+                return row
             }
+        }
+
+        val builder = MaterialAlertDialogBuilder(ctx)
+            .setTitle(catalogTitleRes(type))
+            .setAdapter(adapter, null)
             .setNeutralButton(R.string.symbol_catalog_import) { _, _ ->
                 pendingImportType = type
                 importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
             }
-            .setMessage(
-                getString(
-                    R.string.symbol_catalog_dir_hint,
-                    UserConfigFiles.symbolCatalogDir(type.subDir)?.absolutePath ?: ""
-                )
-            )
             .setNegativeButton(android.R.string.cancel, null)
+        if (current != UserConfigFiles.SYMBOL_CATALOG_BUILTIN) {
+            builder.setPositiveButton(R.string.symbol_catalog_restore_builtin) { _, _ ->
+                applySelection(type, UserConfigFiles.SYMBOL_CATALOG_BUILTIN)
+            }
+        }
+        dialog = builder.create()
+        val dirPath = UserConfigFiles.symbolCatalogDir(type.subDir)?.absolutePath.orEmpty()
+        if (dirPath.isNotEmpty()) {
+            val hint = TextView(ctx).apply {
+                text = getString(R.string.symbol_catalog_dir_hint, dirPath)
+                setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodySmall)
+                setTextColor(ctx.settingsColor(com.google.android.material.R.attr.colorOnSurfaceVariant))
+                setPadding(ctx.dp(24), ctx.dp(12), ctx.dp(24), ctx.dp(4))
+            }
+            dialog.listView?.addFooterView(hint, null, false)
+        }
+        dialog.show()
+    }
+
+    private fun confirmDeleteCatalog(
+        type: SymbolCatalogType,
+        name: String,
+        parentDialog: AlertDialog?
+    ) {
+        if (name == UserConfigFiles.SYMBOL_CATALOG_BUILTIN) return
+        val ctx = requireContext()
+        MaterialAlertDialogBuilder(ctx)
+            .setTitle(R.string.symbol_catalog_delete_title)
+            .setMessage(getString(R.string.symbol_catalog_delete_message, name))
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.delete) { _, _ ->
+                deleteCatalog(type, name, parentDialog)
+            }
             .show()
+    }
+
+    private fun deleteCatalog(
+        type: SymbolCatalogType,
+        name: String,
+        parentDialog: AlertDialog?
+    ) {
+        if (name == UserConfigFiles.SYMBOL_CATALOG_BUILTIN) return
+        lifecycleScope.launch {
+            val deleted = withContext(Dispatchers.IO) {
+                val file = UserConfigFiles.symbolCatalogFile(type.subDir, name) ?: return@withContext false
+                !file.exists() || file.delete()
+            }
+            if (deleted) {
+                if (SymbolCatalogs.selectedName(type) == name) {
+                    applySelection(type, UserConfigFiles.SYMBOL_CATALOG_BUILTIN)
+                } else {
+                    SymbolCatalogs.invalidate()
+                    catalogPreferences[type]?.summary = buildSummary(type)
+                }
+                runCatching {
+                    requireContext().toast(getString(R.string.symbol_catalog_delete_ok, name))
+                }
+                parentDialog?.dismiss()
+                if (isAdded) {
+                    showCatalogDialog(type)
+                }
+            } else {
+                runCatching {
+                    requireContext().toast(getString(R.string.symbol_catalog_delete_failed, name))
+                }
+            }
+        }
     }
 
     private fun applySelection(type: SymbolCatalogType, selected: String) {

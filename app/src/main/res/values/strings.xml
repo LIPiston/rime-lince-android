@@ -1091,6 +1091,12 @@
     <string name="symbol_catalog_summary_custom">自定义：%1$s</string>
     <string name="symbol_catalog_summary_missing">自定义文件缺失，改用内置：%1$s</string>
     <string name="symbol_catalog_import">导入</string>
+    <string name="symbol_catalog_restore_builtin">恢复默认</string>
+    <string name="symbol_catalog_delete_item">删除 %1$s</string>
+    <string name="symbol_catalog_delete_title">删除自定义数据</string>
+    <string name="symbol_catalog_delete_message">确定删除“%1$s”吗？删除后无法恢复。</string>
+    <string name="symbol_catalog_delete_ok">已删除：%1$s</string>
+    <string name="symbol_catalog_delete_failed">删除失败：%1$s</string>
     <string name="symbol_catalog_import_ok">已导入并选用：%1$s</string>
     <string name="symbol_catalog_import_failed">导入失败：不是有效的符号数据文件</string>
     <string name="symbol_catalog_dir_hint">自定义数据文件存放目录：\n%1$s</string>
