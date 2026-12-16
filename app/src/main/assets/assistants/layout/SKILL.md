@@ -19,6 +19,8 @@ description: Use when creating, editing, validating, configuring, or troubleshoo
 | 加方案专用键盘、数字层、分体排列 | [选择顺序](<references/format.md#selection>)、[层动作](<references/actions.md#layers>) | [方案/层/分体示例](<examples/02-layers-split.json>) |
 | 改显示、颜色、宽高、合成态 | [显示与尺寸](<references/keys.md#appearance>)、[合成态](<references/keys.md#compose>) | [键型与手势示例](<examples/03-key-features.json>) |
 | 改点击、上下滑、长按、快捷键 | [动作语法与支持范围](<references/actions.md>) | 同上；先检查键型是否消费该槽 |
+| 让手势调用计算器等 JS 工具 | [JS App 调用](<references/actions.md#js-gestures>) | 从当前插件清单确定完整绑定，再改动作和方向标签 |
+| 让长按菜单混排字符、短语、动作或工具图标 | [菜单引用](<references/actions.md#popup-keys>) | [弹出配置和工具栏文件夹](<references/special-layouts.md#popup-presets>)，先核实当前配置与目标 ID |
 | 导入、导出、保存与启用 | [配置与编辑器](<references/configuration.md>) | 先区分草稿、文件、活动 profile |
 | 编辑面板、旧触控板底栏、工具栏 | [特殊布局及关联文件](<references/special-layouts.md>) | [编辑网格示例](<examples/04-editing-grid.json>) |
 | 布局不生效、键消失、动作错位 | [排错](<references/troubleshooting.md>) | 先检查目标和选择链，再看语法 |

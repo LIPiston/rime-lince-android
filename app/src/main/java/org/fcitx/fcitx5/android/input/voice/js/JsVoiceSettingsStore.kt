@@ -50,6 +50,43 @@ internal object JsVoiceSettingsStore {
         }.apply()
     }
 
+    /** Publish related settings and an optional encrypted replacement in one preferences edit. */
+    fun update(pluginId: String, changes: Map<String, String?>, secretField: String? = null,
+        replacement: String? = null): Boolean {
+        val edit = prefs().edit()
+        if (secretField != null) {
+            val encrypted = if (replacement == null) null else JsVoiceSecretCrypto.encrypt(replacement) ?: return false
+            edit.putString(secretKey(pluginId, secretField), encrypted)
+        }
+        changes.forEach { (field, value) -> edit.putString(valueKey(pluginId, field), value) }
+        edit.apply()
+        return true
+    }
+
+    /** Change the selection and slot contents in one preferences transaction. */
+    fun saveSlot(pluginId: String, fields: List<JsVoiceField>, select: JsVoiceField, selected: String,
+        name: String? = null, reset: List<JsVoiceField> = emptyList()) {
+        val edit = prefs().edit().putString(valueKey(pluginId, select.key), selected)
+        if (JsVoiceFields.currentValues(fields, values(pluginId))[select.key] != selected) {
+            val defaults = JsVoiceFields.defaultsAfterChange(fields, select.key, mapOf(select.key to selected))
+            defaults.forEach { (key, value) -> edit.putString(valueKey(pluginId, key), value) }
+        }
+        if (name != null) {
+            val option = select.options.single { it.value == selected }
+            edit.putString(valueKey(pluginId, requireNotNull(option.labelKey)), name)
+        }
+        reset.forEach { field ->
+            // Removing a stored name can restore a non-empty name declared by the plugin.
+            val hasDefault = field.defaultValue.isNotBlank() || field.defaultWhen != null
+            when {
+                field.isSecret -> edit.remove(secretKey(pluginId, field.key))
+                hasDefault && select.options.any { it.labelKey == field.key } -> edit.putString(valueKey(pluginId, field.key), "")
+                else -> edit.remove(valueKey(pluginId, field.key))
+            }
+        }
+        edit.apply()
+    }
+
     enum class SecretState { MISSING, READY, UNAVAILABLE }
 
     fun secretState(pluginId: String, field: String): SecretState =

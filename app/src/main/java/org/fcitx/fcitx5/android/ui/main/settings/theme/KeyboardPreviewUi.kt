@@ -675,18 +675,19 @@ class KeyboardPreviewUi(override val ctx: Context, val theme: Theme) : Ui {
             isEnabled = false
         }
         applySystemButtonPreview(
-            menuButton,
+            ctx,            menuButton,
             config.toolbarToggleButton,
             R.drawable.ic_baseline_more_horiz_24,
             "system.toolbar_toggle"
         )
         applySystemButtonPreview(
-            hideButton,
+            ctx,            hideButton,
             config.hideKeyboardButton,
             R.drawable.ic_baseline_arrow_drop_down_24,
             "system.hide_keyboard"
         )
-        val buttonsUi = ButtonsBarUi(ctx, theme, config.displayedKawaiiBarButtons())
+        val buttonsUi = ButtonsBarUi(ctx, theme, config.displayedKawaiiBarButtons(keyboardPrefs.showVoiceInputButton.getValue()))
+        buttonsUi.root.buttonPosition = config.kawaiiBarPosition
         for (index in 0 until buttonsUi.root.childCount) {
             buttonsUi.root.getChildAt(index).isEnabled = false
         }
@@ -724,56 +725,6 @@ class KeyboardPreviewUi(override val ctx: Context, val theme: Theme) : Ui {
         )
         fakeKawaiiBar.requestLayout()
         fakeKawaiiBar.invalidate()
-    }
-
-    private fun applySystemButtonPreview(
-        button: ToolButton,
-        config: ConfigurableButton,
-        defaultIcon: Int,
-        iconThemeSlot: String
-    ) {
-        val fromConfig = when {
-            !config.text.isNullOrEmpty() -> {
-                button.setText(config.text)
-                true
-            }
-            config.icon?.startsWith(ButtonIconFile.PREFIX) == true -> {
-                val drawable = ButtonIconFile.loadDrawable(config.icon)
-                if (drawable != null) {
-                    button.setIconFromDrawable(
-                        drawable,
-                        tintWithTheme = ButtonIconFile.shouldTintIcon(config.icon)
-                    )
-                    true
-                } else false
-            }
-            !config.icon.isNullOrEmpty() -> {
-                val iconId = ctx.resources.getIdentifier(config.icon, "drawable", ctx.packageName)
-                if (iconId != 0) {
-                    button.setIcon(iconId)
-                    true
-                } else false
-            }
-            else -> false
-        }
-        val fromIconTheme = if (fromConfig) false else {
-            val iconInfo = IconThemeManager.resolveIconDrawableInfo(iconThemeSlot)
-            if (iconInfo != null) {
-                button.setIconFromDrawable(iconInfo.drawable, tintWithTheme = iconInfo.tintWithTheme)
-                true
-            } else {
-                IconThemeManager.resolveIconText(iconThemeSlot)?.let {
-                    button.setText(it)
-                    true
-                } ?: false
-            }
-        }
-        if (!fromConfig && !fromIconTheme) {
-            button.setIcon(defaultIcon)
-        }
-        if (!config.label.isNullOrEmpty()) {
-            button.contentDescription = config.label
-        }
     }
 
     fun setTheme(theme: Theme, background: Drawable? = null, forceRefresh: Boolean = false) {
@@ -862,5 +813,56 @@ class KeyboardPreviewUi(override val ctx: Context, val theme: Theme) : Ui {
                 }
             }
         }
+    }
+}
+
+internal fun applySystemButtonPreview(
+    ctx: Context,
+    button: ToolButton,
+    config: ConfigurableButton,
+    defaultIcon: Int,
+    iconThemeSlot: String
+) {
+    val fromConfig = when {
+        !config.text.isNullOrEmpty() -> {
+            button.setText(config.text)
+            true
+        }
+        config.icon?.startsWith(ButtonIconFile.PREFIX) == true -> {
+            val drawable = ButtonIconFile.loadDrawable(config.icon)
+            if (drawable != null) {
+                button.setIconFromDrawable(
+                    drawable,
+                    tintWithTheme = ButtonIconFile.shouldTintIcon(config.icon)
+                )
+                true
+            } else false
+        }
+        !config.icon.isNullOrEmpty() -> {
+            val iconId = ctx.resources.getIdentifier(config.icon, "drawable", ctx.packageName)
+            if (iconId != 0) {
+                button.setIcon(iconId)
+                true
+            } else false
+        }
+        else -> false
+    }
+    val fromIconTheme = if (fromConfig) false else {
+        val iconInfo = IconThemeManager.resolveIconDrawableInfo(iconThemeSlot)
+        if (iconInfo != null) {
+            button.setIconFromDrawable(iconInfo.drawable, tintWithTheme = iconInfo.tintWithTheme)
+            true
+        } else {
+            IconThemeManager.resolveIconText(iconThemeSlot)?.let {
+                button.setText(it)
+                true
+            } ?: false
+        }
+    }
+    if (!fromConfig && !fromIconTheme) {
+        button.setIcon(defaultIcon)
+    }
+    if (!config.label.isNullOrEmpty()) {
+        button.contentDescription = config.label
     }
 }

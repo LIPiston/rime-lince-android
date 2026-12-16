@@ -2,10 +2,43 @@
 package org.fcitx.fcitx5.android.input.config
 
 import kotlinx.serialization.json.Json
+import org.fcitx.fcitx5.android.input.status.StatusAreaEntry
 import org.junit.Assert.*
 import org.junit.Test
 
 class ButtonsLayoutConfigTest {
+    @Test fun unresolvedFirstMemberKeepsTheStatusFolderAccessibleWithoutRedirectingATap() {
+        val first = ConfigurableButton("custom_cleared", text = "清")
+        val folder = ConfigurableButton("group", members = listOf(first, ConfigurableButton("undo")), tapFirst = true)
+        val entry = StatusAreaEntry.Folder(folder, "Folder", null)
+        assertNull(entry.tapTarget)
+        assertEquals("清", entry.displayText)
+        assertEquals("undo", entry.button.members.last().id)
+    }
+
+    @Test fun folderRetainsBindingAndNeverRedirectsAHiddenFirstAction() {
+        val voice = ConfigurableButton("voice_input")
+        val app = ConfigurableButton("js_app:js:example/tool", icon = "file:tool.png")
+        val folder = ConfigurableButton("group_1", members = listOf(voice, app), tapFirst = true)
+        val saved = ButtonsLayoutConfig(listOf(folder), emptyList(), kawaiiBarPosition = 27)
+        val restored = Json.decodeFromString<ButtonsLayoutConfig>(Json.encodeToString(saved))
+        assertEquals(saved, restored)
+        assertEquals(listOf(folder), restored.displayedKawaiiBarButtons(showVoice = true))
+        val visible = restored.displayedKawaiiBarButtons(showVoice = true, password = true).single()
+        assertEquals(listOf(app), visible.members)
+        assertFalse(visible.tapFirst)
+        assertTrue(ButtonsLayoutConfig(emptyList(), listOf(folder)).displayedKawaiiBarButtons(showVoice = true).isEmpty())
+    }
+
+    @Test fun invalidMembersNeverExposeFixedControlsOrNestedFolders() {
+        val button = ConfigurableButton("undo")
+        val inner = ConfigurableButton("group_2", members = listOf(button))
+        val folder = ConfigurableButton("group_1", members = listOf(inner, ConfigurableButton("hide_keyboard"),
+            ConfigurableButton("input_method_options"), button, button))
+        assertEquals(listOf(button), listOf(folder).visibleButtons().single().members)
+        assertTrue(listOf(folder.copy(members = listOf(inner))).visibleButtons().isEmpty())
+    }
+
     @Test fun removingTheDayNightControlSurvivesSavingAndReloading() {
         val config = ButtonsLayoutConfig.default().let { original ->
             original.copy(kawaiiBarButtons = original.kawaiiBarButtons.filterNot { it.id == "theme_toggle" })

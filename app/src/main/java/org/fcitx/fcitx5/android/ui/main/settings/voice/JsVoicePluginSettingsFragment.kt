@@ -4,6 +4,7 @@ package org.fcitx.fcitx5.android.ui.main.settings.voice
 import android.os.Bundle
 import android.text.InputType
 import android.widget.Toast
+import android.widget.EditText
 import androidx.activity.result.contract.ActivityResultContracts
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import androidx.lifecycle.lifecycleScope
@@ -15,6 +16,8 @@ import androidx.preference.PreferenceCategory
 import androidx.preference.SwitchPreferenceCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
@@ -44,6 +47,8 @@ class JsVoicePluginSettingsFragment : PaddingPreferenceFragment() {
     private var pluginId: String = JsVoiceProviders.QWEN_ASR_ID
     private var loaded = false
     private val secretStates = mutableMapOf<String, JsVoiceSettingsStore.SecretState>()
+    // A confirmed slot removal must follow any pending KeyStore write for that entry.
+    private val credentialWrites = Mutex()
     private var refreshOverview: (() -> Unit)? = null
 
     /** 服务下拉框的候选：页面加载时求值一次目录，避免每建一个控件都把全部脚本跑一遍。 */
@@ -175,9 +180,12 @@ class JsVoicePluginSettingsFragment : PaddingPreferenceFragment() {
             credentials.isVisible = (0 until credentials.preferenceCount).any { credentials.getPreference(it).isVisible }
         }
         val rendered = mutableListOf<Pair<JsVoiceField, Preference>>()
+        val managed = fields.filter { field -> field.options.any { it.labelKey != null } }
+        val managedNames = managed.flatMap { field -> field.options.mapNotNull { it.labelKey } }.toSet()
         var order = 0
         fields.forEach { field ->
-            val preference = createPreference(field, values) {
+            val preference = if (field in managed) managedSelect(fields, field, values)
+            else createPreference(field, values, field.key in managedNames) {
                 JsVoiceFields.defaultsAfterChange(fields, field.key, values).forEach { (key, value) ->
                     values[key] = value
                     JsVoiceSettingsStore.setValue(pluginId, key, value)
@@ -192,7 +200,7 @@ class JsVoicePluginSettingsFragment : PaddingPreferenceFragment() {
                         } else describe(dependent, value)
                     }
                 }
-                refreshVisibility(rendered, values)
+                if (field.key in managedNames) render(fields) else refreshVisibility(rendered, values)
             }
             preference.isIconSpaceReserved = false
             preference.isSingleLineTitle = false
@@ -406,6 +414,7 @@ class JsVoicePluginSettingsFragment : PaddingPreferenceFragment() {
     private fun createPreference(
         field: JsVoiceField,
         values: MutableMap<String, String>,
+        managedName: Boolean,
         onChanged: () -> Unit,
     ): Preference = when (field.kind) {
         JsVoiceField.KIND_SECRET -> secretPreference(field)
@@ -417,7 +426,7 @@ class JsVoicePluginSettingsFragment : PaddingPreferenceFragment() {
         }
         JsVoiceField.KIND_NUMBER -> textPreference(field, values, onChanged, InputType.TYPE_CLASS_NUMBER)
         JsVoiceField.KIND_SERVICE_SELECT -> serviceSelectPreference(field, values, onChanged)
-        else -> textPreference(field, values, onChanged, InputType.TYPE_CLASS_TEXT)
+        else -> textPreference(field, values, onChanged, InputType.TYPE_CLASS_TEXT, managedName)
     }
 
     private fun textPreference(
@@ -425,6 +434,7 @@ class JsVoicePluginSettingsFragment : PaddingPreferenceFragment() {
         values: MutableMap<String, String>,
         onChanged: () -> Unit,
         inputType: Int,
+        managedName: Boolean = false,
     ): EditTextPreference = EditTextPreference(requireContext()).apply {
         key = field.key
         title = field.label
@@ -434,8 +444,17 @@ class JsVoicePluginSettingsFragment : PaddingPreferenceFragment() {
         setOnBindEditTextListener { it.inputType = inputType }
         text = values[field.key]
         summary = describe(field, values[field.key])
+        val spec = JsVoiceProviders.specOf(pluginId)
         setOnPreferenceChangeListener { preference, newValue ->
-            val value = (newValue as? String).orEmpty()
+            if (!isAdded || view == null || spec == null || JsVoiceProviders.specOf(pluginId) !== spec) {
+                return@setOnPreferenceChangeListener false
+            }
+            val rawValue = (newValue as? String).orEmpty()
+            val value = if (managedName) rawValue.trim() else rawValue
+            if (managedName && value.isBlank()) {
+                toast(getString(R.string.js_slot_name_required))
+                return@setOnPreferenceChangeListener false
+            }
             values[field.key] = value
             JsVoiceSettingsStore.setValue(pluginId, field.key, value)
             (preference as EditTextPreference).text = value
@@ -466,6 +485,65 @@ class JsVoicePluginSettingsFragment : PaddingPreferenceFragment() {
             (preference as EditTextPreference).text = value
             preference.summary = describe(field, value)
             onChanged()
+            true
+        }
+    }
+
+    private fun managedSelect(fields: List<JsVoiceField>, field: JsVoiceField,
+        values: Map<String, String>): Preference = Preference(requireContext()).apply {
+        key = field.key
+        title = field.label
+        isPersistent = false
+        val spec = JsVoiceProviders.specOf(pluginId)
+        val options = JsVoiceFields.namedOptions(field, values)
+        val selected = field.options.singleOrNull { it.value == values[field.key] && it.labelKey != null }
+        val unused = field.options.firstOrNull { it.labelKey != null && values[it.labelKey].isNullOrBlank() }
+        val current = options.firstOrNull { it.value == values[field.key] }?.label.orEmpty()
+        summary = listOf(field.description, current).filter { it.isNotBlank() }.joinToString(" · ")
+        fun save(value: String, name: String? = null, reset: List<JsVoiceField> = emptyList()) {
+            if (!isAdded || view == null || spec == null) return
+            viewLifecycleOwner.lifecycleScope.launch {
+                credentialWrites.withLock {
+                    if (JsVoiceProviders.specOf(pluginId) !== spec) return@withLock
+                    JsVoiceSettingsStore.saveSlot(pluginId, fields, field, value, name, reset)
+                    reset.filter { it.isSecret }.forEach { secretStates[it.key] = JsVoiceSettingsStore.SecretState.MISSING }
+                    render(fields)
+                }
+            }
+        }
+        setOnPreferenceClickListener {
+            val choices = options.map { it.label }.toMutableList()
+            val addIndex = choices.size
+            if (unused != null) choices.add(getString(R.string.js_slot_add))
+            if (selected != null) choices.add(getString(R.string.js_slot_remove))
+            MaterialAlertDialogBuilder(requireContext()).setTitle(field.label)
+                .setItems(choices.toTypedArray()) { _, index ->
+                    when {
+                        index < options.size -> save(options[index].value)
+                        index == addIndex && unused != null -> {
+                            val input = EditText(requireContext()).apply {
+                                hint = fields.single { it.key == unused.labelKey }.label
+                                isSingleLine = true
+                            }
+                            MaterialAlertDialogBuilder(requireContext()).setTitle(R.string.js_slot_add)
+                                .setView(input).setNegativeButton(android.R.string.cancel, null)
+                                .setPositiveButton(android.R.string.ok) { _, _ ->
+                                    val name = input.text.toString().trim()
+                                    if (name.isEmpty()) toast(getString(R.string.js_slot_name_required))
+                                    else save(unused.value, name)
+                                }.show()
+                        }
+                        selected != null -> {
+                            val fallback = options.firstOrNull { it.value != selected.value }?.value.orEmpty()
+                            MaterialAlertDialogBuilder(requireContext()).setTitle(R.string.js_slot_remove)
+                                .setMessage(getString(R.string.js_slot_remove_confirm, current))
+                                .setNegativeButton(android.R.string.cancel, null)
+                                .setPositiveButton(R.string.js_slot_remove) { _, _ ->
+                                    save(fallback, reset = JsVoiceFields.slotFields(fields, field, selected))
+                                }.show()
+                        }
+                    }
+                }.setNegativeButton(android.R.string.cancel, null).show()
             true
         }
     }
@@ -576,6 +654,7 @@ class JsVoicePluginSettingsFragment : PaddingPreferenceFragment() {
             isSingleLineTitle = false
             text = ""
             summary = secretSummary(field)
+            val spec = JsVoiceProviders.specOf(pluginId)
             setOnBindEditTextListener {
                 it.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             }
@@ -583,9 +662,12 @@ class JsVoicePluginSettingsFragment : PaddingPreferenceFragment() {
                 val value = (newValue as? String).orEmpty()
                 preference.isEnabled = false
                 viewLifecycleOwner.lifecycleScope.launch {
-                    val (saved, state) = withContext(Dispatchers.IO) {
-                        JsVoiceSettingsStore.setSecret(pluginId, field.key, value.ifBlank { null }) to
-                            JsVoiceSettingsStore.secretState(pluginId, field.key)
+                    val (saved, state) = credentialWrites.withLock {
+                        if (spec == null || JsVoiceProviders.specOf(pluginId) !== spec) return@launch
+                        withContext(Dispatchers.IO) {
+                            JsVoiceSettingsStore.setSecret(pluginId, field.key, value.ifBlank { null }) to
+                                JsVoiceSettingsStore.secretState(pluginId, field.key)
+                        }
                     }
                     secretStates[field.key] = state
                     preference.isEnabled = true

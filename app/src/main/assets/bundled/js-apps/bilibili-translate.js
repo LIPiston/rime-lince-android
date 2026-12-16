@@ -132,6 +132,7 @@ function dialogSpec(t, title, target, input) {
   return {
     maxWidth: 380,
     maxHeight: 440,
+    selectValueMode: "value", notifySelectChange: true,
     layout: {
       type: "column",
       gap: 6,

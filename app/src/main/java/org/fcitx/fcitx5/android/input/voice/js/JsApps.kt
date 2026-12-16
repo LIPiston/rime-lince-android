@@ -94,7 +94,7 @@ internal object JsApps {
         passwordMessage: Int) {
         val current = activeSession
         if (current != null && current.service === service && current.spec.id == pluginId &&
-            current.app.id == appId && !current.closed && current.dialog.isShowing) {
+            current.app.id == appId && !current.closed) {
             current.dialog.dismiss()
             return
         }
@@ -105,8 +105,19 @@ internal object JsApps {
         openTarget(service, pluginId, appId, R.string.js_app_shortcut_password)
     }
 
+    fun openFromMacro(service: FcitxInputMethodService, id: String, selectAll: Boolean) {
+        val exact = JsAppButtonBinding.decode(id)
+        if (exact != null) {
+            openTarget(service, exact.pluginId, exact.appId, R.string.js_app_shortcut_password, selectAll, fromMacro = true)
+            return
+        }
+        val target = JsAppCommand.resolve(id, JsAppSelection.available().map { it.first.id to it.second })
+        if (target == null) service.toast(R.string.js_app_shortcut_missing)
+        else openTarget(service, target.pluginId, target.appId, R.string.js_app_shortcut_password, selectAll, fromMacro = true)
+    }
+
     private fun openTarget(service: FcitxInputMethodService, pluginId: String, appId: String,
-        passwordMessage: Int) {
+        passwordMessage: Int, selectAll: Boolean = false, fromMacro: Boolean = false) {
         val spec = JsVoiceProviders.specOf(pluginId)
         val app = spec?.apps?.firstOrNull { it.id == appId }
         if (spec == null || app == null) {
@@ -114,7 +125,7 @@ internal object JsApps {
             return
         }
         if (!prepare(service, passwordMessage)) return
-        Session(service, spec, app).start()
+        Session(service, spec, app).start(selectAll, fromMacro)
     }
 
     private fun prepare(service: FcitxInputMethodService, passwordMessage: Int): Boolean {
@@ -146,7 +157,8 @@ internal object JsApps {
         var js: QuickJs? = null
         @Volatile var closed = false
         @Volatile private var sourceCurrent = true
-        var working = false
+        private var working = false
+        private var pluginLoading = false
         val editor = connection?.let { JsAppEditor(it, {
             !closed && token?.isCurrent() == true && service.applicationInputConnection === connection
         }, ::requirePermission) }
@@ -169,13 +181,13 @@ internal object JsApps {
             callerId = spec.id, appId = app.id, locale = locale, approvals = hostApprovals,
             requirePermission = { requirePermission("services.invoke") }, ensureCurrent = ::ensureCurrent,
             promptService = { descriptor -> withContext(Dispatchers.Main.immediate) {
-                ensureCurrent()
+                showPanel()
                 dialog.confirm(service.getString(R.string.js_app_service_title),
                     service.getString(R.string.js_app_service_message, descriptor.pluginLabel, descriptor.label),
                     service.getString(R.string.js_app_allow), service.getString(android.R.string.cancel))
             } },
             promptHost = { providerId, host -> withContext(Dispatchers.Main.immediate) {
-                ensureCurrent()
+                showPanel()
                 val provider = requireNotNull(JsVoiceProviders.specOf(providerId))
                 dialog.confirm(service.getString(R.string.js_voice_network_title),
                     service.getString(R.string.js_app_service_host_message, provider.label, host),
@@ -226,7 +238,10 @@ internal object JsApps {
                 val accepted = wsEvents.trySend(inbound).isSuccess
                 if (!accepted && !closed) {
                     mainHandler.post {
-                        if (!closed) dialog.showError("WebSocket input queue exceeded its limit")
+                        if (!closed && sourceCurrent && token?.isCurrent() == true && service.applicationInputConnection === connection) {
+                            showPanel()
+                            dialog.showError("WebSocket input queue exceeded its limit")
+                        }
                     }
                 }
                 accepted
@@ -258,19 +273,45 @@ internal object JsApps {
             dispatch = { event, isActive -> dispatchStream(event, isActive) },
         )
 
-        fun start() {
-            if (connection == null || token?.isCurrent() != true) return
+        private fun showPanel() {
+            ensureCurrent()
+            if (dialog.isShowing) return
+            service.showDialog(dialog)
+            if (!dialog.isShowing) {
+                dialog.dismiss()
+                throw CancellationException("The keyboard is no longer visible")
+            }
+        }
+
+        private suspend fun cancelInvocation(error: CancellationException): Nothing {
+            // A nested deadline can expire before a gesture attaches any window to dismiss.
+            if (error is TimeoutCancellationException) {
+                currentCoroutineContext().ensureActive()
+                if (!closed && sourceCurrent && activeSession === this) {
+                    service.toast(R.string.js_app_execution_timeout)
+                    dialog.dismiss()
+                }
+            }
+            throw error
+        }
+
+        fun start(selectAll: Boolean, fromMacro: Boolean) {
+            if (connection == null || token?.isCurrent() != true) {
+                close()
+                return
+            }
             activeSession = this
             service.finishComposing()
             service.resetJsAppEditorState()
             service.jsAppInputConnection = JsAppInputConnection.blocked(service)
             service.jsAppDismiss = dialog::dismiss
-            service.showDialog(dialog)
-            if (!dialog.isShowing) { close(); return }
             scope.launch {
                 try {
+                    // A gesture can commit and close without ever attaching a panel to the IME.
+                    if (!fromMacro) showPanel()
                     if (!JsAppPermissions.granted(spec.id, app.id).containsAll(app.permissions)) {
                         val names = app.permissions.sorted().joinToString("\n") { permissionLabel(it) }
+                        showPanel()
                         if (!dialog.confirm(app.label, service.getString(R.string.js_app_permission_message, names),
                                 service.getString(R.string.js_app_allow), service.getString(android.R.string.cancel))) {
                             dialog.dismiss(); return@launch
@@ -281,9 +322,21 @@ internal object JsApps {
                         }
                     }
                     initialize()
+                    if (selectAll) {
+                        ensureCurrent()
+                        check(connection.performContextMenuAction(android.R.id.selectAll)) {
+                            service.getString(R.string.js_app_select_all_failed)
+                        }
+                    }
                     event("open", JsonObject(emptyMap()))
-                } catch (error: CancellationException) { throw error }
-                catch (error: Exception) { dialog.showError(error.message.orEmpty()) }
+                } catch (error: CancellationException) { cancelInvocation(error) }
+                catch (error: Exception) {
+                    if (dialog.isShowing) dialog.showError(error.message.orEmpty())
+                    else {
+                        service.toast(error.message.orEmpty().take(500))
+                        dialog.dismiss()
+                    }
+                }
             }
         }
 
@@ -345,11 +398,15 @@ internal object JsApps {
                     ensureCurrent()
                     val method = args[0].toString()
                     val value = Json.parseToJsonElement(args[1].toString()).jsonObject
+                    if (method == "update" || method == "setError") showPanel()
                     when (method) {
                         "update" -> dialog.render(value)
                         "setValue" -> dialog.setValue(value.text("id"), value.text("value"))
                         "setEnabled" -> dialog.setEnabled(value.text("id"), value["enabled"]?.jsonPrimitive?.booleanOrNull == true)
-                        "setLoading" -> dialog.setBusy(value["loading"]?.jsonPrimitive?.booleanOrNull == true)
+                        "setLoading" -> {
+                            pluginLoading = value["loading"]?.jsonPrimitive?.booleanOrNull == true
+                            dialog.setBusy(working || pluginLoading)
+                        }
                         "setError" -> dialog.showError(value.text("message"))
                         "close" -> dialog.dismiss()
                         else -> error("Unsupported UI operation")
@@ -457,8 +514,9 @@ internal object JsApps {
 
         fun event(name: String, values: JsonObject) {
             if (closed || !sourceCurrent) return
+            val dismissAfterEvent = name == "cancel" || name == "dismiss"
             if (working) {
-                if (name in setOf("close", "cancel")) dialog.dismiss()
+                if (name == "close" || dismissAfterEvent) dialog.dismiss()
                 return
             }
             val engine = js ?: return
@@ -475,13 +533,28 @@ internal object JsApps {
                     }
                     val outcome = invoke(engine, "app", context)
                     ensureCurrent()
+                    if (dismissAfterEvent) return@launch
                     outcome.error?.let { error(it) }
                     val result = outcome.result as? JsonObject ?: error("Plugin returned no dialog")
-                    if (result["close"]?.jsonPrimitive?.booleanOrNull == true) dialog.dismiss()
-                    else dialog.render(result["dialog"] as? JsonObject ?: result)
-                } catch (error: CancellationException) { throw error }
-                catch (error: Exception) { if (!closed) dialog.showError(error.message.orEmpty()) }
-                finally { working = false; if (!closed) dialog.setBusy(false) }
+                    when {
+                        (result["close"] as? JsonPrimitive)?.booleanOrNull == true -> dialog.dismiss()
+                        result.isNotEmpty() -> {
+                            showPanel()
+                            dialog.render(result["dialog"] as? JsonObject ?: result)
+                        }
+                        name == "open" && !dialog.hasContent -> dialog.dismiss()
+                    }
+                } catch (error: CancellationException) { cancelInvocation(error) }
+                catch (error: Exception) {
+                    if (!closed && name == "open" && !dialog.hasContent) {
+                        service.toast(error.message.orEmpty().take(500))
+                        dialog.dismiss()
+                    } else if (!closed) dialog.showError(error.message.orEmpty())
+                } finally {
+                    working = false
+                    if (dismissAfterEvent) dialog.dismiss()
+                    if (!closed) dialog.setBusy(pluginLoading)
+                }
             }
         }
 
@@ -495,7 +568,7 @@ internal object JsApps {
                 isApproved = { host in JsVoiceHostPermissions.approvedHosts(spec.id) },
                 prompt = {
                     withContext(Dispatchers.Main.immediate) {
-                        ensureCurrent()
+                        showPanel()
                         dialog.confirm(
                             service.getString(R.string.js_voice_network_title),
                             service.getString(R.string.js_app_endpoint_message, host),

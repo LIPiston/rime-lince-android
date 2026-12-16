@@ -63,6 +63,37 @@ class JsAppButtonLabelTest {
         } finally { dialog.dismiss() }
     }
 
+    @Test fun styledRowsFitTheScriptHeightAndKeepTheLastRowVisibleBelowHostTools() {
+        val tools = JsAppPanelTools("按钮样式测试", listOf(JsAppPanelEntry(
+            JsAppButtonBinding.Target("js:llm-assistant", "llm_assistant"), "AI 助手")), { _ -> })
+        val styles = listOf("key", "keyAccent", "text", "outlined", "filled")
+        val samples = styles.joinToString(",") {
+            """{"type":"button","id":"$it","weight":1,"style":"$it","label":"样式"}"""
+        }
+        fun row(index: Int) = (1..6).joinToString(",") {
+            """{"type":"button","id":"key$index-$it","weight":1,"label":"全选"}"""
+        }
+        val children = """{"type":"text","text":"切换样式　·　键帽 key","size":14,"bold":true},
+            {"type":"row","gap":4,"children":[$samples]},
+            {"type":"text","text":"点击下方按钮查看事件，试按不会修改输入内容","size":12},
+            {"type":"row","gap":4,"children":[${row(1)}]},
+            {"type":"row","gap":4,"children":[${row(2)}]},
+            {"type":"row","gap":4,"children":[${row(3)}]}"""
+        for (style in styles) {
+            val spec = Json.parseToJsonElement("""{"maxWidth":360,"maxHeight":280,"buttonStyle":"$style",
+                "layout":{"type":"column","gap":4,"children":[$children]}}""").jsonObject
+            withDialog(spec, widthDp = 360, tools = tools) { _, root, _ ->
+                val scroll = descendants(root).filterIsInstance<BoundedScrollView>().single()
+                val buttons = descendants(scroll).filterIsInstance<MaterialButton>()
+                assertEquals(23, buttons.size)
+                assertEquals(1, buttons.map { it.height }.distinct().size)
+                assertTrue(buttons.all { it.lineCount == 1 && it.layout.getEllipsisCount(0) == 0 })
+                assertFalse("Last row clipped for $style", scroll.canScrollVertically(1))
+                assertTrue(scroll.getChildAt(0).height <= scroll.height)
+            }
+        }
+    }
+
     @Test fun originalGameKeepsEmptyTilesBlankAndNumbersCentered() = runBlocking {
         val tools = JsAppPanelTools("2048", listOf(JsAppPanelEntry(
             JsAppButtonBinding.Target("js:llm-assistant", "llm_assistant"), "AI 助手")), { _ -> })

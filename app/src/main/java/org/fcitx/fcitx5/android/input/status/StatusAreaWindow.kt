@@ -5,6 +5,7 @@
 package org.fcitx.fcitx5.android.input.status
 
 import android.net.Uri
+import android.content.Intent
 import android.os.Build
 import android.view.View
 import android.widget.Toast
@@ -27,6 +28,7 @@ import org.fcitx.fcitx5.android.input.config.ButtonsLayoutConfig
 import org.fcitx.fcitx5.android.input.config.ConfigChangeListener
 import org.fcitx.fcitx5.android.input.config.ConfigProviders
 import org.fcitx.fcitx5.android.input.config.ConfigurableButton
+import org.fcitx.fcitx5.android.input.config.visibleButtons
 import org.fcitx.fcitx5.android.input.dependency.fcitx
 import org.fcitx.fcitx5.android.input.dependency.inputMethodService
 import org.fcitx.fcitx5.android.input.dependency.theme
@@ -37,6 +39,7 @@ import org.fcitx.fcitx5.android.input.status.StatusAreaEntry.ActionEntry
 import org.fcitx.fcitx5.android.input.wm.InputWindow
 import org.fcitx.fcitx5.android.input.wm.InputWindowManager
 import org.fcitx.fcitx5.android.ui.main.settings.SettingsRoute
+import org.fcitx.fcitx5.android.ui.main.settings.behavior.ButtonsCustomizerActivity
 import org.fcitx.fcitx5.android.utils.AppUtil
 import org.mechdancer.dependency.manager.must
 import splitties.dimensions.dp
@@ -72,6 +75,7 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(Statu
     private var currentButtonsConfig: List<ConfigurableButton> = emptyList()
     private var currentActions = emptyArray<Action>()
     private val buttonsChanged: ConfigChangeListener = {
+        service.toolbarFolderPopup.dismiss()
         currentButtonsConfig = loadButtonsConfig()
         renderEntries(currentActions)
     }
@@ -81,48 +85,24 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(Statu
         refreshBarExtensionIcons()
     }
 
-    private fun staticEntries(): Array<StatusAreaEntry> {
-        val config = currentButtonsConfig
-        // Filter out input_method_options as it's always added automatically at the end
-        val configurableEntries = config
-            .filter { it.id != "input_method_options" }
-            .distinctBy { it.id }
-            .mapNotNull { button ->
-            // Handle custom action buttons
-            if (button.macroSteps != null) {
-                val label = button.label ?: button.id
-                val iconRes = if (!button.text.isNullOrEmpty()) 0
-                else ButtonAction.fromId(button.id)?.defaultIcon ?: R.drawable.ic_baseline_more_horiz_24
-                return@mapNotNull StatusAreaEntry.CustomEntry(
-                    button.id,
-                    button.macroSteps,
-                    label,
-                    iconRes,
-                    displayText = button.text,
-                    customIcon = button.icon
-                )
-            }
-            // Find the corresponding ButtonAction
-            val action = ButtonAction.fromId(button.id) ?: return@mapNotNull null
-
-            // Get label (custom or default)
-            val label = button.label ?: context.getString(action.defaultLabelRes)
-
-            // Use text icon if custom text is set, otherwise use action default icon
-            val iconRes = if (!button.text.isNullOrEmpty()) 0 else action.defaultIcon
-
-            // Check if button should be active
-            val active = action.isActive(service)
-
-            StatusAreaEntry.ActionEntry(
-                action,
-                label,
-                iconRes,
-                active,
-                displayText = button.text,
-                customIcon = button.icon
-            )
+    private fun entryFor(button: ConfigurableButton): StatusAreaEntry? {
+        if (button.isFolder) {
+            val cover = entryFor(button.cover)
+            return StatusAreaEntry.Folder(button, button.label ?: context.getString(R.string.toolbar_folder), cover)
         }
+        val action = ButtonAction.fromId(button.id)
+        val label = button.label ?: action?.let { context.getString(it.defaultLabelRes) } ?: button.id
+        val icon = if (!button.text.isNullOrEmpty()) 0 else action?.defaultIcon ?: R.drawable.ic_baseline_more_horiz_24
+        if (!button.macroSteps.isNullOrEmpty()) {
+            return StatusAreaEntry.CustomEntry(button.id, button.macroSteps, label, icon,
+                displayText = button.text, customIcon = button.icon)
+        }
+        action ?: return null
+        return StatusAreaEntry.ActionEntry(action, label, icon, action.isActive(service), button.text, button.icon)
+    }
+
+    private fun staticEntries(): Array<StatusAreaEntry> {
+        val configurableEntries = currentButtonsConfig.visibleButtons(service.isPasswordEditor).mapNotNull(::entryFor)
 
         // Always add input_method_options at the end (fixed, not configurable)
         val inputMethodOptionsAction = ButtonAction.allActions.find { it.id == "input_method_options" }!!
@@ -211,8 +191,19 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(Statu
 
     private val adapter: StatusAreaAdapter by lazy {
         object : StatusAreaAdapter() {
+            private fun expand(view: View, folder: ConfigurableButton) {
+                service.toolbarFolderPopup.show(view, theme, folder) { member, longPress ->
+                    val entry = entryFor(member) ?: return@show
+                    if (longPress) onItemLongClick(view, entry) else onItemClick(view, entry)
+                }
+            }
+
             override fun onItemClick(view: View, entry: StatusAreaEntry) {
                 when (entry) {
+                    is StatusAreaEntry.Folder -> {
+                        val target = entry.tapTarget
+                        if (target == null) expand(view, entry.button) else onItemClick(view, target)
+                    }
                     is StatusAreaEntry.Fcitx -> {
                         val actions = entry.action.menu
                         if (actions.isNullOrEmpty()) {
@@ -297,6 +288,10 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(Statu
             }
 
             override fun onItemLongClick(view: View, entry: StatusAreaEntry): Boolean {
+                if (entry is StatusAreaEntry.Folder) {
+                    expand(view, entry.button)
+                    return true
+                }
                 if (entry !is StatusAreaEntry.ActionEntry) return false
                 val action = entry.buttonAction
                 if (!action.hasLongPress) return false
@@ -342,6 +337,16 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(Statu
         }
     }
 
+    private val editButtons by lazy {
+        ToolButton(context, R.drawable.ic_baseline_edit_24, theme).apply {
+            contentDescription = context.getString(R.string.edit_buttons)
+            setOnClickListener {
+                context.startActivity(Intent(context, ButtonsCustomizerActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+        }
+    }
+
     private val settingsButton by lazy {
         ToolButton(context, R.drawable.ic_baseline_settings_24, theme).apply {
             contentDescription = context.getString(R.string.open_input_method_settings)
@@ -360,6 +365,7 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(Statu
             if (editorInfoInspector) {
                 add(editorInfoButton, lParams(dp(40), dp(40)))
             }
+            add(editButtons, lParams(dp(40), dp(40)))
             add(settingsButton, lParams(dp(40), dp(40)))
         }
     }
@@ -380,6 +386,7 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(Statu
     }
 
     override fun onDetached() {
+        service.toolbarFolderPopup.dismiss()
         ConfigProviders.removeButtonsLayoutListener(buttonsChanged)
         IconThemeManager.removeOnChangedListener(iconThemeChangeListener)
         popupMenu?.dismiss()

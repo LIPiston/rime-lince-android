@@ -10,6 +10,22 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LayoutAssistantPatchTest {
+    @Test fun menuBindingsRequireExactExistingTargetsAndCannotChangeTheMenu() {
+        val targets = LayoutMenuTargets(setOf("tools"), setOf("toolbar_folder:common"))
+        val base = document(rows = listOf(listOf(mapOf("type" to "ReturnKey"))))
+        fun change(field: String, value: String) = LayoutAssistantPatch.apply(base, "rime", operations(
+            """[{"type":"update_key","row":0,"column":0,"set":{"$field":$value}}]"""
+        ), menus = { targets }).document.entries.getValue("rime").single().single()
+        val popup = """{"popupKey":"tools"}"""
+        assertEquals(mapOf("popupKey" to "tools"), change("longPress", popup)["longPress"])
+        val folder = """{"macro":[{"type":"app","id":"toolbar_folder:common"}]}"""
+        assertNotNull(change("swipeUp", folder)["swipeUp"])
+        assertTrue(runCatching { change("longPress", """{"popupKey":"missing"}""") }.isFailure)
+        assertTrue(runCatching { change("tap", popup) }.isFailure)
+        assertTrue(runCatching { change("longPress", """{"popupKey":"tools","macro":[]}""") }.isFailure)
+        assertTrue(runCatching { change("swipeUp", folder.replace("common", "missing")) }.isFailure)
+    }
+
     private fun key(vararg fields: Pair<String, Any?>) = mapOf<String, Any?>("type" to "SpaceKey") + fields
     private fun document(rows: List<List<Map<String, Any?>>> = listOf(listOf(key())), entry: String = "rime") =
         LayoutDocument(

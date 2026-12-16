@@ -18,7 +18,8 @@ internal data class KawaiiBarRowMetrics(
      * Width handed to each button in even distribution mode, in pixels.
      * Zero in scroll mode, where buttons keep their intrinsic width.
      */
-    val buttonWidth: Int
+    val buttonWidth: Int,
+    val startOffset: Int = 0
 )
 
 /**
@@ -33,7 +34,8 @@ internal fun resolveKawaiiBarRowMetrics(
     availableWidth: Int,
     buttonCount: Int,
     spacing: Int,
-    minButtonWidth: Int
+    minButtonWidth: Int,
+    position: Int? = null
 ): KawaiiBarRowMetrics {
     if (buttonCount <= 0 || availableWidth <= 0) {
         // Nothing to place (or no width yet): stay out of scroll mode so an empty row never
@@ -41,9 +43,8 @@ internal fun resolveKawaiiBarRowMetrics(
         return KawaiiBarRowMetrics(evenDistribution = true, buttonWidth = 0)
     }
     val evenWidth = (availableWidth - spacing * buttonCount) / buttonCount
-    return if (evenWidth >= minButtonWidth) {
-        KawaiiBarRowMetrics(evenDistribution = true, buttonWidth = evenWidth)
-    } else {
-        KawaiiBarRowMetrics(evenDistribution = false, buttonWidth = 0)
-    }
+    if (evenWidth < minButtonWidth) return KawaiiBarRowMetrics(evenDistribution = false, buttonWidth = 0)
+    if (position == null) return KawaiiBarRowMetrics(evenDistribution = true, buttonWidth = evenWidth)
+    val slack = availableWidth - buttonCount * (minButtonWidth + spacing)
+    return KawaiiBarRowMetrics(true, minButtonWidth, slack * position.coerceIn(0, 100) / 100)
 }

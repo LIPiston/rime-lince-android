@@ -56,8 +56,34 @@
 
 工具栏非空 macroSteps 覆盖默认点击；null/空数组回到 id 默认行为。状态区 macroSteps 只要非 null 就当自定义，空数组仍是空宏。状态区按 id 去重，固定输入法选项自动补入。CustomActionExecutor 的键映射有限，例 Return 与 Enter 不能因另一条路径有效就认定相同；工具栏 edit 名称大小写也有差异。优先从对应编辑器生成，不直接搬键盘宏。([P12](<sources.md#p12>))
 
-## 弹出候选与其它文件
+`kawaiiBarPosition` 留空或设为 null 时均分。整数 0–100 指定整组按钮在剩余横向空间中的位置，0 靠左，50 居中，100 靠右。文件夹由独立 `id` 和有序 `members` 构成，成员沿用按钮结构，只支持一层。首项提供封面。默认点按展开，`tapFirst:true` 时点按首项、长按展开。引用文件夹应使用其自身 ID。
 
-长按预设与键面有联系，普通字母等使用 PopupPreset 配置；不是在任意 Key 对象写 popup 数组就生效。颜色、字体、图标主题、Rime 方案 YAML、数字/编辑布局偏好分别由对应系统配置；不要通过修改布局 JSON 冒充启用方案或授权插件。
+<a id="popup-presets"></a>
+## 弹出菜单配置
 
-本 skill 详写键盘布局；关联文件只有上文有证据的字段和边界。需要大改 PopupPreset、主题或插件协议时，先读各自真实解析器与当前手册，再生成，勿从 Foxy schema 或这里的键盘动作表推测。([P1](<sources.md#p1>)、[P10](<sources.md#p10>))
+应用内通过「长按弹出菜单」选择配置、方案和普通或 Shift 状态，可搜索键名、短语和动作。编辑时点候选名称或图标更换内容，拖动或用上下按钮排序。图标只帮助识别候选，引用仍使用实际键名和稳定 ID。应用内布局助手可以查询已有菜单并提议绑定按键。创建菜单、修改候选和排序需在菜单编辑页保存。
+
+`config/PopupPreset.json` 兼容 `{"g":["G","/"],"G":["g"]}`。也可按方案和 Shift 配置。下例需要当前工具栏存在 `common` 文件夹、已注册相应计算器 App。修改现有文件时保留其他键、方案和定义。
+
+```json
+{
+  "type":"foxy.popup-profile",
+  "schemas":{
+    "default":{"tools":{"normal":[
+      "G",
+      {"type":"text","text":"固定短语","label":"词"},
+      {"type":"app","command":"theme"},
+      {"type":"app","command":"expand_toolbar"},
+      {"type":"app","command":"expand_toolbar","container":"common"},
+      {"type":"app","id":"js_app:js:xingzhi-calculator/xingzhi_calculator"},
+      {"label":"复制","macro":[{"type":"edit","action":"selectAll"},{"type":"edit","action":"copy"}]}
+    ],"shifted":["!","?"]}},
+    "pinyin":{"tools":{"shifted":null}}
+  }
+}
+```
+
+- 查找顺序为当前方案对应状态、default 同状态。Shift 仍缺失时再找普通状态。显式 `null` 或 `[]` 清空该状态。旧大写键名单独保留。多套配置外包 `{"selected":"工作","profiles":{"工作":{"g":["G"]},"default":{"g":["/"]}}}`。
+- 字符串沿用原有单字符按键和多字符上屏路径。`type:text` 直接提交，`label` 只影响显示。应用和 JS 动作用已核实的 ID。省略标签时可沿用工具栏图标。`expand_toolbar` 无参数展开状态区，指定 `container` 指向文件夹。`actions` 也可写组合步骤，插件授权规则见 [JS 手势](<actions.md#js-gestures>)。
+- 带 `schemas` 的配置可定义 `keys`、`actions`、`macros`、`icons`。候选 `{"ref":"键名"}` 读取键的 `tap`，`{"action":"动作名"}` 引用单个动作，`{"macro":"宏名"}` 引用步骤数组。宏内允许动作名和直接步骤，禁止嵌套宏。菜单定义与布局定义各自解析。
+- 布局助手按需查询 `popupProfiles`、`popupKeys`、`popupDefinitions`（如 `actions:copy`）、`toolbarProfiles`、`toolbarContainers`、`keyboardSettings`。设置项为 `gestures`、`theme`、`keyboardSize`、`fonts`、`voice`。布局提案仅绑定已存在的菜单或文件夹，详见[菜单引用](<actions.md#popup-keys>)。

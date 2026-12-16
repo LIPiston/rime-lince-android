@@ -8,6 +8,7 @@ import android.annotation.SuppressLint
 import android.view.View
 import android.view.ViewGroup
 import androidx.recyclerview.widget.RecyclerView
+import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.theme.Theme
 
 abstract class StatusAreaAdapter : RecyclerView.Adapter<StatusAreaAdapter.Holder>() {
@@ -27,13 +28,16 @@ abstract class StatusAreaAdapter : RecyclerView.Adapter<StatusAreaAdapter.Holder
     override fun onBindViewHolder(holder: Holder, position: Int) {
         val entry = entries[position]
         holder.ui.setEntry(entry)
+        holder.ui.root.contentDescription = if (entry is StatusAreaEntry.Folder) {
+            holder.ui.root.context.getString(R.string.toolbar_folder_count, entry.label, entry.button.members.size)
+        } else null
         holder.ui.root.setOnClickListener {
             onItemClick(it, entry)
         }
         // Long press is offered for entries whose action defines one (ButtonAction.hasLongPress,
         // e.g. theme_toggle opening the theme settings page); the window dispatches it via
         // onItemLongClick.
-        if (entry is StatusAreaEntry.ActionEntry && entry.buttonAction.hasLongPress) {
+        if (entry is StatusAreaEntry.Folder || entry is StatusAreaEntry.ActionEntry && entry.buttonAction.hasLongPress) {
             holder.ui.root.setOnLongClickListener {
                 onItemLongClick(it, entry)
             }

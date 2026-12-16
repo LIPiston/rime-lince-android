@@ -48,7 +48,7 @@ internal data class JsVoiceField(
     }
 }
 
-internal data class JsVoiceFieldOption(val label: String, val value: String)
+internal data class JsVoiceFieldOption(val label: String, val value: String, val labelKey: String? = null)
 
 internal object JsVoiceFields {
     const val MAX_WRITABLE_VALUE_BYTES = 64 * 1024
@@ -62,9 +62,32 @@ internal object JsVoiceFields {
      */
     fun parse(json: String): List<JsVoiceField> {
         val array = runCatching { Json.parseToJsonElement(json).jsonArray }.getOrNull() ?: return emptyList()
-        return array.mapNotNull { element ->
-            (element as? JsonObject)?.let(::parseField)
+        val fields = array.mapNotNull { element -> (element as? JsonObject)?.let(::parseField) }
+        val byKey = fields.groupBy { it.key }
+        return fields.map { select ->
+            if (select.options.none { it.labelKey != null }) return@map select
+            val occurrences = select.options.groupingBy { it.value }.eachCount()
+            val options = select.options.map { option ->
+                val label = byKey[option.labelKey]?.singleOrNull()
+                if (select.kind == JsVoiceField.KIND_SELECT && !select.allowCustom && byKey[select.key]?.size == 1 &&
+                    label?.kind == JsVoiceField.KIND_TEXT && option.value.isNotBlank() &&
+                    occurrences[option.value] == 1 && label.visibleWhen == slotCondition(select, option)) {
+                    option
+                } else option.copy(labelKey = null)
+            }
+            select.copy(options = options)
         }
+    }
+
+    private fun slotCondition(select: JsVoiceField, option: JsVoiceFieldOption) = JsonObject(mapOf(
+        "key" to JsonPrimitive(select.key), "value" to JsonPrimitive(option.value),
+    ))
+
+    fun slotFields(fields: List<JsVoiceField>, select: JsVoiceField, option: JsVoiceFieldOption): List<JsVoiceField> {
+        require(option.labelKey != null && option in select.options)
+        val condition = slotCondition(select, option)
+        return fields.groupBy { it.key }.values.mapNotNull { it.singleOrNull() }
+            .filter { it.key != select.key && it.visibleWhen == condition }
     }
 
     private fun parseField(obj: JsonObject): JsVoiceField? {
@@ -74,7 +97,7 @@ internal object JsVoiceFields {
             (element as? JsonObject)?.let { option ->
                 val value = option["value"]?.jsonPrimitive?.contentOrNull ?: return@let null
                 val label = option["label"]?.jsonPrimitive?.contentOrNull ?: value
-                JsVoiceFieldOption(label, value)
+                JsVoiceFieldOption(label, value, (option["labelKey"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() })
             }
         }.orEmpty()
         return JsVoiceField(
@@ -152,6 +175,14 @@ internal object JsVoiceFields {
             if (field.isSecret) return@forEach
             values[field.key] = stored[field.key] ?: field.defaultValue
         }
+        // Keep the visible selection and the provider received by a new session in sync.
+        fields.forEach { field ->
+            if (field.options.none { it.labelKey != null }) return@forEach
+            val available = namedOptions(field, values)
+            if (available.none { it.value == values[field.key] }) {
+                values[field.key] = available.firstOrNull()?.value.orEmpty()
+            }
+        }
         // Resolve after collecting every control value, regardless of declaration order.
         // An explicitly saved resource still wins when opening settings or starting a session.
         fields.filterNot { it.isSecret || stored.containsKey(it.key) }.forEach { field ->
@@ -159,6 +190,12 @@ internal object JsVoiceFields {
         }
         return values
     }
+
+    fun namedOptions(field: JsVoiceField, values: Map<String, String>): List<JsVoiceFieldOption> =
+        field.options.mapNotNull { option ->
+            val key = option.labelKey ?: return@mapNotNull option
+            values[key]?.trim()?.takeIf { it.isNotEmpty() }?.let { option.copy(label = it) }
+        }
 
     /** Reset dependent defaults only after the user explicitly changes their controlling field. */
     fun defaultsAfterChange(fields: List<JsVoiceField>, changedKey: String, values: Map<String, String>): Map<String, String> =

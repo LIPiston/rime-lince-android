@@ -163,6 +163,7 @@ class AssistantPanelViewportTest {
             layout(panel, height = 260)
             touch(panel, button(panel, "configure"))
             field(panel, "endpoint").setText("https://saved.example/v1")
+            field(panel, "key").setText("saved-fixture-key")
             field(panel, "model").setText("saved-by-visible-touch")
             layout(panel, height = 260)
             touch(panel, namedButton(panel, R.string.assistant_save_connection))
@@ -318,7 +319,8 @@ class AssistantPanelViewportTest {
             protocol.setSelection(2)
             field(panel, "input").setText("Unsent request draft")
             saved = parcelCopy(panel.saveUiState())
-            assertEquals(setOf("request", "endpoint", "model", "protocol", "configurationExpanded"), saved.keySet())
+            assertEquals(setOf("request", "endpoint", "model", "protocol", "configurationExpanded",
+                "provider", "creatingProfile", "editingRevision"), saved.keySet())
             assertFalse(saved.keySet().any { saved.get(it).toString().contains("must-not-enter-state") })
         }
         val callsBeforeRecreation = AssistantPanelClientShadow.calls

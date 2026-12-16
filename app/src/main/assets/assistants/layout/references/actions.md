@@ -38,7 +38,7 @@ shortcut 的 Fcitx 修饰名：Ctrl_L/R、Alt_L/R、Shift_L/R、Meta_L/R、Super
 
 字段能被通用 parser 读取，不等于对应键型会消费它。
 
-| 键型 | 自定义 tap | swipeUp/Down | 自定义 longPress | 备注 |
+| 键型 | 自定义 tap | swipeUp/Down | 自定义长按宏 | 备注 |
 | --- | --- | --- | --- | --- |
 | MacroKey | 必须 | 支持 | 支持 | 标签分别配置；长按宏候选可与 popup 共存 |
 | StickyModifierKey | 不支持 | 支持 | 支持 | 内置点击负责锁存修饰 |
@@ -76,3 +76,39 @@ TO 的 Symbol、Emoji、Kaomoji 是内置选择窗口特殊目标，OSL 不走�
 设置入口：browse_user_data_dir、settings_global_options、settings_input_methods、settings_candidates_window、settings_clipboard、settings_symbol、settings_input_stats、settings_js_plugins、settings_scheme_updates、settings_data_backup、settings_advanced、settings_developer、settings_about、settings_license、edit_fontset。more 是历史兼容 ID，不能据此推导新的任意命令。动态 JS App 动作必须从当前编辑器/插件读取稳定 pluginId/appId，编码为 `js_app:js:<pluginId>/<appId>`，不编造下标或把显示名称当 ID。只使用当前上下文明确列出的 App 动作；纯语音来源不自动等同于 App 动作，插件/App 缺失时不回退到另一个工具。插件来源或源码改变后重新取上下文和确认，旧提案不能据旧 ID 或旧授权继续应用；是否可用和网络/模型授权以手机为准。([P9](<sources.md#p9>))
 
 示例 `{"type":"app","id":"clipboard"}` 是宏步骤，仍需包在某动作的 macro 数组里。不要把工具栏专用扩展 ID 自动当作键盘宏已支持动作。
+
+<a id="popup-keys"></a>
+## 长按菜单与工具栏入口
+
+普通键盘可给可交互按键指定 `longPress.popupKey`。先确认当前弹出配置里有对应键名，逐字保留大小写。例子中的 `tools` 需要事先存在。
+
+```json
+{"type":"AlphabetKey","main":"g","alt":"=","longPress":{"popupKey":"tools"}}
+```
+
+这个字段替代该键原来的长按动作和连发，保留点击。要恢复原行为，移除该引用。一个 `longPress` 只能包含 `popupKey` 或宏中的一种。占位键和文本编辑网格不可用。不要在按键上写 `popup` 数组。普通字母跟随键名时可直接改 [PopupPreset](<special-layouts.md#popup-presets>) 中的 `g`，无需给每个键都加引用。
+
+应用内布局助手先请求 `{"type":"popupKeys"}` 或 `{"type":"toolbarContainers"}`，再加 `name` 精确查询。绑定菜单用 `update_key` 的 `set.longPress`。直接打开已有文件夹用其 `actionId`，例如 `{"swipeUp":{"macro":[{"type":"app","id":"toolbar_folder:common"}]}}` 仅适用于支持上下滑的键且 `common` 存在时。展开状态区用 `id:"more"`。工具栏配置、菜单内容和键盘设置只读。目标缺失时让用户先在相应编辑器创建或选择已有目标，避免猜测 ID。
+
+<a id="js-gestures"></a>
+## JS 工具与键盘手势
+
+先查手机当前有效的 `jsAppActions` 或编辑器的 JS 工具列表。应用内助手可按需查询 `plugins`、`pluginApps`、`pluginServices`、`pluginHostCapabilities`，具体格式见宿主协议。选 `pluginApps` 条目的完整 `id`。`pluginId` 已含 `js:`，不要重复拼前缀。服务 ID、插件名称和权限名都不能当作 App ID。外部生成布局时用用户提供的实际清单，缺少目标时说明所需 ID。
+
+例如已确认手机上有 `js:xingzhi-calculator` 的 `xingzhi_calculator` 时，保留回车点击，上滑全选并调用计算器。新建键可用下面的完整对象。更新现有键只改 `swipeUp` 与 `swipeUpLabel`，保留其他字段。
+
+```json
+{"type":"ReturnKey","swipeUpLabel":"计算","swipeUp":{"macro":[{"type":"edit","action":"selectAll"},{"type":"app","id":"js_app:js:xingzhi-calculator/xingzhi_calculator"}]}}
+```
+
+紧邻 JS App 前的 `selectAll` 由宿主在目标、会话和所需授权通过后执行。只处理当前选区时省去全选。JS 工具异步运行，宜放在宏末尾。是否直接替换或弹出预览由工具和设置决定。更换插件后重新核对声明、来源及权限。
+
+手机还能导入下列 Foxy 键片段。布局 AI 提案与编辑器新建动作统一用上面的标准槽、`macro` 和完整 ID。
+
+```json
+{"ref":"rime.KP_Enter","override":{"swipe":{"up":{"label":"计算","actions":[{"type":"app","command":"select_all"},{"type":"app","command":"js.xingzhi_calculator","popup":false}]}}}}
+```
+
+- `swipe.up`、`swipe.down` 映射到 `swipeUp`、`swipeDown`，内部 `label` 迁到对应方向标签，显式字段优先。只有这个回车 `ref` 在省略 `type` 时合并 `override`，顶层同名字段优先。
+- `actions` 对应 `macro`，`select_all` 精确映射为 `edit/selectAll`。`js.<appId>` 只在该 App ID 唯一时可用。缺失或重名时改用当前清单中的精确绑定。`popup:false` 无法代替授权或强制静默执行。
+- 反例包括 `command:"selectAll"`、以显示名作 `id`、用 `js.<pluginId>` 代替 App 命令、将整份 Foxy 根结构粘贴进 profile。网页往返优先使用标准字段。

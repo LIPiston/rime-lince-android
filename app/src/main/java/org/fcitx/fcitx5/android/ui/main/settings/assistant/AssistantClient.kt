@@ -37,7 +37,7 @@ internal class AssistantFailure(
 /** Protocol-only adapter; no mutation and no inherited JS capability or host grant. */
 internal class AssistantClient(
     private val client: OkHttpClient = JsAppHttp.CLIENT,
-    private val secret: () -> String? = AssistantConfigStore::secret,
+    private val secret: (AssistantConnection) -> String? = AssistantConfigStore::secret,
     private val authorized: (AssistantConnection) -> Boolean = AssistantConfigStore::authorized,
 ) {
     suspend fun complete(connection: AssistantConnection, system: String,
@@ -47,6 +47,18 @@ internal class AssistantClient(
                 val destination = AssistantProtocol.endpoint(connection)
                 val result = CompletableDeferred<JsonObject>()
                 val decoder = AssistantStreamDecoder(connection.protocol)
+                var lastPreview: String? = null
+                var lastPreviewTime: Long? = null
+                // Coalesce Markdown redraws, but flush the tail on completion or an interrupted stream.
+                suspend fun publishPreview(force: Boolean) {
+                    val now = System.nanoTime()
+                    if (!force && lastPreviewTime?.let { now - it < 80_000_000L } == true) return
+                    val preview = AssistantProtocol.messagePreview(decoder.text)
+                    if (preview == lastPreview) return
+                    onDelta(preview)
+                    lastPreview = preview
+                    lastPreviewTime = now
+                }
                 val streams = JsAppStreams(
                     scope = this,
                     checkUrl = { raw ->
@@ -54,7 +66,7 @@ internal class AssistantClient(
                         check(url == destination && authorized(connection)) { "Connection not authorized" }
                         url
                     },
-                    secret = { secret()?.takeIf(String::isNotBlank) ?: throw AssistantFailure("key") },
+                    secret = { secret(connection)?.takeIf(String::isNotBlank) ?: throw AssistantFailure("key") },
                     approve = { authorized(connection) },
                     authorizeSend = { check(it == destination && authorized(connection)) { "Connection not authorized" } },
                     client = client,
@@ -66,7 +78,7 @@ internal class AssistantClient(
                                 is StreamEvent.Chunk -> {
                                     if (!authorized(connection)) throw AssistantFailure("connection_changed")
                                     decoder.accept(event.event, event.data)
-                                    onDelta(AssistantProtocol.messagePreview(decoder.text))
+                                    publishPreview(force = decoder.completed)
                                     if (!authorized(connection)) throw AssistantFailure("connection_changed")
                                     if (decoder.completed) result.complete(AssistantProtocol.reply(decoder.text))
                                 }
@@ -77,7 +89,7 @@ internal class AssistantClient(
                                 is StreamEvent.Failed -> {
                                     val code = Regex("^HTTP ([0-9]{3})$").matchEntire(event.message)
                                         ?.groupValues?.get(1)?.toIntOrNull()
-                                    result.completeExceptionally(AssistantFailure(if (code != null) "http" else "network", code))
+                                    throw AssistantFailure(if (code != null) "http" else "network", code)
                                 }
                             }
                         } catch (cancel: CancellationException) {
@@ -100,6 +112,10 @@ internal class AssistantClient(
                         put("body", AssistantProtocol.request(connection, system, messages).toString())
                     })
                     result.await()
+                } catch (failure: AssistantFailure) {
+                    if (failure.reason in setOf("network", "response_incomplete", "response_format", "response_limit", "response_token_limit") &&
+                        authorized(connection)) publishPreview(force = true)
+                    throw failure
                 } finally { streams.closeAll() }
             }
         }
@@ -111,6 +127,11 @@ internal object AssistantProtocol {
     const val MAX_MESSAGE = 32 * 1024
     val protocols = listOf("chat", "responses", "anthropic")
     private val routes = mapOf("chat" to "/chat/completions", "responses" to "/responses", "anthropic" to "/messages")
+
+    // History stores display text. Use the same envelope as a completed explain turn on the wire.
+    fun conversationHistory(messages: List<AssistantMessage>): List<AssistantMessage> = messages.map { item ->
+        if (item.role == "assistant") item.copy(text = buildJsonObject { put("message", item.text) }.toString()) else item
+    }
 
     fun endpoint(connection: AssistantConnection): HttpUrl {
         require(connection.endpoint.length <= 4096 && connection.protocol in protocols)
@@ -165,6 +186,8 @@ internal object AssistantProtocol {
                 }
             }
             require(reply["read"]?.jsonArray.isNullOrEmpty() || reply["operations"]?.jsonArray.isNullOrEmpty())
+            if (message.content.isBlank() && reply["read"]?.jsonArray.isNullOrEmpty() &&
+                reply["operations"]?.jsonArray.isNullOrEmpty()) throw AssistantFailure("response_incomplete")
             return reply
         } catch (error: AssistantFailure) {
             throw error
@@ -226,7 +249,16 @@ internal object AssistantProtocol {
         "chat" -> messageText(reply["choices"]?.jsonArray?.firstOrNull()?.jsonObject?.get("message")?.jsonObject)
         "responses" -> reply["output"]?.jsonArray.orEmpty().joinToString("") { output ->
             val item = output.jsonObject
-            if (item["type"]?.jsonPrimitive?.contentOrNull in setOf(null, "message")) contentText(item["content"]) else ""
+            when (item["type"]?.jsonPrimitive?.contentOrNull) {
+                null, "message" -> {
+                    val status = item["status"]?.jsonPrimitive?.contentOrNull
+                    if (status != null && status != "completed") throw AssistantFailure("response_incomplete")
+                    contentText(item["content"])
+                }
+                "reasoning" -> ""
+                "refusal" -> throw AssistantFailure("response_provider")
+                else -> throw AssistantFailure("response_incomplete")
+            }
         }
         "anthropic" -> contentText(reply["content"])
         else -> ""
@@ -261,6 +293,8 @@ internal class AssistantStreamDecoder(private val protocol: String) {
     private val body = StringBuilder()
     private var streaming = false
     private var anthropicStop: String? = null
+    private val completedTextParts = sortedMapOf<Pair<Int, Int>, String>(compareBy({ it.first }, { it.second }))
+    private var completedTextSize = 0
     var completed = false
         private set
     val text get() = output.toString()
@@ -280,27 +314,42 @@ internal class AssistantStreamDecoder(private val protocol: String) {
         if (type == "error") throw AssistantFailure("response_provider")
         var delta = ""
         var finalText: String? = null
+        var chatStop: String? = null
         when (protocol) {
             "chat" -> reply["choices"]?.jsonArray?.firstOrNull()?.jsonObject?.let { choice ->
-                val finish = choice["finish_reason"]?.jsonPrimitive?.contentOrNull
-                stopReason(finish, setOf("stop"))
-                delta = AssistantProtocol.messageText(choice["delta"]?.jsonObject)
-                if (finish == "stop") {
+                chatStop = choice["finish_reason"]?.jsonPrimitive?.contentOrNull
+                delta = AssistantProtocol.messageText(choice["delta"]?.takeUnless { it == JsonNull }?.jsonObject)
+                if (chatStop == "stop") {
                     // Some compatible gateways send the final message instead of delta.content.
-                    choice["message"]?.jsonObject?.let { finalText = AssistantProtocol.messageText(it) }
-                    completed = true
+                    choice["message"]?.takeUnless { it == JsonNull }?.jsonObject?.let {
+                        val message = AssistantProtocol.messageText(it)
+                        if (message.isNotEmpty()) finalText = message
+                    }
                 }
             }
             "responses" -> when (type) {
                 "response.output_text.delta" -> delta = reply["delta"]?.jsonPrimitive?.content.orEmpty()
+                "response.output_text.done" -> {
+                    val part = reply["text"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    val index = (reply["output_index"]?.jsonPrimitive?.intOrNull ?: 0) to
+                        (reply["content_index"]?.jsonPrimitive?.intOrNull ?: 0)
+                    val total = completedTextSize - completedTextParts[index].orEmpty().length + part.length
+                    if (total > AssistantProtocol.MAX_RESPONSE || completedTextParts.size >= 128 && index !in completedTextParts) {
+                        throw AssistantFailure("response_limit")
+                    }
+                    completedTextParts[index] = part
+                    completedTextSize = total
+                }
                 "response.completed" -> {
                     val response = reply.getValue("response").jsonObject
                     responseStatus(response)
-                    // The completed response is authoritative, even if some deltas were omitted.
-                    if (response["output"] != null) finalText = AssistantProtocol.fullText(protocol, response)
+                    // Some gateways put the text in done events and send only metadata in the terminal event.
+                    finalText = AssistantProtocol.fullText(protocol, response).takeUnless(String::isEmpty)
+                        ?: if (completedTextParts.isNotEmpty()) completedTextParts.values.joinToString("")
+                        else if (response["output"] != null) "" else null
                     completed = true
                 }
-                "response.incomplete" -> throw AssistantFailure("response_incomplete")
+                "response.incomplete" -> incompleteResponse(reply["response"]?.jsonObject)
                 "response.failed", "response.refusal.delta", "response.refusal.done" -> throw AssistantFailure("response_provider")
             }
             "anthropic" -> when (type) {
@@ -331,6 +380,11 @@ internal class AssistantStreamDecoder(private val protocol: String) {
             if (delta.length > AssistantProtocol.MAX_RESPONSE - output.length) throw AssistantFailure("response_limit")
             output.append(delta)
         }
+        if (protocol == "chat") {
+            // A final chunk may contain text and the stop reason together. Retain the text for display.
+            stopReason(chatStop, setOf("stop"))
+            completed = chatStop == "stop"
+        }
     }
 
     fun finish(): String = checked {
@@ -355,14 +409,25 @@ internal class AssistantStreamDecoder(private val protocol: String) {
         when (reply["status"]?.jsonPrimitive?.contentOrNull) {
             "completed" -> Unit
             "failed", "cancelled" -> throw AssistantFailure("response_provider")
+            "incomplete" -> incompleteResponse(reply)
             else -> throw AssistantFailure("response_incomplete")
         }
     }
 
+    private fun incompleteResponse(reply: JsonObject?): Nothing = stopFailure(
+        (reply?.get("incomplete_details") as? JsonObject)?.get("reason")?.jsonPrimitive?.contentOrNull
+    )
+
     private fun stopReason(reason: String?, success: Set<String>, required: Boolean = false) {
         if (reason in success || (reason == null && !required)) return
-        throw AssistantFailure(if (reason in setOf("content_filter", "refusal")) "response_provider" else "response_incomplete")
+        stopFailure(reason)
     }
+
+    private fun stopFailure(reason: String?): Nothing = throw AssistantFailure(when (reason) {
+        "length", "max_tokens", "max_output_tokens" -> "response_token_limit"
+        "content_filter", "refusal" -> "response_provider"
+        else -> "response_incomplete"
+    })
 
     private fun checkError(reply: JsonObject) {
         if (reply["error"].let { it != null && it != JsonNull }) throw AssistantFailure("response_provider")

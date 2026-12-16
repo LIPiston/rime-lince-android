@@ -250,4 +250,10 @@ class JsVoiceImporterTest {
         assertTrue("expected failure, got " + result, result is JsVoiceImportResult.Failure)
         return (result as JsVoiceImportResult.Failure).reason
     }
+
+    @Test fun settingsOnlyPluginMustActuallyDeclareAField() {
+        val result = inspect("""foxy.plugin.register({id:"config-only",name:"Config",version:"1",
+            configure(ui) { ui.text("name", "Name", ""); }});""")
+        assertEquals(1, (result as JsVoiceImportResult.Success).fieldCount)
+    }
 }

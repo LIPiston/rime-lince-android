@@ -34,6 +34,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.fcitx.fcitx5.android.input.action.TextProcessingAction
 import org.fcitx.fcitx5.android.input.voice.js.JsServiceModeBinding
+import org.fcitx.fcitx5.android.input.voice.js.JsAppButtonBinding
+import org.fcitx.fcitx5.android.input.voice.js.JsVoiceProviders
+import org.fcitx.fcitx5.android.input.action.JsToolsAction
+import org.fcitx.fcitx5.android.ui.main.settings.behavior.selectJsApp
 import org.fcitx.fcitx5.android.utils.Locales
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -224,7 +228,10 @@ class MacroEditorDialogFragment : DialogFragment() {
                     "up" -> MacroStep.Up((m["keys"] as? List<Map<*,*>>).toKeyRefs())
                     "text" -> MacroStep.Text(m["text"] as? String ?: "")
                     "edit" -> MacroStep.Edit(m["action"] as? String ?: "paste")
-                    "app" -> MacroStep.AppAction(m["id"] as? String ?: "theme")
+                    "app" -> {
+                        val id = (m["id"] as? String)?.takeIf { it.isNotBlank() } ?: return emptyList()
+                        MacroStep.AppAction(id)
+                    }
                     "shortcut" -> {
                         val mods = (m["modifiers"] as? List<Map<*,*>>).toKeyRefs()
                         val key = (m["key"] as? Map<*,*>)?.toKeyRef() ?: return@mapNotNull null
@@ -285,6 +292,7 @@ class MacroEditorDialogFragment : DialogFragment() {
             "voice_input",
             "ai_assistant",
             "text_processing",
+            "js_tools",
             "cursor_move",
             "floating_toggle",
             "split_keyboard",
@@ -717,7 +725,7 @@ class MacroEditorDialogFragment : DialogFragment() {
         }
 
         if (type == "app") {
-            val actionId = stepMap["id"] as? String ?: "theme"
+            val actionId = stepMap["id"] as? String ?: ""
             keys = mutableListOf(KeyData(keyType = "fcitx", code = actionId))
         }
 
@@ -929,7 +937,7 @@ class MacroEditorDialogFragment : DialogFragment() {
                     put("action", step.keys.firstOrNull()?.code ?: "copy")
                 }
                 if (step.type == "app") {
-                    put("id", step.keys.firstOrNull()?.code ?: "theme")
+                    put("id", step.keys.firstOrNull()?.code.orEmpty())
                 }
             }
         }
@@ -970,7 +978,7 @@ class MacroEditorDialogFragment : DialogFragment() {
                 put("action", step.keys.firstOrNull()?.code ?: "copy")
             }
             if (step.type == "app") {
-                put("id", step.keys.firstOrNull()?.code ?: "theme")
+                put("id", step.keys.firstOrNull()?.code.orEmpty())
             }
         }
     }
@@ -1468,7 +1476,9 @@ class MacroEditorDialogFragment : DialogFragment() {
                 .setTitle(R.string.macro_editor_app_picker_title)
                 .setItems(actionLabels) { _, which ->
                     val actionId = APP_ACTION_IDS[which]
-                    if (actionId == TextProcessingAction.id) {
+                    if (actionId == JsToolsAction.id) {
+                        requireContext().selectJsApp { onSelect(it.id) }
+                    } else if (actionId == TextProcessingAction.id) {
                         showTextProcessingActionPicker(onSelect)
                     } else {
                         onSelect(actionId)
@@ -1507,6 +1517,11 @@ class MacroEditorDialogFragment : DialogFragment() {
         }
 
         private fun getAppActionLabel(actionId: String): String {
+            if (actionId == JsToolsAction.id) return getString(R.string.js_tools)
+            JsAppButtonBinding.decode(actionId)?.let { target ->
+                val app = JsVoiceProviders.specOf(target.pluginId)?.apps?.find { it.id == target.appId }
+                return "${app?.label ?: target.appId} · ${target.pluginId}/${target.appId}"
+            }
             JsServiceModeBinding.decode(actionId)?.let { target ->
                 return getString(R.string.js_text_service) + " · " + target.modeId + " · " + target.pluginId
             }

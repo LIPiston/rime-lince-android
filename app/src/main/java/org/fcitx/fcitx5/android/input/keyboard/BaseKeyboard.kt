@@ -85,6 +85,9 @@ import org.fcitx.fcitx5.android.utils.pressHighlightDrawable
 // Import Macro types
 import org.fcitx.fcitx5.android.input.keyboard.MacroAction
 import org.fcitx.fcitx5.android.input.keyboard.MacroStep
+import org.fcitx.fcitx5.android.input.action.isJsAppStep
+import org.fcitx.fcitx5.android.input.action.selectsForJsApp
+import org.fcitx.fcitx5.android.input.voice.js.JsApps
 import org.fcitx.fcitx5.android.input.keyboard.KeyRef
 import splitties.dimensions.dp
 import splitties.views.dsl.constraintlayout.above
@@ -370,7 +373,7 @@ abstract class BaseKeyboard(
      * 且**都不注册** [KeyDef.Behavior.Swipe]——通用 Swipe 绑定会把横向阈值改写成
      * `disabledSwipeThreshold`，那会直接废掉光标模式的移动（见 [createKeyView]）。
      */
-    private data class SpaceKeyEntry(val keyView: KeyView, val swipeAction: MacroAction?)
+    private data class SpaceKeyEntry(val keyView: KeyView, val swipeAction: MacroAction?, var hasPopup: Boolean)
 
     private val spaceKeys = mutableListOf<SpaceKeyEntry>()
 
@@ -439,14 +442,14 @@ abstract class BaseKeyboard(
      * 是 data class，其 `equals` 会逐字段比较，两个内容相同的条目（同一布局里多个空格键
      * 配了同一动作）会互相匹配到对方的槽位，把动作写到错的视图上。
      */
-    private fun registerSpaceKeyEntry(view: KeyView, swipeAction: MacroAction?) {
+    private fun registerSpaceKeyEntry(view: KeyView, swipeAction: MacroAction?, hasPopup: Boolean) {
         for (i in spaceKeys.indices) {
             if (spaceKeys[i].keyView === view) {
-                spaceKeys[i] = SpaceKeyEntry(view, swipeAction)
+                spaceKeys[i] = SpaceKeyEntry(view, swipeAction, hasPopup)
                 return
             }
         }
-        spaceKeys.add(SpaceKeyEntry(view, swipeAction))
+        spaceKeys.add(SpaceKeyEntry(view, swipeAction, hasPopup))
     }
 
     /**
@@ -496,7 +499,7 @@ abstract class BaseKeyboard(
      * `onRepeatListener` 清空。
      */
     private fun applySpaceRepeatBinding(view: KeyView) {
-        if (!isSpaceRepeatEnabled()) {
+        if (!isSpaceRepeatEnabled() || spaceKeys.any { it.keyView === view && it.hasPopup }) {
             view.repeatEnabled = false
             view.onRepeatListener = null
             return
@@ -510,8 +513,10 @@ abstract class BaseKeyboard(
     }
 
     /** 只对空格键生效的重绑入口（供 compose 重绑等通用路径调用）。 */
-    private fun refreshSpaceRepeatBinding(view: KeyView) {
-        if (spaceKeys.any { it.keyView === view }) applySpaceRepeatBinding(view)
+    private fun refreshSpaceRepeatBinding(view: KeyView, hasPopup: Boolean) {
+        val space = spaceKeys.firstOrNull { it.keyView === view } ?: return
+        space.hasPopup = hasPopup
+        applySpaceRepeatBinding(view)
     }
 
     private val spaceLongPressChangeListener =
@@ -784,7 +789,7 @@ abstract class BaseKeyboard(
                     // app restarted. Re-register and re-apply both the flag and the thresholds,
                     // and keep the recorded baseline in step (see [gestureBaselines]).
                     val swipeAction = (def as? SpaceKey)?.swipe
-                    registerSpaceKeyEntry(keyView, swipeAction)
+                    registerSpaceKeyEntry(keyView, swipeAction, def.popupKey != null)
                     keyView.swipeEnabled = spaceSwipeEnabledFor(swipeAction)
                     applySpaceSwipeThresholds(keyView)
                     // 复用行不会走 applyBehaviorPopupBindings，重复绑定要在这一起重放
@@ -2201,7 +2206,7 @@ abstract class BaseKeyboard(
                 // 标签也必须跟着换，否则合成时仍显示普通态的标签。
                 (this as? TextKeyView)?.spaceLabelOverride =
                     (activeDef as? SpaceKey)?.label?.takeIf { it.isNotBlank() }
-                registerSpaceKeyEntry(this, swipeAction)
+                registerSpaceKeyEntry(this, swipeAction, activeDef.popupKey != null)
                 swipeEnabled = spaceSwipeEnabledFor(swipeAction)
                 swipeRepeatEnabled = true
                 applySpaceSwipeThresholds(this)
@@ -3004,8 +3009,14 @@ abstract class BaseKeyboard(
         baseline: GestureBaseline,
         def: KeyDef,
     ) {
-        val behaviors = def.behaviors
-        val popup = def.popup
+        val reference = def.popupKey
+        val behaviors = if (reference == null) def.behaviors else def.behaviors.filterNot {
+            it is KeyDef.Behavior.LongPress || it is KeyDef.Behavior.Repeat
+        }
+        val popup = if (reference == null) def.popup else buildList<KeyDef.Popup> {
+            def.popup?.filterIsInstance<KeyDef.Popup.Preview>()?.let { addAll(it) }
+            add(KeyDef.Popup.Keyboard.Preset(reference, reference = reference))
+        }.toTypedArray()
         view.setOnClickListener(null)
         view.setOnLongClickListener(null)
         view.repeatEnabled = false
@@ -3039,7 +3050,7 @@ abstract class BaseKeyboard(
         // 空格键的「长按重复输入空格」由设置驱动，不写在 KeyDef 的 behaviors 里
         // （那样缓存行会带着旧值，改设置不生效）。方法开头刚清空过 repeat 回调，
         // 这里统一重绑：创建、compose 重绑、行复用之外的路径都经过本方法。
-        refreshSpaceRepeatBinding(view)
+        refreshSpaceRepeatBinding(view, reference != null)
         if (stickyAction != null || view.stickyModifierGesture != null) {
             bindStickyModifierGesture(view, stickyAction)
         }
@@ -3743,11 +3754,13 @@ abstract class BaseKeyboard(
                         }
                         is MacroStep.Edit -> {
                             Timber.v("executeMacro: Edit action=%s", step.action)
-                            executeEditAction(step.action)
+                            if (!macroAction.steps.selectsForJsApp(index)) executeEditAction(step.action)
                         }
                         is MacroStep.AppAction -> {
                             Timber.v("executeMacro: App action id=%s", step.id)
-                            executeAppAction(step.id)
+                            if (step.isJsAppStep()) {
+                                if (service != null) JsApps.openFromMacro(service, step.id, macroAction.steps.selectsForJsApp(index - 1))
+                            } else executeAppAction(step.id)
                         }
                         is MacroStep.Shortcut -> {
                             Timber.v("executeMacro: Shortcut modifiers=%d key=%s", step.modifiers.size, step.key)
@@ -4962,6 +4975,7 @@ class AuxBarKeyAdapter(
             append('#').append(app.shadowColorMonet)
             append('#').append(behaviorSig)
             append('#').append(popupSig)
+            append('#').append(key.popupKey)
         }
     }
 

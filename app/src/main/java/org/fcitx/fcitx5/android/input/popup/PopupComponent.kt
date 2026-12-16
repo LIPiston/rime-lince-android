@@ -14,7 +14,7 @@ import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import org.fcitx.fcitx5.android.data.BundledPresets
+import org.fcitx.fcitx5.android.input.config.ConfigProviders
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.input.dependency.context
 import org.fcitx.fcitx5.android.input.dependency.inputMethodService
@@ -74,52 +74,24 @@ class PopupComponent :
     }
 
     companion object {
+        private var cached: PopupProfiles? = null
+        private var source: java.io.File? = null
         private var lastModified = 0L
-        private var cachedPopupPreset: Map<String, Array<String>>? = null
-        private var cachedBundledPreset: Map<String, Array<String>>? = null
 
         @Synchronized
-        private fun invalidatePopupPresetCache() {
-            cachedPopupPreset = null
-            lastModified = 0L
+        internal fun invalidatePopupPresetCache() {
+            cached = null
         }
 
         @Synchronized
-        private fun bundledPopupPreset(): Map<String, Array<String>>? {
-            cachedBundledPreset?.let { return it }
-            val preset = BundledPresets.readBundledPopupPreset() ?: return null
-            return preset.mapValues { it.value.toTypedArray() }.also { cachedBundledPreset = it }
+        private fun presets(): PopupProfiles {
+            val file = ConfigProviders.provider.popupPresetFile()
+            val stamp = file?.lastModified() ?: 0L
+            if (file == source && stamp == lastModified) cached?.let { return it }
+            source = file
+            lastModified = stamp
+            return PopupProfiles.load().also { cached = it }
         }
-
-        /**
-         * 弹出候选定义：用户配置（config/PopupPreset.json）优先，缺失时回退到
-         * 内置的 bundled/keyboard_layouts/PopupPreset.json（不落盘，避免覆盖用户编辑入口）。
-         */
-        val popupPresetJson: Map<String, Array<String>>?
-            @Synchronized
-            get() {
-                // Compare the file stamp *before* reading: readPopupPreset() re-reads and
-                // re-parses the whole preset on every call, and this getter runs on long-press
-                // of every key. Skipping the read when the stamp is unchanged is what makes
-                // the cache actually save the work.
-                val file = org.fcitx.fcitx5.android.input.config.ConfigProviders.provider
-                    .popupPresetFile()
-                if (cachedPopupPreset != null && file != null && file.exists() &&
-                    file.lastModified() == lastModified
-                ) {
-                    return cachedPopupPreset
-                }
-                val snapshot = org.fcitx.fcitx5.android.input.config.ConfigProviders.readPopupPreset<Map<String, List<String>>>()
-                if (snapshot == null) {
-                    // 用户未自定义时使用内置默认弹出定义
-                    return bundledPopupPreset()
-                }
-                if (cachedPopupPreset == null || snapshot.lastModified != lastModified) {
-                    lastModified = snapshot.lastModified
-                    cachedPopupPreset = snapshot.value.mapValues { it.value.toTypedArray() }
-                }
-                return cachedPopupPreset
-            }
     }
 
     internal val root: PopupLayer by lazy {
@@ -165,44 +137,39 @@ class PopupComponent :
         showingEntryUi[viewId]?.setText(content)
     }
 
-    private fun showKeyboard(viewId: Int, keyboard: KeyDef.Popup.Keyboard, bounds: Rect) {
-        val keys: Array<String>
-        val labels: Array<String>
-        when (keyboard) {
-            is KeyDef.Popup.Keyboard.Preset -> {
-                // Allow overriding via popupPresetJson, with EmojiModifier skin-tone fallback.
-                val preset = popupPresetJson?.get(keyboard.label)
-                    ?: PopupPreset[keyboard.label]
-                    ?: EmojiModifier.produceSkinTones(keyboard.label, EmojiModifier.SkinTone.Default)
-                    ?: return
-                keys = preset
-                labels = keys
-            }
-            is KeyDef.Popup.Keyboard.Explicit -> {
-                keys = keyboard.items
-                labels = keyboard.items
-            }
+    private fun candidates(key: String, literal: String, schema: String, shifted: Boolean): List<PopupCandidate> {
+        val profile = presets()
+        return profile.resolve(key, schema, shifted, literal)?.map(profile::candidate)
+            ?: (PopupPreset[literal] ?: EmojiModifier.produceSkinTones(literal, EmojiModifier.SkinTone.Default)).orEmpty().map { PopupCandidate(it) }
+    }
+
+    private fun showKeyboard(request: PopupAction.ShowKeyboardAction) {
+        val items = when (val keyboard = request.keyboard) {
+            is KeyDef.Popup.Keyboard.Preset -> candidates(keyboard.reference ?: keyboard.label,
+                keyboard.label, request.schema, request.shifted)
+            is KeyDef.Popup.Keyboard.Explicit -> keyboard.items.map { PopupCandidate(it) }
         }
-        if (keys.isEmpty()) {
+        showCandidates(request.viewId, request.bounds, items)
+    }
+
+    private fun showLongPressKeyboard(request: PopupAction.ShowLongPressKeyboardAction) {
+        val keyboard = request.keyboard
+        val first = PopupCandidate(keyboard.displayLabel, keyboard.action)
+        val others = candidates(keyboard.baseLabel, keyboard.baseLabel, request.schema, request.shifted)
+        showCandidates(request.viewId, request.bounds, listOf(first) + others)
+    }
+
+    private fun showCandidates(viewId: Int, bounds: Rect, items: List<PopupCandidate>) {
+        if (items.isEmpty()) {
             dismissPopup(viewId)
             return
         }
         showingEntryUi[viewId]?.let { dismissPopupEntry(viewId, it) }
+        val catalog = PopupButtonCatalog()
+        val labels = items.map { it.caption(context, catalog) }.toTypedArray()
         val keyboardUi = PopupKeyboardUi(
-            context, theme, rootBounds, bounds, { dismissPopup(viewId) }, keys, labels
-        )
-        showPopupContainer(viewId, keyboardUi)
-    }
-
-    private fun showLongPressKeyboard(viewId: Int, keyboard: KeyDef.Popup.LongPressKeyboard, bounds: Rect) {
-        val baseKeys = popupPresetJson?.get(keyboard.baseLabel)
-            ?: PopupPreset[keyboard.baseLabel]
-            ?: EmojiModifier.produceSkinTones(keyboard.baseLabel, EmojiModifier.SkinTone.Default)
-            ?: emptyArray()
-        val keys = arrayOf(keyboard.displayLabel) + baseKeys
-        showingEntryUi[viewId]?.let { dismissPopupEntry(viewId, it) }
-        val keyboardUi = PopupKeyboardUi(
-            context, theme, rootBounds, bounds, { dismissPopup(viewId) }, keys, keys, keyboard.action
+            context, theme, rootBounds, bounds, { dismissPopup(viewId) }, labels, labels,
+            actions = items.map { it.action }, icons = items.map { it.button(catalog) }
         )
         showPopupContainer(viewId, keyboardUi)
     }
@@ -315,8 +282,8 @@ class PopupComponent :
                 is PopupAction.DismissAllAction -> dismissAll(exceptViewId)
                 is PopupAction.PreviewAction -> showPopup(this)
                 is PopupAction.PreviewUpdateAction -> updatePopup(viewId, content)
-                is PopupAction.ShowKeyboardAction -> showKeyboard(viewId, keyboard, bounds)
-                is PopupAction.ShowLongPressKeyboardAction -> showLongPressKeyboard(viewId, keyboard, bounds)
+                is PopupAction.ShowKeyboardAction -> showKeyboard(this)
+                is PopupAction.ShowLongPressKeyboardAction -> showLongPressKeyboard(this)
                 is PopupAction.ShowMenuAction -> showMenu(viewId, menu, bounds)
                 is PopupAction.TriggerAction -> outAction = triggerFocused(viewId)
             }

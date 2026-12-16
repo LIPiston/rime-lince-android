@@ -66,7 +66,15 @@ class KawaiiBarRowLayout(context: Context) : ViewGroup(context) {
     private var lastTouchY = 0f
     private var dragging = false
 
-    /** True when every button currently gets an equal share of the row. */
+    var buttonPosition: Int? = null
+        set(value) {
+            if (field == value) return
+            field = value
+            requestLayout()
+        }
+    private var startOffset = 0
+
+    /** True when all buttons fit in a single non-scrolling row. */
     var isEvenDistributionMode = true
         private set
 
@@ -94,8 +102,10 @@ class KawaiiBarRowLayout(context: Context) : ViewGroup(context) {
             availableWidth = viewport,
             buttonCount = childCount,
             spacing = buttonSpacing,
-            minButtonWidth = minButtonWidth
+            minButtonWidth = minButtonWidth,
+            position = buttonPosition
         )
+        startOffset = metrics.startOffset
         isEvenDistributionMode = metrics.evenDistribution
         isHorizontalScrollBarEnabled = !metrics.evenDistribution
 
@@ -150,7 +160,7 @@ class KawaiiBarRowLayout(context: Context) : ViewGroup(context) {
         val height = b - t
         val innerBottom = (height - paddingBottom).coerceAtLeast(paddingTop)
 
-        var x = paddingLeft
+        var x = paddingLeft + startOffset
         for (index in 0 until childCount) {
             val child = getChildAt(index)
             if (child.visibility == View.GONE) continue

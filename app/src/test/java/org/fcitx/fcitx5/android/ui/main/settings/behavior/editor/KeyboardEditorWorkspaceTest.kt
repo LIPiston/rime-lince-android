@@ -335,14 +335,14 @@ class KeyboardEditorWorkspaceTest {
         rebuilt.restoreScrollPositions(saved)
         rebuilt.showAssistantPanel(true)
         layout(rebuilt, 800, 240)
-        assertEquals(View.GONE, rebuilt.findViewById<View>(R.id.layout_editor_preview_scroll).visibility)
-        assertArrayEquals("Both hidden editor viewports must retain their pending offsets", saved, rebuilt.scrollPositions())
+        assertEquals(View.VISIBLE, rebuilt.findViewById<View>(R.id.layout_editor_preview_scroll).visibility)
+        assertArrayEquals("Both editor viewports must retain their pending offsets", saved, rebuilt.scrollPositions())
         rebuilt.showAssistantPanel(false)
         layout(rebuilt, 800, 240)
         assertArrayEquals(saved, rebuilt.scrollPositions())
     }
 
-    @Test fun assistantHidesThePreviewAndKeepsTabsFixedWhileEditorTabsStillScroll() = page { activity ->
+    @Test fun assistantKeepsTheKeyboardFixedAndScrollsTabsWithMessages() = page { activity ->
         val tabs = TabLayout(activity).apply {
             addTab(newTab().setText("KEY")); addTab(newTab().setText("STRUCTURE")); addTab(newTab().setText("AI"))
         }
@@ -381,29 +381,29 @@ class KeyboardEditorWorkspaceTest {
 
         workspace.showAssistantPanel(true)
         layout(workspace, 800, 1000)
-        assertEquals(View.GONE, previewScroll.visibility)
-        assertFalse("AI uses the proposal previews inside its conversation", keyboard.isShown)
+        assertEquals(View.VISIBLE, previewScroll.visibility)
+        assertTrue(keyboard.isShown)
         assertTrue(tabs.isShown)
         assertFalse(selectors.isShown)
         assertTrue(assistant.isShown)
         assertTrue(assistant.height > 0)
         assertSame(workspace, assistant.parent)
-        assertSame(workspace, tabs.parent)
+        assertSame(assistantHeader, tabs.parent)
         assertEquals(View.GONE, propertiesScroll.visibility)
 
         listOf(800 to 1000, 1000 to 480, 800 to 240, 800 to 1000).forEach { (width, height) ->
             layout(workspace, width, height)
             assertEquals(3, tabs.tabCount)
-            assertEquals(0, tabs.top)
-            assertEquals("AI has no space reserved for the hidden preview", tabs.bottom, assistant.top)
-            assertEquals("The assistant fills the remaining page", height - tabs.height, assistant.height)
-            assertTrue("Short windows need a bounded conversation viewport", assistantScroll.height > 0)
-            assertEquals(View.GONE, previewScroll.visibility)
-            val fixedTabRect = Rect().also { assertTrue(tabs.getGlobalVisibleRect(it)) }
-            assistantScroll.scrollTo(0, Int.MAX_VALUE)
-            assertTrue("The assistant body must scroll beneath the fixed tabs", assistantScroll.scrollY > 0)
-            val afterScroll = Rect().also { assertTrue(tabs.getGlobalVisibleRect(it)) }
-            assertEquals("Conversation scrolling must leave all tabs visible", fixedTabRect, afterScroll)
+            assertEquals(previewScroll.bottom, assistant.top)
+            assertEquals(height - previewScroll.height, assistant.height)
+            assertTrue(assistantScroll.height > 0)
+            assertTrue(keyboard.height * keyboard.scaleY <= previewScroll.height + 1)
+            assertEquals(keyboard.scaleX, keyboard.scaleY, 0.001f)
+            val fixed = Rect().also { assertTrue(previewScroll.getGlobalVisibleRect(it)) }
+            assistantScroll.scrollTo(0, 500)
+            assertTrue(assistantScroll.scrollY > 0)
+            assertFalse(tabs.getGlobalVisibleRect(Rect()))
+            assertEquals(fixed, Rect().also { assertTrue(previewScroll.getGlobalVisibleRect(it)) })
         }
 
         workspace.showAssistantPanel(false)

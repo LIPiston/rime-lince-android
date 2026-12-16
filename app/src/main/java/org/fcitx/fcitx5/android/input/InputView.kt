@@ -3817,6 +3817,10 @@ class InputView(
     }
 
     internal fun executeButtonAction(actionId: String) {
+        if (actionId.startsWith(org.fcitx.fcitx5.android.input.popup.FOLDER_PREFIX)) {
+            kawaiiBar.openFolder(actionId.removePrefix(org.fcitx.fcitx5.android.input.popup.FOLDER_PREFIX))
+            return
+        }
         ButtonAction.fromId(actionId)?.execute(
             context = context,
             service = service,

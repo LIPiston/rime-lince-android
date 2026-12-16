@@ -12,6 +12,9 @@ import android.view.View
 import android.widget.Space
 import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.input.AutoScaleTextView
+import org.fcitx.fcitx5.android.input.bar.ui.ToolButton
+import org.fcitx.fcitx5.android.input.bar.ui.idle.bindFolderMemberIcon
+import org.fcitx.fcitx5.android.input.config.ConfigurableButton
 import org.fcitx.fcitx5.android.input.keyboard.KeyAction
 import splitties.dimensions.dp
 import splitties.views.dsl.core.Ui
@@ -45,7 +48,9 @@ class PopupKeyboardUi(
     onDismissSelf: PopupContainerUi.() -> Unit = {},
     private val keys: Array<String>,
     private val labels: Array<String>,
-    private val firstAction: KeyAction? = null
+    private val firstAction: KeyAction? = null,
+    private val actions: List<KeyAction?> = emptyList(),
+    icons: List<ConfigurableButton?> = emptyList()
 ) : PopupContainerUi(ctx, theme, outerBounds, triggerBounds, onDismissSelf) {
 
     class PopupKeyUi(override val ctx: Context, theme: Theme, val text: String) : Ui {
@@ -105,8 +110,20 @@ class PopupKeyboardUi(
 
     private var focusedIndex = keyOrders[0][focusColumn]
 
-    private val keyUis = labels.map {
-        PopupKeyUi(ctx, theme, it)
+    private val keyUis = labels.mapIndexed { index, label ->
+        PopupKeyUi(ctx, theme, label).apply {
+            icons.getOrNull(index)?.let { config ->
+                textView.visibility = View.GONE
+                root.contentDescription = label
+                val icon = ToolButton(ctx, 0, theme, barStyle = true).apply {
+                    bindFolderMemberIcon(config)
+                    isClickable = false
+                    isLongClickable = false
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                }
+                root.addView(icon, root.matchParent, root.matchParent)
+            }
+        }
     }
 
     init {
@@ -165,6 +182,7 @@ class PopupKeyboardUi(
 
     override fun onTrigger(): KeyAction? {
         if (focusedIndex == 0 && firstAction != null) return firstAction
+        actions.getOrNull(focusedIndex)?.let { return it }
         val key = keys.getOrNull(focusedIndex) ?: return null
         return popupKeyAction(key)
     }

@@ -52,7 +52,7 @@ class JsAppDialogTest {
         assertNull(service.jsAppInputConnection)
     }
 
-    private val form = Json.parseToJsonElement("""{"maxWidth":340,"maxHeight":360,"layout":{"type":"column","children":[
+    private val form = Json.parseToJsonElement("""{"selectValueMode":"value","notifySelectChange":true,"maxWidth":340,"maxHeight":360,"layout":{"type":"column","children":[
         {"type":"select","id":"purpose","label":"用途","value":"polish","height":36,"options":[
             {"label":"润色","value":"polish"},{"label":"翻译","value":"translate"}]},
         {"type":"input","id":"input","label":"文本","labelPlacement":"top","multiline":true,"value":"原文","height":68},
@@ -261,4 +261,70 @@ class JsAppDialogTest {
         (0 until view.childCount).flatMap { descendants(view.getChildAt(it)) }
     } else emptyList()
 
+    @Test fun dropdownUsesSinglePropertyOptionsAndSkipsInvalidEntries() {
+        val service = Robolectric.buildService(FcitxInputMethodService::class.java).get()
+        val dialog = JsAppDialog(service, { _, _ -> }, {})
+        try {
+            dialog.render(Json.parseToJsonElement("""{"selectValueMode":"value","fields":[
+                {"type":"select","id":"lang","options":[null,[],{}," ",{"value":"en"},{"label":"中文"}]}
+            ]}""").jsonObject)
+            val select = descendants(dialog.findViewById(android.R.id.content)).filterIsInstance<MaterialAutoCompleteTextView>().single()
+            assertEquals(2, select.adapter.count)
+            assertEquals("en", select.text.toString())
+            select.onItemClickListener!!.onItemClick(null, select, 1, 1)
+            assertEquals("中文", dialog.values().text("lang"))
+        } finally { dialog.dismiss() }
+    }
+
+    @Test fun dropdownPreservesOptionIdentityAndDefaultModeReturnsDisplayTextWithoutAnEvent() {
+        val service = Robolectric.buildService(FcitxInputMethodService::class.java).get()
+        val events = mutableListOf<String>()
+        val dialog = JsAppDialog(service, { name, _ -> events.add(name) }, {})
+        val field = """{"type":"select","id":"lang","options":[{"label":"中文","value":"a"},{"label":"中文","value":"b"}]}"""
+        try {
+            dialog.render(Json.parseToJsonElement("""{"fields":[$field]}""").jsonObject)
+            assertEquals("中文", dialog.values().text("lang"))
+            dialog.setValue("lang", "Other")
+            assertEquals("Other", dialog.values().text("lang"))
+            val select = descendants(dialog.findViewById(android.R.id.content)).filterIsInstance<MaterialAutoCompleteTextView>().single()
+            select.onItemClickListener!!.onItemClick(null, select, 1, 1)
+            assertTrue(events.isEmpty())
+            dialog.render(Json.parseToJsonElement("""{"selectValueMode":"value","layout":{"type":"column","children":[$field]}}""").jsonObject)
+            dialog.setValue("lang", "missing")
+            assertEquals("b", dialog.values().text("lang"))
+            dialog.render(form)
+            assertEquals("polish", dialog.values().text("purpose"))
+        } finally { dialog.dismiss() }
+    }
+
+    @Test fun unknownChildrenDoNotHideSiblingControlsOrDispatchAnEmptyEvent() {
+        val service = Robolectric.buildService(FcitxInputMethodService::class.java).get()
+        val events = mutableListOf<String>()
+        val dialog = JsAppDialog(service, { name, _ -> events.add(name) }, {})
+        try {
+            dialog.render(Json.parseToJsonElement("""{"layout":{"type":"column","children":[
+                {"type":"futureWidget"},{"type":"button","label":"missing ID"},
+                {"type":"scroll","children":[null,{"type":"other"},{"type":"button","id":"ok","label":"OK"}]}
+            ]}}""").jsonObject)
+            val buttons = descendants(dialog.findViewById(android.R.id.content)).filterIsInstance<MaterialButton>()
+            assertTrue(buttons.single().performClick())
+            assertEquals(listOf("ok"), events)
+        } finally { dialog.dismiss() }
+    }
+
+    @Test fun compactButtonsInheritDialogStyleAndRespectLegacyOverrides() {
+        val service = Robolectric.buildService(FcitxInputMethodService::class.java).get()
+        val dialog = JsAppDialog(service, { _, _ -> }, {})
+        try {
+            dialog.render(Json.parseToJsonElement("""{"buttonStyle":"key","buttons":[
+                {"id":"normal"},{"id":"accent","style":"keyAccent"},{"id":"fallback","style":"unknown"}]}""").jsonObject)
+            val buttons = descendants(dialog.findViewById(android.R.id.content)).filterIsInstance<MaterialButton>()
+            val key = buttons.single { it.text == "normal" }
+            assertEquals(1, key.maxLines)
+            assertEquals(0, key.minWidth)
+            assertEquals((36 * key.resources.displayMetrics.density).toInt(), key.minHeight)
+            assertEquals(0, buttons.single { it.text == "accent" }.strokeWidth)
+            assertTrue(buttons.single { it.text == "fallback" }.strokeWidth > 0)
+        } finally { dialog.dismiss() }
+    }
 }

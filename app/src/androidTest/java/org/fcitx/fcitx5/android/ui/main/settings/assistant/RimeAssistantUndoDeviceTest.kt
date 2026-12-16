@@ -162,7 +162,7 @@ class RimeAssistantUndoDeviceTest {
     /** Backs up exactly the five non-secret fields; never requests or changes the saved credential. */
     private fun isolateConnection(): () -> Unit {
         val owner = "configuration-assistants"
-        val names = listOf("endpoint", "model", "protocol", "revision", "approved")
+        val names = listOf("endpoint", "model", "protocol", "revision", "approved", "profiles")
         val original = names.associateWith { JsVoiceSettingsStore.value(owner, it) }
         val restore = {
             val preferences = context.getSharedPreferences("js_voice_plugins", android.content.Context.MODE_PRIVATE)
@@ -178,6 +178,7 @@ class RimeAssistantUndoDeviceTest {
             }
         }
         try {
+            JsVoiceSettingsStore.setValue(owner, "profiles", null)
             JsVoiceSettingsStore.setValue(owner, "endpoint", "https://offline.invalid/v1")
             JsVoiceSettingsStore.setValue(owner, "model", "offline-device-fixture")
             JsVoiceSettingsStore.setValue(owner, "protocol", "chat")

@@ -104,39 +104,20 @@ class StatusAreaEntryUi(override val ctx: Context, private val theme: Theme) : U
         // Configured text/icon takes precedence over icon themes and built-ins.
         if (!entry.displayText.isNullOrEmpty()) {
             showTextIcon(entry.displayText, contentColor)
-        } else if (showConfiguredIcon(entry, contentColor)) {
-            // Configuration was resolved.
-        } else {
-            // Check icon theme override for ActionEntry.
-        val iconSlot = (entry as? StatusAreaEntry.ActionEntry)?.buttonAction?.iconSlot
-
-        // Try icon theme drawable
-        val themedIconInfo = if (iconSlot != null) {
-            IconThemeManager.resolveIconDrawableInfo(iconSlot)
-        } else null
-
-        if (themedIconInfo != null) {
-            icon.visibility = View.VISIBLE
-            textIcon.visibility = View.GONE
-            icon.imageDrawable = themedIconInfo.drawable.apply {
-                if (themedIconInfo.tintWithTheme) setTint(contentColor)
-            }
-        } else if (iconSlot != null) {
-            // Try icon theme text/emoji
-            val themedText = IconThemeManager.resolveIconText(iconSlot)
-            if (themedText != null) {
-                icon.visibility = View.GONE
-                textIcon.visibility = View.VISIBLE
-                textIcon.text = themedText
-                textIcon.setTextColor(contentColor)
+        } else if (!showConfiguredIcon(entry, contentColor)) {
+            val cover = (entry as? StatusAreaEntry.Folder)?.cover ?: entry
+            val slot = (cover as? StatusAreaEntry.ActionEntry)?.buttonAction?.iconSlot
+            val themed = slot?.let { IconThemeManager.resolveIconDrawableInfo(it) }
+            if (themed != null) {
+                icon.visibility = View.VISIBLE
+                textIcon.visibility = View.GONE
+                icon.imageDrawable = themed.drawable.apply {
+                    if (themed.tintWithTheme) setTint(contentColor)
+                }
             } else {
-                // Fall back to built-in drawable
-                showBuiltinIcon(entry, contentColor)
+                val text = slot?.let { IconThemeManager.resolveIconText(it) }
+                if (text != null) showTextIcon(text, contentColor) else showBuiltinIcon(entry, contentColor)
             }
-        } else {
-            // Non-ActionEntry — use built-in icon
-            showBuiltinIcon(entry, contentColor)
-        }
         }
 
         bkgDrawable.paint.color =

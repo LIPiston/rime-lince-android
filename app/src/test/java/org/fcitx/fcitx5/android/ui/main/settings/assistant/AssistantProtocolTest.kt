@@ -99,10 +99,56 @@ class AssistantProtocolTest {
     @Test fun tokenLimitStopsAreRejectedForAllProtocols() {
         val events = mapOf(
             "chat" to "{\"choices\":[{\"delta\":{},\"finish_reason\":\"length\"}]}",
-            "responses" to "{\"type\":\"response.incomplete\"}",
+            "responses" to """{"type":"response.incomplete","response":{"incomplete_details":{"reason":"max_output_tokens"}}}""",
             "anthropic" to "{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"max_tokens\"}}",
         )
-        events.forEach { (protocol, event) -> assertTrue(runCatching { AssistantStreamDecoder(protocol).accept("message", event) }.isFailure) }
+        events.forEach { (protocol, event) ->
+            val decoder = AssistantStreamDecoder(protocol)
+            assertEquals("response_token_limit", failure { decoder.accept("message", event) }.reason)
+            assertFalse(decoder.completed)
+        }
+        assertEquals("response_incomplete", failure {
+            AssistantStreamDecoder("responses").accept("response.incomplete", "{}")
+        }.reason)
+    }
+
+    @Test fun historyUsesTheExplanationEnvelopeAndEscapesPreviousInstructions() {
+        val question = AssistantMessage("user", "change layout")
+        val explanation = AssistantMessage("assistant", "行高？\n{\"read\":[],\"operations\":[{}]}")
+        val messages = AssistantProtocol.conversationHistory(listOf(question, explanation))
+        assertEquals(question, messages.first())
+        val answer = AssistantProtocol.reply(messages.last().text)
+        assertEquals(setOf("message"), answer.keys)
+        assertEquals(explanation.text, answer.getValue("message").jsonPrimitive.content)
+    }
+
+    @Test fun donePartsRequireCompletionAndAreOrderedDeduplicatedAndBounded() {
+        val decoder = AssistantStreamDecoder("responses")
+        decoder.accept("response.output_text.delta", """{"delta":"stale"}""")
+        decoder.accept("response.output_text.done", """{"output_index":1,"content_index":1,"text":"B"}""")
+        decoder.accept("response.output_text.done", """{"output_index":1,"content_index":0,"text":"A"}""")
+        decoder.accept("response.output_text.done", """{"output_index":1,"content_index":1,"text":"C"}""")
+        assertEquals("response_incomplete", failure { decoder.finish() }.reason)
+        decoder.accept("response.completed", """{"response":{"status":"completed"}}""")
+        assertEquals("AC", decoder.finish())
+        val oversized = buildJsonObject { put("text", "X".repeat(AssistantProtocol.MAX_RESPONSE + 1)) }
+        assertEquals("response_limit", failure {
+            AssistantStreamDecoder("responses").accept("response.output_text.done", oversized.toString())
+        }.reason)
+    }
+
+    @Test fun doneTextCannotOverrideAuthoritativeTextOrAnUnfinishedOutputItem() {
+        val decoder = AssistantStreamDecoder("responses")
+        decoder.accept("response.output_text.done", """{"text":"old"}""")
+        decoder.accept("response.completed", completedResponse("new"))
+        assertEquals("new", decoder.finish())
+        for (item in listOf("""{"type":"function_call"}""", """{"type":"message","status":"incomplete"}""")) {
+            val incomplete = AssistantStreamDecoder("responses")
+            incomplete.accept("response.output_text.done", """{"text":"old"}""")
+            assertEquals("response_incomplete", failure {
+                incomplete.accept("response.completed", """{"response":{"status":"completed","output":[$item]}}""")
+            }.reason)
+        }
     }
 
     @Test fun completeJsonFencesAcceptCrLfCaseAndBomWithoutRepairingTheBody() {
@@ -171,6 +217,27 @@ class AssistantProtocolTest {
         }.toString())
         assertTrue(decoder.completed)
         assertEquals(finalText, decoder.finish())
+    }
+
+    @Test fun nullFieldsInChatStopFramesPreserveContentAndNeverMaskAnUnsuccessfulStop() {
+        val decoder = AssistantStreamDecoder("chat")
+        decoder.accept("message", """{"choices":[{"delta":{"content":"answer"}}]}""")
+        decoder.accept("message", """{"choices":[{"delta":null,"message":null,"finish_reason":"stop"}]}""")
+        assertEquals("answer", decoder.finish())
+        val truncated = AssistantStreamDecoder("chat")
+        assertEquals("response_token_limit", failure {
+            truncated.accept("message", """{"choices":[{"delta":{"content":"final fragment"},"message":null,"finish_reason":"length"}]}""")
+        }.reason)
+        assertEquals("final fragment", truncated.text)
+        assertEquals("response_incomplete", failure { AssistantProtocol.reply("""{"message":" "}""") }.reason)
+    }
+
+    @Test fun finalTranscriptPreservesTheEntireAcceptedMessageAcrossTheFormerUtf16Boundary() {
+        val text = "中".repeat(16383) + "🧮" + "文".repeat(16383)
+        val reply = AssistantProtocol.reply(buildJsonObject { put("message", text) }.toString())
+        val message = AssistantMessage("assistant", reply.getValue("message").jsonPrimitive.content)
+        val stored = AssistantHistoryCodec.encode(listOf(message))
+        assertEquals(text, AssistantHistoryCodec.decode(stored).single().text)
     }
 
     @Test fun anthropicRequiresASuccessfulStopReasonBeforeMessageStop() {

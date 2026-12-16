@@ -68,8 +68,35 @@ data class ConfigurableButton(
      * When non-null and non-empty, executes these steps instead of looking up [ButtonAction.fromId].
      */
     @SerialName("macroSteps")
-    val macroSteps: List<MacroStep>? = null
-)
+    val macroSteps: List<MacroStep>? = null,
+
+    /** A folder has one level of ordered actions. Its first action supplies the cover. */
+    val members: List<ConfigurableButton> = emptyList(),
+    val tapFirst: Boolean = false
+) {
+    val cover: ConfigurableButton get() = members.firstOrNull() ?: this
+    val isFolder: Boolean get() = members.isNotEmpty()
+}
+
+internal fun List<ConfigurableButton>.includingMembers() = flatMap { listOf(it) + it.members }
+
+private val fixedButtonIds = setOf("toolbar_toggle", "hide_keyboard", "more", "input_method_options")
+
+/** Keep old flat layouts intact. Never expose a nested folder or a fixed control as an action. */
+internal fun List<ConfigurableButton>.visibleButtons(password: Boolean = false): List<ConfigurableButton> {
+    val seen = mutableSetOf<String>()
+    fun allowed(id: String) = id !in fixedButtonIds && !(password && id == "voice_input")
+    return mapNotNull { button ->
+        if (!allowed(button.id) || !seen.add(button.id)) return@mapNotNull null
+        if (!button.isFolder) return@mapNotNull button
+        val members = button.members.filter { !it.isFolder && it.id != button.id && allowed(it.id) }
+            .distinctBy { it.id }
+            .filter { seen.add(it.id) }
+        if (members.isEmpty()) return@mapNotNull null
+        // Hiding the first action must never silently redirect a tap to another action.
+        button.copy(members = members, tapFirst = button.tapFirst && members.first() == button.cover)
+    }
+}
 
 /**
  * Unified configuration for both Kawaii Bar and Status Area buttons layout.
@@ -107,7 +134,10 @@ data class ButtonsLayoutConfig(
      * Supports custom icon, text, and label.
      */
     @SerialName("hideKeyboardButton")
-    val hideKeyboardButton: ConfigurableButton = ConfigurableButton("hide_keyboard")
+    val hideKeyboardButton: ConfigurableButton = ConfigurableButton("hide_keyboard"),
+
+    /** Null distributes buttons evenly. Otherwise 0..100 positions the compact row in free space. */
+    val kawaiiBarPosition: Int? = null
 ) {
     companion object {
         /**
@@ -138,8 +168,16 @@ data class ButtonsLayoutConfig(
  * The status area has a fixed opener, so obsolete "more" buttons are not displayed.
  * Respect the saved list: removing a default button must not add it back on the next load.
  */
-fun ButtonsLayoutConfig.displayedKawaiiBarButtons(): List<ConfigurableButton> =
-    kawaiiBarButtons.filter { it.id != "more" }
+fun ButtonsLayoutConfig.displayedKawaiiBarButtons(
+    showVoice: Boolean = false,
+    password: Boolean = false
+): List<ConfigurableButton> {
+    val buttons = kawaiiBarButtons.visibleButtons(password)
+    if (showVoice && !password && (buttons + statusAreaButtons).includingMembers().none { it.id == "voice_input" }) {
+        return buttons + ConfigurableButton("voice_input")
+    }
+    return buttons
+}
 
 /**
  * Configuration for Kawaii Bar buttons layout.

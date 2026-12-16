@@ -34,6 +34,16 @@ class JsAppEditorTest {
         assertEquals("before replacement after", ic.editable.toString())
     }
 
+    @Test fun largeSelectionIsNeverPresentedAsAShorterReplacementTarget() {
+        val ic = connection()
+        val editor = JsAppEditor(ic, { true }, {})
+        ic.commitText("x".repeat(65537), 1)
+        ic.setSelection(7, 7 + 65537)
+        assertTrue(runCatching { editor.call("getSelection", "") }.isFailure)
+        ic.setSelection(7, 7 + 65536)
+        assertEquals(65536, editor.call("getSelection", "")!!.length)
+    }
+
     @Test fun expiredSessionCannotCommitOrClearAnyEditor() {
         val ic = connection()
         var current = true

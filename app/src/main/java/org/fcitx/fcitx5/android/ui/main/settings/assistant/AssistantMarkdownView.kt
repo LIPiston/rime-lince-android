@@ -203,16 +203,20 @@ internal class AssistantMarkdownView(context: Context) : LinearLayout(context) {
 
     private fun codeBlock(
         source: String, language: String, diff: Boolean = language.trim().equals("diff", ignoreCase = true)
-    ): View = LinearLayout(context).apply {
-        orientation = VERTICAL
-        background = rounded(codeSurface)
-        clipToOutline = true
+    ): View {
+        val content = LinearLayout(context).apply {
+            orientation = VERTICAL
+        }
         val label = if (diff) "diff" else language.trim().take(32)
-        if (label.isNotEmpty()) addView(text(label).apply {
+        if (label.isNotEmpty()) content.addView(text(label).apply {
             textSize = 12f
-            setPadding(dp(12), dp(8), dp(12), 0)
+            if (diff) {
+                minHeight = dp(48)
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            setPadding(dp(12), if (diff) 0 else dp(8), dp(12), 0)
         }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        addView(HorizontalScrollView(context).apply {
+        content.addView(HorizontalScrollView(context).apply {
             isFillViewport = true
             addView(text(highlighted(source, language, diff)).apply {
                 typeface = Typeface.MONOSPACE
@@ -223,6 +227,10 @@ internal class AssistantMarkdownView(context: Context) : LinearLayout(context) {
                 setPadding(dp(12), dp(8), dp(12), dp(8))
             }, FrameLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
         }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        val block = if (diff) AssistantDiffBlock(context, content) else content
+        block.background = rounded(codeSurface)
+        block.clipToOutline = true
+        return block
     }
 
     private fun highlighted(source: String, language: String, diff: Boolean): CharSequence {

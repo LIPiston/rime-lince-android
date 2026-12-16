@@ -3,6 +3,8 @@ package org.fcitx.fcitx5.android.ui.main.settings.behavior.editor
 
 import android.os.Looper
 import android.view.View
+import android.widget.TextView
+import androidx.core.view.allViews
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.view.menu.MenuBuilder
 import androidx.recyclerview.widget.RecyclerView
@@ -10,6 +12,9 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import org.fcitx.fcitx5.android.FcitxApplication
 import org.fcitx.fcitx5.android.R
+import org.fcitx.fcitx5.android.data.theme.IconTheme
+import org.fcitx.fcitx5.android.data.theme.IconThemeManager
+import org.fcitx.fcitx5.android.input.bar.ui.ToolButton
 import org.fcitx.fcitx5.android.input.config.ButtonsLayoutConfig
 import org.fcitx.fcitx5.android.input.config.ConfigProvider
 import org.fcitx.fcitx5.android.input.config.ConfigProviders
@@ -19,6 +24,7 @@ import org.fcitx.fcitx5.android.input.voice.js.JsVoiceProviders
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.ButtonsCustomizerActivity
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.ButtonsCustomizerActivity.ListItem
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.ButtonsCustomizerActivity.Section
+import org.fcitx.fcitx5.android.ui.main.settings.behavior.showToolbarFolderEditor
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -150,6 +156,83 @@ class ButtonsCustomizerAiButtonTest {
     }
 
     @Test fun toolbarPlusOffersAiAndPersistsItAfterReopening() = addFromPlus(Section.KawaiiBar)
+
+    @Test fun folderIconsFollowTheirLabelsWhenMovingAndExtractingMembers() {
+        // A theme slot wins over custom text. Exercise the text fallback independently of prior theme tests.
+        val previousTheme = IconThemeManager.activeTheme
+        try {
+            IconThemeManager.activeTheme = IconTheme("folder fallback")
+            checkFolderIcons()
+        } finally {
+            IconThemeManager.activeTheme = previousTheme
+        }
+    }
+
+    private fun checkFolderIcons() {
+        val activity = open()
+        val undo = ConfigurableButton("undo", label = "撤销")
+        val app = ConfigurableButton(translationButtonId, label = "翻译", text = "译")
+        val other = ConfigurableButton("js_app:js:sample/example", label = "🧮计算器")
+        val folder = ConfigurableButton("group_1", label = "工具", members = listOf(undo, app, other))
+        var result = emptyList<ConfigurableButton>()
+        activity.showToolbarFolderEditor(folder, { requireNotNull(it.label) }) { result = it }
+        val dialog = ShadowDialog.getLatestDialog() as AlertDialog
+        val root = dialog.window!!.decorView
+        fun icons() = root.allViews.filterIsInstance<ToolButton>().map {
+            if (it.image.visibility == View.VISIBLE) {
+                assertNotNull(it.image.drawable)
+                "image"
+            } else it.textView.text.toString()
+        }.toList()
+        assertEquals(listOf("image", "译", "🧮计"), icons())
+        val previous = activity.getString(R.string.toolbar_button_previous)
+        root.allViews.single { it.contentDescription == "$previous 翻译" }.performClick()
+        assertEquals(listOf("译", "image", "🧮计"), icons())
+        root.allViews.filterIsInstance<TextView>().first { it.text == activity.getString(R.string.toolbar_folder_extract) }.performClick()
+        assertEquals(listOf("image", "🧮计"), icons())
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf(folder.copy(members = listOf(undo, other)), app), result)
+    }
+
+    @Test fun groupMoveRestoreAndSplitPreserveAnExactAppAndItsNeighbour() {
+        val app = ConfigurableButton(translationButtonId, text = "译", label = translationLabel)
+        val undo = ConfigurableButton("undo")
+        file.writeText(Json.encodeToString(ButtonsLayoutConfig(listOf(undo, app), emptyList())))
+        val first = open()
+        fun choose(label: String) {
+            val list = (ShadowDialog.getLatestDialog() as AlertDialog).listView
+            val index = (0 until list.adapter.count).single { list.adapter.getItem(it) == label }
+            list.performItemClick(null, index, index.toLong())
+        }
+        card(first) { it is ListItem.ButtonItem && it.button == app }.performClick()
+        choose(first.getString(R.string.toolbar_folder_join))
+        val targets = (ShadowDialog.getLatestDialog() as AlertDialog).listView
+        assertEquals(1, targets.adapter.count)
+        targets.performItemClick(null, 0, 0)
+        val group = items(first).filterIsInstance<ListItem.ButtonItem>().single { it.button.isFolder }.button
+        assertEquals(listOf(undo, app), group.members)
+        assertFalse(items(first).any { it is ListItem.AddButtonItem && it.buttonDef.id == undo.id })
+        card(first) { it is ListItem.ButtonItem && it.button == group }.performClick()
+        choose(first.getString(R.string.toolbar_button_menu))
+        first.window.decorView.allViews.filterIsInstance<TextView>()
+            .single { it.text.toString() == first.getString(R.string.toolbar_position_right) }.performClick()
+        controllers.last().recreate()
+        val restored = controllers.last().get()
+        val menu = MenuBuilder(restored)
+        restored.onCreateOptionsMenu(menu)
+        assertTrue(menu.getItem(0).isEnabled)
+        restored.onOptionsItemSelected(menu.getItem(0))
+        val saved = Json.decodeFromString<ButtonsLayoutConfig>(file.readText())
+        assertEquals(100, saved.kawaiiBarPosition)
+        assertTrue(saved.kawaiiBarButtons.isEmpty())
+        assertEquals(listOf(group), saved.statusAreaButtons)
+        val reopened = open()
+        card(reopened) { it is ListItem.ButtonItem && it.button == group }.performClick()
+        choose(reopened.getString(R.string.toolbar_folder_split))
+        assertEquals(listOf(undo, app), items(reopened).filterIsInstance<ListItem.ButtonItem>()
+            .filter { it.section == Section.StatusArea }.map { it.button })
+    }
 
     @Test fun statusAreaPlusOffersAiAndPersistsItAfterReopening() = addFromPlus(Section.StatusArea)
 

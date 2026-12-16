@@ -78,6 +78,28 @@ class AssistantMarkdownViewTest {
         host.layout(0, 0, width, height)
     }
 
+    @Test fun longFencedDiffsStartCollapsedIndependentlyAndResetOnNewReply() = page { _, view, host ->
+        val source = (1..100).joinToString("\n") { "+changed $it" }
+        val block = "~~~diff\n$source\n~~~"
+        view.setMarkdown("$block\n\n$block")
+        layout(host)
+        val blocks = descendants(view).filterIsInstance<AssistantDiffBlock>().toList()
+        assertEquals(2, blocks.size)
+        val preview = blocks.first().height
+        assertEquals((view.resources.configuration.screenHeightDp * view.resources.displayMetrics.density / 2).toInt(), preview)
+        texts(blocks.first()).single { it.text == view.context.getString(R.string.assistant_expand_diff) }.performClick()
+        layout(host)
+        assertTrue(blocks.first().height > preview)
+        assertEquals(preview, blocks.last().height)
+        view.setDiff(source, "json")
+        layout(host)
+        assertEquals(preview, descendants(view).filterIsInstance<AssistantDiffBlock>().single().height)
+        view.setDiff("+short", "yaml")
+        layout(host)
+        assertTrue(descendants(view).filterIsInstance<AssistantDiffBlock>().single().height < preview)
+        assertFalse(texts(view).any { it.visibility == View.VISIBLE && it.text == view.context.getString(R.string.assistant_expand_diff) })
+    }
+
     @Test fun headingsNestedListsQuotesAndInlineStylesUseSelectableNativeText() = page { _, view, _ ->
         view.setMarkdown("# Title\n\nParagraph **bold** and *italic* with `inline`.\n\n" +
             "- outer\n  - nested\n1. first\n   2. child\n\n> quoted **words**")

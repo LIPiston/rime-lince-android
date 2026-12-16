@@ -15,7 +15,6 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
-import android.view.HapticFeedbackConstants
 import android.view.Menu
 import android.view.MenuItem
 import android.view.View
@@ -31,13 +30,9 @@ import androidx.activity.addCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import org.fcitx.fcitx5.android.ui.common.SettingsUiActivity
 import com.google.android.material.appbar.MaterialToolbar as Toolbar
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.updatePadding
 import androidx.lifecycle.lifecycleScope
 import androidx.activity.result.ActivityResult
 import androidx.recyclerview.widget.GridLayoutManager
-import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.RecyclerView
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
@@ -54,10 +49,11 @@ import org.fcitx.fcitx5.android.input.config.ConfigProviders
 import org.fcitx.fcitx5.android.input.config.ConfigProvider
 import org.fcitx.fcitx5.android.input.config.ConfigurableButton
 import org.fcitx.fcitx5.android.input.config.displayedKawaiiBarButtons
+import org.fcitx.fcitx5.android.input.config.includingMembers
+import org.fcitx.fcitx5.android.input.config.visibleButtons
 import org.fcitx.fcitx5.android.input.keyboard.KeyRef
 import org.fcitx.fcitx5.android.input.keyboard.MacroStep
 import org.fcitx.fcitx5.android.input.voice.js.JsAppButtonBinding
-import org.fcitx.fcitx5.android.input.voice.js.JsAppSelection
 import org.fcitx.fcitx5.android.input.voice.js.JsServiceModeBinding
 import org.fcitx.fcitx5.android.input.voice.js.JsServiceModePicker
 import org.fcitx.fcitx5.android.utils.Locales
@@ -92,9 +88,7 @@ private val ICON_PICKER_MIME_TYPES = arrayOf(
 private fun ConfigurableButton.normalizedIcon(): ConfigurableButton {
     val normalizedIcon = if (ButtonIconFile.isFileIcon(icon)) ButtonIconFile.toRelative(icon!!) else icon
     val normalizedAscii = if (ButtonIconFile.isFileIcon(iconAscii)) ButtonIconFile.toRelative(iconAscii!!) else iconAscii
-    return if (normalizedIcon != icon || normalizedAscii != iconAscii) {
-        copy(icon = normalizedIcon, iconAscii = normalizedAscii)
-    } else this
+    return copy(icon = normalizedIcon, iconAscii = normalizedAscii, members = members.map { it.normalizedIcon() })
 }
 
 /**
@@ -122,7 +116,7 @@ class ButtonsCustomizerActivity : SettingsUiActivity() {
         LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             val pad = dp(16)
-            setPadding(pad, pad, pad, pad)
+            setPadding(0, pad, 0, pad)
         }
     }
 
@@ -134,7 +128,10 @@ class ButtonsCustomizerActivity : SettingsUiActivity() {
                         if (items.getOrNull(position) is ListItem.SectionHeader) 4 else 1
                 }
             }
-            layoutParams = LinearLayout.LayoutParams(matchParent, wrapContent)
+            layoutParams = LinearLayout.LayoutParams(matchParent, wrapContent).apply {
+                leftMargin = dp(16)
+                rightMargin = dp(16)
+            }
             isNestedScrollingEnabled = false
             itemAnimator = androidx.recyclerview.widget.DefaultItemAnimator().apply {
                 supportsChangeAnimations = false
@@ -171,7 +168,13 @@ class ButtonsCustomizerActivity : SettingsUiActivity() {
     private var originalItems = listOf<ListItem>()
     private var saveMenuItem: MenuItem? = null
     private var adapter: CombinedAdapter? = null
-    private var touchHelper: ItemTouchHelper? = null
+    private var positionEditor: ToolbarPositionEditor? = null
+    private var buttonPosition: Int? = null
+    private var originalPosition: Int? = null
+    private lateinit var drag: ToolbarButtonDrag
+    private val exitCallback by lazy {
+        onBackPressedDispatcher.addCallback(this, enabled = false) { requestExit() }
+    }
 
     // Share the runtime catalog so new actions appear in both settings add controls.
     // input_method_options remains fixed at the end of Status Area.
@@ -222,14 +225,29 @@ class ButtonsCustomizerActivity : SettingsUiActivity() {
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
         supportActionBar?.setTitle(R.string.edit_buttons)
 
-        // Intercept back before any state loads, so an unsaved exit is always caught.
-        onBackPressedDispatcher.addCallback(this) { attemptExit() }
 
         loadState()
         // Restore the in-progress edit after a configuration change instead of silently
         // reverting to what is on disk.
         savedInstanceState?.let(::restoreDraft)
         buildUi()
+        updateSaveButtonState()
+    }
+
+    private fun requestExit() {
+        if (!exitCallback.isEnabled) {
+            finish()
+            return
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.toolbar_unsaved)
+            .setPositiveButton(R.string.save) { _, _ ->
+                saveConfig()
+                if (!exitCallback.isEnabled) finish()
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .setNeutralButton(R.string.text_keyboard_layout_discard_changes_positive) { _, _ -> finish() }
+            .show()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -263,7 +281,7 @@ class ButtonsCustomizerActivity : SettingsUiActivity() {
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean = when (item.itemId) {
         android.R.id.home -> {
-            attemptExit()
+            requestExit()
             true
         }
         MENU_SAVE_ID -> {
@@ -279,6 +297,7 @@ class ButtonsCustomizerActivity : SettingsUiActivity() {
         val config = snapshot?.value ?: ButtonsLayoutConfig.default()
         applyConfigToItems(config)
         originalItems = items.toList()
+        originalPosition = buttonPosition
     }
 
     private fun updateAddButtonsSection() {
@@ -287,11 +306,10 @@ class ButtonsCustomizerActivity : SettingsUiActivity() {
             it is ListItem.AddButtonItem ||
                 (it is ListItem.SectionHeader && it.section == Section.AddButtons)
         }
-        val insertAt = items.indexOfFirst { it is ListItem.StatusAreaAddButtonPlaceholder } + 1
-        items.add(insertAt, ListItem.SectionHeader(Section.AddButtons))
+        items.add(ListItem.SectionHeader(Section.AddButtons))
 
         // Get all current button IDs
-        val currentIds = items.filterIsInstance<ListItem.ButtonItem>().map { it.button.id }
+        val currentIds = configuredIds()
 
         // Find buttons that can be added
         val availableIds = availableButtons.filter { it.id == TextProcessingAction.id || it.id !in currentIds }
@@ -306,12 +324,16 @@ class ButtonsCustomizerActivity : SettingsUiActivity() {
     private fun buildUi() {
         mainContainer.removeAllViews()
 
-        // Add hint at the top
+        positionEditor = ToolbarPositionEditor(this, theme, buttonPosition) {
+            buttonPosition = it
+            updateSaveButtonState()
+        }.also { mainContainer.addView(it) }
+
         val usageHint = TextView(this).apply {
             text = getString(R.string.buttons_customizer_hint)
             textSize = 12f
             setTextColor(settingsColor(android.R.attr.textColorSecondary))
-            setPadding(0, 0, 0, dp(8))
+            setPadding(dp(16), 0, dp(16), dp(8))
         }
         mainContainer.addView(usageHint)
 
@@ -349,261 +371,139 @@ class ButtonsCustomizerActivity : SettingsUiActivity() {
             }
         )
 
-        setupDragAndDrop()
+        drag = ToolbarButtonDrag(scrollView, recyclerView, items, ::dropButton)
     }
 
-    private fun setupDragAndDrop() {
-        touchHelper = ItemTouchHelper(object : ItemTouchHelper.SimpleCallback(
-            ItemTouchHelper.UP or ItemTouchHelper.DOWN or ItemTouchHelper.LEFT or ItemTouchHelper.RIGHT,
-            0
-        ) {
-            override fun onMove(
-                recyclerView: RecyclerView,
-                viewHolder: RecyclerView.ViewHolder,
-                target: RecyclerView.ViewHolder
-            ): Boolean {
-                val fromPosition = viewHolder.getAbsoluteAdapterPosition()
-                var toPosition = target.getAbsoluteAdapterPosition()
+    private fun configuredIds() = items.filterIsInstance<ListItem.ButtonItem>()
+        .map { it.button }.includingMembers().mapTo(mutableSetOf()) { it.id }
 
-                if (fromPosition == RecyclerView.NO_POSITION || toPosition == RecyclerView.NO_POSITION ||
-                    fromPosition >= items.size || toPosition >= items.size
-                ) {
-                    return false
-                }
+    private fun refreshDraft() {
+        updateAddButtonsSection()
+        adapter?.notifyDataSetChanged()
+        updateSaveButtonState()
+    }
 
-                val fromItem = items[fromPosition]
-                val toItem = items[toPosition]
-                if (toItem is ListItem.SectionHeader) return false
+    private fun sectionEnd(section: Section): Int = items.indexOfFirst {
+        if (section == Section.KawaiiBar) it is ListItem.AddButtonPlaceholder
+        else it is ListItem.StatusAreaAddButtonPlaceholder
+    }
 
-                // Only allow moving ButtonItem
-                if (fromItem !is ListItem.ButtonItem) {
-                    return false
-                }
-
-                // Don't allow moving system buttons or dropping on them
-                if (fromItem.section == Section.SystemBar ||
-                    (toItem is ListItem.ButtonItem && toItem.section == Section.SystemBar)) {
-                    return false
-                }
-
-                val kawaiiBarEndIndex = items.indexOfFirst { it is ListItem.AddButtonPlaceholder }
-                val statusAreaEndIndex = items.indexOfFirst { it is ListItem.StatusAreaAddButtonPlaceholder }
-
-                var insertPosition = toPosition
-                var targetSection: Section
-
-                // Determine target section and insert position based on drop position
-                when {
-                    // Dropping on KawaiiBar "+" placeholder
-                    toItem is ListItem.AddButtonPlaceholder -> {
-                        val dragCenterX = getViewCenterX(viewHolder.itemView)
-                        val plusCenterX = getViewCenterX(target.itemView)
-                        val (position, section) = determineDropPositionOnKawaiiBarPlus(
-                            dragCenterX, plusCenterX, kawaiiBarEndIndex
-                        )
-                        insertPosition = position
-                        targetSection = section
-                    }
-                    // Dropping on StatusArea "+" placeholder -> insert before it (in StatusArea)
-                    toItem is ListItem.StatusAreaAddButtonPlaceholder -> {
-                        val dragCenterX = getViewCenterX(viewHolder.itemView)
-                        val plusCenterX = getViewCenterX(target.itemView)
-                        val (position, section) = determineDropPositionOnStatusAreaPlus(
-                            dragCenterX, plusCenterX, statusAreaEndIndex
-                        )
-                        insertPosition = position
-                        targetSection = section
-                    }
-                    // Dropping on an available item -> move to AddButtons section
-                    toItem is ListItem.AddButtonItem -> {
-                        targetSection = Section.AddButtons
-                        insertPosition = toPosition
-                    }
-                    // Dropping on a regular button - use drag position relative to target button center
-                    else -> {
-                        val dragCenterX = getViewCenterX(viewHolder.itemView)
-                        val targetCenterX = getViewCenterX(target.itemView)
-                        insertPosition = determineInsertPositionOnButton(dragCenterX, targetCenterX, toPosition)
-                        targetSection = (toItem as? ListItem.ButtonItem)?.section ?: return false
-                    }
-                }
-
-                // Headers are presentation only. Keep insertion inside the destination section
-                // even when the pointer crosses the final card or a "+" placeholder.
-                val sectionStart = items.indexOfFirst {
-                    it is ListItem.SectionHeader && it.section == targetSection
-                } + 1
-                val sectionEnd = when (targetSection) {
-                    Section.KawaiiBar -> kawaiiBarEndIndex
-                    Section.StatusArea -> statusAreaEndIndex
-                    Section.AddButtons -> items.size
-                    Section.SystemBar -> return false
-                }
-                insertPosition = insertPosition.coerceIn(sectionStart, sectionEnd)
-
-                // Move item to new position
-                val item = items.removeAt(fromPosition)
-                // Adjust insertPosition if the item was removed from before the target position
-                val adjustedInsertPosition = if (fromPosition < insertPosition) insertPosition - 1 else insertPosition
-                // Update the section if moving to a different section
-                val updatedItem = if (item is ListItem.ButtonItem && item.section != targetSection) {
-                    ListItem.ButtonItem(item.button.copy(), targetSection)
-                } else {
-                    item
-                }
-                items.add(adjustedInsertPosition, updatedItem)
-                adapter?.notifyItemMoved(fromPosition, adjustedInsertPosition)
-
-                updateSaveButtonState()
-                return true
-            }
-
-            override fun getMovementFlags(recyclerView: RecyclerView, viewHolder: RecyclerView.ViewHolder): Int {
-                val item = items.getOrNull(viewHolder.bindingAdapterPosition) as? ListItem.ButtonItem
-                return if (item == null || item.section == Section.SystemBar) 0
-                else super.getMovementFlags(recyclerView, viewHolder)
-            }
-
-            override fun onSwiped(viewHolder: RecyclerView.ViewHolder, direction: Int) {
-                // Not used
-            }
-
-            override fun onSelectedChanged(viewHolder: RecyclerView.ViewHolder?, actionState: Int) {
-                super.onSelectedChanged(viewHolder, actionState)
-                if (actionState == ItemTouchHelper.ACTION_STATE_DRAG && viewHolder != null) {
-                    // Give immediate pickup feedback so drag start feels deliberate.
-                    viewHolder.itemView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                    viewHolder.itemView.animate().cancel()
-                    viewHolder.itemView.alpha = 0.92f
-                    viewHolder.itemView.animate()
-                        .scaleX(0.96f)
-                        .scaleY(0.96f)
-                        .translationZ(dp(8f))
-                        .setDuration(120L)
-                        .start()
-                    viewHolder.itemView.setBackgroundColor(
-                        this@ButtonsCustomizerActivity.settingsColor(android.R.attr.colorControlHighlight)
-                    )
-                }
-            }
-
-            override fun clearView(recyclerView: RecyclerView, viewHolder: RecyclerView.ViewHolder) {
-                super.clearView(recyclerView, viewHolder)
-                // Restore original appearance with a short settle animation.
-                viewHolder.itemView.animate().cancel()
-                viewHolder.itemView.animate()
-                    .scaleX(1f)
-                    .scaleY(1f)
-                    .translationZ(0f)
-                    .setDuration(120L)
-                    .start()
-                viewHolder.itemView.alpha = 1.0f
-                viewHolder.itemView.setBackgroundColor(android.graphics.Color.TRANSPARENT)
-            }
-
-            // Enable long press to start drag
-            override fun isLongPressDragEnabled(): Boolean {
-                return true
-            }
-
-            override fun getMoveThreshold(viewHolder: RecyclerView.ViewHolder): Float {
-                return 0.18f
-            }
-
-            override fun getBoundingBoxMargin(): Int {
-                return dp(12)
-            }
-        }).apply {
-            attachToRecyclerView(recyclerView)
+    private fun dropButton(source: ListItem.ButtonItem, target: ListItem, combine: Boolean, before: Boolean = true) {
+        if (source == target || source.section == Section.SystemBar || source !in items || target !in items) return
+        if (target is ListItem.AddButtonItem) {
+            if (!source.button.isFolder) removeButton(source)
+            return
         }
-    }
-
-    /**
-     * Determine which section a position belongs to based on placeholders.
-     * Positions before AddButtonPlaceholder belong to KawaiiBar.
-     * Positions after AddButtonPlaceholder (but before StatusAreaAddButtonPlaceholder) belong to StatusArea.
-     */
-    private fun determineSectionByPosition(position: Int): Section {
-        val kawaiiBarEndIndex = items.indexOfFirst { it is ListItem.AddButtonPlaceholder }
-        val statusAreaEndIndex = items.indexOfFirst { it is ListItem.StatusAreaAddButtonPlaceholder }
-
-        return when {
-            // Before or at KawaiiBar "+" button position -> KawaiiBar
-            position <= kawaiiBarEndIndex -> Section.KawaiiBar
-            // After KawaiiBar "+" but before StatusArea "+" -> StatusArea
-            position < statusAreaEndIndex -> Section.StatusArea
-            // After StatusArea "+" -> AddButtons section
-            else -> Section.AddButtons
+        val destination = when (target) {
+            is ListItem.ButtonItem -> target.section
+            ListItem.AddButtonPlaceholder -> Section.KawaiiBar
+            ListItem.StatusAreaAddButtonPlaceholder -> Section.StatusArea
+            else -> return
         }
-    }
-
-    /**
-     * Calculate the center X coordinate of a view in window coordinates.
-     */
-    private fun getViewCenterX(view: View): Float {
-        val location = IntArray(2)
-        view.getLocationInWindow(location)
-        return location[0] + view.width / 2f
-    }
-
-    /**
-     * Determine insert position and target section when dropping on KawaiiBar "+" placeholder.
-     * @param dragCenterX Center X of the dragged view
-     * @param plusCenterX Center X of the "+" placeholder
-     * @param kawaiiBarEndIndex Position of KawaiiBar "+" placeholder
-     * @return Pair of (insertPosition, targetSection)
-     */
-    private fun determineDropPositionOnKawaiiBarPlus(
-        dragCenterX: Float,
-        plusCenterX: Float,
-        kawaiiBarEndIndex: Int
-    ): Pair<Int, Section> {
-        return if (dragCenterX < plusCenterX) {
-            // Left of "+" -> KawaiiBar (insert before "+")
-            Pair(kawaiiBarEndIndex, Section.KawaiiBar)
+        if (destination == Section.SystemBar) return
+        if (combine && target is ListItem.ButtonItem) {
+            if (source.button.isFolder || source.button.id == target.button.id) return
+            val folder = if (target.button.isFolder) {
+                target.button.copy(members = target.button.members + source.button)
+            } else {
+                ConfigurableButton(nextId("group"), label = getString(R.string.toolbar_folder),
+                    members = listOf(target.button, source.button))
+            }
+            items[items.indexOf(target)] = target.copy(button = folder)
+            items.remove(source)
         } else {
-            // Right of "+" -> StatusArea (insert after "+")
-            Pair(items.indexOfFirst {
-                it is ListItem.SectionHeader && it.section == Section.StatusArea
-            } + 1, Section.StatusArea)
+            items.remove(source)
+            // The pointer chooses a side of a peer. The plus tile always appends.
+            val targetAfterRemoval = items.indexOf(target)
+            val index = if (target is ListItem.ButtonItem && !before) targetAfterRemoval + 1 else targetAfterRemoval
+            items.add(index, source.copy(section = destination))
         }
+        refreshDraft()
     }
 
-    /**
-     * Determine insert position and target section when dropping on StatusArea "+" placeholder.
-     * Left side keeps it in StatusArea; right side moves it to AddButtons section.
-     */
-    private fun determineDropPositionOnStatusAreaPlus(
-        dragCenterX: Float,
-        plusCenterX: Float,
-        statusAreaEndIndex: Int
-    ): Pair<Int, Section> {
-        return if (dragCenterX < plusCenterX) {
-            Pair(statusAreaEndIndex, Section.StatusArea)
-        } else {
-            Pair(items.indexOfFirst {
-                it is ListItem.SectionHeader && it.section == Section.AddButtons
-            } + 1, Section.AddButtons)
-        }
+    private fun displayName(button: ConfigurableButton): String = button.label ?: when (button.id) {
+        "toolbar_toggle" -> getString(R.string.status_area)
+        "hide_keyboard" -> getString(R.string.hide_keyboard)
+        else -> ButtonAction.fromId(button.id)?.let { getString(it.defaultLabelRes) } ?: button.id
     }
 
-    /**
-     * Determine insert position when dropping on a regular button.
-     * @param dragCenterX Center X of the dragged view
-     * @param targetCenterX Center X of the target button
-     * @param toPosition Position of the target button
-     * @return Insert position (toPosition if left of center, toPosition + 1 if right of center)
-     */
-    private fun determineInsertPositionOnButton(
-        dragCenterX: Float,
-        targetCenterX: Float,
-        toPosition: Int
-    ): Int {
-        return if (dragCenterX > targetCenterX) {
-            toPosition + 1
-        } else {
-            toPosition
+    private fun openActions(item: ListItem.ButtonItem, position: Int) {
+        val button = item.button
+        if (item.section == Section.SystemBar || button.id == "js_tools") {
+            openButtonEditor(button, position, item.section)
+            return
         }
+        val actions = buildList<Pair<Int, () -> Unit>> {
+            if (button.isFolder) {
+                add(R.string.toolbar_folder_edit to { editFolder(item) })
+            } else {
+                add(R.string.toolbar_button_edit to { openButtonEditor(button, position, item.section) })
+                val choices = items.filterIsInstance<ListItem.ButtonItem>()
+                    .filter { it != item && it.section != Section.SystemBar }
+                if (choices.isNotEmpty()) add(R.string.toolbar_folder_join to { chooseFolder(item, choices) })
+            }
+            fun moveToPeer(offset: Int, label: Int) {
+                val peer = items.getOrNull(position + offset) as? ListItem.ButtonItem ?: return
+                if (peer.section == item.section) add(label to {
+                    dropButton(item, peer, false, before = offset < 0)
+                })
+            }
+            moveToPeer(-1, R.string.toolbar_button_previous)
+            moveToPeer(1, R.string.toolbar_button_next)
+            val toTop = item.section == Section.StatusArea
+            val destination = if (toTop) Section.KawaiiBar else Section.StatusArea
+            val label = if (toTop) R.string.toolbar_button_top else R.string.toolbar_button_menu
+            add(label to { dropButton(item, items[sectionEnd(destination)], false) })
+            if (button.isFolder) add(R.string.toolbar_folder_split to { replaceFolder(item, button.members) })
+            else add(R.string.toolbar_button_remove to { removeButton(item) })
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle(displayName(button))
+            .setItems(actions.map { getString(it.first) }.toTypedArray()) { _, i -> actions[i].second() }
+            .show()
+    }
+
+    private fun removeButton(item: ListItem.ButtonItem) {
+        fun remove() {
+            items.remove(item)
+            refreshDraft()
+        }
+        if (item.button == ConfigurableButton(item.button.id) && item.button.id in builtInButtonIds) {
+            remove()
+            return
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.delete_button_title)
+            .setMessage(R.string.delete_button_confirm)
+            .setPositiveButton(R.string.toolbar_button_remove) { _, _ -> remove() }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private fun chooseFolder(item: ListItem.ButtonItem, choices: List<ListItem.ButtonItem>) {
+        val labels = choices.map {
+            val section = if (it.section == Section.KawaiiBar) R.string.kawaii_bar_section else R.string.status_area_section
+            val title = if (it.button.isFolder) getString(R.string.toolbar_folder_count,
+                displayName(it.button), it.button.members.size) else displayName(it.button)
+            getString(R.string.toolbar_folder_target_label, title, getString(section))
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.toolbar_folder_target)
+            .setItems(labels.toTypedArray()) { _, index -> dropButton(item, choices[index], true) }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private fun replaceFolder(item: ListItem.ButtonItem, replacements: List<ConfigurableButton>) {
+        val index = items.indexOf(item)
+        if (index < 0) return
+        items.removeAt(index)
+        items.addAll(index, replacements.map { item.copy(button = it) })
+        refreshDraft()
+    }
+
+    private fun editFolder(item: ListItem.ButtonItem) {
+        showToolbarFolderEditor(item.button, ::displayName) { replaceFolder(item, it) }
     }
 
     private fun openAddButtonDialog(buttonDef: ButtonDefinition) {
@@ -635,35 +535,10 @@ class ButtonsCustomizerActivity : SettingsUiActivity() {
             .show()
     }
 
-    private fun selectJsApp(selected: (ConfigurableButton) -> Unit) {
-        val apps = JsAppSelection.available().sortedWith(compareBy(
-            { it.first.label.lowercase() }, { it.second.label.lowercase() }, { it.first.id }, { it.second.id }
-        ))
-        if (apps.isEmpty()) {
-            Toast.makeText(this, R.string.js_app_none, Toast.LENGTH_SHORT).show()
-            return
-        }
-        val labels = apps.map { (spec, app) ->
-            if (app.label == spec.label) "${app.label}\n${spec.id}"
-            else "${app.label}\n${spec.label} (${spec.id})"
-        }.toTypedArray()
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.js_tools_select_title)
-            .setItems(labels) { _, index ->
-                val (spec, app) = apps[index]
-                selected(ConfigurableButton(
-                    id = requireNotNull(JsAppButtonBinding.encode(spec.id, app.id)),
-                    label = app.label,
-                ))
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
-    }
-
     private fun selectTextProcessing(selected: (ConfigurableButton) -> Unit) {
         lifecycleScope.launch {
             try {
-                val configured = items.filterIsInstance<ListItem.ButtonItem>().map { it.button.id }.toSet()
+                val configured = configuredIds()
                 val choices = JsServiceModeBinding.available(Locales.uiLanguageTag)
                     .filter { choice ->
                         JsServiceModeBinding.encode(choice.target.pluginId, choice.target.serviceId, choice.target.modeId) !in configured
@@ -701,7 +576,7 @@ class ButtonsCustomizerActivity : SettingsUiActivity() {
     }
 
     private fun insertButton(position: Int, section: Section, button: ConfigurableButton) {
-        if (items.filterIsInstance<ListItem.ButtonItem>().any { it.button.id == button.id }) {
+        if (button.id in configuredIds()) {
             Toast.makeText(this, R.string.edit_button_id_duplicate, Toast.LENGTH_SHORT).show()
             return
         }
@@ -918,6 +793,10 @@ class ButtonsCustomizerActivity : SettingsUiActivity() {
             // The early unreleased implementation stored a generic runtime picker. Rebind that
             // placeholder in the editor; never send the user through a second picker on each tap.
             selectJsApp { selected ->
+                if (selected.id in configuredIds()) {
+                    Toast.makeText(this, R.string.edit_button_id_duplicate, Toast.LENGTH_SHORT).show()
+                    return@selectJsApp
+                }
                 items[position] = ListItem.ButtonItem(selected.copy(
                     icon = button.icon,
                     text = button.text,
@@ -1107,8 +986,8 @@ class ButtonsCustomizerActivity : SettingsUiActivity() {
         }
 
         MaterialAlertDialogBuilder(this)
-            .setTitle("${getString(R.string.edit_button_title)} ${button.id}")
-            .setView(dialogView)
+            .setTitle("${getString(R.string.edit_button_title)} ${displayName(button)}")
+            .setView(android.widget.ScrollView(this).apply { addView(dialogView) })
             .apply {
                 if (removable) {
                     setNeutralButton(R.string.delete) { dialog, _ ->
@@ -1145,16 +1024,13 @@ class ButtonsCustomizerActivity : SettingsUiActivity() {
                     return@setPositiveButton
                 }
                 if (newId != button.id) {
-                    val duplicate = items.filterIsInstance<ListItem.ButtonItem>()
-                        .filterIndexed { idx, _ -> idx != position }
-                        .any { it.button.id == newId }
-                    if (duplicate) {
+                    if (newId in configuredIds()) {
                         Toast.makeText(this@ButtonsCustomizerActivity, R.string.edit_button_id_duplicate, Toast.LENGTH_SHORT).show()
                         return@setPositiveButton
                     }
                 }
 
-                val updatedButton = ConfigurableButton(
+                val updatedButton = button.copy(
                     id = newId,
                     icon = iconPath,
                     iconAscii = asciiIconPath,
@@ -1181,37 +1057,36 @@ class ButtonsCustomizerActivity : SettingsUiActivity() {
             toolbarToggleButton = systemItems.find { it.button.id == "toolbar_toggle" }?.button
                 ?: toolbarToggleConfig,
             hideKeyboardButton = systemItems.find { it.button.id == "hide_keyboard" }?.button
-                ?: hideKeyboardConfig
+                ?: hideKeyboardConfig,
+            kawaiiBarPosition = buttonPosition
         )
     }
 
     /** Rebuild [items] from the saved config or the in-progress draft without adding buttons. */
     private fun applyConfigToItems(config: ButtonsLayoutConfig) {
+        buttonPosition = config.kawaiiBarPosition?.coerceIn(0, 100)
         toolbarToggleConfig = config.toolbarToggleButton.normalizedIcon()
         hideKeyboardConfig = config.hideKeyboardButton.normalizedIcon()
         items.clear()
-        items.add(ListItem.SectionHeader(Section.SystemBar))
-        items.add(ListItem.ButtonItem(toolbarToggleConfig, Section.SystemBar))
-        items.add(ListItem.ButtonItem(hideKeyboardConfig, Section.SystemBar))
         val kawaiiBarButtons = config.displayedKawaiiBarButtons()
         items.add(ListItem.SectionHeader(Section.KawaiiBar))
         kawaiiBarButtons.forEach { items.add(ListItem.ButtonItem(it, Section.KawaiiBar)) }
         items.add(ListItem.AddButtonPlaceholder)
         items.add(ListItem.SectionHeader(Section.StatusArea))
-        config.statusAreaButtons
-            .filter { it.id != "input_method_options" }
+        config.statusAreaButtons.visibleButtons()
             .forEach { items.add(ListItem.ButtonItem(it, Section.StatusArea)) }
         items.add(ListItem.StatusAreaAddButtonPlaceholder)
+        items.add(ListItem.SectionHeader(Section.SystemBar))
+        items.add(ListItem.ButtonItem(toolbarToggleConfig, Section.SystemBar))
+        items.add(ListItem.ButtonItem(hideKeyboardConfig, Section.SystemBar))
         updateAddButtonsSection()
     }
 
-    private fun generateCustomButtonId(): String {
-        val existingCustomIds = items.filterIsInstance<ListItem.ButtonItem>()
-            .map { it.button.id }
-            .filter { it !in builtInButtonIds }
-        var idx = 1
-        while ("custom_$idx" in existingCustomIds) idx++
-        return "custom_$idx"
+    private fun nextId(prefix: String): String {
+        val ids = configuredIds()
+        var index = 1
+        while ("${prefix}_$index" in ids) index++
+        return "${prefix}_$index"
     }
 
     private fun saveConfig() {
@@ -1238,6 +1113,7 @@ class ButtonsCustomizerActivity : SettingsUiActivity() {
         cleanupOrphanedIconFiles(kawaiiBarButtons, statusAreaButtons, toolbarToggleConfig, hideKeyboardConfig)
 
         originalItems = items.toList()
+        originalPosition = buttonPosition
         updateSaveButtonState()
     }
 
@@ -1254,7 +1130,8 @@ class ButtonsCustomizerActivity : SettingsUiActivity() {
                     .distinctBy { it.id }
                     .map { it.normalizedIcon() },
                 toolbarToggleButton = toolbarToggleButton.normalizedIcon(),
-                hideKeyboardButton = hideKeyboardButton.normalizedIcon()
+                hideKeyboardButton = hideKeyboardButton.normalizedIcon(),
+                kawaiiBarPosition = buttonPosition
             )
 
             val jsonContent = prettyJson.encodeToString(config) + "\n"
@@ -1280,7 +1157,7 @@ class ButtonsCustomizerActivity : SettingsUiActivity() {
         if (!iconDir.exists() || !iconDir.isDirectory) return
 
         val allButtons = kawaiiBarButtons + statusAreaButtons + listOf(toolbarToggle, hideKeyboard)
-        val referencedNames = allButtons
+        val referencedNames = allButtons.includingMembers()
             .flatMap { listOfNotNull(it.icon, it.iconAscii) }
             .filter { it.startsWith(ButtonIconFile.PREFIX) }
             .map { it.removePrefix(ButtonIconFile.PREFIX).substringAfterLast('/') }
@@ -1294,28 +1171,10 @@ class ButtonsCustomizerActivity : SettingsUiActivity() {
     }
 
     private fun updateSaveButtonState() {
-        saveMenuItem?.isEnabled = items != originalItems
-    }
-
-    private fun hasUnsavedChanges(): Boolean = items != originalItems
-
-    /**
-     * Leave the editor, asking first when the button layout was edited but never saved.
-     *
-     * Both the toolbar home button and the system back gesture come through here: with
-     * predictive back enabled, an [android.app.Activity.onBackPressed] override is never called.
-     */
-    private fun attemptExit() {
-        if (!hasUnsavedChanges()) {
-            finish()
-            return
-        }
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.unsaved_changes_title)
-            .setMessage(R.string.unsaved_changes_message)
-            .setPositiveButton(R.string.unsaved_changes_discard) { _, _ -> finish() }
-            .setNegativeButton(R.string.cancel, null)
-            .show()
+        val dirty = items != originalItems || originalPosition != buttonPosition
+        saveMenuItem?.isEnabled = dirty
+        exitCallback.isEnabled = dirty
+        positionEditor?.preview(buildDraftConfig())
     }
 
     private val VIEW_TYPE_BUTTON_ITEM = 1
@@ -1357,6 +1216,7 @@ class ButtonsCustomizerActivity : SettingsUiActivity() {
 
         private fun createButtonViewHolder(parent: ViewGroup): ButtonViewHolder {
             val buttonEntryUi = ButtonEntryUi(this@ButtonsCustomizerActivity, theme, "", 0)
+            buttonEntryUi.root.tag = buttonEntryUi
             return ButtonViewHolder(buttonEntryUi)
         }
 
@@ -1383,6 +1243,8 @@ class ButtonsCustomizerActivity : SettingsUiActivity() {
                     val isKawaiiBar = item is ListItem.AddButtonPlaceholder
                     // Use empty label, "+" as circle text
                     holder.ui.setButton("", 0, "+")
+                    holder.ui.root.contentDescription = getString(R.string.toolbar_add_to,
+                        getString(if (isKawaiiBar) R.string.kawaii_bar_section else R.string.status_area_section))
                     holder.ui.root.setOnClickListener {
                         // Same reasoning as the ButtonViewHolder click handler: resolve the
                         // insertion index now, because a drag may have moved this row since
@@ -1391,7 +1253,7 @@ class ButtonsCustomizerActivity : SettingsUiActivity() {
                             .takeIf { it != RecyclerView.NO_POSITION }
                             ?: return@setOnClickListener
                         // Show add button dialog
-                        val currentIds = items.filterIsInstance<ListItem.ButtonItem>().map { it.button.id }.toSet()
+                        val currentIds = configuredIds()
                         val availableDefs = availableButtons.filter { button ->
                             button.id == TextProcessingAction.id || button.id !in currentIds
                         }
@@ -1407,7 +1269,7 @@ class ButtonsCustomizerActivity : SettingsUiActivity() {
                         popup.setOnMenuItemClickListener { menuItem ->
                             val targetSection = if (isKawaiiBar) Section.KawaiiBar else Section.StatusArea
                             if (menuItem.itemId == customItemId) {
-                                val customId = generateCustomButtonId()
+                                val customId = nextId("custom")
                                 val newButton = ConfigurableButton(
                                     id = customId,
                                     text = null,
@@ -1444,14 +1306,12 @@ class ButtonsCustomizerActivity : SettingsUiActivity() {
                 }
                 is ButtonViewHolder -> {
                     val buttonItem = item as ListItem.ButtonItem
-                    val b = buttonItem.button
+                    val b = buttonItem.button.cover
                     val buttonDef = availableButtons.find { it.id == b.id }
                     val label = when {
-                        buttonItem.section == Section.SystemBar -> when (b.id) {
-                            "toolbar_toggle" -> getString(R.string.status_area)
-                            "hide_keyboard" -> getString(R.string.hide_keyboard)
-                            else -> b.id
-                        }
+                        buttonItem.button.isFolder -> getString(R.string.toolbar_folder_count,
+                            displayName(buttonItem.button), buttonItem.button.members.size)
+                        buttonItem.section == Section.SystemBar -> displayName(b)
                         else -> b.label ?: buttonDef?.let { getString(it.labelRes) } ?: b.id
                     }
                     val displayIconRes = when {
@@ -1484,17 +1344,17 @@ class ButtonsCustomizerActivity : SettingsUiActivity() {
 
                     holder.ui.setButton(label, displayIconRes, previewText, drawable, tintCustomDrawable)
                     holder.ui.root.setOnClickListener {
-                        // Resolve the position when the click happens, not when we bound:
-                        // dragging only calls notifyItemMoved, so RecyclerView moves the view
-                        // without re-binding and a captured `position` goes stale. Editing or
-                        // deleting then landed on a different button.
+                        // A drop can change the adapter position between binding and clicking.
                         val livePosition = holder.bindingAdapterPosition
                         if (livePosition == RecyclerView.NO_POSITION) return@setOnClickListener
                         val liveItem = items.getOrNull(livePosition) as? ListItem.ButtonItem
                             ?: return@setOnClickListener
-                        openButtonEditor(liveItem.button, livePosition, liveItem.section)
+                        openActions(liveItem, livePosition)
                     }
-                    holder.ui.root.setOnLongClickListener(null)
+                    holder.ui.root.setOnLongClickListener { view ->
+                        val current = items.getOrNull(holder.bindingAdapterPosition) as? ListItem.ButtonItem
+                        current != null && drag.start(view, current)
+                    }
                 }
                 is AddButtonViewHolder -> {
                     val addItem = item as ListItem.AddButtonItem
@@ -1554,6 +1414,8 @@ class ButtonEntryUi(
         gravity = gravityCenter
         setTextColor(ctx.settingsColor(android.R.attr.textColorPrimary))
         text = label
+        maxLines = 2
+        ellipsize = android.text.TextUtils.TruncateAt.END
         visibility = if (label.isEmpty()) android.view.View.GONE else android.view.View.VISIBLE
     }
 

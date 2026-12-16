@@ -60,6 +60,7 @@ internal class JsAppHttp(
         val timeout = options["timeoutMs"]?.let { (it as? JsonPrimitive)?.longOrNull
             ?: error("Invalid HTTP timeout") } ?: 60_000L
         require(timeout in 1..60_000L) { "Invalid HTTP timeout" }
+        val aiEventStream = (options["aiEventStream"] as? JsonPrimitive)?.booleanOrNull == true
         val method = options.text("method").ifBlank { "GET" }.uppercase()
         require(method in setOf("GET", "POST", "PUT", "PATCH", "DELETE")) { "Unsupported HTTP method" }
         val useSessionCookies = options["sessionCookies"]?.let {
@@ -95,9 +96,14 @@ internal class JsAppHttp(
                     val result = runCatching {
                         response.use {
                             val source = it.body?.source()
-                            if (source != null) {
+                            val mediaType = it.header("Content-Type")?.substringBefore(';')?.trim()
+                            val responseText = if (source == null) ""
+                            else if (aiEventStream && it.isSuccessful && mediaType.equals("text/event-stream", true)) {
+                                readAiEvents(source)
+                            } else {
                                 source.request(JsVoiceRuntime.RESPONSE_BYTES.toLong() + 1)
                                 require(source.buffer.size <= JsVoiceRuntime.RESPONSE_BYTES) { "Response is too large" }
+                                source.readUtf8()
                             }
                             buildJsonObject {
                                 put("status", it.code)
@@ -109,7 +115,7 @@ internal class JsAppHttp(
                                             put(name, it.header(name).orEmpty())
                                     }
                                 })
-                                put("body", source?.readUtf8().orEmpty())
+                                put("body", responseText)
                             }.toString()
                         }
                     }
@@ -118,6 +124,33 @@ internal class JsAppHttp(
             })
         }
     }
+    // Keep the original SSE bytes, including comments and delimiters. Only a complete event
+    // can terminate a request, so text containing a marker in the middle of a delta is safe.
+    private fun readAiEvents(source: okio.BufferedSource): String {
+        val body = okio.Buffer()
+        val reader = JsAppStreams.SseLineReader(source, body)
+        var event = ""
+        val data = StringBuilder()
+        while (true) {
+            val line = reader.readLine() ?: break
+            when (line.substringBefore(':')) {
+                "event" -> event = line.substringAfter(':', "").trim()
+                "data" -> data.appendLine(line.substringAfter(':', "").removePrefix(" "))
+                "" -> if (line.isEmpty()) {
+                    val payload = data.toString().trim()
+                    if (event == "response.completed" || payload == "[DONE]") break
+                    if (payload.startsWith('{') && payload.contains("response.completed")) {
+                        val obj = runCatching { Json.parseToJsonElement(payload) as? JsonObject }.getOrNull()
+                        if ((obj?.get("type") as? JsonPrimitive)?.contentOrNull == "response.completed") break
+                    }
+                    event = ""
+                    data.clear()
+                }
+            }
+        }
+        return body.readUtf8()
+    }
+
     companion object {
         internal val CLIENT = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
             .callTimeout(60, TimeUnit.SECONDS).readTimeout(45, TimeUnit.SECONDS).build()

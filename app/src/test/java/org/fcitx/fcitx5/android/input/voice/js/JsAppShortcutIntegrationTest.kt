@@ -25,6 +25,9 @@ import org.fcitx.fcitx5.android.core.FcitxAPI
 import org.fcitx.fcitx5.android.daemon.FcitxConnection
 import org.fcitx.fcitx5.android.input.EditorSessionTracker
 import org.fcitx.fcitx5.android.input.FcitxInputMethodService
+import org.fcitx.fcitx5.android.input.action.executeMacroSteps
+import org.fcitx.fcitx5.android.input.action.selectsForJsApp
+import org.fcitx.fcitx5.android.input.keyboard.MacroStep
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.editor.EditorApplicationShadow
 import org.fcitx.fcitx5.android.utils.appContext
 import org.junit.Assert.assertEquals
@@ -40,6 +43,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.util.ReflectionHelpers
+import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = FcitxApplication::class, shadows = [EditorApplicationShadow::class])
@@ -48,7 +52,13 @@ class JsAppShortcutIntegrationTest {
         val host = Robolectric.buildActivity(Activity::class.java).setup().visible()
         val service = Robolectric.buildService(FcitxInputMethodService::class.java).get()
         val engineJobs = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-        val connection = BaseInputConnection(View(appContext), true)
+        var selections = 0
+        val connection = object : BaseInputConnection(View(appContext), true) {
+            override fun performContextMenuAction(id: Int): Boolean {
+                if (id == android.R.id.selectAll) selections++
+                return true
+            }
+        }
 
         init {
             service.fcitx = object : FcitxConnection {
@@ -119,6 +129,78 @@ class JsAppShortcutIntegrationTest {
             } finally {
                 JsAppPermissions.revoke(spec.id)
             }
+        }
+    }
+
+    @Test fun keyboardSelectionAliasesAreDeferredOnlyForAnAdjacentJsTarget() {
+        val target = MacroStep.AppAction("js.youdao_translate")
+        for (alias in listOf("selectAll", "SelectAll", "SELECT_ALL", "select_all")) {
+            val edit = MacroStep.Edit(alias)
+            assertTrue(listOf(edit, target).selectsForJsApp(0))
+            assertFalse(listOf(edit, MacroStep.Edit("copy"), target).selectsForJsApp(0))
+            assertFalse(listOf(edit, MacroStep.AppAction("undo")).selectsForJsApp(0))
+        }
+    }
+
+    @Test fun aGestureWithAnUnresolvedOpenCallbackReleasesTheEditorOnTimeout() {
+        val id = "shortcut-timeout"
+        val app = JsPluginApp("never", "Pending tool", emptySet())
+        val meta = JsVoicePluginMeta(id, "Pending tools", "1", emptyList(), emptyList(), emptyList(), listOf(app))
+        val script = """
+            foxy.plugin.register({id:'shortcut-timeout',hosts:[],features:[]});
+            foxy.app.register({id:'never',permissions:[],onOpen:function(){return new Promise(function(){});}});
+        """.trimIndent()
+        val main = shadowOf(Looper.getMainLooper())
+        fun awaitState(condition: () -> Boolean) {
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+            while (!condition() && System.nanoTime() < deadline) {
+                Thread.sleep(10)
+                main.idle()
+            }
+            assertTrue(condition())
+        }
+        assertTrue(JsVoicePluginStore.save(JsVoicePluginRecord(meta, "$id.js", 1), script))
+        JsVoiceProviders.reload()
+        try {
+            Harness().use { harness ->
+                JsApps.openFromMacro(harness.service, "js_app:js:$id/never", false)
+                val session = requireNotNull(activeSession())
+                awaitState { ReflectionHelpers.getField<Boolean>(session, "working") }
+                assertNotNull(harness.service.jsAppInputConnection)
+                assertFalse(ReflectionHelpers.getField<JsAppDialog>(session, "dialog").isShowing)
+                main.idleFor(JsVoiceRuntime.APP_CALLBACK_MS + 1, TimeUnit.MILLISECONDS)
+                awaitState { activeSession() == null }
+                assertNull(harness.service.jsAppInputConnection)
+                assertNull(harness.service.jsAppDismiss)
+            }
+        } finally {
+            JsVoicePluginStore.delete(id)
+            JsVoiceProviders.reload()
+        }
+    }
+
+    @Test fun selectionMacroChecksTheTargetPasswordAndGrantBeforeTouchingTheEditor() {
+        fun run(harness: Harness, target: String) {
+            executeMacroSteps(listOf(MacroStep.Edit("selectAll"), MacroStep.AppAction(target)), harness.service)
+            assertEquals(0, harness.selections)
+        }
+        val pluginId = "js:youdao-free-translate"
+        JsAppPermissions.revoke(pluginId)
+        Harness().use { harness ->
+            run(harness, "js.unknown_app")
+            assertNull(activeSession())
+            run(harness, "js_app:js:broken/")
+            assertNull(activeSession())
+            run(harness, "js.youdao_translate")
+            assertNotNull(activeSession())
+            harness.service.jsAppDismiss?.invoke()
+            assertNull(activeSession())
+            assertEquals(0, harness.selections)
+            assertTrue(JsAppPermissions.granted(pluginId, "youdao_translate").isEmpty())
+        }
+        Harness(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD).use { harness ->
+            run(harness, "js_app:$pluginId/youdao_translate")
+            assertNull(activeSession())
         }
     }
 

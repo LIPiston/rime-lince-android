@@ -3,6 +3,9 @@ package org.fcitx.fcitx5.android.ui.main.settings.assistant.layout
 
 import org.fcitx.fcitx5.android.input.voice.js.JsAppButtonBinding
 import org.fcitx.fcitx5.android.input.voice.js.JsPluginApp
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.*
+import org.fcitx.fcitx5.android.input.voice.js.JsServiceDescriptor
 import org.fcitx.fcitx5.android.input.voice.js.JsVoiceProviders
 import org.junit.Assert.*
 import org.junit.Test
@@ -58,6 +61,27 @@ class LayoutAssistantJsAppCatalogTest {
             assertNotEquals(baseline.sourceFingerprint, it.sourceFingerprint)
         }
         assertEquals(baseline, capture(original))
+    }
+
+    @Test fun capabilityLookupsUseExactIdentifiersAndOnlyExposePublicDeclarations() = runBlocking {
+        val app = JsPluginApp("format", "Format", setOf("editor.commit", "editor.read_text"))
+        val tools = spec().copy(apps = listOf(app))
+        val catalog = LayoutAssistantJsAppCatalog.capture({ listOf(tools) }, { "private script" })
+        val id = catalog.actions.single().id
+        val service = JsServiceDescriptor(tools.id, tools.label, "format", 1, "Format", "Fixture",
+            input = buildJsonObject { put("type", "string") })
+        suspend fun lookup(type: String, name: String? = null) = LayoutPluginCapabilities.read(
+            catalog, type, name, { _, _ -> setOf("editor.read_text", "network.request") }, { listOf(service) })
+        assertEquals(JsonPrimitive(id), lookup("pluginApps").getValue("names").jsonArray.single())
+        val permissions = lookup("pluginApps", id).getValue("item").jsonObject
+        assertEquals(JsonPrimitive("editor.commit"), permissions.getValue("missing").jsonArray.single())
+        assertEquals(JsonPrimitive("editor.read_text"), permissions.getValue("granted").jsonArray.single())
+        assertEquals(service.toJson(), lookup("pluginServices", "js:tools:format:v1")["item"])
+        assertTrue(lookup("pluginHostCapabilities", "editor.commit").toString().contains(id))
+        val info = lookup("plugins", tools.id).toString()
+        assertFalse(info.contains("private script"))
+        assertFalse(info.contains("tools.js"))
+        assertTrue(runCatching { lookup("pluginApps", "format") }.isFailure)
     }
 
     @Test fun capturedCatalogIdentityDetectsRemovalAndSourceSwitchWithoutReadingScriptAgain() {

@@ -70,6 +70,7 @@ import org.fcitx.fcitx5.android.input.config.ButtonsLayoutConfig
 import org.fcitx.fcitx5.android.input.config.ConfigProviders
 import org.fcitx.fcitx5.android.input.config.ConfigurableButton
 import org.fcitx.fcitx5.android.input.config.displayedKawaiiBarButtons
+import org.fcitx.fcitx5.android.input.config.includingMembers
 import org.fcitx.fcitx5.android.input.bar.ui.ToolButton
 import org.fcitx.fcitx5.android.data.theme.IconThemeManager
 import org.fcitx.fcitx5.android.input.broadcast.InputBroadcastReceiver
@@ -472,38 +473,16 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
 
     // Load buttons config from file or use default. The Status Area is opened by IdleUi's
     // fixed left-side control, so legacy "more" entries are excluded from the button row.
-    private fun loadButtonsConfig(reloadFromFile: Boolean = true): Triple<List<ConfigurableButton>, ConfigurableButton, ConfigurableButton> {
-        val config = if (reloadFromFile || cachedButtonsConfig == null) {
-            (ConfigProviders.readButtonsLayoutConfig<ButtonsLayoutConfig>()?.value
-                ?: ButtonsLayoutConfig.default()).also { cachedButtonsConfig = it }
-        } else {
-            cachedButtonsConfig!!
+    private fun loadButtonsConfig(reloadFromFile: Boolean = true): ButtonsLayoutConfig {
+        val config = cachedButtonsConfig?.takeUnless { reloadFromFile } ?: run {
+            val loaded = ConfigProviders.readButtonsLayoutConfig<ButtonsLayoutConfig>()?.value ?: ButtonsLayoutConfig.default()
+            val allButtons = loaded.kawaiiBarButtons + loaded.statusAreaButtons +
+                listOf(loaded.toolbarToggleButton, loaded.hideKeyboardButton)
+            ConfigProviders.setWatchedIconFileNames(extractIconFileNames(allButtons))
+            cachedButtonsConfig = loaded
+            loaded
         }
-        val configuredButtons = config.displayedKawaiiBarButtons()
-        val buttonsWithoutPasswordVoice = if (isPasswordField) {
-            configuredButtons.filterNot { it.id == "voice_input" }
-        } else {
-            configuredButtons
-        }
-        val buttons = if (
-            showVoiceInputButton && !isPasswordField &&
-            buttonsWithoutPasswordVoice.none { it.id == "voice_input" }
-        ) {
-            buttonsWithoutPasswordVoice + ConfigurableButton("voice_input")
-        } else {
-            buttonsWithoutPasswordVoice
-        }
-
-        // Update watched icon filenames for hot-reload
-        val allButtons = buttons + listOf(config.toolbarToggleButton, config.hideKeyboardButton)
-        val iconFileNames = allButtons
-            .flatMap { listOfNotNull(it.icon, it.iconAscii) }
-            .filter { it.startsWith(ButtonIconFile.PREFIX) }
-            .map { it.removePrefix(ButtonIconFile.PREFIX).substringAfterLast('/') }
-            .toSet()
-        ConfigProviders.setWatchedIconFileNames(iconFileNames)
-
-        return Triple(buttons, config.toolbarToggleButton, config.hideKeyboardButton)
+        return config.copy(kawaiiBarButtons = config.displayedKawaiiBarButtons(showVoiceInputButton, isPasswordField))
     }
 
     private var _idleUi: IdleUi? = null
@@ -522,13 +501,14 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
     private val idleUi: IdleUi
         get() {
             if (_idleUi == null) {
-                val (buttons, toolbarToggle, hideKeyboard) = loadButtonsConfig()
-                currentButtonsConfig = buttons
-                currentToolbarToggleConfig = toolbarToggle
-                currentHideKeyboardConfig = hideKeyboard
+                val config = loadButtonsConfig()
+                currentButtonsConfig = config.kawaiiBarButtons
+                currentToolbarToggleConfig = config.toolbarToggleButton
+                currentHideKeyboardConfig = config.hideKeyboardButton
                 _idleUi = IdleUi(context, theme, popup, commonKeyActionListener, currentButtonsConfig,
                     currentToolbarToggleConfig, currentHideKeyboardConfig)
                 // onImeUpdate 可能先于第一次取 idleUi 到达，建好之后按已知状态补一次。
+                _idleUi!!.buttonsUi.root.buttonPosition = config.kawaiiBarPosition
                 _idleUi!!.buttonsUi.setAsciiMode(asciiMode)
                 setupIdleUiCallbacks(_idleUi!!)
                 updateButtonsState()
@@ -713,11 +693,15 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
 
     // Reload Kawaii Bar buttons config (called when config file changes)
     fun reloadButtonsConfig() {
+        service.toolbarFolderPopup.dismiss()
         applyButtonsConfig(loadButtonsConfig(reloadFromFile = true))
     }
 
-    private fun applyButtonsConfig(loaded: Triple<List<ConfigurableButton>, ConfigurableButton, ConfigurableButton>) {
-        val (newButtons, newToolbarToggle, newHideKeyboard) = loaded
+    private fun applyButtonsConfig(config: ButtonsLayoutConfig) {
+        val newButtons = config.kawaiiBarButtons
+        val newToolbarToggle = config.toolbarToggleButton
+        val newHideKeyboard = config.hideKeyboardButton
+        _idleUi?.buttonsUi?.root?.buttonPosition = config.kawaiiBarPosition
         val buttonsChanged = newButtons != currentButtonsConfig
         val systemButtonsChanged = newToolbarToggle != currentToolbarToggleConfig ||
             newHideKeyboard != currentHideKeyboardConfig
@@ -748,18 +732,17 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
     }
 
     private fun extractIconFileNames(buttons: List<ConfigurableButton>): Set<String> {
-        return buttons
+        return buttons.includingMembers()
             .flatMap { listOfNotNull(it.icon, it.iconAscii) }
             .filter { it.startsWith(ButtonIconFile.PREFIX) }
             .map { it.removePrefix(ButtonIconFile.PREFIX).substringAfterLast('/') }
             .toSet()
     }
 
-    private fun getAllReferencedIconFileNames(): Set<String> {
-        val snapshot = ConfigProviders.readButtonsLayoutConfig<ButtonsLayoutConfig>()
-        if (snapshot == null) return emptySet()
+    private fun getAllReferencedIconFileNames(): Set<String>? {
+        val snapshot = ConfigProviders.readButtonsLayoutConfig<ButtonsLayoutConfig>() ?: return null
         val config = snapshot.value
-        val allButtons = config.displayedKawaiiBarButtons() + config.statusAreaButtons +
+        val allButtons = config.kawaiiBarButtons + config.statusAreaButtons +
             listOf(config.toolbarToggleButton, config.hideKeyboardButton)
         return extractIconFileNames(allButtons)
     }
@@ -780,7 +763,7 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
         val removed = oldIcons - newLocalIcons
         if (removed.isEmpty()) return
         // But don't delete if still referenced by any button in the full config
-        val allNewIcons = getAllReferencedIconFileNames()
+        val allNewIcons = getAllReferencedIconFileNames() ?: return
         val orphaned = removed - allNewIcons
         if (orphaned.isEmpty()) return
         val extDir = context.getExternalFilesDir(null) ?: return
@@ -830,6 +813,24 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
             service.restoreVirtualKeyboardForKawaiiBarAction()
         }
         currentButtonsConfig.forEach { button ->
+            if (button.isFolder) {
+                fun expand(anchor: View) {
+                    service.toolbarFolderPopup.show(anchor, theme, button, asciiMode) { member, longPress ->
+                        runFolderMember(member, anchor, longPress)
+                    }
+                }
+                ui.buttonsUi.setOnClickListener(button.id) { anchor ->
+                    val first = button.cover
+                    if (button.tapFirst && (!first.macroSteps.isNullOrEmpty() || ButtonAction.fromId(first.id) != null)) {
+                        runFolderMember(first, anchor, false)
+                    } else expand(anchor)
+                }
+                ui.buttonsUi.setOnLongClickListener(button.id) { anchor ->
+                    expand(anchor)
+                    true
+                }
+                return@forEach
+            }
             val steps = button.macroSteps?.takeIf { it.isNotEmpty() }
             if (steps != null) {
                 ui.buttonsUi.setOnClickListener(button.id) {
@@ -854,6 +855,30 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
                     }
                 }
             }
+        }
+    }
+
+    internal fun openFolder(id: String) {
+        val folder = org.fcitx.fcitx5.android.input.popup.toolbarButtons(isPasswordField)
+            .singleOrNull { it.isFolder && it.id == id } ?: return
+        val anchor = view.takeIf { it.isShown && it.height > 0 } ?: service.inputView ?: return
+        service.toolbarFolderPopup.show(anchor, theme, folder, asciiMode) { member, longPress ->
+            runFolderMember(member, anchor, longPress)
+        }
+    }
+
+    private fun runFolderMember(member: ConfigurableButton, anchor: View, longPress: Boolean) {
+        val action = ButtonAction.fromId(member.id)
+        when {
+            longPress && action != null -> {
+                service.restoreVirtualKeyboardForKawaiiBarAction()
+                action.onLongPress(context, service, fcitx, windowManager, anchor)
+            }
+            !member.macroSteps.isNullOrEmpty() -> {
+                service.restoreVirtualKeyboardForKawaiiBarAction()
+                executeMacroSteps(member.macroSteps, service, context)
+            }
+            action != null -> defaultActionClickListener(action).onClick(anchor)
         }
     }
 
@@ -926,7 +951,10 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
         val index = state.ordinal
         if (pages.displayedChild == index) return
         val from = KawaiiBarStateMachine.State.entries[pages.displayedChild]
-        if (from == KawaiiBarStateMachine.State.Idle) idleUi.clearTransientPressState()
+        if (from == KawaiiBarStateMachine.State.Idle) {
+            service.toolbarFolderPopup.dismiss()
+            idleUi.clearTransientPressState()
+        }
         if (state != KawaiiBarStateMachine.State.Title) {
             titleUi.setReturnButtonOnClickListener { }
             titleUi.setTitle("")
@@ -1042,6 +1070,7 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
      */
     fun onScopeTeardown() {
         scopeTornDown = true
+        service.toolbarFolderPopup.dismiss()
         textProcessingJob?.cancel()
         textProcessingJob = null
         invalidateClipboardPreview()
@@ -1234,12 +1263,12 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
         _idleUi?.buttonsUi?.updateButtonsState(service)
         val ui = _idleUi ?: return
         currentButtonsConfig.forEach { config ->
-            val action = ButtonAction.fromId(config.id) ?: return@forEach
+            val action = ButtonAction.fromId(config.cover.id) ?: return@forEach
             if (action is JsServiceModeButtonAction || action == TextProcessingAction) {
                 ui.buttonsUi.getButton(config.id)?.apply {
                     val active = action.isActive(service)
                     setActive(active)
-                    contentDescription = if (active) JsTextProcessing.statusLabel(service)
+                    contentDescription = if (active && !config.isFolder) JsTextProcessing.statusLabel(service)
                         else config.label ?: context.getString(action.defaultLabelRes)
                 }
             }

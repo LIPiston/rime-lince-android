@@ -2109,16 +2109,22 @@ class TextKeyboard private constructor(
             is PopupAction.ShowKeyboardAction -> {
                 when (action.keyboard) {
                     is KeyDef.Popup.Keyboard.Preset -> {
-                        val label = action.keyboard.label
-                        if (label.length == 1 && label[0].isLetter())
-                            action.copy(
-                                keyboard = action.keyboard.copy(label = transformAlphabet(label))
-                            )
-                        else action
+                        val preset = action.keyboard
+                        val label = preset.label
+                        val letter = preset.reference == null && label.length == 1 && label[0].isLetter()
+                        action.copy(
+                            keyboard = if (letter) preset.copy(label = transformAlphabet(label), reference = label.lowercase()) else preset,
+                            schema = schemaIdFromSubModeIcon(layoutState.ime?.subMode?.icon.orEmpty()),
+                            shifted = isDisplayCapsOn()
+                        )
                     }
                     is KeyDef.Popup.Keyboard.Explicit -> action
                 }
             }
+            is PopupAction.ShowLongPressKeyboardAction -> action.copy(
+                schema = schemaIdFromSubModeIcon(layoutState.ime?.subMode?.icon.orEmpty()),
+                shifted = isDisplayCapsOn()
+            )
             else -> action
         }
         super.onPopupAction(newAction)

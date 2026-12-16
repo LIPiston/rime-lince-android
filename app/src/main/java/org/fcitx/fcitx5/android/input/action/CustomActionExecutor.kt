@@ -14,6 +14,9 @@ import org.fcitx.fcitx5.android.input.FcitxInputMethodService
 import org.fcitx.fcitx5.android.input.action.ButtonAction
 import org.fcitx.fcitx5.android.input.keyboard.KeyRef
 import org.fcitx.fcitx5.android.input.keyboard.MacroStep
+import org.fcitx.fcitx5.android.input.voice.js.JsAppButtonBinding
+import org.fcitx.fcitx5.android.input.voice.js.JsAppCommand
+import org.fcitx.fcitx5.android.input.voice.js.JsApps
 import org.fcitx.fcitx5.android.ui.main.settings.SettingsRoute
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.SplitKeyboardCalibrationActivity
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.webeditor.ImeWebEditorBridgeServer
@@ -87,9 +90,19 @@ fun resolveKeyRefCode(ref: KeyRef): Int = when (ref) {
     is KeyRef.Fcitx -> resolveKeyCode(ref.code)
 }
 
+internal fun MacroStep.isJsAppStep(): Boolean = this is MacroStep.AppAction &&
+    (id.startsWith(JsAppButtonBinding.PREFIX) || id.startsWith(JsAppCommand.PREFIX))
+
+// Defer selection to the authorized session so a missing target cannot change the editor.
+internal fun List<MacroStep>.selectsForJsApp(index: Int): Boolean {
+    val edit = getOrNull(index) as? MacroStep.Edit ?: return false
+    return EDIT_ACTION_MAP[edit.action.lowercase()] == android.R.id.selectAll && getOrNull(index + 1)?.isJsAppStep() == true
+}
+
 fun executeMacroSteps(steps: List<MacroStep>, service: FcitxInputMethodService, context: Context? = null) {
     var hasOsLConsumingStep = false
-    for (step in steps) {
+    for ((index, step) in steps.withIndex()) {
+        if (steps.selectsForJsApp(index)) continue
         when (step) {
             is MacroStep.Down -> {
                 if (step.keys.isNotEmpty()) hasOsLConsumingStep = true
@@ -126,7 +139,9 @@ fun executeMacroSteps(steps: List<MacroStep>, service: FcitxInputMethodService, 
             }
             is MacroStep.AppAction -> {
                 if (step.id.isNotBlank()) hasOsLConsumingStep = true
-                if (ButtonAction.fromId(step.id) != null) {
+                if (step.isJsAppStep()) {
+                    JsApps.openFromMacro(service, step.id, steps.selectsForJsApp(index - 1))
+                } else if (ButtonAction.fromId(step.id) != null || step.id.startsWith(org.fcitx.fcitx5.android.input.popup.FOLDER_PREFIX)) {
                     service.inputView?.executeButtonAction(step.id)
                 } else {
                     val route = ROUTE_MAP[step.id]

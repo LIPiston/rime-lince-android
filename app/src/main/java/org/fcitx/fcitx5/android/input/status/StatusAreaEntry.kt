@@ -8,6 +8,7 @@ import androidx.annotation.DrawableRes
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.core.Action
 import org.fcitx.fcitx5.android.input.action.ButtonAction
+import org.fcitx.fcitx5.android.input.config.ConfigurableButton
 import org.fcitx.fcitx5.android.input.keyboard.MacroStep
 
 sealed class StatusAreaEntry(
@@ -29,6 +30,12 @@ sealed class StatusAreaEntry(
         displayText: String? = null,
         customIcon: String? = null
     ) : StatusAreaEntry(label, icon, active, displayText, customIcon)
+
+    class Folder(val button: ConfigurableButton, label: String, val cover: StatusAreaEntry?) :
+        StatusAreaEntry(label, cover?.icon ?: R.drawable.ic_baseline_more_horiz_24, cover?.active == true,
+            button.cover.text, button.cover.icon) {
+        val tapTarget = cover?.takeIf { button.tapFirst }
+    }
 
     class Android(label: String, icon: Int, val type: Type, active: Boolean = false) :
         StatusAreaEntry(label, icon, active) {

@@ -51,6 +51,7 @@ internal object JsVoiceImportPolicy {
         builtInIds: Set<String>,
         target: JsVoiceProviders.Spec? = null,
         hasServices: Boolean = false,
+        hasSettings: Boolean = false,
     ): JsVoiceImportResult.Failure.Reason? {
         if (!JsVoicePluginMeta.isValidId(meta.id)) {
             return JsVoiceImportResult.Failure.Reason.INVALID_ID
@@ -72,7 +73,7 @@ internal object JsVoiceImportPolicy {
             protectedTarget.apps.any { oldApp -> meta.apps.none { it.id == oldApp.id } }) {
             return JsVoiceImportResult.Failure.Reason.INCOMPATIBLE_TARGET
         }
-        if (meta.voiceAsr == null && meta.apps.isEmpty() && !hasServices) {
+        if (meta.voiceAsr == null && meta.apps.isEmpty() && !hasServices && !hasSettings) {
             return JsVoiceImportResult.Failure.Reason.NO_VOICE_FEATURE
         }
         if (meta.voiceAsr != null && meta.hosts.isEmpty()) {
@@ -146,16 +147,14 @@ internal object JsVoiceImporter {
                 JsVoiceRuntime.withAppExecution(js) { js.evaluate<String>("__servicesJson()") },
                 meta.providerId, meta.displayName,
             ).isNotEmpty()
-            JsVoiceImportPolicy.validate(meta, builtInIds, target, hasServices)?.let { reason ->
+            val fieldCount = runCatching {
+                JsVoiceFields.parse(js.evaluate<String>("__describe(" + JsonPrimitive(locale) + ")")).size
+            }.getOrElse { if (it is CancellationException) throw it else 0 }
+            JsVoiceImportPolicy.validate(meta, builtInIds, target, hasServices, hasSettings = fieldCount > 0)?.let { reason ->
                 val detail = if (reason == JsVoiceImportResult.Failure.Reason.INVALID_ID) meta.id
                     else meta.rejectedHosts.joinToString(", ")
                 return JsVoiceImportResult.Failure(reason, detail)
             }
-            // 字段数只是给用户看的「这个插件要填几项」；解析失败不算导入失败——
-            // 设置页打不开字段是插件自己的问题，不该拦住导入。
-            val fieldCount = runCatching {
-                JsVoiceFields.parse(js.evaluate<String>("__describe(" + JsonPrimitive(locale) + ")")).size
-            }.getOrElse { if (it is CancellationException) throw it else 0 }
             JsVoiceImportResult.Success(
                 meta = meta,
                 fieldCount = fieldCount,

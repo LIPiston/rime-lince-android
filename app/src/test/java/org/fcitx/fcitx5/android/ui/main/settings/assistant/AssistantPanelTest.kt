@@ -36,8 +36,8 @@ internal class AssistantPanelClientShadow {
         calls++
         lastMessages = messages
         completionGate?.await()
-        failure?.let { throw it }
         onDelta("Fixture explanation")
+        failure?.let { throw it }
         return buildJsonObject {
             put("message", "Fixture explanation")
             put("operations", buildJsonArray { add(buildJsonObject { put("type", "fixture_write") }) })
@@ -669,6 +669,40 @@ class AssistantPanelTest {
             assertEquals(View.GONE, button(panel, "apply").visibility)
             assertEquals(listOf("Change this fixture", "A readable explanation without modification JSON"),
                 AssistantHistory(appContext, "layout").read().map { it.text })
+            input(panel).setText("Next question")
+            AssistantPanelClientShadow.failure = AssistantFailure("response_token_limit")
+            button(panel, "retry").performClick()
+            idle()
+            assertEquals(View.VISIBLE, button(panel, "retry").visibility)
+            assertEquals("A readable explanation without modification JSON", AssistantHistory(appContext, "layout").read().last().text)
+            AssistantPanelClientShadow.failure = null
+            button(panel, "retry").performClick()
+            idle()
+            assertEquals(3, AssistantPanelClientShadow.calls)
+            assertEquals(1, AssistantPanelClientShadow.lastMessages.size)
+            assertEquals("Next question", input(panel).text.toString())
+            assertEquals(listOf("user", "assistant"), AssistantHistory(appContext, "layout").read().map { it.role })
+            assertEquals(1, state.proposed)
+            assertEquals(0, state.applied)
+        }
+    }
+
+    @Test fun interruptedReplyStaysReadOnlyAndExplicitRetryKeepsTheNewDraft() {
+        AssistantPanelClientShadow.failure = AssistantFailure("response_incomplete")
+        page { panel, _ ->
+            send(panel)
+            assertEquals(View.VISIBLE, ReflectionHelpers.getField<View>(panel, "live").visibility)
+            assertEquals(View.GONE, button(panel, "apply").visibility)
+            assertEquals(listOf("user"), AssistantHistory(appContext, "layout").read().map { it.role })
+            input(panel).setText("Next question")
+            AssistantPanelClientShadow.failure = null
+            button(panel, "retry").performClick()
+            idle()
+            assertEquals(2, AssistantPanelClientShadow.calls)
+            assertEquals(1, AssistantPanelClientShadow.lastMessages.size)
+            assertEquals("Next question", input(panel).text.toString())
+            assertEquals(listOf("user", "assistant"), AssistantHistory(appContext, "layout").read().map { it.role })
+            assertEquals(View.GONE, button(panel, "retry").visibility)
         }
     }
 

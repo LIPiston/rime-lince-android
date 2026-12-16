@@ -27,6 +27,7 @@ class JsVoiceCapabilitiesTest {
             assertTrue(caps["app"]!!.jsonObject["register"]!!.jsonPrimitive.boolean)
             assertTrue(caps["app"]!!.jsonObject["sleep"]!!.jsonPrimitive.boolean)
             assertTrue(caps["http"]!!.jsonObject["request"]!!.jsonPrimitive.boolean)
+            assertTrue(caps["http"]!!.jsonObject["aiEventStream"]!!.jsonPrimitive.boolean)
             assertTrue(caps["http"]!!.jsonObject["post"]!!.jsonPrimitive.boolean)
             assertTrue(caps["http"]!!.jsonObject["stream"]!!.jsonPrimitive.boolean)
             assertTrue(caps["editor"]!!.jsonObject["commit"]!!.jsonPrimitive.boolean)
@@ -62,6 +63,11 @@ class JsVoiceCapabilitiesTest {
             assertTrue(app["app"]!!.jsonObject["sleep"]!!.jsonPrimitive.boolean)
             assertTrue(app["editor"]!!.jsonObject["commit"]!!.jsonPrimitive.boolean)
             assertTrue(app["http"]!!.jsonObject["request"]!!.jsonPrimitive.boolean)
+            assertTrue(app["http"]!!.jsonObject["aiEventStream"]!!.jsonPrimitive.boolean)
+            assertEquals(
+                """{"dialog":{"layout":{}}}""",
+                appJs.evaluate<String>("JSON.stringify(foxy.ui.dialog.show({layout:{}}))"),
+            )
             assertTrue(app["http"]!!.jsonObject["sessionCookies"]!!.jsonPrimitive.boolean)
             assertTrue(app["http"]!!.jsonObject["stream"]!!.jsonPrimitive.boolean)
             assertFalse(app["http"]!!.jsonObject["post"]!!.jsonPrimitive.boolean)
@@ -85,6 +91,7 @@ class JsVoiceCapabilitiesTest {
             assertTrue(voice["voice"]!!.jsonObject["final"]!!.jsonPrimitive.boolean)
             assertTrue(voice["http"]!!.jsonObject["post"]!!.jsonPrimitive.boolean)
             assertFalse(voice["http"]!!.jsonObject["request"]!!.jsonPrimitive.boolean)
+            assertFalse(voice["http"]!!.jsonObject["aiEventStream"]!!.jsonPrimitive.boolean)
             assertFalse(voice["http"]!!.jsonObject["sessionCookies"]!!.jsonPrimitive.boolean)
             assertFalse(voice["http"]!!.jsonObject["stream"]!!.jsonPrimitive.boolean)
             assertTrue(voice["crypto"]!!.jsonObject["hmacSha1Base64"]!!.jsonPrimitive.boolean)

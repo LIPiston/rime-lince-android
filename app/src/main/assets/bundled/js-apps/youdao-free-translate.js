@@ -125,6 +125,7 @@
     children.push({type: 'actions', children: buttons});
     return foxy.ui.dialog.show({
       maxWidth: 380, maxHeight: 440,
+      selectValueMode: "value", notifySelectChange: true,
       layout: {type: 'column', gap: 8, children: children}
     });
   }

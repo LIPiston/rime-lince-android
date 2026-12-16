@@ -8,13 +8,19 @@ import android.os.Build
 import android.os.Bundle
 import android.text.InputFilter
 import android.text.InputType
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.text.style.RelativeSizeSpan
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ArrayAdapter
+import android.widget.CheckedTextView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.view.Gravity
+import androidx.core.view.doOnNextLayout
 import androidx.core.widget.NestedScrollView
 import com.google.android.material.R as MaterialR
 import com.google.android.material.button.MaterialButton
@@ -50,7 +56,12 @@ internal class AssistantPanel(context: Context, private val scope: CoroutineScop
     private var availabilityJob: Job? = null
     private var availabilityRevision = 0L
     private var configurationInitialized = false
+    private var creatingProfile = false
+    private var editingConnection: AssistantConnection? = null
+    private var displayedConnection: AssistantConnection? = null
     internal val scrollingHeaderHost = LinearLayout(ui).apply { orientation = VERTICAL }
+    internal var showKeyboardPreview: ((View?) -> Unit)? = null
+    private var previewButton: MaterialButton? = null
     private val body = LinearLayout(ui).apply { orientation = VERTICAL }
     private val viewport = object : NestedScrollView(ui) {
         override fun computeScrollDeltaToGetChildRectOnScreen(rect: Rect): Int {
@@ -74,6 +85,8 @@ internal class AssistantPanel(context: Context, private val scope: CoroutineScop
     private val configuration = LinearLayout(ui).apply { orientation = VERTICAL; visibility = GONE }
     private val transcript = LinearLayout(ui).apply { orientation = VERTICAL }
     private val live = AssistantMarkdownView(ui).apply { visibility = GONE }
+    private val interrupted = text(ui.getString(R.string.assistant_interrupted)).apply { visibility = GONE }
+    private val retry = EditorUi.button(ui, R.string.assistant_retry) {}.apply { visibility = GONE }
     private val status = text("").apply {
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         maxLines = 2
@@ -91,12 +104,25 @@ internal class AssistantPanel(context: Context, private val scope: CoroutineScop
                 .setPositiveButton(android.R.string.ok, null).show()
         }
     }
-    private val summary = text("")
+    private val summary = text("").apply {
+        minHeight = dp(56)
+        gravity = Gravity.CENTER_VERTICAL
+        setPaddingRelative(dp(16), dp(10), dp(12), dp(10))
+        compoundDrawablePadding = dp(12)
+        setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, R.drawable.ic_baseline_arrow_drop_down_24, 0)
+        compoundDrawableTintList = textColors
+        isFocusable = true
+        setOnClickListener { chooseConnection() }
+    }
     private val proposalView = LinearLayout(ui).apply { orientation = VERTICAL; visibility = GONE }
     private var proposalApply: MaterialButton? = null
     private var confirmation: androidx.appcompat.app.AlertDialog? = null
     private val progress = ProgressBar(ui).apply { visibility = GONE; isIndeterminate = true }
     private val endpoint: TextInputEditText
+    private val provider: TextInputEditText
+    private val removeKey: MaterialButton
+    private val deleteProfile: MaterialButton
+    private val profileTitle = text("").apply { textSize = 17f }
     private val model: TextInputEditText
     private val key: TextInputEditText
     private val protocol = MaterialSpinner(ui)
@@ -125,16 +151,7 @@ internal class AssistantPanel(context: Context, private val scope: CoroutineScop
         orientation = VERTICAL
         setPadding(dp(12), dp(8), dp(12), dp(8))
         configure = EditorUi.button(ui, R.string.assistant_connection) {
-            if (configuration.visibility == GONE) {
-                if (!configurationInitialized) fillConfiguration()
-                configuration.visibility = VISIBLE
-            }
-            else configuration.visibility = GONE
-            if (configuration.visibility == VISIBLE) viewport.post {
-                    val bounds = Rect(0, 0, configuration.width, configuration.height)
-                    body.offsetDescendantRectToMyCoords(configuration, bounds)
-                    viewport.smoothScrollTo(0, bounds.top)
-                }
+            if (configuration.visibility == GONE) openConfiguration() else configuration.visibility = GONE
         }
         clearHistory = EditorUi.button(ui, R.string.assistant_clear_history) {
             confirmDestructive(R.string.assistant_clear_history, R.string.assistant_clear_history_confirm) {
@@ -145,9 +162,11 @@ internal class AssistantPanel(context: Context, private val scope: CoroutineScop
         body.addView(scrollingHeaderHost, full())
         leadingContent?.let { body.addView(it, full()) }
         if (scrollingActions) body.addView(actions, full()) else addView(actions, full())
-        body.addView(text(ui.getString(R.string.assistant_privacy)), block())
-        body.addView(summary, block())
+        body.addView(EditorUi.card(ui, summary), block())
+        configuration.setPadding(dp(12), dp(12), dp(12), dp(8))
+        configuration.addView(profileTitle, full())
         configuration.addView(text(ui.getString(R.string.assistant_connection_shared)), block())
+        provider = field(configuration, R.string.assistant_provider, InputType.TYPE_CLASS_TEXT, 96)
         configuration.addView(text(ui.getString(R.string.assistant_protocol)), block())
         protocol.contentDescription = ui.getString(R.string.assistant_protocol)
         protocol.adapter = ArrayAdapter(ui, android.R.layout.simple_spinner_dropdown_item,
@@ -161,16 +180,39 @@ internal class AssistantPanel(context: Context, private val scope: CoroutineScop
         }
         configuration.addView(text(ui.getString(R.string.assistant_key_keep)), block())
         val save = EditorUi.button(ui, R.string.assistant_save_connection, tonal = true) { saveConfiguration() }
-        val remove = EditorUi.button(ui, R.string.assistant_clear_key) {
+        removeKey = EditorUi.button(ui, R.string.assistant_clear_key) {
             confirmDestructive(R.string.assistant_clear_key, R.string.assistant_clear_key_confirm) {
-                invalidateRequest(); AssistantConfigStore.clearKey(); key.setText("")
+                if (!editingCurrentConnection()) return@confirmDestructive
+                invalidateRequest()
+                AssistantConfigStore.clearKey(checkNotNull(editingConnection))
+                editingConnection = AssistantConfigStore.load()
+                key.setText("")
                 refreshConnection(); status.setText(R.string.assistant_key_cleared)
             }
         }
-        configActions += listOf(save, remove, protocol, endpoint, model, key)
-        configuration.addView(WrappingActionRow(ui).apply { addView(save); addView(remove) }, block())
+        deleteProfile = EditorUi.button(ui, R.string.assistant_delete_profile) {
+            confirmDestructive(R.string.assistant_delete_profile, R.string.assistant_delete_confirm) {
+                if (!editingCurrentConnection()) return@confirmDestructive
+                invalidateRequest()
+                AssistantConfigStore.deleteCurrent(checkNotNull(editingConnection))
+                closeConfiguration()
+                status.setText(R.string.assistant_profile_deleted)
+            }
+        }
+        val cancelEdit = EditorUi.button(ui, R.string.assistant_cancel) { closeConfiguration() }
+        configActions += listOf(save, removeKey, protocol, endpoint, model, key, provider, deleteProfile, cancelEdit, summary)
+        configuration.addView(WrappingActionRow(ui).apply { addView(save); addView(cancelEdit) }, block())
+        configuration.addView(WrappingActionRow(ui).apply { addView(removeKey); addView(deleteProfile) }, full())
         body.addView(EditorUi.card(ui, configuration), block())
-        body.addView(transcript, block()); body.addView(live, block()); body.addView(proposalView, block())
+        body.addView(text(ui.getString(R.string.assistant_privacy)).apply {
+            setTextColor(ui.settingsColor(MaterialR.attr.colorOnSurfaceVariant))
+            textSize = 13f
+        }, block())
+        body.addView(transcript, block())
+        body.addView(interrupted, block())
+        body.addView(live, block())
+        body.addView(retry, block())
+        body.addView(proposalView, block())
         addView(viewport, LayoutParams(-1, 0, 1f))
         undoDraft = EditorUi.button(ui, R.string.layout_editor_undo) { undo() }.apply {
             visibility = GONE
@@ -276,33 +318,129 @@ internal class AssistantPanel(context: Context, private val scope: CoroutineScop
         return edit
     }
 
-    private fun fillConfiguration() {
+    private fun openConfiguration(create: Boolean = false) {
         val current = AssistantConfigStore.load()
-        endpoint.setText(current.endpoint); model.setText(current.model); key.setText("")
-        protocol.setSelection(AssistantProtocol.protocols.indexOf(current.protocol).coerceAtLeast(0))
-        configurationInitialized = true
+        if (create || !configurationInitialized || editingConnection != current) {
+            editingConnection = current
+            creatingProfile = create || AssistantConfigStore.profiles().isEmpty()
+            provider.setText(if (create) "" else AssistantConfigStore.profiles().firstOrNull()?.provider.orEmpty())
+            endpoint.setText(if (create) "" else current.endpoint)
+            model.setText(if (create) "" else current.model)
+            key.setText("")
+            protocol.setSelection(if (create) 0 else AssistantProtocol.protocols.indexOf(current.protocol).coerceAtLeast(0))
+            configurationInitialized = true
+        }
+        updateConfigurationActions()
+        configuration.visibility = VISIBLE
+        viewport.post {
+            val bounds = Rect(0, 0, configuration.width, configuration.height)
+            body.offsetDescendantRectToMyCoords(configuration, bounds)
+            viewport.smoothScrollTo(0, bounds.top)
+        }
+    }
+
+    private fun updateConfigurationActions() {
+        profileTitle.setText(if (creatingProfile) R.string.assistant_add_profile else R.string.assistant_edit_profile)
+        removeKey.visibility = if (creatingProfile) GONE else VISIBLE
+        deleteProfile.visibility = removeKey.visibility
+    }
+
+    private fun closeConfiguration() {
+        configuration.visibility = GONE
+        configurationInitialized = false
+        key.setText("")
+        refreshConnection()
+    }
+
+    private fun editingCurrentConnection(): Boolean {
+        if (editingConnection == AssistantConfigStore.load()) return true
+        closeConfiguration()
+        status.setText(R.string.assistant_error_stale)
+        return false
+    }
+
+    private fun profileLabel(profile: AssistantProfile): CharSequence {
+        val origin = runCatching { AssistantConfigStore.origin(AssistantProtocol.endpoint(profile.connection(""))) }
+            .getOrElse { return ui.getString(R.string.assistant_setup_needed) }
+        val title = listOf(profile.provider, profile.model).filter { it.isNotBlank() }.joinToString(" · ")
+        return SpannableString(ui.getString(R.string.assistant_connected_model, title, origin)).apply {
+            val start = lastIndexOf(origin)
+            val muted = ui.settingsColor(MaterialR.attr.colorOnSurfaceVariant)
+            setSpan(ForegroundColorSpan(muted), start, start + origin.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(RelativeSizeSpan(0.87f), start, start + origin.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+    }
+
+    private fun chooseConnection() {
+        if (busy || closed) return
+        val profiles = AssistantConfigStore.profiles()
+        if (profiles.isEmpty()) return openConfiguration()
+        val labels = object : ArrayAdapter<CharSequence>(ui, android.R.layout.simple_list_item_single_choice,
+            profiles.map(::profileLabel)) {
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val row = super.getView(position, convertView, parent) as CheckedTextView
+                row.isSingleLine = false
+                row.layoutParams.height = ViewGroup.LayoutParams.WRAP_CONTENT
+                row.minHeight = dp(64)
+                row.setPaddingRelative(dp(24), dp(10), dp(20), dp(10))
+                row.setTextColor(ui.settingsColor(MaterialR.attr.colorOnSurface))
+                row.checkMarkTintList = android.content.res.ColorStateList.valueOf(ui.settingsColor(androidx.appcompat.R.attr.colorPrimary))
+                return row
+            }
+        }
+        confirmation?.dismiss()
+        confirmation = MaterialAlertDialogBuilder(ui).setTitle(R.string.assistant_choose_profile)
+            .setSingleChoiceItems(labels, 0) { dialog, index ->
+                dialog.dismiss()
+                if (!closed && !busy && profiles != AssistantConfigStore.profiles()) {
+                    refreshConnection()
+                    status.setText(R.string.assistant_error_stale)
+                } else if (!closed && !busy && index != 0) {
+                    invalidateRequest()
+                    AssistantConfigStore.select(profiles[index].id)
+                    closeConfiguration()
+                    status.setText(R.string.assistant_profile_selected)
+                }
+            }
+            .setNeutralButton(R.string.assistant_add_profile) { _, _ -> if (!closed && !busy) openConfiguration(true) }
+            .setPositiveButton(R.string.assistant_edit_profile) { _, _ -> if (!closed && !busy) openConfiguration() }
+            .create().also { it.show() }
     }
 
     private fun refreshConnection() {
-        val current = runCatching { AssistantConfigStore.load() }.getOrNull()
-        summary.text = current?.takeIf { it.endpoint.isNotBlank() && it.model.isNotBlank() }?.let {
-            val origin = runCatching { AssistantConfigStore.origin(AssistantProtocol.endpoint(it)) }.getOrDefault("")
-            ui.getString(R.string.assistant_connected_model, it.model, origin)
-        } ?: ui.getString(R.string.assistant_setup_needed)
+        displayedConnection = AssistantConfigStore.load()
+        summary.text = AssistantConfigStore.profiles().firstOrNull()?.let(::profileLabel)
+            ?: ui.getString(R.string.assistant_setup_needed)
+        summary.contentDescription = ui.getString(R.string.assistant_choose_profile) + " " + summary.text
+    }
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if (hasWindowFocus && !closed && displayedConnection != AssistantConfigStore.load()) {
+            if (!applying) invalidateRequest()
+            closeConfiguration()
+            status.setText(R.string.assistant_profile_selected)
+        }
     }
 
     private fun saveConfiguration() {
         try {
+            if (!editingCurrentConnection()) return
             val connection = AssistantConnection(endpoint.text.toString().trim(), model.text.toString().trim(),
                 AssistantProtocol.protocols[protocol.selectedItemPosition.coerceAtLeast(0)])
             AssistantProtocol.endpoint(connection)
             require(connection.model.isNotBlank())
             invalidateRequest()
-            if (!AssistantConfigStore.save(connection, key.text.toString().takeIf { it.isNotBlank() })) {
+            if (!AssistantConfigStore.save(connection, key.text.toString(), provider.text.toString(),
+                    creatingProfile, checkNotNull(editingConnection))) {
+                editingConnection = AssistantConfigStore.load()
+                refreshConnection()
                 status.setText(R.string.assistant_error_key_save); return
             }
-            key.setText(""); configuration.visibility = GONE; refreshConnection()
+            closeConfiguration()
             status.setText(R.string.assistant_connection_saved)
+        } catch (error: AssistantFailure) {
+            showError(error)
         } catch (_: Exception) { status.setText(R.string.assistant_error_configuration) }
     }
 
@@ -374,6 +512,8 @@ internal class AssistantPanel(context: Context, private val scope: CoroutineScop
 
     private fun clearProposal() {
         availabilityRevision++; availabilityJob?.cancel(); availabilityJob = null
+        resetPreview()
+        previewButton = null
         pending = null
         proposalApply = null
         proposalView.removeAllViews(); proposalView.visibility = GONE
@@ -429,6 +569,11 @@ internal class AssistantPanel(context: Context, private val scope: CoroutineScop
 
     private fun updateProposalActions() {
         val value = pending?.takeIf { gate.current(it.ticket) && !closed }
+        previewButton?.let { button ->
+            if (value?.available != true) resetPreview()
+            button.visibility = if (value?.available == true) VISIBLE else GONE
+            button.isEnabled = !busy
+        }
         apply.visibility = if (value != null && !value.applied) VISIBLE else GONE
         apply.isEnabled = value != null && value.available && !value.applied && !busy
         proposalApply?.apply {
@@ -477,13 +622,37 @@ internal class AssistantPanel(context: Context, private val scope: CoroutineScop
         if (!gate.current(ticket)) throw CancellationException("Superseded")
     }
 
-    private fun send() {
+    private fun send(retryQuestion: String? = null, previousExplanation: String? = null) {
         if (busy || closed) return
-        val user = input.text.toString().trim()
+        if (displayedConnection != AssistantConfigStore.load()) {
+            invalidateRequest()
+            closeConfiguration()
+            status.setText(R.string.assistant_error_stale)
+            return
+        }
+        val user = retryQuestion ?: input.text.toString().trim()
         if (user.isEmpty()) { status.setText(R.string.assistant_request_empty); return }
-        val previousMessages = history.read()
-        history.appendUser(user)
-        input.setText("")
+        val messagesBeforeSend = history.read()
+        val previousMessages = if (retryQuestion != null) {
+            val lastTurn = listOfNotNull(AssistantMessage("user", user),
+                previousExplanation?.let { AssistantMessage("assistant", it) })
+            if (messagesBeforeSend.takeLast(lastTurn.size) != lastTurn) {
+                invalidateRequest()
+                renderHistory()
+                status.setText(R.string.assistant_error_stale)
+                return
+            }
+            messagesBeforeSend.dropLast(lastTurn.size)
+        } else {
+            history.appendUser(user)
+            input.setText("")
+            messagesBeforeSend
+        }
+        fun recordReply(text: String) {
+            if (previousExplanation == null) history.appendAssistant(text)
+            else history.replaceExplanation(user, previousExplanation, text)
+        }
+        clearInterruption()
         renderHistory()
         val ticket = gate.begin()
         clearProposal(); live.setMarkdown(""); live.visibility = VISIBLE; status.setText(R.string.assistant_working)
@@ -502,6 +671,7 @@ internal class AssistantPanel(context: Context, private val scope: CoroutineScop
                 if (!gate.current(ticket)) throw CancellationException("Superseded")
                 val readBatches = mutableListOf<JsonArray>()
                 val connection = AssistantConfigStore.load()
+                if (connection != displayedConnection) throw AssistantFailure("connection_changed")
                 activeConnection = connection
                 try { AssistantProtocol.endpoint(connection); require(connection.model.isNotBlank()) }
                 catch (_: Exception) { throw AssistantFailure("configuration") }
@@ -516,7 +686,7 @@ internal class AssistantPanel(context: Context, private val scope: CoroutineScop
                 }
                 ensureCurrent(ticket, snapshot)
                 val system = workspace.systemPrompt() + "\n" + COMMON_PROMPT
-                val messages = previousMessages.toMutableList()
+                val messages = AssistantProtocol.conversationHistory(previousMessages).toMutableList()
                 messages += AssistantMessage("user", buildJsonObject {
                     put("request", user); put("target", snapshot.target); put("context", snapshot.context)
                 }.toString())
@@ -546,6 +716,8 @@ internal class AssistantPanel(context: Context, private val scope: CoroutineScop
                         require(result.toString().length <= AssistantProtocol.MAX_RESPONSE)
                         messages += AssistantMessage("assistant", response.toString())
                         messages += AssistantMessage("user", buildJsonObject { put("read_result", result) }.toString())
+                        live.setMarkdown("")
+                        live.visibility = GONE
                         continue
                     }
                     val proposal = workspace.propose(response, snapshot)
@@ -561,7 +733,13 @@ internal class AssistantPanel(context: Context, private val scope: CoroutineScop
                     ensureCurrent(ticket, snapshot)
                     if (!pendingStore.isCurrentInMemory(recordToken)) throw AssistantFailure("stale")
                     if (!AssistantConfigStore.authorized(connection)) throw AssistantFailure("connection_changed")
-                    history.appendAssistant(message); renderHistory(); live.setMarkdown(""); live.visibility = GONE
+                    try {
+                        recordReply(message)
+                    } catch (failure: AssistantFailure) {
+                        if (proposal != null) pendingStore.clear(recordToken)
+                        throw failure
+                    }
+                    renderHistory(); live.setMarkdown(""); live.visibility = GONE
                     if (proposal != null) showProposal(Pending(snapshot, proposal, ticket, connection).apply { this.recordToken = recordToken })
                     else viewport.post { if (!closed && gate.current(ticket)) viewport.smoothScrollTo(0, transcript.bottom) }
                     status.setText(if (proposal != null) R.string.assistant_review else R.string.assistant_finished)
@@ -572,19 +750,38 @@ internal class AssistantPanel(context: Context, private val scope: CoroutineScop
             } catch (error: Throwable) {
                 if (gate.current(ticket)) {
                     clearProposal()
-                    val display = (error as? AssistantFailure)?.displayText
+                    val failure = error as? AssistantFailure
+                    val display = failure?.displayText
                     val snapshot = activeSnapshot
                     val connection = activeConnection
                     val token = activeRecordToken
-                    val canDisplay = display != null && snapshot != null && connection != null && token != null &&
+                    val canDisplay = snapshot != null && connection != null && token != null &&
                         runCatching { pendingStore.isCurrent(token) && workspace.isCurrent(snapshot) }.getOrDefault(false)
                     if (!gate.current(ticket)) return@launch
-                    if (canDisplay && pendingStore.isCurrentInMemory(checkNotNull(token)) &&
-                        AssistantConfigStore.authorized(checkNotNull(connection))) {
-                        history.appendAssistant(checkNotNull(display)); renderHistory()
+                    val current = canDisplay && pendingStore.isCurrentInMemory(checkNotNull(token)) &&
+                        AssistantConfigStore.authorized(checkNotNull(connection))
+                    if (current && display != null && runCatching { recordReply(display) }.isFailure) {
+                        clearInterruption()
+                        showError(AssistantFailure("stale"))
+                        return@launch
                     }
-                    live.setMarkdown(""); live.visibility = GONE
-                    showError(error)
+                    if (current && display != null) renderHistory()
+                    val partialReasons = setOf("network", "timeout", "response_incomplete", "response_format",
+                        "response_limit", "response_token_limit")
+                    val retryable = current && failure?.reason in (partialReasons + setOf("http", "response_provider"))
+                    if (retryable && display == null && live.visibility == VISIBLE && failure?.reason in partialReasons) {
+                        interrupted.visibility = VISIBLE
+                    } else {
+                        live.setMarkdown("")
+                        live.visibility = GONE
+                    }
+                    if (retryable) {
+                        retry.visibility = VISIBLE
+                        retry.setOnClickListener { if (gate.current(ticket)) send(user, display ?: previousExplanation) }
+                        viewport.post { if (gate.current(ticket)) viewport.smoothScrollTo(0, retry.bottom) }
+                    }
+                    if (current && display != null) status.setText(R.string.assistant_explanation_only)
+                    else showError(error)
                 }
             } finally {
                 if (gate.current(ticket)) setBusy(false)
@@ -594,7 +791,7 @@ internal class AssistantPanel(context: Context, private val scope: CoroutineScop
 
     /** Rebuild an explicitly unconsumed proposal through the original read/propose validators. */
     fun restorePendingProposal() {
-        if (closed || busy || pending != null) return
+        if (closed || busy || pending != null || retry.visibility == VISIBLE) return
         val ticket = gate.begin()
         setBusy(true)
         job = scope.launch {
@@ -644,25 +841,45 @@ internal class AssistantPanel(context: Context, private val scope: CoroutineScop
         clearProposal(); pending = value
         require(value.proposal.diff.length <= 1024 * 1024)
         proposalView.addView(AssistantMarkdownView(ui).apply { setMarkdown(value.proposal.summary) }, block())
+        value.proposal.preview?.let { preview ->
+            previewButton = EditorUi.button(ui, R.string.layout_assistant_preview_changes, tonal = true) {
+                if (pending !== value || !value.available || busy || !gate.current(value.ticket)) return@button
+                val button = previewButton ?: return@button
+                if (button.isSelected) resetPreview() else {
+                    showKeyboardPreview?.invoke(preview)
+                    button.isSelected = true
+                    button.setText(R.string.layout_assistant_show_draft)
+                }
+            }
+            proposalView.addView(previewButton, block())
+        }
         proposalView.addView(AssistantMarkdownView(ui).apply {
             setDiff(value.proposal.diff, if (workspace.kind == "rime") "yaml" else "json")
         }, block())
-        value.proposal.preview?.let { preview ->
-            (preview.parent as? ViewGroup)?.removeView(preview)
-            proposalView.addView(preview, full())
-        }
         proposalApply = EditorUi.button(ui, R.string.assistant_reapply, tonal = true) {
             if (pending === value && value.applied) applyPending()
         }.apply { visibility = GONE }
         proposalView.addView(proposalApply, block())
         proposalView.visibility = VISIBLE
         updateProposalActions()
-        viewport.post { viewport.smoothScrollTo(0, proposalView.top) }
+        // Anchor once the reply has its new bounds. An ongoing smooth scroll can consume the
+        // first tap on the diff and move the reader after they start browsing.
+        proposalView.doOnNextLayout {
+            if (pending === value && gate.current(value.ticket)) viewport.scrollTo(0, it.top)
+        }
+    }
+
+    private fun resetPreview() {
+        val button = previewButton?.takeIf { it.isSelected } ?: return
+        showKeyboardPreview?.invoke(null)
+        button.isSelected = false
+        button.setText(R.string.layout_assistant_preview_changes)
     }
 
     private fun applyPending() {
         val value = pending ?: return
         if (busy || closed || !gate.current(value.ticket) || !value.available) return
+        resetPreview()
         applying = true; setBusy(true); status.setText(R.string.assistant_applying)
         job = scope.launch {
             try {
@@ -728,16 +945,19 @@ internal class AssistantPanel(context: Context, private val scope: CoroutineScop
     }
 
     private fun showError(error: Throwable) {
+        if (error is AssistantFailure && error.reason == "connection_changed") closeConfiguration()
         status.text = when (error) {
             is AssistantFailure -> when (error.reason) {
                 "configuration" -> ui.getString(R.string.assistant_error_configuration)
                 "key" -> ui.getString(R.string.assistant_error_key)
+                "changed_origin" -> ui.getString(R.string.assistant_key_origin_changed)
                 "stale", "connection_changed" -> ui.getString(R.string.assistant_error_stale)
                 "http" -> ui.getString(R.string.assistant_error_http, error.status ?: 0)
                 "network" -> ui.getString(R.string.assistant_error_network)
                 "timeout" -> ui.getString(R.string.assistant_error_timeout)
                 "read_limit" -> ui.getString(R.string.assistant_error_reads)
                 "response_incomplete" -> ui.getString(R.string.assistant_error_response_incomplete)
+                "response_token_limit" -> ui.getString(R.string.assistant_error_response_token_limit)
                 "response_limit" -> ui.getString(R.string.assistant_error_response_limit)
                 "response_format" -> ui.getString(R.string.assistant_error_response_format)
                 "response_provider" -> ui.getString(R.string.assistant_error_response_provider)
@@ -752,6 +972,9 @@ internal class AssistantPanel(context: Context, private val scope: CoroutineScop
         putString("request", input.text.toString())
         putBoolean("configurationExpanded", configuration.visibility == VISIBLE)
         if (configurationInitialized) {
+            putString("provider", provider.text.toString())
+            putString("editingRevision", editingConnection?.revision)
+            putBoolean("creatingProfile", creatingProfile)
             putString("endpoint", endpoint.text.toString())
             putString("model", model.text.toString())
             putString("protocol", AssistantProtocol.protocols[protocol.selectedItemPosition.coerceAtLeast(0)])
@@ -762,21 +985,33 @@ internal class AssistantPanel(context: Context, private val scope: CoroutineScop
         invalidateRequest()
         key.setText("")
         input.setText(state.getString("request").orEmpty())
-        if (state.containsKey("endpoint") && state.containsKey("model")) {
+        val current = AssistantConfigStore.load()
+        if (state.containsKey("endpoint") && state.containsKey("model") && state.getString("editingRevision") == current.revision) {
+            editingConnection = current
+            creatingProfile = state.getBoolean("creatingProfile")
+            updateConfigurationActions()
+            provider.setText(state.getString("provider").orEmpty())
             endpoint.setText(state.getString("endpoint").orEmpty())
             model.setText(state.getString("model").orEmpty())
             protocol.setSelection(AssistantProtocol.protocols.indexOf(state.getString("protocol")).coerceAtLeast(0))
             configurationInitialized = true
         }
-        configuration.visibility = if (state.getBoolean("configurationExpanded")) VISIBLE else GONE
+        configuration.visibility = if (configurationInitialized && state.getBoolean("configurationExpanded")) VISIBLE else GONE
         post { restorePendingProposal() }
     }
 
     /** Call whenever the owning editor switches target; the next request captures a fresh snapshot. */
     fun invalidateRequest() {
         gate.invalidate(); job?.cancel(); job = null; clearProposal()
+        clearInterruption()
         live.setMarkdown(""); live.visibility = GONE; applying = false
         setBusy(false)
+    }
+
+    private fun clearInterruption() {
+        retry.setOnClickListener(null)
+        retry.visibility = GONE
+        interrupted.visibility = GONE
     }
 
     /** The owning Activity/editor must close the panel before dropping its scope. */
@@ -793,6 +1028,7 @@ internal class AssistantPanel(context: Context, private val scope: CoroutineScop
             Read: {"message":"why current evidence is needed", "read":[one or more workspace read requests]}.
             Propose: {"message":"explanation of the proposed changes", "operations":[one or more workspace operations]}.
             Omit the unused array fields; do not output empty arrays. Never combine read and operations.
+            Even follow-up questions and short confirmations must use the Explain JSON object. Keep message concise and omit copies of the patch or document from it.
             Use only the read and operation schemas and batch limits declared by this workspace. At most four read rounds are available.
             No extra top-level keys, JSON fences, or text outside the JSON object. The message string may contain concise Markdown.
             Every operation is a proposal, never an executed action. The user must inspect a preview and explicitly apply it.

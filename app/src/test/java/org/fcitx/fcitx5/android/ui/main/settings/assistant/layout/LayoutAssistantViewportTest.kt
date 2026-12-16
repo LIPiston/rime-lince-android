@@ -132,7 +132,7 @@ class LayoutAssistantViewportTest {
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
     }
 
-    @Test fun assistantBodyGesturesCollapseAndReturnTheTitleWhilePreservingFixedTabsInsetsAndShortWindowActions() {
+    @Test fun assistantBodyGesturesCollapseAndReturnTheTitleWhilePreservingPinnedKeyboardInsetsAndShortWindowActions() {
         val controller = Robolectric.buildActivity(Activity::class.java)
         val activity = controller.get()
         activity.setTheme(R.style.Theme_FcitxSettings_Base_Light)
@@ -175,10 +175,10 @@ class LayoutAssistantViewportTest {
             val previewScroll = chrome.findViewById<NestedScrollView>(R.id.layout_editor_preview_scroll)
             val range = appBar.totalScrollRange
             assertTrue("The editor title must have a collapsible range", range > 0)
-            assertEquals(View.GONE, previewScroll.visibility)
-            assertSame(workspace, tabs.parent)
-            assertFullyVisible(chrome, tabs)
-            val expandedTabs = screenRect(tabs)
+            assertEquals(View.VISIBLE, previewScroll.visibility)
+            assertSame(assistant.scrollingHeaderHost, tabs.parent)
+            assertFullyVisible(chrome, previewScroll)
+            val expandedPreview = screenRect(previewScroll)
             assertFalse("Non-touch scrolling must not start title collapse",
                 body.startNestedScroll(ViewCompat.SCROLL_AXIS_VERTICAL, ViewCompat.TYPE_NON_TOUCH))
             assertFalse("Horizontal gestures must not start title collapse",
@@ -198,11 +198,11 @@ class LayoutAssistantViewportTest {
             dragChrome(chrome, body, upward = true)
             layout(chrome, 600, 900)
             assertEquals("AI body gestures must collapse the same title as the properties page", -range, appBar.top)
-            assertEquals(View.GONE, previewScroll.visibility)
+            assertEquals(View.VISIBLE, previewScroll.visibility)
             val statusBottom = screenRect(chrome).top + chrome.paddingTop
-            assertEquals("The collapsed tabs must stop below the status inset", statusBottom, screenRect(tabs).top)
-            assertEquals(expandedTabs.top - range, screenRect(tabs).top)
-            assertFullyVisible(chrome, tabs)
+            assertEquals("Keep the keyboard below the status inset", statusBottom, screenRect(previewScroll).top)
+            assertEquals(expandedPreview.top - range, screenRect(previewScroll).top)
+            assertFullyVisible(chrome, previewScroll)
             assertEquals("The fixed draft controls must not move with the title", footerAreas, controls.map(::screenRect))
             controls.forEach { assertFullyVisible(chrome, it) }
             assertTrue("The body must still be away from its beginning", body.scrollY > 0)
@@ -210,12 +210,12 @@ class LayoutAssistantViewportTest {
             layout(chrome, 600, 900)
             assertTrue("A downward drag must restore the title before reaching the body beginning", body.scrollY > 0)
             assertEquals(0, appBar.top)
-            assertEquals(expandedTabs, screenRect(tabs))
+            assertEquals(expandedPreview, screenRect(previewScroll))
             assertEquals(footerAreas, controls.map(::screenRect))
             listOf(1000 to 480, 600 to 360, 600 to 900).forEach { (width, height) ->
                 layout(chrome, width, height)
-                assertEquals(View.GONE, previewScroll.visibility)
-                assertFullyVisible(chrome, tabs)
+                assertEquals(View.VISIBLE, previewScroll.visibility)
+                assertFullyVisible(chrome, previewScroll)
                 assertEquals("Resizing for the IME must not collapse the title", 0, appBar.top)
                 assertTrue("Reply viewport must remain visible at ${width}x$height; " +
                     "preview=${previewScroll.height}, assistant=${assistant.height}, " +
@@ -234,7 +234,7 @@ class LayoutAssistantViewportTest {
         }
     }
 
-    @Test fun realAssistantHidesPreviewAndKeepsTabsAndComposerFixedInPortraitLandscapeAndImeSizedWindows() {
+    @Test fun realAssistantKeepsKeyboardAndComposerFixedInPortraitLandscapeAndImeSizedWindows() {
         val controller = Robolectric.buildActivity(Activity::class.java)
         val activity = controller.get()
         activity.setTheme(R.style.Theme_FcitxSettings_Base_Light)
@@ -278,20 +278,20 @@ class LayoutAssistantViewportTest {
                 layout(chrome, width, height)
                 val previewScroll = chrome.findViewById<NestedScrollView>(R.id.layout_editor_preview_scroll)
                 val body: NestedScrollView = ReflectionHelpers.getField(assistant, "viewport")
-                assertEquals(View.GONE, previewScroll.visibility)
-                assertFalse("The AI page must not reserve a second keyboard preview", preview.isShown)
-                assertFullyVisible(chrome, tabs)
-                assertEquals("The assistant starts directly beneath the fixed tabs", screenRect(tabs).bottom, screenRect(assistant).top)
+                assertEquals(View.VISIBLE, previewScroll.visibility)
+                assertTrue(preview.isShown)
+                assertFullyVisible(chrome, previewScroll)
+                assertEquals("The assistant starts beneath the keyboard", screenRect(previewScroll).bottom, screenRect(assistant).top)
                 assertTrue(body.height > 0)
                 assertFalse(properties.isShown)
                 assertSame(workspace, assistant.parent)
-                assertSame(workspace, tabs.parent)
+                assertSame(assistant.scrollingHeaderHost, tabs.parent)
                 assertEquals("Keep this composing draft", input.text.toString())
                 assertFullyVisible(chrome, input)
                 assertFullyVisible(chrome, request)
                 assertFullyVisible(chrome, apply)
                 assertTrue("Composer lost focus in ${width}x${height}; input=${input.width}x${input.height}, current=${activity.currentFocus?.javaClass?.simpleName}", input.hasFocus())
-                val tabArea = screenRect(tabs)
+                val fixedPreview = screenRect(previewScroll)
                 val footerAreas = listOf(input, request, apply).map(::screenRect)
                 body.scrollTo(0, 0)
                 assertTrue(tabs.getGlobalVisibleRect(Rect()))
@@ -301,12 +301,13 @@ class LayoutAssistantViewportTest {
                 assertTrue("Clear history must follow the AI tabs", screenRect(clearHistory).top >= screenRect(tabs).bottom)
                 body.scrollTo(0, Int.MAX_VALUE)
                 assertTrue(body.scrollY > 0)
-                assertFullyVisible(chrome, tabs)
-                assertEquals("Conversation scrolling must leave all three tabs fixed", tabArea, screenRect(tabs))
+                assertFullyVisible(chrome, previewScroll)
+                assertEquals("Conversation scrolling must leave the keyboard fixed", fixedPreview, screenRect(previewScroll))
+                assertFalse(tabs.getGlobalVisibleRect(Rect()))
                 assertFalse("Model connection must scroll with the assistant body", configure.getGlobalVisibleRect(Rect()))
                 assertFalse("Clear history must scroll with the assistant body", clearHistory.getGlobalVisibleRect(Rect()))
                 assertEquals("Body scrolling must not move the composer or confirmation", footerAreas, listOf(input, request, apply).map(::screenRect))
-                assertEquals(View.GONE, previewScroll.visibility)
+                assertEquals(View.VISIBLE, previewScroll.visibility)
                 assertFullyVisible(chrome, input)
                 assertFullyVisible(chrome, request)
                 assertFullyVisible(chrome, apply)

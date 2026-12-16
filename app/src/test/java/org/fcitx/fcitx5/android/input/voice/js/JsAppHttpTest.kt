@@ -5,7 +5,11 @@ import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
 import okhttp3.*
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.ResponseBody.Companion.asResponseBody
 import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
+import okio.ForwardingSource
+import okio.buffer
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -241,4 +245,49 @@ class JsAppHttpTest {
         } finally { server.shutdown() }
     }
 
+    @Test fun bufferedAiStreamCanFinishWhileTheServerKeepsTheConnectionOpen() = runBlocking {
+        val event = "data: [DONE]\n\n"
+        val source = object : ForwardingSource(Buffer().writeUtf8(event)) {
+            override fun read(sink: Buffer, byteCount: Long): Long {
+                val count = super.read(sink, byteCount)
+                check(count > 0) { "Read past the complete event" }
+                return count
+            }
+        }
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                .header("Content-Type", "text/event-stream").body(source.buffer().asResponseBody()).build()
+        }.build()
+        val result = JsAppHttp({ it.toHttpUrl() }, { null }, client).request(buildJsonObject {
+            put("url", "https://example.test/chat")
+            put("aiEventStream", true)
+        })
+        assertEquals(event, Json.parseToJsonElement(result).jsonObject.text("body"))
+    }
+
+    @Test fun bufferedAiStreamStopsAtCompleteEventOnlyForSuccessfulOptInSse() = runBlocking {
+        suspend fun receive(body: String, enabled: Boolean = true, status: Int = 200,
+            type: String = "text/event-stream; charset=utf-8"): String {
+            val client = OkHttpClient.Builder().addInterceptor { chain ->
+                Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(status).message("SSE")
+                    .header("Content-Type", type).body(body.toResponseBody()).build()
+            }.build()
+            val http = JsAppHttp({ it.toHttpUrl() }, { null }, client)
+            return Json.parseToJsonElement(http.request(buildJsonObject {
+                put("url", "https://example.test/chat")
+                put("aiEventStream", enabled)
+            })).jsonObject.text("body")
+        }
+        val first = "\ufeff: comment\r\ndata: {\"text\":\"response.completed [DONE]\"}\r\n\r\n"
+        for (end in listOf("data: [DONE]\r\n\r\n", "event: response.completed\ndata: {}\n\n",
+            "data: {\"type\":\"response.completed\"}\r\r")) {
+            val all = first + end + "data: extra\n\n"
+            assertEquals(first + end, receive(all))
+            assertEquals(all, receive(all, enabled = false))
+            assertEquals(all, receive(all, status = 400))
+            assertEquals(all, receive(all, type = "application/json"))
+        }
+        val oversized = ":".repeat(JsVoiceRuntime.RESPONSE_BYTES) + "\n\ndata: [DONE]\n\n"
+        assertTrue(runCatching { receive(oversized) }.isFailure)
+    }
 }

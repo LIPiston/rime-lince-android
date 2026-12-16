@@ -44,7 +44,9 @@ sealed class PopupAction {
     data class ShowKeyboardAction(
         override val viewId: Int,
         val keyboard: KeyDef.Popup.Keyboard,
-        val bounds: Rect
+        val bounds: Rect,
+        val schema: String = "",
+        val shifted: Boolean = false
     ) : PopupAction()
 
     data class ShowMenuAction(
@@ -56,7 +58,9 @@ sealed class PopupAction {
     data class ShowLongPressKeyboardAction(
         override val viewId: Int,
         val keyboard: KeyDef.Popup.LongPressKeyboard,
-        val bounds: Rect
+        val bounds: Rect,
+        val schema: String = "",
+        val shifted: Boolean = false
     ) : PopupAction()
 
     data class ChangeFocusAction(

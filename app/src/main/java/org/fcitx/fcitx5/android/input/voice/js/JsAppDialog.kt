@@ -36,6 +36,7 @@ import com.google.android.material.textfield.TextInputLayout
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.serialization.json.*
 import org.fcitx.fcitx5.android.R
+import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.data.prefs.SettingsUiPreferences
 import org.fcitx.fcitx5.android.input.FcitxInputMethodService
 import org.fcitx.fcitx5.android.utils.settingsColor
@@ -75,6 +76,8 @@ internal class JsAppDialog(
     private val controls = linkedMapOf<String, View>()
     private val editors = linkedMapOf<String, EditText>()
     private val selections = linkedMapOf<String, String>()
+    private var selectByValue = false
+    val hasContent get() = content.childCount > 0 || status.visibility == View.VISIBLE
     private val selectors = linkedMapOf<String, Pair<MaterialAutoCompleteTextView, List<Pair<String, String>>>>()
     private val enabled = mutableMapOf<String, Boolean>()
     private val header = FrameLayout(uiContext)
@@ -84,9 +87,9 @@ internal class JsAppDialog(
     private val footer = FrameLayout(uiContext)
     private var nativeContent: View? = null
     private var nativeFooterScroll: BoundedScrollView? = null
-    private var panelPaddingDp = 16
     private var layoutColumn: LinearLayout? = null
     private var headerView: View? = null
+    private var separateToolsHeader = false
     private var actionsView: View? = null
     private var allScrollable = false
     private val content = LinearLayout(uiContext).apply { orientation = LinearLayout.VERTICAL }
@@ -213,7 +216,9 @@ internal class JsAppDialog(
 
     fun values() = buildJsonObject {
         editors.forEach { (id, view) -> put(id, view.text.toString()) }
-        selections.forEach { (id, value) -> put(id, value) }
+        selectors.forEach { (id, selector) ->
+            put(id, if (selectByValue) selections[id].orEmpty() else selector.first.text.toString())
+        }
     }
 
     fun dismissToolMenu(): Boolean = switcher?.dismissMenu() == true
@@ -227,7 +232,6 @@ internal class JsAppDialog(
         check(nativeContent == null && content.childCount == 0)
         nativeContent = bodyView
         root.clipToOutline = true
-        panelPaddingDp = 8
         sections.setPadding(dp(8), dp(8), dp(8), dp(8))
         sections.removeView(scroll)
         sections.addView(bodyView, 1, LinearLayout.LayoutParams(-1, 0))
@@ -253,7 +257,7 @@ internal class JsAppDialog(
         busy = value
         progress.visibility = if (value && prompt == null) View.VISIBLE else View.GONE
         controls.forEach { (id, view) ->
-            val active = enabled[id] != false && (!value || id in setOf("close", "cancel"))
+            val active = enabled[id] != false && (!value || id in setOf("close", "cancel", "dismiss"))
             view.isEnabled = active
             view.alpha = if (active) 1f else 0.5f
         }
@@ -273,9 +277,14 @@ internal class JsAppDialog(
     fun setValue(id: String, value: String) {
         editors[id]?.let { it.setText(value.take(inputLimit)); it.setSelection(it.text.length) }
         selectors[id]?.let { (view, options) ->
-            options.firstOrNull { it.second == value }?.let { (label, selected) ->
-                selections[id] = selected
-                view.setText(label, false)
+            if (selectByValue) {
+                val option = options.firstOrNull { it.second == value } ?: return
+                selections[id] = option.second
+                view.setText(option.first, false)
+            } else {
+                selections.remove(id)
+                options.firstOrNull { it.first == value }?.let { selections[id] = it.second }
+                view.setText(value, false)
             }
         }
     }
@@ -318,6 +327,11 @@ internal class JsAppDialog(
     fun render(spec: JsonObject) {
         // 旧式平铺对话框的字段缺省值取自当前值（Foxy 同样用上一轮 values 补齐），所以先取值再清空。
         val previous = if (controls.isEmpty()) emptyMap() else values().mapValues { it.value.jsonPrimitive.content }
+        val previousSelections = selections.toMap()
+        selectByValue = spec.text("selectValueMode") == "value"
+        val notifySelectChange = (spec["notifySelectChange"] as? JsonPrimitive)?.booleanOrNull == true
+        val defaultStyle = spec.text("buttonStyle")
+        val styledKeys = defaultStyle in setOf("key", "keyAccent", "text", "outlined", "filled")
         selectors.values.forEach { it.first.dismissDropDown() }
         switcher?.let { (it.parent as? ViewGroup)?.removeView(it); it.dismissMenu() }
         blockTyping()
@@ -331,14 +345,16 @@ internal class JsAppDialog(
         status.visibility = View.GONE
         var nodes = 0
         var hasTitle = false
-        fun node(obj: JsonObject, depth: Int): View {
+        fun node(obj: JsonObject, depth: Int, hostAction: Boolean = false, keyRow: Boolean = false): View? {
             require(depth <= 12 && ++nodes <= 256) { "Dialog layout is too large" }
             val id = obj.text("id")
-            val view: View = when (obj.text("type")) {
+            val type = obj.text("type")
+            if (id.isBlank() && type in setOf("input", "select", "button")) return null
+            val view: View = when (type) {
                 "actions" -> JsAppActionRow(uiContext).apply {
                     (obj["children"] as? JsonArray).orEmpty().forEach { child ->
                         require(child.jsonObject.text("type") == "button") { "Actions must contain buttons" }
-                        addView(node(child.jsonObject, depth + 1))
+                        node(child.jsonObject, depth + 1, hostAction = spec["layout"] is JsonObject)?.let { addView(it) }
                     }
                 }
                 "column", "row", "header" -> (if (obj.text("type") == "header") JsAppHeaderRow(uiContext)
@@ -348,17 +364,18 @@ internal class JsAppDialog(
                         "end" -> Gravity.END; "center" -> Gravity.CENTER_HORIZONTAL; else -> Gravity.START
                     }
                     val gap = dp((obj["gap"] as? JsonPrimitive)?.intOrNull?.coerceIn(0, 32) ?: 6)
-                    (obj["children"] as? JsonArray).orEmpty().forEachIndexed { index, child ->
-                        val c = child.jsonObject
+                    (obj["children"] as? JsonArray).orEmpty().forEach { child ->
+                        val c = child as? JsonObject ?: return@forEach
                         val weight = (c["weight"] as? JsonPrimitive)?.floatOrNull?.takeIf { it.isFinite() }?.coerceIn(0f, 20f) ?: 0f
+                        val item = node(c, depth + 1, keyRow = styledKeys && type == "row" && weight > 0) ?: return@forEach
                         // A field's height belongs to its input box, independently of its label.
                         val params = if (orientation == LinearLayout.HORIZONTAL)
                             LinearLayout.LayoutParams(if (weight > 0) 0 else -2, -2, weight)
                         else LinearLayout.LayoutParams(-1, if (weight > 0) 0 else -2, weight)
-                        if (index > 0) {
+                        if (childCount > 0) {
                             if (orientation == LinearLayout.HORIZONTAL) params.marginStart = gap else params.topMargin = gap
                         }
-                        addView(node(c, depth + 1), params)
+                        addView(item, params)
                     }
                 }
                 "scroll" -> BoundedScrollView(uiContext).apply {
@@ -369,10 +386,11 @@ internal class JsAppDialog(
                     val gap = dp((obj["gap"] as? JsonPrimitive)?.intOrNull?.coerceIn(0, 32) ?: 6)
                     addView(LinearLayout(uiContext).apply {
                         orientation = LinearLayout.VERTICAL
-                        (obj["children"] as? JsonArray).orEmpty().forEachIndexed { index, child ->
+                        (obj["children"] as? JsonArray).orEmpty().forEach { child ->
+                            val item = node(child as? JsonObject ?: return@forEach, depth + 1) ?: return@forEach
                             val params = LinearLayout.LayoutParams(-1, -2)
-                            if (index > 0) params.topMargin = gap
-                            addView(node(child.jsonObject, depth + 1), params)
+                            if (childCount > 0) params.topMargin = gap
+                            addView(item, params)
                         }
                     }, ViewGroup.LayoutParams(-1, -2))
                 }
@@ -440,11 +458,18 @@ internal class JsAppDialog(
                     field(obj, fieldBox(edit, readOnly), defaultHeight = if ((obj["multiline"] as? JsonPrimitive)?.booleanOrNull == true) 88 else 48)
                 }
                 "select" -> {
-                    val options = (obj["options"] as? JsonArray).orEmpty().take(128).map { option ->
-                        if (option is JsonObject) option.text("label").take(100) to option.text("value")
-                        else option.jsonPrimitive.content.take(100) to option.jsonPrimitive.content
+                    val options = (obj["options"] as? JsonArray).orEmpty().take(128).mapNotNull { option ->
+                        val label = (option as? JsonObject)?.text("label").orEmpty()
+                        val value = when (option) {
+                            is JsonObject -> if ("value" in option) option.text("value") else label
+                            is JsonPrimitive -> option.contentOrNull.orEmpty()
+                            else -> return@mapNotNull null
+                        }
+                        if (value.isBlank()) return@mapNotNull null
+                        label.ifBlank { value }.take(100) to value
                     }
-                    val selected = options.firstOrNull { it.second == obj.text("value") } ?: options.firstOrNull()
+                    val requested = (obj["value"] as? JsonPrimitive)?.contentOrNull ?: previousSelections[id]
+                    val selected = options.firstOrNull { it.second == requested } ?: options.firstOrNull()
                     selections[id] = selected?.second.orEmpty()
                     val input = EditorPreservingSelect(uiContext, ::panelArea) { focusEditor() }.apply {
                         textSize = 14f
@@ -474,7 +499,7 @@ internal class JsAppDialog(
                                 val (label, value) = options[position]
                                 setText(label, false)
                                 selections[id] = value
-                                event(id, values())
+                                if (notifySelectChange) event(id, values())
                             }
                         }
                         setDropDownBackgroundDrawable(GradientDrawable().apply {
@@ -498,9 +523,10 @@ internal class JsAppDialog(
                     }
                     field(obj, box, defaultHeight = 48)
                 }
-                "button" -> button(obj.text("label").take(80), style = obj.text("style"),
-                    iconName = obj.text("icon"), iconOnly = (obj["iconOnly"] as? JsonPrimitive)?.booleanOrNull == true) {
-                    if (!busy || id in setOf("close", "cancel")) {
+                "button" -> button(obj.text("label").take(80), style = (obj["style"] as? JsonPrimitive)?.contentOrNull ?: defaultStyle,
+                    hostAction = hostAction, keyRow = keyRow, iconName = obj.text("icon"),
+                    iconOnly = (obj["iconOnly"] as? JsonPrimitive)?.booleanOrNull == true) {
+                    if (!busy || id in setOf("close", "cancel", "dismiss")) {
                         service.jsAppInputConnection?.finishComposingText()
                         event(id, values())
                     }
@@ -509,14 +535,14 @@ internal class JsAppDialog(
                     // Foxy 的 App 节点就是「切到那个 App」的入口，没有输入控件，只渲染成按钮。
                     val target = obj.text("command")
                     require(target.isNotBlank()) { "App node needs a command" }
-                    button(obj.text("label").ifBlank { target }.take(80), style = obj.text("style")) {
+                    button(obj.text("label").ifBlank { target }.take(80), style = (obj["style"] as? JsonPrimitive)?.contentOrNull ?: defaultStyle) {
                         if (!busy) { service.jsAppInputConnection?.finishComposingText(); command(target) }
                     }
                 }
                 "spacer" -> View(uiContext).apply {
                     minimumHeight = dp((obj["height"] as? JsonPrimitive)?.intOrNull?.coerceIn(0, 320) ?: 0)
                 }
-                else -> error("Unsupported layout node")
+                else -> return null // Newer plugins can include optional nodes this host does not render.
             }
             if (id.isNotBlank()) {
                 require(id !in controls) { "Duplicate control ID" }
@@ -525,13 +551,13 @@ internal class JsAppDialog(
                     // Enable/disable the whole Material box, including its dropdown icon.
                     (view as ViewGroup).getChildAt(view.childCount - 1)
                 } else view
-            } else require(obj.text("type") !in setOf("input", "select", "button")) { "Invalid control ID" }
+            }
             return view
         }
         val declaredLayout = spec["layout"] as? JsonObject
         val layout = declaredLayout ?: JsAppLegacyLayout.convert(spec, previous)
             ?: error("Dialog must declare a layout")
-        val rendered = node(layout, 0)
+        val rendered = requireNotNull(node(layout, 0)) { "Unsupported dialog root" }
         val scriptColumn = (rendered as? LinearLayout)?.takeIf { it.orientation == LinearLayout.VERTICAL }
         val scriptHeader = scriptColumn?.getChildAt(0) as? JsAppHeaderRow
         val shortcuts = switcher
@@ -545,6 +571,7 @@ internal class JsAppDialog(
             if (legacyTitle == null && scriptColumn != null) removeDuplicateScriptTitle(scriptColumn)
             headerForTools(scriptHeader, legacyTitle).apply { insertSwitcher(shortcuts) }
         }
+        separateToolsHeader = headerView !== scriptHeader && declaredLayout != null
         layoutColumn = scriptColumn ?: headerView?.let {
             LinearLayout(uiContext).apply {
                 orientation = LinearLayout.VERTICAL
@@ -657,9 +684,8 @@ internal class JsAppDialog(
         if (dismissed) return false
         val area = panelArea()
         val width = minOf(dp(maxWidthDp), area.width())
-        val maximum = minOf(dp(maxHeightDp), area.height())
-        root.maximumHeight = maximum
-        val contentWidth = (width - dp(panelPaddingDp * 2)).coerceAtLeast(1)
+        val contentWidth = (width - sections.paddingLeft - sections.paddingRight).coerceAtLeast(1)
+        val verticalPadding = sections.paddingTop + sections.paddingBottom
         fun chromeHeight(view: View?): Int {
             view ?: return 0
             view.measure(View.MeasureSpec.makeMeasureSpec(contentWidth, View.MeasureSpec.EXACTLY),
@@ -667,13 +693,18 @@ internal class JsAppDialog(
             return view.measuredHeight
         }
         val headerHeight = chromeHeight(headerView)
+        // Foxy layouts budget maxHeight for their own controls. Only a separate host toolbar
+        // needs extra space. A script header containing the switcher is already in that budget.
+        val extraHeight = if (separateToolsHeader && prompt == null) headerHeight else 0
+        val maximum = minOf(dp(maxHeightDp) + extraHeight, area.height())
+        root.maximumHeight = maximum
         val footerHeight = chromeHeight(actionsView) + footer.paddingTop
         val errorHeight = if (status.visibility == View.GONE) 0 else status.lineHeight * 3 + dp(16)
         val native = nativeContent
         if (native != null) {
             // Keep the result viewport independent of the fixed search/group controls. If even
             // the controls exceed a short window, they remain reachable by scrolling the footer.
-            val available = (maximum - dp(panelPaddingDp * 2) - errorHeight).coerceAtLeast(1)
+            val available = (maximum - verticalPadding - errorHeight).coerceAtLeast(1)
             header.visibility = if (available >= headerHeight + footerHeight + dp(48)) View.VISIBLE else View.GONE
             val headingHeight = if (header.visibility == View.VISIBLE) headerHeight else 0
             val chrome = minOf(footerHeight, (available - headingHeight - 1).coerceAtLeast(1))
@@ -690,7 +721,7 @@ internal class JsAppDialog(
             header.visibility = if (prompt == null && !allScrollable && headerView != null) View.VISIBLE else View.GONE
             footer.visibility = if (prompt == null && !allScrollable && actionsView != null) View.VISIBLE else View.GONE
             val fixedHeight = if (prompt == null && !allScrollable) headerHeight + footerHeight else 0
-            scroll.maximumHeight = (maximum - dp(32) - errorHeight - fixedHeight).coerceAtLeast(1)
+            scroll.maximumHeight = (maximum - verticalPadding - errorHeight - fixedHeight).coerceAtLeast(1)
             scroll.scrollGesturesEnabled = updateNestedScrollBounds(contentWidth)
         }
         val height = if (native != null) {
@@ -828,8 +859,7 @@ internal class JsAppDialog(
             keyboard.width > 0 && keyboard.height > 0)
         val keyboardReady = keyboardVisible && (keyboard == null ||
             (keyboard.isLaidOut && !keyboard.isLayoutRequested))
-        val hasContent = nativeContent != null || prompt != null || content.childCount > 0 || status.visibility == View.VISIBLE
-        if (!hasContent || !keyboardVisible || (!keyboardReady && !hasPresented)) {
+        if ((nativeContent == null && prompt == null && !hasContent) || !keyboardVisible || (!keyboardReady && !hasPresented)) {
             setPanelVisible(false)
             return true
         }
@@ -892,20 +922,36 @@ internal class JsAppDialog(
         if (bold) setTypeface(null, Typeface.BOLD)
     }
     private fun button(value: String, style: String = "outlined", iconName: String = "", iconOnly: Boolean = false,
-        action: () -> Unit) = MaterialButton(uiContext).apply {
-        val foreground = when (style) { "filled" -> onAccentColor; "tonal" -> onTonalColor; else -> accentColor }
+        hostAction: Boolean = false, keyRow: Boolean = false, action: () -> Unit) = MaterialButton(uiContext).apply {
+        val compact = !iconOnly && !hostAction && style in setOf("key", "keyAccent", "text")
+        // Weighted keys in a styled Foxy row share a baseline even when their shapes differ.
+        val dense = compact || (keyRow && !iconOnly && iconName.isEmpty() && style in setOf("outlined", "filled"))
+        val foreground = when (style) {
+            "key" -> ThemeManager.activeTheme.keyTextColor
+            "keyAccent" -> ThemeManager.activeTheme.accentKeyTextColor
+            "filled" -> onAccentColor
+            "tonal" -> onTonalColor
+            else -> accentColor
+        }
         val drawable = icon(iconName)
         val onlyIcon = iconOnly && drawable != null
-        text = if (onlyIcon) "" else value; contentDescription = value; textSize = 14f; isAllCaps = false
-        minWidth = dp(48); minimumWidth = dp(48); minHeight = dp(48); minimumHeight = dp(48)
-        insetTop = 0; insetBottom = 0; cornerRadius = dp(24)
-        // Foxy labels can use explicit blank lines to size and center their content.
-        // Override the settings theme's two-line limit so these labels measure in full.
-        setSingleLine(false)
-        maxLines = Int.MAX_VALUE
-        ellipsize = null
+        text = if (onlyIcon) "" else value; contentDescription = value
+        textSize = if (dense) 13f else 14f
+        isAllCaps = false
+        minWidth = if (dense) 0 else dp(48)
+        minimumWidth = minWidth
+        insetTop = 0
+        insetBottom = 0
+        cornerRadius = dp(if (compact) 6 else 24)
+        // Ordinary labels may contain explicit blank lines. Dense keys occupy a single row.
+        setSingleLine(compact)
+        maxLines = if (compact) 1 else Int.MAX_VALUE
+        minHeight = dp(if (dense) 36 else 48)
+        minimumHeight = minHeight
+        ellipsize = if (compact) TextUtils.TruncateAt.END else null
         gravity = Gravity.CENTER
-        setPadding(dp(if (onlyIcon) 12 else 16), 0, dp(if (onlyIcon) 12 else 16), 0)
+        val padding = dp(when { dense -> 6; onlyIcon -> 12; else -> 16 })
+        setPadding(padding, 0, padding, 0)
         setTextColor(foreground)
         drawable?.let {
             icon = it; iconSize = dp(20); iconPadding = if (onlyIcon) 0 else dp(8)
@@ -913,10 +959,15 @@ internal class JsAppDialog(
             iconTint = ColorStateList.valueOf(foreground)
             if (onlyIcon) TooltipCompat.setTooltipText(this, value)
         }
-        strokeWidth = if (style in setOf("filled", "tonal", "text")) 0 else dp(1)
+        strokeWidth = if (style in setOf("filled", "tonal", "text", "key", "keyAccent")) 0 else dp(1)
         strokeColor = ColorStateList.valueOf(outlineColor)
         backgroundTintList = ColorStateList.valueOf(when (style) {
-            "filled" -> accentColor; "tonal" -> tonalColor; "text" -> Color.TRANSPARENT; else -> surfaceColor
+            "key" -> ThemeManager.activeTheme.keyBackgroundColor
+            "keyAccent" -> ThemeManager.activeTheme.accentKeyBackgroundColor
+            "filled" -> accentColor
+            "tonal" -> tonalColor
+            "text" -> Color.TRANSPARENT
+            else -> surfaceColor
         })
         rippleColor = ColorStateList.valueOf(ColorUtils.setAlphaComponent(accentColor, 0x30))
         setOnClickListener { action() }

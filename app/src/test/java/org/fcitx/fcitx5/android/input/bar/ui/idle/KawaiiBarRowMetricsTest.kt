@@ -17,6 +17,16 @@ class KawaiiBarRowMetricsTest {
     private fun metrics(available: Int, count: Int) =
         resolveKawaiiBarRowMetrics(available, count, spacing, minButtonWidth)
 
+    @Test fun positionedRowsUseOnlyFreeSpaceAndFallBackToScrolling() {
+        for ((position, offset) in listOf(-5 to 0, 0 to 0, 25 to 50, 50 to 100, 100 to 200, 120 to 200)) {
+            val result = resolveKawaiiBarRowMetrics(288, 2, spacing, minButtonWidth, position)
+            assertEquals(40, result.buttonWidth)
+            assertEquals(offset, result.startOffset)
+        }
+        assertEquals(metrics(87, 2), resolveKawaiiBarRowMetrics(87, 2, spacing, minButtonWidth, 100))
+        assertEquals(metrics(288, 0), resolveKawaiiBarRowMetrics(288, 0, spacing, minButtonWidth, 50))
+    }
+
     @Test
     fun distributesEquallyWhenEveryButtonKeepsMinimumWidth() {
         // (331 - 6*4) / 6 = 51

@@ -329,9 +329,11 @@ object ImeWebEditorBridgeServer {
                     val rawJson = body["json"]?.jsonPrimitive?.contentOrNull
                         ?: throw IllegalArgumentException("popup json is required")
                     val element = json.parseToJsonElement(rawJson).jsonObject
+                    org.fcitx.fcitx5.android.input.popup.PopupProfiles.validate(element)
                     val file = UserConfigFiles.popupPresetJson() ?: throw IllegalStateException("Cannot resolve popup file")
                     file.parentFile?.mkdirs()
                     FileUtil.writeAtomically(file, json.encodeToString(element) + "\n")
+                    org.fcitx.fcitx5.android.input.popup.PopupComponent.invalidatePopupPresetCache()
                     ConfigProviders.ensureWatching()
                     writeJson(output, buildJsonObject { put("ok", JsonPrimitive(true)) })
                 }

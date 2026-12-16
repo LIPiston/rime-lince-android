@@ -60,7 +60,12 @@ internal object JsVoiceInvoker {
                     pendingId = reply.pendingId()
                     reply.errorOrNull()?.let { return@withTimeout Outcome(null, actions, it) }
                 }
-                Outcome(reply["result"], actions, null)
+                // Keep the native app result in its original layout form. Preserve close and other flags.
+                val result = reply["result"]
+                val dialog = if (name == "app" && result is JsonObject && result.size == 1) {
+                    (result["dialog"] as? JsonObject)?.takeIf { "layout" in it || "fields" in it || "buttons" in it }
+                } else null
+                Outcome(dialog ?: result, actions, null)
             }
         } finally {
             pendingId?.let { id ->

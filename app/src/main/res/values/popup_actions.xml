@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="popup_editor_scope_default">默认</string>
+    <string name="popup_editor_profile_value">配置 · %1$s</string>
+    <string name="popup_editor_schema_value">方案 · %1$s</string>
+    <string name="popup_editor_search">搜索按键或候选</string>
+    <string name="popup_editor_empty">点“添加”为按键设置长按菜单</string>
+    <string name="popup_editor_empty_override">当前范围还没有单独设置的菜单，将沿用已有候选。</string>
+    <string name="popup_editor_no_results">当前范围没有匹配的按键或候选</string>
+    <string name="popup_editor_edit_mapping">编辑菜单</string>
+    <string name="popup_editor_mapping_name">按键或菜单名</string>
+    <string name="popup_editor_disabled">已禁用此菜单</string>
+    <string name="popup_editor_more_candidates">%1$s 等，另有 %2$d 项</string>
+    <string name="popup_editor_no_candidates">保留空菜单可禁用此键的长按候选。</string>
+    <string name="popup_editor_candidate_instructions">点名称编辑，长按拖动或用箭头排序</string>
+    <string name="popup_editor_move_up">上移 %1$s</string>
+    <string name="popup_editor_move_down">下移 %1$s</string>
+    <string name="popup_editor_remove_mapping">删除菜单 %1$s</string>
+    <string name="popup_editor_remove_candidate">删除候选 %1$s</string>
+    <string name="popup_editor_unsaved">放弃未保存的菜单更改？</string>
+    <string name="popup_profile">弹出菜单配置</string>
+    <string name="popup_duplicate">复制为新配置</string>
+    <string name="popup_delete_profile">删除当前配置</string>
+    <string name="popup_confirm_delete_profile">删除弹出菜单配置“%1$s”及其各方案的所有映射？保存后生效。</string>
+    <string name="popup_schema">Rime 方案 ID</string>
+    <string name="popup_normal">普通</string>
+    <string name="popup_shifted">Shift</string>
+    <string name="popup_text">字符或短语</string>
+    <string name="popup_app">应用动作</string>
+    <string name="popup_plugin">JS 工具</string>
+    <string name="popup_toolbar">工具栏与文件夹</string>
+    <string name="popup_open_toolbar">展开状态区</string>
+    <string name="popup_macro">组合动作</string>
+    <string name="popup_label">自定义标签（留空使用默认显示）</string>
+    <string name="popup_reselect">更换候选</string>
+    <string name="popup_invalid_action">请检查组合动作是否完整，或重新选择工具。</string>
+    <string name="popup_folder_label">文件夹 · %1$s</string>
+    <string name="popup_macro_label">宏</string>
+    <string name="popup_key_reference">长按菜单 · %1$s</string>
+    <string name="popup_key_default">跟随按键</string>
+    <string name="popup_key_title">选择长按菜单</string>
+    <string name="popup_replace_long_press">使用弹出菜单将替换此键的长按宏。</string>
+</resources>

@@ -6,7 +6,7 @@ import org.fcitx.fcitx5.android.R
 
 /** Stable button identity for one exact JS plugin/App pair. */
 internal object JsAppButtonBinding {
-    private const val PREFIX = "js_app:"
+    const val PREFIX = "js_app:"
 
     data class Target(val pluginId: String, val appId: String) {
         @get:DrawableRes

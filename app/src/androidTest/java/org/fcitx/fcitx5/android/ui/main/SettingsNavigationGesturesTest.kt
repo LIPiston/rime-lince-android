@@ -19,7 +19,7 @@ import androidx.navigation.fragment.NavHostFragment
 import androidx.preference.PreferenceManager
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
-import androidx.viewpager2.widget.ViewPager2
+import androidx.recyclerview.widget.RecyclerView
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.prefs.SettingsUiMotionPreferences
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
@@ -30,6 +30,7 @@ import org.fcitx.fcitx5.android.ui.main.settings.group.SettingsGroupSpecs
 import org.fcitx.fcitx5.android.ui.main.settings.theme.CustomThemeActivity
 import org.fcitx.fcitx5.android.ui.main.settings.theme.SettingsUiAppearanceFragment
 import org.fcitx.fcitx5.android.ui.main.settings.theme.SettingsUiMotionFragment
+import org.fcitx.fcitx5.android.ui.main.settings.theme.ThemeFamilyAdapter
 import org.fcitx.fcitx5.android.ui.main.settings.theme.ThemeFragment
 import org.fcitx.fcitx5.android.utils.navigateWithAnim
 import org.junit.Assert.*
@@ -92,11 +93,21 @@ class SettingsNavigationGesturesTest {
     private fun gestures(block: (SettingsUiMotionPreferences.Selection) -> Unit) {
         val old = SettingsUiMotionPreferences.read(context)
         shell("pm grant ${context.packageName} android.permission.POST_NOTIFICATIONS")
-        PreferenceManager.getDefaultSharedPreferences(context).edit().putBoolean("need_notifications", false).commit()
+        val preferences = PreferenceManager.getDefaultSharedPreferences(context)
+        val notifications = preferences.all["need_notifications"] as? Boolean
+        preferences.edit().putBoolean("need_notifications", false).commit()
         SettingsUiMotionPreferences.save(context, old.copy(
             enter = SettingsUiMotionPreferences.Style.HORIZONTAL,
             returning = SettingsUiMotionPreferences.Style.FOLLOW, predictiveBack = true))
-        try { block(old) } finally { SettingsUiMotionPreferences.save(context, old) }
+        try {
+            block(old)
+        } finally {
+            SettingsUiMotionPreferences.save(context, old)
+            val editor = preferences.edit()
+            if (notifications == null) editor.remove("need_notifications")
+            else editor.putBoolean("need_notifications", notifications)
+            check(editor.commit())
+        }
     }
 
     private fun injectPointer(down: Long, action: Int, x: Float, y: Float) {
@@ -318,18 +329,14 @@ class SettingsNavigationGesturesTest {
         } finally { finish(activity) }
     }
 
-    private fun swipePager(pager: ViewPager2, toNext: Boolean) {
+    private fun swipeThemes(themes: RecyclerView, toNext: Boolean) {
         val bounds = Rect()
-        onMain {
-            val location = IntArray(2)
-            pager.getLocationOnScreen(location)
-            bounds.set(location[0], location[1], location[0] + pager.width, location[1] + pager.height)
-        }
+        onMain { assertTrue(themes.getGlobalVisibleRect(bounds)) }
         assertTrue(bounds.width() > 0 && bounds.height() > 0)
         val down = SystemClock.uptimeMillis()
         val start = if (toNext) 0.8f else 0.2f
         val end = if (toNext) 0.2f else 0.8f
-        val y = bounds.top + minOf(bounds.height() / 2f, 32f * pager.resources.displayMetrics.density)
+        val y = bounds.exactCenterY()
         fun send(action: Int, position: Float) = injectPointer(down, action,
             bounds.left + bounds.width() * position, y)
         var released = false
@@ -344,24 +351,36 @@ class SettingsNavigationGesturesTest {
         } finally { if (!released) send(MotionEvent.ACTION_CANCEL, start) }
     }
 
-    @Test fun themePagerSwipesRemainSeparateFromCancelledAndCompletedSystemBack() = gestures {
+    @Test fun themeListSwipesRemainSeparateFromCancelledAndCompletedSystemBack() = gestures {
         val activity = launchMain(SettingsRoute.SettingsGroup(SettingsGroupSpecs.ID_APPEARANCE))
         try {
             awaitPage(activity, SettingsGroupFragment::class.java)
             navigate(activity, SettingsRoute.Theme)
             awaitPage(activity, ThemeFragment::class.java)
-            lateinit var pager: ViewPager2
-            onMain { pager = descendants(activity.window.decorView).filterIsInstance<ViewPager2>().single() }
-            for (index in listOf(1, 0, 1)) {
-                swipePager(pager, toNext = index == 1)
-                awaitCondition("Theme tab $index must settle after a horizontal swipe") {
-                    pager.currentItem == index && pager.scrollState == ViewPager2.SCROLL_STATE_IDLE
+            lateinit var themes: RecyclerView
+            awaitCondition("The theme library must be ready for horizontal swipes") {
+                val list = descendants(activity.window.decorView).filterIsInstance<RecyclerView>()
+                    .firstOrNull { it.adapter is ThemeFamilyAdapter && it.canScrollHorizontally(1) }
+                    ?: return@awaitCondition false
+                themes = list
+                list.requestRectangleOnScreen(Rect(0, 0, list.width, list.height), true)
+                list.getGlobalVisibleRect(Rect())
+            }
+            var offset = 0
+            onMain { offset = themes.computeHorizontalScrollOffset() }
+            for ((index, forward) in listOf(true, false, true).withIndex()) {
+                swipeThemes(themes, forward)
+                awaitCondition("The theme list must move and settle after swipe $index") {
+                    val current = themes.computeHorizontalScrollOffset()
+                    themes.scrollState == RecyclerView.SCROLL_STATE_IDLE &&
+                        (if (forward) current > offset else current < offset)
                 }
-                capture("theme-tab-$index")
+                onMain { offset = themes.computeHorizontalScrollOffset() }
+                capture("theme-list-$index")
             }
             swipeBack(activity, cancel = true, right = false, name = "theme-page-cancel")
             awaitPage(activity, ThemeFragment::class.java)
-            onMain { assertEquals(1, pager.currentItem) }
+            onMain { assertEquals(offset, themes.computeHorizontalScrollOffset()) }
             swipeBack(activity, cancel = false, right = true, name = "theme-page-commit")
             awaitPage(activity, SettingsGroupFragment::class.java)
         } finally { finish(activity) }

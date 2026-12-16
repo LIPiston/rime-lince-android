@@ -6,6 +6,7 @@ package org.fcitx.fcitx5.android.ui.main.settings.behavior.dialog
 
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import org.fcitx.fcitx5.android.input.popup.PopupProfiles
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.editor.EditorUi
 
 import android.content.Intent
@@ -1144,6 +1145,15 @@ class KeyEditorForm(
             renderFollowBaseKeyColorsToggle()
             for (i in start until fieldsContainer.childCount) fieldsContainer.getChildAt(i).tag = 2
         }
+        if (selectedType != "PlaceholderKey" && !disableWeightEditing) {
+            val current = popupReference()
+            fieldsContainer.addView(EditorUi.button(this, R.string.popup_key_title, tonal = true) {
+                choosePopupReference()
+            }.apply {
+                tag = 1
+                text = getString(R.string.popup_key_reference, current ?: getString(R.string.popup_key_default))
+            })
+        }
         val colorStart = fieldsContainer.childCount
         renderColorEditors()
         for (i in colorStart until fieldsContainer.childCount) fieldsContainer.getChildAt(i).tag = 2
@@ -1294,6 +1304,35 @@ class KeyEditorForm(
             putExtra(EXTRA_TITLE_OVERRIDE, getString(R.string.text_keyboard_layout_compose_override_editor_title))
         }
         launchCompose(intent)
+    }
+
+    private fun popupReference(): String? {
+        if (selectedType == "PlaceholderKey") return null
+        return (keyData["longPress"] as? Map<*, *>)?.get("popupKey") as? String
+    }
+
+    private fun choosePopupReference() {
+        val names = PopupProfiles.load().names
+        val labels = listOf(getString(R.string.popup_key_default)) + names
+        val current = popupReference()
+        MaterialAlertDialogBuilder(this).setTitle(R.string.popup_key_title)
+            .setSingleChoiceItems(labels.toTypedArray(), if (current == null) 0 else names.indexOf(current) + 1) { dialog, index ->
+                dialog.dismiss()
+                val selected = names.getOrNull(index - 1)
+                if (current == selected) return@setSingleChoiceItems
+                val draft = buildDraftKeyData()
+                fun replace() {
+                    if (selected == null) draft.remove("longPress") else draft["longPress"] = mapOf("popupKey" to selected)
+                    draft.remove("longPressLabel")
+                    keyData = draft
+                    rebuildFields()
+                }
+                if (current == null && macroStepsOf(draft["longPress"]).isNotEmpty()) {
+                    MaterialAlertDialogBuilder(this).setMessage(R.string.popup_replace_long_press)
+                        .setPositiveButton(android.R.string.ok) { _, _ -> replace() }
+                        .setNegativeButton(android.R.string.cancel, null).show()
+                } else replace()
+            }.show()
     }
 
     private fun persistCurrentDraft() {
@@ -1977,6 +2016,7 @@ class KeyEditorForm(
                 if (placeholderCustomColor) draft["transparent"] = false
             }
         }
+        popupReference()?.let { draft["longPress"] = mapOf("popupKey" to it) }
         selectedIconSlot?.let { draft["iconSlot"] = it }
         if (!composeOverrideEditorMode) {
             listOf("column", "columnSpan", "rowSpan").forEach { field ->
@@ -2612,6 +2652,7 @@ class KeyEditorForm(
                 if (placeholderCustomColor) newKey["transparent"] = false
             }
         }
+        popupReference()?.let { newKey["longPress"] = mapOf("popupKey" to it) }
         selectedIconSlot?.let { newKey["iconSlot"] = it }
         if (!composeOverrideEditorMode) {
             listOf("column", "columnSpan", "rowSpan").forEach { field ->

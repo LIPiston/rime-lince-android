@@ -19,6 +19,7 @@ import org.fcitx.fcitx5.android.input.dependency.inputMethodService
 import org.fcitx.fcitx5.android.input.dependency.theme
 import org.fcitx.fcitx5.android.input.action.RimeSchemaMenuAction
 import org.fcitx.fcitx5.android.input.action.executeMacroSteps
+import org.fcitx.fcitx5.android.input.action.selectsForJsApp
 import org.fcitx.fcitx5.android.input.action.resolveKeyRefCode
 import org.fcitx.fcitx5.android.input.keyboard.CustomGestureView
 import org.fcitx.fcitx5.android.input.keyboard.KeyAction
@@ -218,8 +219,8 @@ class TextEditingWindow : InputWindow.ExtendedInputWindow<TextEditingWindow>(Tex
                 pending.clear()
             }
         }
-        for (step in steps) {
-            if (step is MacroStep.Edit) {
+        for ((index, step) in steps.withIndex()) {
+            if (step is MacroStep.Edit && !steps.selectsForJsApp(index)) {
                 flush()
                 when (step.action) {
                     "toggleSelection", "toggle_selection" -> toggleSelection()

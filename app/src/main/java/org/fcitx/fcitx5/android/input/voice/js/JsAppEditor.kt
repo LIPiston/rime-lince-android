@@ -21,7 +21,9 @@ internal class JsAppEditor(
         when (method) {
             "getSelection" -> {
                 requirePermission("editor.read_selection")
-                return connection.getSelectedText(0)?.take(65536)?.toString().orEmpty()
+                val selected = connection.getSelectedText(0)
+                require((selected?.length ?: 0) <= 65536) { "Selection is too long" }
+                return selected?.toString().orEmpty()
             }
             "getText" -> {
                 requirePermission("editor.read_text")

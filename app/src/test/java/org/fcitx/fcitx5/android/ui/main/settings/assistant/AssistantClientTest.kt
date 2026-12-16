@@ -109,12 +109,15 @@ class AssistantClientTest {
         val (server, transport) = server()
         try {
             for (protocol in AssistantProtocol.protocols) {
+                val previews = mutableListOf<String>()
                 server.enqueue(MockResponse().setHeader("Content-Type", "text/event-stream")
-                    .setBody(sse(protocol, "{\"message\":\"not complete\",\"operations\":[]}", finish = false)))
+                    .setBody(sse(protocol, "{\"message\":\"not ", finish = false) +
+                        sse(protocol, "complete\",\"operations\":[]}", finish = false)))
                 val error = runCatching { withTimeout(5_000) { AssistantClient(transport, { "fixture-secret" }, { true }).complete(
                     AssistantConnection(server.url("/v1").toString(), "model", protocol), "contract",
-                    listOf(AssistantMessage("user", "request"))) { }
+                    listOf(AssistantMessage("user", "request"))) { previews.add(it) }
                 } }.exceptionOrNull()
+                assertEquals("not complete", previews.last())
                 assertTrue(error is AssistantFailure)
                 assertEquals("response_incomplete", (error as AssistantFailure).reason)
                 assertNull(error.displayText)

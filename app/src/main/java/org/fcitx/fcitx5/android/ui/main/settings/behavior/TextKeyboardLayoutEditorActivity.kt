@@ -401,6 +401,7 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
     private var pendingAssistantUiState: Bundle? = null
     private val layoutAssistantPanelDelegate = lazy {
         AssistantPanel(this, lifecycleScope, layoutAssistantWorkspace, scrollingActions = true).also { panel ->
+            panel.showKeyboardPreview = { workspace.showProposalPreview(it) }
             pendingAssistantUiState?.let(panel::restoreUiState)
             pendingAssistantUiState = null
             panel.setDraftUndo(stateLoaded && hasChanges() && (editHistory.canUndo || inlineTransactionActive)) {
@@ -433,50 +434,37 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
         }
     }
 
-    /** Both views use the regular native keyboard renderer with a detached, thread-local layout. */
-    private fun renderLayoutAssistantPreview(source: LayoutAssistantState, candidate: LayoutDocument): View =
-        LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            fun addPreview(title: Int, document: LayoutDocument) {
-                addView(TextView(this@TextKeyboardLayoutEditorActivity).apply {
-                    setText(title)
-                    textSize = 14f
-                    setTextColor(settingsColor(android.R.attr.textColorPrimary))
-                    setPadding(dp(4), dp(12), dp(4), dp(8))
-                }, LinearLayout.LayoutParams(matchParent, wrapContent))
-                val frame = FrameLayout(this@TextKeyboardLayoutEditorActivity)
-                addView(frame, LinearLayout.LayoutParams(matchParent, wrapContent))
-                val renderer = KeyboardPreviewManager(
-                    this@TextKeyboardLayoutEditorActivity,
-                    frame,
-                    document.entries,
-                    layoutHeightPercentOverrideProvider = { key ->
-                        resolveLayoutPreviewHeightPercent(
-                            key, source.orientation == "landscape",
-                            document.heights, document.landscapeHeights
-                        )
-                    },
-                    layoutAuxBarConfigProvider = { key ->
-                        document.auxConfigs[LayoutJsonUtils.auxBarOwnerKey(key)]
-                            ?: document.auxConfigs[LayoutJsonUtils.baseLayoutNameFromEntryKey(key)]
-                    },
-                    layoutAuxBarKeysProvider = { key ->
-                        document.auxKeys[LayoutJsonUtils.auxBarOwnerKey(key)].orEmpty().ifEmpty {
-                            document.auxKeys[LayoutJsonUtils.baseLayoutNameFromEntryKey(key)].orEmpty()
-                        }
-                    },
-                    subModeNameToIdProvider = { subModeManager.nameToIdMap },
-                    forcedVariantProvider = { if (source.target.split) LayoutVariant.Split else LayoutVariant.Docked },
-                    composingPreviewProvider = { source.composing },
+    private fun renderLayoutAssistantPreview(source: LayoutAssistantState, document: LayoutDocument): View {
+        val frame = FrameLayout(this)
+        val renderer = KeyboardPreviewManager(
+            this@TextKeyboardLayoutEditorActivity,
+            frame,
+            document.entries,
+            layoutHeightPercentOverrideProvider = { key ->
+                resolveLayoutPreviewHeightPercent(
+                    key, source.orientation == "landscape",
+                    document.heights, document.landscapeHeights
                 )
-                frame.tag = renderer
-                // The snapshot has just been rechecked on Main, so this label still resolves to its entry.
-                renderer.updatePreview(source.target.layout ?: LayoutJsonUtils.baseLayoutNameFromEntryKey(source.entryKey),
-                    resolvePreviewLabel(), fcitxConnection)
-            }
-            addPreview(R.string.layout_assistant_before, source.document)
-            addPreview(R.string.layout_assistant_after, candidate)
-        }
+            },
+            layoutAuxBarConfigProvider = { key ->
+                document.auxConfigs[LayoutJsonUtils.auxBarOwnerKey(key)]
+                    ?: document.auxConfigs[LayoutJsonUtils.baseLayoutNameFromEntryKey(key)]
+            },
+            layoutAuxBarKeysProvider = { key ->
+                document.auxKeys[LayoutJsonUtils.auxBarOwnerKey(key)].orEmpty().ifEmpty {
+                    document.auxKeys[LayoutJsonUtils.baseLayoutNameFromEntryKey(key)].orEmpty()
+                }
+            },
+            subModeNameToIdProvider = { subModeManager.nameToIdMap },
+            forcedVariantProvider = { if (source.target.split) LayoutVariant.Split else LayoutVariant.Docked },
+            composingPreviewProvider = { source.composing },
+        )
+        frame.tag = renderer
+        // The snapshot has just been rechecked on Main, so this label still resolves to its entry.
+        renderer.updatePreview(source.target.layout ?: LayoutJsonUtils.baseLayoutNameFromEntryKey(source.entryKey),
+            resolvePreviewLabel(), fcitxConnection)
+        return frame
+    }
 
     private var pendingWorkspaceScroll: IntArray? = null
     private var imeVisible = false
@@ -579,7 +567,7 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
             addView(addLayoutButton)
         }
     }
-    private val workspace by lazy {
+    private val workspace: KeyboardEditorWorkspace by lazy {
         KeyboardEditorWorkspace(this, contextContainer, actionStrip, previewFrame, listContainer, viewTabs, layoutAssistantPanel,
             layoutAssistantPanel.scrollingHeaderHost)
     }
@@ -593,6 +581,7 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
         rowsRecyclerView.visibility = if (editorPanel == EditorPanel.STRUCTURE) View.VISIBLE else View.GONE
         inspector.visibility = if (editorPanel == EditorPanel.KEY) View.VISIBLE else View.GONE
         canvasHint.visibility = if (selectedKey == null && editorPanel == EditorPanel.KEY) View.VISIBLE else View.GONE
+        canvasOverlay.visibility = if (editorPanel == EditorPanel.ASSISTANT) View.GONE else View.VISIBLE
         workspace.showAssistantPanel(editorPanel == EditorPanel.ASSISTANT)
         if (editorPanel == EditorPanel.ASSISTANT) layoutAssistantPanel.restorePendingProposal()
     }

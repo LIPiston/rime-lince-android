@@ -20,6 +20,8 @@ open class KeyDef(
     val iconSlot: String? = null,
     private val letterIconSlots: List<String>? = null
 ) {
+    var popupKey: String? = null
+
     /**
      * Optional per-row height percentage hint contributed by this key.
      * The effective row height is the max value among keys in the same row.
@@ -411,7 +413,7 @@ open class KeyDef(
         sealed class Keyboard : Popup() {
             // Retain transformPunctuation for old layout compatibility. Labels now remain
             // literal; the selected key is processed by Rime's own punctuator.
-            data class Preset(val label: String, val transformPunctuation: Boolean = true) :
+            data class Preset(val label: String, val transformPunctuation: Boolean = true, val reference: String? = null) :
                 Keyboard()
 
             class Explicit(val items: Array<String>) : Keyboard()

@@ -89,6 +89,52 @@ class JsAppBundledProviderTest {
         } finally { JsVoicePluginStore.delete("llm-assistant"); JsVoiceProviders.reload() }
     }
 
+    @Test fun reselectingKeepsCustomValuesAndDeletionHidesEvenPreconfiguredNames() {
+        val id = "js:slot-default"
+        val fields = JsVoiceFields.parse("""[
+            {"kind":"select","key":"provider","default":"custom","options":[
+                {"value":"fixed"},{"value":"custom","labelKey":"name"}]},
+            {"kind":"text","key":"name","default":"Example","visibleWhen":{"key":"provider","value":"custom"}},
+            {"kind":"text","key":"model","defaultWhen":{"key":"provider","values":{"custom":"default"}}}]""")
+        val select = fields.first()
+        JsVoiceSettingsStore.setValue(id, "model", "user")
+        JsVoiceSettingsStore.saveSlot(id, fields, select, "custom")
+        assertEquals("user", JsVoiceSettingsStore.value(id, "model"))
+        val reset = JsVoiceFields.slotFields(fields, select, select.options.last())
+        JsVoiceSettingsStore.saveSlot(id, fields, select, "fixed", reset = reset)
+        val current = JsVoiceFields.currentValues(fields, JsVoiceSettingsStore.values(id))
+        assertEquals(listOf("fixed"), JsVoiceFields.namedOptions(select, current).map { it.value })
+    }
+
+    @Test fun managedSlotSelectionAndDeletionAreScopedToTheNamedEntry() {
+        val id = "js:slot-test"
+        val fields = JsVoiceFields.parse("""[
+            {"kind":"select","key":"provider","default":"custom","options":[
+                {"value":"fixed"},{"value":"custom","labelKey":"name"}]},
+            {"kind":"text","key":"name","visibleWhen":{"key":"provider","value":"custom"}},
+            {"kind":"secret","key":"token","visibleWhen":{"key":"provider","value":"custom"}},
+            {"kind":"text","key":"url","visibleWhen":{"key":"provider","value":"custom"}},
+            {"kind":"secret","key":"other"}]""")
+        val select = fields.first()
+        val settings = appContext.getSharedPreferences("js_voice_plugins", 0)
+        val secret = JsVoiceSettingsStore.secretKey(id, "token")
+        val other = JsVoiceSettingsStore.secretKey(id, "other")
+        fun current() = JsVoiceFields.currentValues(fields, JsVoiceSettingsStore.values(id))
+
+        assertEquals("fixed", current()["provider"])
+        JsVoiceSettingsStore.saveSlot(id, fields, select, "custom", name = "My provider")
+        JsVoiceSettingsStore.setValue(id, "url", "https://example.org")
+        settings.edit().putString(secret, "encrypted").putString(other, "keep").apply()
+        assertEquals("custom", current()["provider"])
+        assertEquals("My provider", JsVoiceFields.namedOptions(select, current()).last().label)
+
+        val reset = JsVoiceFields.slotFields(fields, select, select.options.last())
+        JsVoiceSettingsStore.saveSlot(id, fields, select, "fixed", reset = reset)
+        assertEquals(mapOf("provider" to "fixed"), JsVoiceSettingsStore.values(id))
+        assertFalse(settings.contains(secret))
+        assertEquals("keep", settings.getString(other, null))
+    }
+
     @Test fun explicitReplacementRunsEvenAtLowerVersionAndRestoreRetainsSettingsAndSource() = runBlocking {
         val original = JsVoiceProviders.builtInSpecOf(assistantId)!!
         val imported = JsVoiceImporter.inspect(customScript, "zh-CN", JsVoiceProviders.builtInIds(),

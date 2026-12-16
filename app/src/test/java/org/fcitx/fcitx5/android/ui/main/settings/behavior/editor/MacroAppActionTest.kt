@@ -44,7 +44,26 @@ import org.robolectric.shadows.ShadowDialog
 @Config(sdk = [23, 35], qualifiers = "w360dp-h640dp-mdpi", application = FcitxApplication::class,
     shadows = [EditorApplicationShadow::class])
 class MacroAppActionTest {
+    @Test fun missingAppTargetDoesNotLeaveADetachedSelectionInTheEditor() {
+        val selection = mapOf("type" to "edit", "action" to "selectAll")
+        for (id in listOf(null, " ", 42)) {
+            val steps = arrayListOf<Map<*, *>>(selection, mapOf("type" to "app", "id" to id))
+            assertTrue(MacroEditorDialogFragment.fromStepsExtra(steps).isEmpty())
+        }
+    }
+
     @Test fun selectingInputStatisticsReturnsTheExecutableActionId() {
+        val step = pickAction(R.string.stats_title)
+        assertEquals(MacroStep.AppAction("settings_input_stats"), step)
+        assertSame(SettingsInputStatsAction, ButtonAction.fromId(step.id))
+    }
+
+    @Test fun jsToolTemplateSavesTheSelectedPluginAndAppInsteadOfThePickerId() {
+        val target = "js:youdao-free-translate/youdao_translate"
+        assertEquals(MacroStep.AppAction("js_app:$target"), pickAction(R.string.js_tools, target))
+    }
+
+    private fun pickAction(labelId: Int, app: String? = null): MacroStep.AppAction {
         val intent = Intent().putExtra(MacroEditorDialogFragment.EXTRA_MACRO_STEPS,
             MacroEditorDialogFragment.toStepsExtra(listOf(MacroStep.AppAction("theme"))))
         val controller = launchMacroEditorTestHost(intent)
@@ -63,12 +82,15 @@ class MacroAppActionTest {
             root.layout(0, 0, root.measuredWidth, root.measuredHeight)
             root.descendants.filterIsInstance<FlowLayout>().single().getChildAt(0).performClick()
 
-            val picker = ShadowDialog.getLatestDialog() as AlertDialog
-            val label = activity.getString(R.string.stats_title)
-            val rows = picker.listView.adapter
-            val row = (0 until rows.count).single { rows.getItem(it).toString() == label }
-            picker.listView.performItemClick(rows.getView(row, null, picker.listView), row, rows.getItemId(row))
-            shadowOf(Looper.getMainLooper()).idle()
+            fun choose(label: String) {
+                val picker = ShadowDialog.getLatestDialog() as AlertDialog
+                val rows = picker.listView.adapter
+                val row = (0 until rows.count).single { rows.getItem(it).toString().substringAfterLast('\n') == label }
+                picker.listView.performItemClick(rows.getView(row, null, picker.listView), row, rows.getItemId(row))
+                shadowOf(Looper.getMainLooper()).idle()
+            }
+            choose(activity.getString(labelId))
+            if (app != null) choose(app)
 
             val confirm = root.descendants.filterIsInstance<MaterialButton>()
                 .single { it.text == activity.getString(R.string.macro_editor_confirm) }
@@ -78,8 +100,7 @@ class MacroAppActionTest {
             val resultIntent = result!!.parcelable<Intent>(MacroEditorDialogFragment.RESULT_DATA)!!
             val steps = Json.decodeFromString<List<MacroStep>>(
                 resultIntent.getStringExtra(MacroEditorDialogFragment.EXTRA_MACRO_RESULT_JSON)!!)
-            assertEquals(listOf(MacroStep.AppAction("settings_input_stats")), steps)
-            assertSame(SettingsInputStatsAction, ButtonAction.fromId((steps.single() as MacroStep.AppAction).id))
+            return steps.single() as MacroStep.AppAction
         } finally {
             ShadowDialog.getLatestDialog()?.dismiss()
             controller.pause().stop().destroy()

@@ -38,7 +38,8 @@ internal object JsAppLegacyLayout {
                     put("id", id)
                     put("label", field.text("label").ifBlank { id })
                     // Foxy 用当前值补齐缺省的 value；显式写了 value（哪怕是空串）就以它为准。
-                    put("value", if (field["value"] is JsonPrimitive) field.text("value") else values[id].orEmpty())
+                    if (field["value"] is JsonPrimitive) put("value", field.text("value"))
+                    else if (type != "select") put("value", values[id].orEmpty())
                     if (type == "select") {
                         put("options", field["options"] as? JsonArray ?: buildJsonArray {})
                     } else {
@@ -56,6 +57,7 @@ internal object JsAppLegacyLayout {
                         add(buildJsonObject {
                             put("type", "button"); put("id", id)
                             put("label", item.text("label").ifBlank { id })
+                            item["style"]?.let { put("style", it) }
                         })
                     }
                 })

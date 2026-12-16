@@ -5,14 +5,18 @@
 package org.fcitx.fcitx5.android.input.bar.ui.idle
 
 import android.content.Context
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewGroup.MarginLayoutParams
+import android.widget.FrameLayout
+import android.widget.ImageView
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.theme.IconThemeManager
 import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.input.FcitxInputMethodService
 import org.fcitx.fcitx5.android.input.action.ButtonAction
+import org.fcitx.fcitx5.android.input.action.JsAppButtonAction
 import org.fcitx.fcitx5.android.input.bar.KawaiiBarComponent
 import org.fcitx.fcitx5.android.input.bar.ToolbarMetrics
 import org.fcitx.fcitx5.android.input.bar.ui.ToolButton
@@ -41,7 +45,7 @@ internal fun resolveButtonIconSlots(
 /**
  * The configurable button strip in the middle of the Kawaii Bar.
  *
- * One [ToolButton] is created per configured button and kept for the lifetime of the strip; the
+ * One [ToolButton] is created per configured button or folder and kept for the lifetime of the strip; the
  * row itself ([KawaiiBarRowLayout]) only decides widths and positions. There is deliberately no
  * adapter and no view recycling: with at most a handful of static buttons, recycling bought
  * nothing and its recycled holders (created without an icon) were a way for the strip to end up
@@ -97,7 +101,12 @@ class ButtonsBarUi(
                 marginStart = ctx.dp(2)
                 marginEnd = ctx.dp(2)
             }
-            button.contentDescription = config.label ?: getDefaultLabel(config.id)
+            button.contentDescription = if (config.isFolder) {
+                ctx.getString(R.string.toolbar_folder_count,
+                    config.label ?: ctx.getString(R.string.toolbar_folder), config.members.size)
+            } else {
+                config.label ?: getDefaultLabel(config.id)
+            }
             button.tag = config.id
             button.setOnClickListener(clickListeners[config.id])
             button.setOnLongClickListener(longClickListeners[config.id])
@@ -105,7 +114,15 @@ class ButtonsBarUi(
             button.applyHorizontalFootprint(footprintDp)
             button.minimumHeight = KawaiiBarComponent.resolveHeightPx(ctx)
             button.applyToolbarScale(scale)
-            button.setActive(buttonActiveMap[config.id] == true)
+            button.setActive(buttonActiveMap[config.cover.id] == true)
+            if (config.isFolder) {
+                val indicator = ImageView(ctx).apply {
+                    setImageResource(R.drawable.ic_baseline_expand_less_24)
+                    setColorFilter(theme.keyTextColor)
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                }
+                button.addView(indicator, FrameLayout.LayoutParams(ctx.dp(14), ctx.dp(14), Gravity.END or Gravity.TOP))
+            }
             buttonMap[config.id] = button
             root.addView(button)
         }
@@ -113,6 +130,12 @@ class ButtonsBarUi(
 
     fun updateConfig(newButtons: List<ConfigurableButton>) {
         if (newButtons != buttons) {
+            for (button in buttons) {
+                if (button.isFolder) {
+                    clickListeners.remove(button.id)
+                    longClickListeners.remove(button.id)
+                }
+            }
             buttons = newButtons
             buildButtons()
         }
@@ -141,7 +164,7 @@ class ButtonsBarUi(
         if (asciiMode == ascii) return
         asciiMode = ascii
         buttons.forEach { config ->
-            if (config.id != LANGUAGE_SWITCH_ID) return@forEach
+            if (config.cover.id != LANGUAGE_SWITCH_ID) return@forEach
             val button = buttonMap[config.id] ?: return@forEach
             applyIconAndText(button, config)
         }
@@ -165,79 +188,8 @@ class ButtonsBarUi(
         buttonMap[buttonId]?.setOnLongClickListener(listener)
     }
 
-    private fun loadFileIcon(path: String) = ButtonIconFile.loadDrawable(path)
-
-    /**
-     * Resolve theme slots in priority order, including the legacy voice input slot.
-     */
-    private fun resolveIconSlots(action: ButtonAction): List<String> =
-        resolveButtonIconSlots(
-            action = action,
-            active = buttonActiveMap[action.id] == true,
-            asciiMode = asciiMode
-        )
-
-    /**
-     * 语言切换按钮在 ASCII mode 下优先用它自己的图标。只配了一个图标时两个状态共用，
-     * 不会在切到 ASCII 后掉回内置图标。
-     */
-    private fun resolveConfiguredIcon(config: ConfigurableButton): String? =
-        if (asciiMode && config.id == LANGUAGE_SWITCH_ID) config.iconAscii ?: config.icon
-        else config.icon
-
-    private fun resolveDefaultIcon(action: ButtonAction): Int =
-        if (asciiMode && action.id == LANGUAGE_SWITCH_ID) action.defaultIconAlt ?: action.defaultIcon
-        else action.defaultIcon
-
-    private fun applyIconThemeIfAvailable(button: ToolButton, buttonId: String): Boolean {
-        val action = ButtonAction.fromId(buttonId) ?: return false
-        for (slot in resolveIconSlots(action)) {
-            val iconInfo = IconThemeManager.resolveIconDrawableInfo(slot)
-            if (iconInfo != null) {
-                button.setIconFromDrawable(iconInfo.drawable, tintWithTheme = iconInfo.tintWithTheme)
-                return true
-            }
-            val textValue = IconThemeManager.resolveIconText(slot)
-            if (textValue != null) {
-                button.setText(textValue)
-                return true
-            }
-        }
-        return false
-    }
-
-    private fun applyConfiguredIconIfAvailable(button: ToolButton, config: ConfigurableButton): Boolean {
-        if (!config.text.isNullOrEmpty()) {
-            button.setText(config.text)
-            return true
-        }
-        val customIcon = resolveConfiguredIcon(config) ?: return false
-        if (customIcon.startsWith(ButtonIconFile.PREFIX)) {
-            val drawable = loadFileIcon(customIcon) ?: return false
-            val tintWithTheme = ButtonIconFile.shouldTintIcon(customIcon)
-            button.setIconFromDrawable(drawable, tintWithTheme = tintWithTheme)
-            return true
-        }
-        val resId = ctx.resources.getIdentifier(customIcon, "drawable", ctx.packageName)
-        if (resId != 0) {
-            button.setIcon(resId)
-            return true
-        }
-        return false
-    }
-
-    /**
-     * Apply the icon (or text) for [config] to [button].
-     *
-     * Every branch that does not actually set a drawable or a text falls through to the default
-     * icon, so a button can never be left without visual content.
-     */
     private fun applyIconAndText(button: ToolButton, config: ConfigurableButton) {
-        if (applyIconThemeIfAvailable(button, config.id)) return
-        if (applyConfiguredIconIfAvailable(button, config)) return
-        val action = ButtonAction.fromId(config.id)
-        val fallbackIcon = action?.let(::resolveDefaultIcon) ?: R.drawable.ic_baseline_more_horiz_24
-        button.setIcon(fallbackIcon)
+        button.bindToolbarIcon(config.cover, buttonActiveMap[config.cover.id] == true, asciiMode)
     }
 
     private fun getDefaultLabel(buttonId: String): String {
@@ -266,10 +218,10 @@ class ButtonsBarUi(
 
     private fun setButtonActiveState(buttonId: String, active: Boolean) {
         val previous = buttonActiveMap.put(buttonId, active)
-        buttonMap[buttonId]?.setActive(active)
         if (previous == active) return
-        val button = buttonMap[buttonId] ?: return
-        val config = buttons.firstOrNull { it.id == buttonId } ?: return
+        val config = buttons.firstOrNull { it.cover.id == buttonId } ?: return
+        val button = buttonMap[config.id] ?: return
+        button.setActive(active)
         applyIconAndText(button, config)
     }
 
@@ -309,4 +261,63 @@ class ButtonsBarUi(
             setButtonActiveState(action.id, action.isActive(service))
         }
     }
+}
+
+/** Keep the same visual identity while arranging a folder and when opening it on the keyboard. */
+internal fun ToolButton.bindFolderMemberIcon(
+    member: ConfigurableButton,
+    action: ButtonAction? = ButtonAction.fromId(member.id),
+    active: Boolean = false,
+    asciiMode: Boolean = false
+) {
+    val label = member.label
+    if (action is JsAppButtonAction && action.defaultIcon == R.drawable.ic_baseline_code_24 &&
+        member.text.isNullOrEmpty() && member.icon.isNullOrEmpty() && !label.isNullOrBlank()
+    ) {
+        val count = minOf(2, label.codePointCount(0, label.length))
+        setText(label.substring(0, label.offsetByCodePoints(0, count)))
+    } else {
+        bindToolbarIcon(member, active, asciiMode, action)
+    }
+}
+
+/** The row, editor preview and expanded folders share icon precedence and ASCII/active slots. */
+internal fun ToolButton.bindToolbarIcon(
+    config: ConfigurableButton, active: Boolean, asciiMode: Boolean,
+    action: ButtonAction? = ButtonAction.fromId(config.id)
+) {
+    if (action != null) {
+        for (slot in resolveButtonIconSlots(action, active, asciiMode)) {
+            IconThemeManager.resolveIconDrawableInfo(slot)?.let {
+                setIconFromDrawable(it.drawable, tintWithTheme = it.tintWithTheme)
+                return
+            }
+            IconThemeManager.resolveIconText(slot)?.let {
+                setText(it)
+                return
+            }
+        }
+    }
+    if (!config.text.isNullOrEmpty()) {
+        setText(config.text)
+        return
+    }
+    val alt = asciiMode && config.id == LANGUAGE_SWITCH_ID
+    val icon = if (alt) config.iconAscii ?: config.icon else config.icon
+    if (icon != null) {
+        if (icon.startsWith(ButtonIconFile.PREFIX)) {
+            ButtonIconFile.loadDrawable(icon)?.let {
+                setIconFromDrawable(it, tintWithTheme = ButtonIconFile.shouldTintIcon(icon))
+                return
+            }
+        } else {
+            val resource = resources.getIdentifier(icon, "drawable", context.packageName)
+            if (resource != 0) {
+                setIcon(resource)
+                return
+            }
+        }
+    }
+    val default = (if (alt) action?.defaultIconAlt else null) ?: action?.defaultIcon
+    setIcon(default ?: R.drawable.ic_baseline_more_horiz_24)
 }

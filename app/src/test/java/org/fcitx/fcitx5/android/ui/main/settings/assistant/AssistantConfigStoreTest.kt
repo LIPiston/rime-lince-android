@@ -83,6 +83,60 @@ class AssistantConfigStoreTest {
         assertTrue(runCatching { AssistantConfigStore.approve(first) }.isFailure)
     }
 
+    @Test fun blankReplacementKeepsKeysOnlyWithinTheOriginalOrigin() {
+        assertTrue(AssistantConfigStore.save(connection(), "fixture-key"))
+        val current = AssistantConfigStore.load()
+        for (endpoint in listOf("https://model.example:8080/v1", "https://different.example/v1")) {
+            val error = runCatching { AssistantConfigStore.save(current.copy(endpoint = endpoint), "") }.exceptionOrNull()
+            assertEquals("changed_origin", (error as AssistantFailure).reason)
+            assertEquals(current, AssistantConfigStore.load())
+        }
+        assertTrue(AssistantConfigStore.save(current.copy(endpoint = "https://model.example:443/v2"), null))
+        assertEquals("fixture-key", AssistantConfigStore.secret())
+    }
+
+    @Test fun corruptProfileListCannotAttachTheOldDefaultKeyToANewModel() {
+        assertTrue(AssistantConfigStore.save(connection(), "first-key"))
+        JsVoiceSettingsStore.setValue(owner, "profiles", "[")
+        assertTrue(AssistantConfigStore.profiles().isEmpty())
+        assertTrue(AssistantConfigStore.save(connection("new"), null, create = true))
+        assertFalse(AssistantConfigStore.hasKey())
+    }
+
+    @Test fun migratedAndNewProfilesKeepIndependentSecretsAndRejectStaleRequests() {
+        JsVoiceSettingsStore.setValue(owner, "endpoint", "https://old.example/v1")
+        JsVoiceSettingsStore.setValue(owner, "model", "legacy")
+        JsVoiceSettingsStore.setValue(owner, "revision", "old")
+        JsVoiceSettingsStore.setValue(owner, "approved", "old|https://old.example")
+        assertTrue(JsVoiceSettingsStore.setSecret(owner, "apiKey", "first-key"))
+        val legacy = AssistantConfigStore.load()
+        assertTrue(AssistantConfigStore.authorized(legacy))
+        val id = AssistantConfigStore.profiles().single().id
+        assertTrue(AssistantConfigStore.save(connection(), "second-key", "Other", create = true))
+        val second = AssistantConfigStore.load()
+        assertFalse(AssistantConfigStore.authorized(legacy))
+        assertNull(AssistantConfigStore.secret(legacy))
+        assertEquals("second-key", AssistantConfigStore.secret(second))
+        assertEquals("Other", AssistantConfigStore.profiles().first().provider)
+        AssistantConfigStore.select(id)
+        assertFalse(AssistantConfigStore.authorized(legacy))
+        assertTrue(runCatching { AssistantConfigStore.deleteCurrent(second) }.isFailure)
+        assertEquals("first-key", AssistantConfigStore.secret())
+        AssistantConfigStore.deleteCurrent(AssistantConfigStore.load())
+        assertEquals("second-key", AssistantConfigStore.secret())
+        assertFalse(JsVoiceSettingsStore.hasSecret(owner, "apiKey"))
+        AssistantConfigStore.deleteCurrent(AssistantConfigStore.load())
+        assertTrue(AssistantConfigStore.profiles().isEmpty())
+        assertFalse(AssistantConfigStore.hasKey())
+    }
+
+    @Test fun addingAnEmptyKeyNeverInheritsTheSelectedProfileKey() {
+        assertTrue(AssistantConfigStore.save(connection(), "first-key"))
+        assertTrue(AssistantConfigStore.save(connection("new"), "", create = true))
+        assertFalse(AssistantConfigStore.hasKey())
+        assertFalse(JsVoiceSettingsStore.values(owner).toString().contains("first-key"))
+    }
+
     @Test fun replacementRevokesOldApprovalBeforeEncryptionAndFailurePreservesTheOldKey() {
         assertTrue(AssistantConfigStore.save(connection(), "old-fixture-key"))
         val previous = AssistantConfigStore.load()

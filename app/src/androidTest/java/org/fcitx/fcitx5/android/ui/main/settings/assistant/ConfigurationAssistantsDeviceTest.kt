@@ -91,7 +91,7 @@ class ConfigurationAssistantsDeviceTest {
     /** Replace only non-secret connection metadata, and restore it even after a failed fixture. */
     private fun isolateAssistantConnection(): () -> Unit {
         val owner = "configuration-assistants"
-        val names = listOf("endpoint", "model", "protocol", "revision", "approved")
+        val names = listOf("endpoint", "model", "protocol", "revision", "approved", "profiles")
         val original = names.associateWith { JsVoiceSettingsStore.value(owner, it) }
         val pendingDirectory = File(context.noBackupFilesDir, "assistant_pending")
         val pendingFiles = pendingDirectory.listFiles().orEmpty().associate { file ->
@@ -125,6 +125,7 @@ class ConfigurationAssistantsDeviceTest {
         try {
             pendingDirectory.listFiles().orEmpty().forEach { check(it.isFile && it.delete()) }
             check(history.edit().remove(AssistantHistoryCodec.key("layout")).remove(AssistantHistoryCodec.key("rime")).commit())
+            JsVoiceSettingsStore.setValue(owner, "profiles", null)
             JsVoiceSettingsStore.setValue(owner, "endpoint", "https://offline.invalid/v1")
             JsVoiceSettingsStore.setValue(owner, "model", "offline-device-fixture")
             JsVoiceSettingsStore.setValue(owner, "protocol", "chat")
@@ -208,6 +209,7 @@ class ConfigurationAssistantsDeviceTest {
     }
 
     private fun assertConversationChrome(activity: Activity, panel: AssistantPanel, tabs: TabLayout, profile: String) {
+        val preview = activity.findViewById<View>(R.id.layout_editor_preview_scroll)
         val body = field<NestedScrollView>(panel, "viewport")
         val appBar = activity.findViewById<com.google.android.material.appbar.AppBarLayout>(R.id.layout_editor_app_bar)
         val controls = listOf(field<TextInputEditText>(panel, "input"), field<MaterialButton>(panel, "send"),
@@ -222,7 +224,7 @@ class ConfigurationAssistantsDeviceTest {
             body.scrollTo(0, maximum / 2)
         }
         instrumentation.waitForIdleSync()
-        val expandedTabs = main { screenRect(tabs) }
+        val expandedPreview = main { screenRect(preview) }
         val fixedFooter = main { controls.map(::screenRect) }
         fun drag(upward: Boolean) {
             val area = main { Rect().also { assertTrue(body.getGlobalVisibleRect(it)) } }
@@ -234,21 +236,21 @@ class ConfigurationAssistantsDeviceTest {
         }
         drag(true)
         await("An upward conversation gesture did not collapse the real title") { main { appBar.top == -range } }
-        val collapsedTabs = main { screenRect(tabs) }
+        val collapsedPreview = main { screenRect(preview) }
         main {
-            assertEquals(expandedTabs.top - range, collapsedTabs.top)
-            assertTrue(actuallyVisible(tabs))
+            assertEquals(expandedPreview.top - range, collapsedPreview.top)
+            assertFalse(actuallyVisible(tabs))
             assertEquals(fixedFooter, controls.map(::screenRect))
             assertTrue(controls.all(::actuallyVisible))
         }
         saveScreenEvidence(profile, "title-collapsed")
         drag(true)
-        main { assertEquals("The three tabs must stay fixed as the body continues scrolling", collapsedTabs, screenRect(tabs)) }
+        main { assertEquals("The keyboard must stay fixed as the body continues scrolling", collapsedPreview, screenRect(preview)) }
         drag(false)
         await("A downward conversation gesture did not reveal the real title") { main { appBar.top == 0 } }
         main {
             assertTrue("The title must return before the conversation reaches its beginning", body.scrollY > 0)
-            assertEquals(expandedTabs, screenRect(tabs))
+            assertEquals(expandedPreview, screenRect(preview))
             assertEquals(fixedFooter, controls.map(::screenRect))
         }
         saveScreenEvidence(profile, "title-expanded")
@@ -453,8 +455,8 @@ class ConfigurationAssistantsDeviceTest {
             }
 
             main { tabs.getTabAt(2)!!.select() }
-            await("The layout assistant tab did not hide the main keyboard preview") {
-                main { tabs.selectedTabPosition == 2 && field<AssistantPanel>(opened, "layoutAssistantPanel").isShown && preview.visibility == View.GONE && actuallyVisible(tabs) }
+            await("The layout assistant did not keep its preview visible") {
+                main { tabs.selectedTabPosition == 2 && field<AssistantPanel>(opened, "layoutAssistantPanel").isShown && actuallyVisible(preview) && actuallyVisible(tabs) }
             }
             main { tabs.getTabAt(1)!!.select() }
             await("The structure tab did not become active") { main { tabs.selectedTabPosition == 1 } }
@@ -480,12 +482,12 @@ class ConfigurationAssistantsDeviceTest {
 
             main { tabs.getTabAt(2)!!.select() }
             await("The assistant workspace did not return with its fixed tabs after navigation") {
-                main { tabs.selectedTabPosition == 2 && field<AssistantPanel>(opened, "layoutAssistantPanel").isShown && preview.visibility == View.GONE && actuallyVisible(tabs) }
+                main { tabs.selectedTabPosition == 2 && field<AssistantPanel>(opened, "layoutAssistantPanel").isShown && actuallyVisible(preview) && actuallyVisible(tabs) }
             }
             val workspace = field<LayoutAssistantWorkspace>(opened, "layoutAssistantWorkspace")
             val previewManager = main { field<KeyboardPreviewManager>(opened, "previewManager") }
             val keyboardBeforeApply = main { requireNotNull(field<View?>(previewManager, "previewKeyboard")) }
-            assertFalse("AI conversations use their detached comparison instead of the main keyboard", main { actuallyVisible(keyboardBeforeApply) })
+            assertTrue("AI conversations open on the current keyboard", main { actuallyVisible(keyboardBeforeApply) })
             val snapshot = runBlocking { workspace.capture() }
             val response = buildJsonObject {
                 put("message", "Change the isolated fixture's alternate character.")
@@ -509,42 +511,37 @@ class ConfigurationAssistantsDeviceTest {
             main {
                 assertEquals("Only the footer may offer initial apply", 1, views(panel).filterIsInstance<MaterialButton>()
                     .count { it.isShown && it.text.toString() == opened.getString(R.string.assistant_apply) })
-                assertTrue("The proposal reply must not duplicate the initial apply button", views(proposalHost)
-                    .filterIsInstance<MaterialButton>().none { it.isShown })
-                assistantPageScroll.post { assistantPageScroll.fullScroll(View.FOCUS_DOWN) }
+                assertFalse(views(proposalHost).contains(renderedPreview))
+                assertTrue(actuallyVisible(keyboardBeforeApply))
             }
-            await("The detached workspace proposal preview was not actually visible") {
-                main { actuallyVisible(renderedPreview) }
+            val toggle = main { views(proposalHost).filterIsInstance<MaterialButton>().single {
+                it.text.toString() == opened.getString(R.string.layout_assistant_preview_changes)
+            } }
+            main { toggle.requestRectangleOnScreen(Rect(0, 0, toggle.width, toggle.height), true) }
+            await("The preview toggle must be reachable from the reply") { main { actuallyVisible(toggle) } }
+            main { assertTrue(toggle.performClick()) }
+            await("The proposal did not replace the pinned keyboard") {
+                main { actuallyVisible(renderedPreview) && !keyboardBeforeApply.isShown &&
+                    views(preview).contains(renderedPreview) && toggle.isSelected }
             }
-            val previewLabels = main {
-                views(renderedPreview).filterIsInstance<TextView>().map { it.text.toString() }.toSet()
-            }
-            assertTrue("The before label is missing from the proposal", opened.getString(R.string.layout_assistant_before) in previewLabels)
-            assertTrue("The after label is missing from the proposal", opened.getString(R.string.layout_assistant_after) in previewLabels)
-            val previewFrames = main {
-                views(renderedPreview).filterIsInstance<FrameLayout>().filter { it.tag is KeyboardPreviewManager }
-            }
-            assertEquals("The proposal must render both before and after keyboards", 2, previewFrames.size)
-            await("The before/after keyboard previews did not finish layout") {
-                main {
-                    previewFrames.all { frame ->
-                        val keyboard = field<View?>(frame.tag as KeyboardPreviewManager, "previewKeyboard")
-                        keyboard != null && keyboard.isShown && keyboard.width > 0 && keyboard.height > 0
-                    }
-                }
-            }
+            assertEquals("A", main { data.entries.getValue("rime")[0][0]["alt"] })
+            main { assertTrue(toggle.performClick()) }
+            await("The original draft did not return") { main { actuallyVisible(keyboardBeforeApply) && !renderedPreview.isShown } }
+            main { assertTrue(toggle.performClick()) }
+            await("The comparison must be repeatable") { main { actuallyVisible(renderedPreview) } }
             awaitDraw(renderedPreview)
+            saveScreenEvidence(profile, "proposal-at-top")
             savePreviewEvidence(renderedPreview, profile)
 
             assertEquals("A", data.entries.getValue("rime")[0][0]["alt"])
             proposalNeedsUndo = true
             main { assertTrue("The footer must apply the reviewed proposal", primaryApply.performClick()) }
-            await("Applying the offline proposal did not update the hidden editor draft") {
-                main { data.entries.getValue("rime")[0][0]["alt"] == "C" && preview.visibility == View.GONE }
+            await("Applying the offline proposal did not update the visible editor draft") {
+                main { data.entries.getValue("rime")[0][0]["alt"] == "C" && actuallyVisible(preview) }
             }
             val keyboardAfterApply = main { requireNotNull(field<View?>(previewManager, "previewKeyboard")) }
             main { assistantPageScroll.scrollTo(0, 0) }
-            assertFalse("The main keyboard must remain hidden after applying", main { actuallyVisible(keyboardAfterApply) })
+            assertTrue("The keyboard must show the new draft after applying", main { actuallyVisible(keyboardAfterApply) })
             saveScreenEvidence(profile, "after-apply")
             assertEquals("C", main { data.entries.getValue("rime")[0][0]["alt"] })
             assertArrayEquals("Assistant proposal must remain an in-memory draft", bytes, file.readBytes())
@@ -558,8 +555,8 @@ class ConfigurationAssistantsDeviceTest {
             }
             assertComposerWithIme(opened, panel, listOf(undo))
             main { assertTrue(undo.performClick()) }
-            await("One undo did not restore the draft while keeping the main keyboard hidden") {
-                main { data.entries.getValue("rime")[0][0]["alt"] == "A" && preview.visibility == View.GONE }
+            await("One undo did not restore the draft while keeping the keyboard visible") {
+                main { data.entries.getValue("rime")[0][0]["alt"] == "A" && actuallyVisible(preview) }
             }
             saveScreenEvidence(profile, "after-undo")
             assertArrayEquals("Undo must not persist the isolated draft", bytes, file.readBytes())
@@ -675,8 +672,8 @@ class ConfigurationAssistantsDeviceTest {
             await("Reopening did not restore the validated, applicable proposal") { main { apply.isEnabled && actuallyVisible(apply) } }
             main {
                 assertNull(field<EditorKeyPosition?>(reopened, "selectedKey"))
-                assertEquals(View.GONE, preview.visibility)
-                assertTrue(actuallyVisible(tabs))
+                assertTrue(actuallyVisible(preview))
+                assertTrue(tabs.isShown)
                 assertDiffColors(field<LinearLayout>(panel, "proposalView"))
             }
             saveScreenEvidence(profile, "restored-pending")
@@ -694,10 +691,15 @@ class ConfigurationAssistantsDeviceTest {
             assertArrayEquals(bytes, file.readBytes())
 
             // An intentionally incomplete connection stops before any client/network request.
-            JsVoiceSettingsStore.setValue("configuration-assistants", "model", "")
             val request = "A local send-state check; no model request is allowed."
+            await("Undo did not finish") { main { !field<Boolean>(panel, "busy") } }
             main {
+                JsVoiceSettingsStore.setValue("configuration-assistants", "model", "")
                 field<TextInputEditText>(panel, "input").setText(request)
+                // A change from another panel must first refresh the displayed endpoint and retain the draft.
+                assertTrue(field<MaterialButton>(panel, "send").performClick())
+                assertEquals(request, field<TextInputEditText>(panel, "input").text.toString())
+                assertEquals(AssistantConfigStore.load(), field<AssistantConnection>(panel, "displayedConnection"))
                 assertTrue(field<MaterialButton>(panel, "send").performClick())
                 assertTrue(field<TextInputEditText>(panel, "input").text.isNullOrEmpty())
                 assertTrue(views(field<LinearLayout>(panel, "transcript")).filterIsInstance<TextView>()
@@ -759,9 +761,38 @@ class ConfigurationAssistantsDeviceTest {
             val horizontal = diff.parent as HorizontalScrollView
             val proposal = field<LinearLayout>(panel, "proposalView")
             val summary = main { proposal.getChildAt(0) }
-            await("The proposal did not finish its initial scroll") {
-                main { diff.height > viewport.height && viewport.scrollY == proposal.top }
+            val block = main { views(proposal).filterIsInstance<AssistantDiffBlock>().single() }
+            val toggle = main { views(block).filterIsInstance<TextView>().single {
+                it.text.toString() == opened.getString(R.string.assistant_expand_diff)
+            } }
+            awaitDraw(block)
+            val collapsed = main { block.height }
+            val evidence = "assistant-diff-" + UUID.randomUUID()
+            main {
+                assertTrue(collapsed in 1..(opened.resources.displayMetrics.heightPixels / 2 + 2))
+                viewport.scrollBy(0, screenRect(block).top - screenRect(viewport).top)
             }
+            awaitDraw(block)
+            await("The start of the collapsed diff should be visible") {
+                main { actuallyVisible(toggle) }
+            }
+            saveScreenEvidence(evidence, "collapsed")
+            main { toggle.performClick() }
+            await("The entire proposal must be accessible after expansion") {
+                main { diff.height > viewport.height && block.height >= diff.height }
+            }
+            main { viewport.scrollBy(0, viewport.height) }
+            await("The collapse button must follow the diff") {
+                main { toggle.translationY > 0 && actuallyVisible(toggle) }
+            }
+            saveScreenEvidence(evidence, "expanded")
+            val buttonArea = main { screenRect(toggle) }
+            shell("input tap ${buttonArea.centerX()} ${buttonArea.centerY()}")
+            await("Collapsing should return to this diff") {
+                main { block.height == collapsed && actuallyVisible(toggle) }
+            }
+            main { toggle.performClick() }
+            awaitDraw(block)
             fun mixedContentPosition(): Int = main {
                 val top = screenRect(diff).top - screenRect(viewport).top
                 assertTrue("The explanation and diff must both be visible at scrollY=${viewport.scrollY}",
@@ -789,6 +820,8 @@ class ConfigurationAssistantsDeviceTest {
                 assertEquals("Focusing a partly visible diff must preserve the vertical position", beforeTap, viewport.scrollY)
             }
 
+            // At the same coordinates a second DOWN inside Android's double-tap window selects a word.
+            SystemClock.sleep(ViewConfiguration.getDoubleTapTimeout().toLong() + 1)
             drag(upward = true)
             await("The conversation drag did not collapse its title") {
                 main { header.top == -header.totalScrollRange }
@@ -816,6 +849,82 @@ class ConfigurationAssistantsDeviceTest {
                     main { if (!opened.isFinishing && !opened.isDestroyed) opened.finish() }
                     instrumentation.waitForIdleSync()
                 }
+            } finally { restoreConnection() }
+        }
+    }
+
+    @Test fun savedModelPickerCreatesSwitchesAndRemovesOnlyTheSelectedConnection() {
+        val restoreConnection = isolateAssistantConnection()
+        val evidence = "assistant-models-" + UUID.randomUUID()
+        var page: RimeAssistantActivity? = null
+        try {
+            val opened = instrumentation.startActivitySync(Intent(context, RimeAssistantActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK or
+                    Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS)) as RimeAssistantActivity
+            page = opened
+            await("Missing Rime panel") { main { field<AssistantPanel?>(opened, "panel") != null } }
+            val panel = field<AssistantPanel>(opened, "panel")
+            val summary = field<View>(panel, "summary")
+            val input = field<TextInputEditText>(panel, "input")
+            fun dialog() = field<androidx.appcompat.app.AlertDialog>(panel, "confirmation")
+            fun pick(index: Int) {
+                main {
+                    val list = dialog().listView
+                    assertTrue(list.performItemClick(list.getChildAt(index), index, list.adapter.getItemId(index)))
+                }
+                instrumentation.waitForIdleSync()
+            }
+            await("Model picker unavailable") { main { summary.isEnabled && actuallyVisible(summary) } }
+            main {
+                input.setText("保留草稿")
+                summary.performClick()
+            }
+            instrumentation.waitForIdleSync()
+            main { dialog().getButton(android.content.DialogInterface.BUTTON_NEUTRAL).performClick() }
+            instrumentation.waitForIdleSync()
+            main {
+                field<TextInputEditText>(panel, "provider").setText("备用服务")
+                field<TextInputEditText>(panel, "model").setText("layout-model-extended-context")
+                field<TextInputEditText>(panel, "endpoint").setText("https://second.invalid/v1")
+                assertTrue(field<TextInputEditText>(panel, "key").text.isNullOrEmpty())
+            }
+            awaitDraw(panel)
+            instrumentation.uiAutomation.waitForIdle(500, 5000)
+            saveScreenEvidence(evidence, "edit")
+            main { field<List<View>>(panel, "configActions").first().performClick() }
+            assertEquals("layout-model-extended-context", AssistantConfigStore.load().model)
+            assertFalse(AssistantConfigStore.hasKey())
+            main { summary.performClick() }
+            instrumentation.waitForIdleSync()
+            awaitDraw(dialog().listView)
+            instrumentation.uiAutomation.waitForIdle(500, 5000)
+            main {
+                val row = dialog().listView.getChildAt(0) as android.widget.CheckedTextView
+                assertTrue(row.lineCount >= 2)
+                assertEquals(row.text.length, row.layout.getLineEnd(row.lineCount - 1))
+                assertEquals(0, row.layout.getEllipsisCount(row.lineCount - 1))
+                assertTrue(row.height >= row.layout.height + row.compoundPaddingTop + row.compoundPaddingBottom)
+            }
+            saveScreenEvidence(evidence, "picker")
+            pick(1)
+            assertEquals("offline-device-fixture", AssistantConfigStore.load().model)
+            assertFalse(AssistantConfigStore.authorized(AssistantConfigStore.load()))
+            main { summary.performClick() }
+            instrumentation.waitForIdleSync()
+            pick(1)
+            main {
+                field<View>(panel, "configure").performClick()
+                field<View>(panel, "deleteProfile").performClick()
+            }
+            instrumentation.waitForIdleSync()
+            main { dialog().getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick() }
+            instrumentation.waitForIdleSync()
+            assertEquals("offline-device-fixture", AssistantConfigStore.profiles().single().model)
+            assertEquals("保留草稿", main { input.text.toString() })
+        } finally {
+            try {
+                page?.let { main { it.finish() } }
+                instrumentation.waitForIdleSync()
             } finally { restoreConnection() }
         }
     }

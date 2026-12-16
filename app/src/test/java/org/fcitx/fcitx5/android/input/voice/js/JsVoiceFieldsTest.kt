@@ -157,4 +157,18 @@ class JsVoiceFieldsTest {
             )
         }.isFailure)
     }
+
+    @Test fun managedLabelsRequireUniqueTextAndExactVisibility() {
+        val fields = JsVoiceFields.parse("""[
+            {"kind":"select","key":"model","options":[
+                {"value":"a","labelKey":"name"},{"value":"b","labelKey":"token"},
+                {"value":"c","labelKey":"name"},{"value":"d","labelKey":"other"}]},
+            {"kind":"text","key":"name","visibleWhen":{"key":"model","value":"a"}},
+            {"kind":"secret","key":"token","visibleWhen":{"key":"model","value":"a"}},
+            {"kind":"text","key":"other","visibleWhen":{"key":"model","value":"d","extra":1}},
+            {"kind":"text","key":"unrelated"}]""")
+        val select = fields.first()
+        assertEquals(listOf("name", null, null, null), select.options.map { it.labelKey })
+        assertEquals(listOf("name", "token"), JsVoiceFields.slotFields(fields, select, select.options.first()).map { it.key })
+    }
 }
