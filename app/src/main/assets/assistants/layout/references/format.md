@@ -65,7 +65,7 @@ Rows    := [ [ Key, Key, ... ], ... ]
 
 ## 元数据
 
-元数据放在**布局或子布局对象本身**的 `__meta__`；不要放进行数组、单键或 split 变体对象中期待生效。普通和 split 共用所属子布局的设置。辅助栏的运行 owner 随实际选中行的所属子布局确定；若回退到了 base split，也会取 base 的辅助栏。([P2](<sources.md#p2>)、[P3](<sources.md#p3>))
+元数据放在**布局或子布局对象本身**的 `__meta__`；不要放进行数组、单键或 split 变体对象中期待生效。普通和 split 共用所属子布局的设置。辅助栏解析还会考虑当前方案的元数据及回退来源，不能只凭选中的 Rows 推断配置。具体字段存在性见下文。([P2](<sources.md#p2>)、[P3](<sources.md#p3>)、[P13](<sources.md#p13>))
 
 窗口高度按以下分支选择覆盖值，先命中的分支直接返回，结果为空也不会继续后面的分支：
 
@@ -82,16 +82,41 @@ Rows    := [ [ Key, Key, ... ], ... ]
 | --- | --- | --- |
 | keyboard_height_percent | 整数 10..90 | 该布局键盘总高度覆盖；不是行高 |
 | keyboard_height_percent_landscape | 整数 10..90 | 横屏优先；缺省回普通高度，再随布局/全局偏好回退 |
-| aux_bar.position | top / bottom / left / right / above_preedit | 辅助选择栏位置；省略或未知位置不构造该配置 |
+| aux_bar.position | top / bottom / left / right / above_preedit | 辅助选择栏位置；省略或未知位置不构造有效配置 |
 | aux_bar.size_percent | 数字 5..95 | 前四种位置需要；手机对有限值夹紧至范围，网页导入拒绝越界；above_preedit 不用此尺寸 |
-| aux_bar.tab_visible_count | 数字 3..9 | 可小数，缺省 6.5；手机有限值夹紧至范围 |
-| aux_bar.pin_last_key | 布尔，缺省 false | 固定末尾自定义键 |
-| aux_bar.keys | 一维按键对象数组 | 同键型/宏文法；它不是主键盘的二维 Rows |
+| aux_bar.tab_visible_count | 数字 3..9 | 纵向音节/T9 符号区可见项数，缺省 6.5；手机有限值夹紧至范围 |
+| aux_bar.pin_last_key | 布尔，缺省 false | left/right 的 T9 模式开关；保存沿用此字段名 |
+| aux_bar.keys | 一维按键对象数组 | 普通辅助键，使用键型/宏文法；与 T9 功能键独立 |
+| aux_bar.t9 | 对象，可省略 | T9 独立符号、颜色及功能键，见下文 |
 
 推荐完整片段：
 
 ```json
-{"__meta__":{"keyboard_height_percent":35,"keyboard_height_percent_landscape":45,"aux_bar":{"position":"above_preedit","tab_visible_count":6.5,"pin_last_key":true,"keys":[{"type":"MacroKey","label":"复制","tap":{"macro":[{"type":"edit","action":"copy"}]}}]}}}
+{"__meta__":{"keyboard_height_percent":35,"keyboard_height_percent_landscape":45,"aux_bar":{"position":"above_preedit","keys":[{"type":"MacroKey","label":"复制","tap":{"macro":[{"type":"edit","action":"copy"}]}}]}}}
 ```
 
 只有这段元数据不能单独当完整布局文件。网页可兼容某些二维 keys 输入，新生成始终使用一维以匹配手机读取。其它导入/保存差异见[配置说明](<configuration.md#differences>)。
+
+<a id="aux-bar"></a>
+## 辅助栏与 T9
+
+辅助栏属于一个布局或子布局 owner，普通与 split 共用该 owner 的 `__meta__.aux_bar`。缺少 `aux_bar` 时继续查找更泛的回退来源；`aux_bar` 为字符串 `"inherit"` 没有特殊语义，不产生有效配置，也不会阻止回退。显式 `"aux_bar":null` 会阻止运行时继续检查该 owner 之后的泛化来源，前面已命中的更具体配置仍优先。运行时也把 `{"position":"none"}` 视为阻止后续回退的标记；但原生编辑器不把这个对象存成有效配置，导入后再导出可能丢掉该标记并恢复回退。原生编辑器的“无”选项在子布局 owner 保存成 JSON null，在顶层布局 owner 删除 aux 配置并省略 `aux_bar`，因而顶层仍可能命中回退配置。只有确实需要阻止子布局继续使用更泛来源时才用显式 null。有效对象按整份配置读取，缺少的 `t9` 或颜色不会逐字段深度合并到另一份配置。([P13](<sources.md#p13>))
+
+`pin_last_key:true` 只在 left/right 启用 T9。T9 的符号列表和引擎音节共用上部滚动区，底部按 `t9.keys` 顺序显示独立功能键。普通 `aux_bar.keys` 继续独立保存，启用 T9 不会迁移它们；关闭 T9 后恢复普通辅助栏路径。top/bottom/above_preedit 继续使用普通辅助键，保留的 T9 字段在这些位置不启用。([P13](<sources.md#p13>))
+
+| t9 内字段 | 规范值与行为 |
+| --- | --- |
+| symbols | 字符串数组，每项一个完整符号，可多字符、可重复；读取时 trim 并去空项；缺省使用内置符号，显式 `[]` 保持空列表 |
+| keys | 一维按键对象数组，使用普通键型及动作槽规则；缺省/`[]` 无功能键，保留各键独立颜色和手势 |
+| background_color / text_color / shadow_color | JSON 32 位有符号整数或 null；缺省/null 跟随主题，0 表示显式透明；字符串 `"#FF336699"`、数字字符串和浮点数不作为这些字段的静态色 |
+| background_color_ref / text_color_ref / shadow_color_ref | 非空字符串，支持 `theme:字段名` 或 Android Monet 资源名；引用优先，失败回对应静态色，再回主题 |
+
+`t9` 缺省或无效时使用默认内容，不从 `aux_bar.keys` 取替代值。默认符号依序为 `，`、`。`、`？`、`！`、`、`、`；`、`：`、`……`、`——`、`“”`、`（）`。T9 区域三种颜色作用于符号/音节列表，底部功能键继续使用各键的 camelCase 颜色及 Monet 字段。颜色引用可用值见[颜色规则](<keys.md#appearance>)。([P13](<sources.md#p13>))
+
+`tab_visible_count` 控制滚动区项目高度，原生滑块按 0.5 步进；6.5 表示六项加半项。T9 项目不足时保持原行高并靠上，多余项目继续滚动；五类笔画控件保持五槽。每个 T9 功能键的 `rowHeightPercent` 按整栏高度计算，未设置时取主键盘最后一行高度；功能键总高度超过半栏时按比例缩小。([P13](<sources.md#p13>))
+
+下面是单个 owner 的元数据片段，仍须放入完整布局对象。
+
+```json
+{"__meta__":{"aux_bar":{"position":"left","size_percent":15,"tab_visible_count":6.5,"pin_last_key":true,"t9":{"symbols":["，","……","“”"],"background_color":null,"text_color_ref":"theme:keyTextColor","keys":[{"type":"BackspaceKey","rowHeightPercent":20}]}}}}
+```

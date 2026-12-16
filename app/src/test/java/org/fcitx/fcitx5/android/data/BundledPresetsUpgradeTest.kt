@@ -25,7 +25,9 @@ import org.robolectric.util.ReflectionHelpers
 import org.robolectric.util.ReflectionHelpers.ClassParameter
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [23, 35], application = FcitxApplication::class, shadows = [EditorApplicationShadow::class])
+@Config(
+    sdk = [23, 35], application = FcitxApplication::class, shadows = [EditorApplicationShadow::class]
+)
 class BundledPresetsUpgradeTest {
     @get:Rule val temp = TemporaryFolder()
     private val asset = "bundled/icon_themes/谷歌.json"
@@ -47,7 +49,7 @@ class BundledPresetsUpgradeTest {
         javaClass.getResourceAsStream("/bundled/themes-before-skin-bundles/$fixture.json")
     ).bufferedReader().use { it.readText().replace("\r\n", "\n") }
 
-    @Test fun caramelRetiresOriginalsMigratesSelectionsAndKeepsSameLengthEdits() {
+    @Test fun caramelUpgradeKeepsOriginalsEditsAndSelections() {
         val themes = File(appContext.getExternalFilesDir(null), "theme").apply { mkdirs() }
         val dawn = File(themes, "Caramel Dawn.json").apply { writeText(oldSkin("dawn")) }
         val ember = File(themes, "Caramel Ember.json")
@@ -61,21 +63,23 @@ class BundledPresetsUpgradeTest {
         prefs.darkModeTheme.setValue(ThemeFilesManager.decodeDefinition(edited).first)
         ReflectionHelpers.callInstanceMethod<Unit>(BundledPresets, "install")
         rescan()
-        assertFalse(dawn.exists())
-        assertEquals(edited, ember.readText())
-        assertEquals("焦糖·浅色", prefs.normalModeTheme.storedName())
-        assertEquals("焦糖·浅色", prefs.lightModeTheme.storedName())
+        assertEquals(oldSkin("dawn"), dawn.readText())
+        assertEquals(edited, ember.readText().replace("\r\n", "\n"))
+        assertEquals("Caramel Dawn", prefs.normalModeTheme.storedName())
+        assertEquals("Caramel Dawn", prefs.lightModeTheme.storedName())
         assertEquals("Caramel Ember", prefs.darkModeTheme.storedName())
-        assertTrue(ThemeManager.getAllThemeFamilies().single { it.displayName == "焦糖" }.isDualMode)
+        assertTrue(ThemeManager.getAllThemeFamilies().any { it.containsName("Caramel Dawn") })
+        assertTrue(ThemeManager.getAllThemeFamilies().any { it.containsName("Caramel Ember") })
 
         ember.writeText(oldSkin("ember").replace("\n", "\r\n"))
+        val preservedBytes = ember.readBytes()
         ReflectionHelpers.callInstanceMethod<Unit>(BundledPresets, "install")
         rescan()
-        assertFalse(ember.exists())
-        assertEquals("焦糖·深色", prefs.darkModeTheme.storedName())
+        assertArrayEquals(preservedBytes, ember.readBytes())
+        assertEquals("Caramel Ember", prefs.darkModeTheme.storedName())
     }
 
-    @Test fun caramelRetirementWaitsUntilBothReplacementsCanBeSelected() {
+    @Test fun caramelUpgradePreservesOriginalFilesWhenReplacementDefinitionsAreInvalid() {
         val themes = File(appContext.getExternalFilesDir(null), "theme").apply { mkdirs() }
         val dawn = File(themes, "Caramel Dawn.json").apply { writeText(oldSkin("dawn")) }
         val ember = File(themes, "Caramel Ember.json").apply { writeText(oldSkin("ember")) }
@@ -87,9 +91,132 @@ class BundledPresetsUpgradeTest {
 
         ThemeFilesManager.saveThemeFiles(ThemePreset.PixelDark.deriveCustomNoBackground("焦糖·深色"))
         ReflectionHelpers.callInstanceMethod<Unit>(BundledPresets, "install")
-        assertFalse(dawn.exists())
-        assertFalse(ember.exists())
+        assertEquals(oldSkin("dawn"), dawn.readText())
+        assertEquals(oldSkin("ember"), ember.readText())
+        ReflectionHelpers.callInstanceMethod<Unit>(BundledPresets, "install")
+        assertEquals(oldSkin("dawn"), dawn.readText())
+        assertEquals(oldSkin("ember"), ember.readText())
     }
+
+    @Test fun freshInstallAddsTheVerbatimZLayoutAndOmitsDiscontinuedItems() {
+        val layoutAssets = ReflectionHelpers.getStaticField<MutableList<String>>(BundledPresets::class.java, "layoutAssets")
+        val themeAssets = ReflectionHelpers.getStaticField<MutableList<String>>(BundledPresets::class.java, "themeAssets")
+        val iconThemeAssets = ReflectionHelpers.getStaticField<MutableList<String>>(BundledPresets::class.java, "iconThemeAssets")
+        val retiredNames = listOf(
+            "九键布局", "行之-26键", "行之-万象九键v2"
+        )
+        retiredNames.forEach { name -> assertFalse(layoutAssets.contains("TextKeyboardLayout.$name.json")) }
+        assertTrue(layoutAssets.contains("TextKeyboardLayout.Z-新万象9键+26键.json"))
+        assertFalse(iconThemeAssets.contains("无题.json"))
+        assertFalse(themeAssets.contains("braun-minimal-light.json"))
+        assertFalse(themeAssets.contains("braun-minimal-dark.json"))
+        assertFalse(themeAssets.contains("wechat-light.json"))
+        assertFalse(themeAssets.contains("WeChat Dark.json"))
+
+        val zName = "Z-新万象9键+26键"
+        val assetPath = "bundled/keyboard_layouts/TextKeyboardLayout.$zName.json"
+        val source = File("src/main/assets/$assetPath").readBytes()
+        assertEquals(
+            "84521a941e3e8a33c278f61d6d11486fe5c01d1f1c2a6ecd31b1c772a6784088",
+            java.security.MessageDigest.getInstance("SHA-256").digest(source)
+                .joinToString("") { "%02x".format(it) }
+        )
+        val destination = File(requireNotNull(appContext.getExternalFilesDir(null)), "config/TextKeyboardLayout.$zName.json")
+        assertEquals(1, install(assetPath, destination, source))
+        assertArrayEquals(source, destination.readBytes())
+
+        val bundles = ReflectionHelpers.getStaticField<MutableMap<String, Map<String, String>>>(
+            BundledPresets::class.java, "skinBundles"
+        )
+        assertEquals(
+            mapOf("theme/theme.json" to "theme/braun-minimal-light.json", "theme_dark/theme.json" to "theme/braun-minimal-dark.json"),
+            bundles["braun-minimal.tgskin"]
+        )
+        assertEquals(
+            mapOf("theme/theme.json" to "theme/wechat-light.json", "theme_dark/theme.json" to "theme/WeChat Dark.json"),
+            bundles["wechat.tgskin"]
+        )
+
+        listOf("braun-minimal.tgskin", "wechat.tgskin", "caramel.tgskin").forEach { name ->
+            appContext.assets.open("bundled/skins/$name").use { assertTrue(it.readBytes().isNotEmpty()) }
+        }
+    }
+
+    @Test fun discontinuedLayoutOriginalsAndUserEditsSurviveTwoInstalls() {
+        val configDir = requireNotNull(UserConfigFiles.configDir())
+        val profile = AppPrefs.getInstance().keyboard.textKeyboardLayoutProfile
+        val previousProfile = profile.getValue()
+        try {
+            for (name in listOf("九键布局", "行之-26键", "行之-万象九键v2")) {
+                val original = retiredLayoutFixture(name)
+                for (bytes in listOf(original, original + byteArrayOf(' '.code.toByte()))) {
+                    configDir.listFiles()?.filter { it.name.startsWith("TextKeyboardLayout.") }
+                        ?.forEach { it.delete() }
+                    val destination = UserConfigFiles.textKeyboardLayoutJson(name)!!
+                    destination.parentFile!!.mkdirs()
+                    destination.writeBytes(bytes)
+                    profile.setValue(name)
+
+                    repeat(2) { ReflectionHelpers.callInstanceMethod<Unit>(BundledPresets, "install") }
+
+                    assertArrayEquals("$name", bytes, destination.readBytes())
+                    assertEquals(name, profile.getValue())
+                }
+            }
+
+            val iconFile = File(
+                requireNotNull(appContext.getExternalFilesDir(null)),
+                "icon_themes/无题.json"
+            ).apply { parentFile!!.mkdirs() }
+            val originalIcon = retiredUntitledIconFixture()
+            val currentLayout = UserConfigFiles.textKeyboardLayoutJson("水彩")!!
+            currentLayout.parentFile!!.mkdirs()
+            currentLayout.writeText("{\"userLayout\":true}")
+            profile.setValue("水彩")
+            for (bytes in listOf(originalIcon, originalIcon + byteArrayOf(' '.code.toByte()))) {
+                iconFile.writeBytes(bytes)
+                repeat(2) { ReflectionHelpers.callInstanceMethod<Unit>(BundledPresets, "install") }
+                assertArrayEquals("无题 icon theme", bytes, iconFile.readBytes())
+                assertEquals("水彩", profile.getValue())
+            }
+        } finally {
+            profile.setValue(previousProfile)
+        }
+    }
+
+    @Test fun explicitDefaultSurvivesWhenOnlyADiscontinuedLayoutExists() {
+        val configDir = requireNotNull(UserConfigFiles.configDir())
+        configDir.listFiles()?.filter { it.name.startsWith("TextKeyboardLayout.") }?.forEach { it.delete() }
+        val oldLayout = UserConfigFiles.textKeyboardLayoutJson("九键布局")!!
+        val original = retiredLayoutFixture("九键布局")
+        oldLayout.parentFile!!.mkdirs()
+        oldLayout.writeBytes(original)
+        val profile = AppPrefs.getInstance().keyboard.textKeyboardLayoutProfile
+        val previousProfile = profile.getValue()
+        profile.setValue(UserConfigFiles.DEFAULT_TEXT_KEYBOARD_LAYOUT_PROFILE)
+        try {
+            repeat(2) { ReflectionHelpers.callInstanceMethod<Unit>(BundledPresets, "install") }
+            assertArrayEquals(original, oldLayout.readBytes())
+            assertEquals(UserConfigFiles.DEFAULT_TEXT_KEYBOARD_LAYOUT_PROFILE, profile.getValue())
+        } finally {
+            profile.setValue(previousProfile)
+        }
+    }
+
+    private fun retiredLayoutFixture(name: String): ByteArray = requireNotNull(
+        javaClass.getResourceAsStream("/bundled/retired-layouts/${retiredLayoutResource(name)}")
+    ).use { java.util.zip.GZIPInputStream(it).readBytes() }
+
+    private fun retiredLayoutResource(name: String): String = when (name) {
+        "九键布局" -> "retired-nine-key-layout.json.gz"
+        "行之-26键" -> "retired-zhixing-26-key-layout.json.gz"
+        "行之-万象九键v2" -> "retired-zhixing-wanxiang-nine-key-v2.json.gz"
+        else -> error("Unknown retired layout $name")
+    }
+
+    private fun retiredUntitledIconFixture(): ByteArray = requireNotNull(
+        javaClass.getResourceAsStream("/bundled/retired-layouts/retired-untitled-icon-theme.json.gz")
+    ).use { java.util.zip.GZIPInputStream(it).readBytes() }
 
     @Test fun installedKitsUpgradeOldDefinitionsAndApplyTheirIconAndFontBindingsOnSelection() {
         val ext = requireNotNull(appContext.getExternalFilesDir(null))

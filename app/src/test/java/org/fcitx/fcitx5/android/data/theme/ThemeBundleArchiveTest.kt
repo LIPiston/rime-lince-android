@@ -95,6 +95,19 @@ class ThemeBundleArchiveTest {
         assertEquals(previousFonts, ConfigProviders.fontsetFile())
     }
 
+    @Test fun bundledBraunWeChatAndCaramelArchivesImportAsDualModeFamilies() {
+        for (archiveName in listOf("braun-minimal.tgskin", "wechat.tgskin", "caramel.tgskin")) {
+            val bytes = appContext.assets.open("bundled/skins/$archiveName").use { it.readBytes() }
+            val imported = ThemeBundleArchive.importBundle(bytes).getOrThrow()
+
+            assertEquals(archiveName, 2, imported.themes.size)
+            val family = ThemeFamily.group(imported.themes).single()
+            assertTrue(archiveName, family.isDualMode)
+            assertNotNull(archiveName, family.light)
+            assertNotNull(archiveName, family.dark)
+        }
+    }
+
     @Test fun manifestNeedNotBeFirstAndInvalidManifestsStillUseTheBundleParser() {
         val values = entries("manifest-last")
         val manifest = values.remove("manifest.json")!!

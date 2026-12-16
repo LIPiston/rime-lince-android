@@ -63,6 +63,8 @@
 
 静态颜色接受加引号的 `#RGB`、`#ARGB`、`#RRGGBB`、`#AARRGGBB`、`0xAARRGGBB` 或十进制整数/字符串；六位补不透明 alpha，不接受任意 CSS 颜色名。建议使用 `"#FF336699"`。([P5](<sources.md#p5>))
 
+这套 camelCase 颜色字段用于按键，包括 `aux_bar.keys` 和 `aux_bar.t9.keys`。T9 符号/音节列表另用 snake_case 的三种颜色及 `_ref` 字段，静态色只读取 JSON 32 位整数；写法见[辅助栏](<format.md#aux-bar>)。([P13](<sources.md#p13>))
+
 Monet 后缀字段同时容纳两种引用：`theme:字段名` 读取当前主题；其他非空字符串按 Android 系统颜色资源名解析，如 `system_accent1_500`。引用解析失败回该角色静态色，再按外观默认主题处理。theme 引用不限于 Android 12；系统资源是否存在由设备决定。([P5](<sources.md#p5>))
 
 可用 theme 字段名：backgroundColor、barColor、keyboardColor、keyBackgroundColor、keyTextColor、candidateTextColor、candidateLabelColor、candidateCommentColor、altKeyBackgroundColor、altKeyTextColor、accentKeyBackgroundColor、accentKeyTextColor、keyPressHighlightColor、keyShadowColor、popupBackgroundColor、popupTextColor、spaceBarColor、dividerColor、clipboardEntryColor、genericActiveBackgroundColor、genericActiveForegroundColor。前缀和大小写必须准确；不支持 CSS var()/算式。

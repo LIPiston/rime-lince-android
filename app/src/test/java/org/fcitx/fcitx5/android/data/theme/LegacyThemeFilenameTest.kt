@@ -14,6 +14,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.util.ReflectionHelpers
 import java.io.File
+import java.util.zip.ZipFile
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [23, 28], application = FcitxApplication::class, shadows = [EditorApplicationShadow::class])
@@ -33,11 +34,25 @@ class LegacyThemeFilenameTest {
         val fixtures = File("src/main/assets/bundled/themes").takeIf { it.isDirectory }
             ?: File("app/src/main/assets/bundled/themes")
         val files = requireNotNull(fixtures.listFiles()).filter { it.extension == "json" }
-        val expected = files.map { file ->
+        val standaloneNames = files.map { file ->
             val bytes = file.readBytes()
             File(root, file.name).writeBytes(bytes)
             Json.decodeFromString(CustomThemeSerializer, bytes.decodeToString()).name
-        }.toSet() + setOf("焦糖·浅色", "焦糖·深色", "水彩", "普蓝")
+        }
+        val bundles = requireNotNull(File(fixtures.parentFile, "skins").listFiles())
+            .filter { it.extension == "tgskin" }
+        val bundledNames = bundles.flatMap { bundle ->
+            ZipFile(bundle).use { zip ->
+                listOf("theme/theme.json", "theme_dark/theme.json").mapNotNull { path ->
+                    zip.getEntry(path)?.let { entry ->
+                        zip.getInputStream(entry).bufferedReader().use {
+                            Json.decodeFromString(CustomThemeSerializer, it.readText()).name
+                        }
+                    }
+                }
+            }
+        }
+        val expected = (standaloneNames + bundledNames).toSet()
         ReflectionHelpers.callInstanceMethod<Unit>(BundledPresets, "install")
         val loaded = ThemeFilesManager.listThemes()
         // 内置主题数量：新增或删除内置主题时同步更新，防止资源漏打包

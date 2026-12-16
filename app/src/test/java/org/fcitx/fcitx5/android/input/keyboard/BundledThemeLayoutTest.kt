@@ -4,10 +4,12 @@ package org.fcitx.fcitx5.android.input.keyboard
 import java.io.File
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import org.fcitx.fcitx5.android.ui.main.settings.behavior.utils.LayoutJsonUtils
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -120,5 +122,61 @@ class BundledThemeLayoutTest {
             assertEquals("Text", first.text("subLabel"))
             assertEquals("text_editor.layout", first.text("iconSlot"))
         }
+    }
+
+    @Test fun zWanxiangLayoutParsesEveryRowWithoutDroppingKeysOrEmptyFcitxTap() {
+        val layoutName = "Z-新万象9键+26键"
+        val sourceFile = File(
+            "src/main/assets/bundled/keyboard_layouts/TextKeyboardLayout.$layoutName.json"
+        )
+        val sourceBytes = sourceFile.readBytes()
+        assertEquals(
+            "84521a941e3e8a33c278f61d6d11486fe5c01d1f1c2a6ecd31b1c772a6784088",
+            java.security.MessageDigest.getInstance("SHA-256").digest(sourceBytes)
+                .joinToString("") { "%02x".format(it) }
+        )
+        val root = Json.parseToJsonElement(sourceBytes.decodeToString()).jsonObject
+        val keyRows = mutableListOf<JsonArray>()
+        fun collectKeyRows(element: JsonElement) {
+            when (element) {
+                is JsonArray -> {
+                    if (element.isNotEmpty() && element.all { it is JsonObject && "type" in it }) {
+                        keyRows += element
+                    } else {
+                        element.forEach(::collectKeyRows)
+                    }
+                }
+                is JsonObject -> element.values.forEach(::collectKeyRows)
+                else -> Unit
+            }
+        }
+        collectKeyRows(root["rime"]!!)
+
+        val emptyTapKeys = mutableListOf<Pair<JsonArray, Int>>()
+        for (row in keyRows) {
+            val sourceKeys = row.map { it.jsonObject }
+            val parsed = LayoutJsonUtils.parseKeyJsonArray(row)
+            assertEquals(sourceKeys.size, parsed.size)
+            assertEquals(sourceKeys.map { it["type"]!!.jsonPrimitive.content }, parsed.map { it.type })
+            for ((keyIndex, sourceKey) in sourceKeys.withIndex()) {
+                val tap = sourceKey["tap"] as? JsonObject ?: continue
+                val macro = tap["macro"] as? JsonArray ?: continue
+                if (macro.any { step ->
+                        step.jsonObject["keys"]?.jsonArray?.any { key ->
+                            key.jsonObject["fcitx"]?.jsonPrimitive?.content == ""
+                        } == true
+                    }) {
+                    emptyTapKeys += row to keyIndex
+                }
+            }
+        }
+
+        assertEquals(1, emptyTapKeys.size)
+        val (row, keyIndex) = emptyTapKeys.single()
+        val parsedKey = LayoutJsonUtils.parseKeyJsonArray(row)[keyIndex]
+        assertEquals(
+            listOf(MacroStep.Tap(listOf(KeyRef.Fcitx("")))),
+            parsedKey.tap!!.steps
+        )
     }
 }

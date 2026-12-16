@@ -12,7 +12,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
-import org.fcitx.fcitx5.android.data.theme.ThemeFilesManager
 import org.fcitx.fcitx5.android.input.config.UserConfigFiles
 import org.fcitx.fcitx5.android.utils.appContext
 import timber.log.Timber
@@ -62,13 +61,18 @@ object BundledPresets {
     /** Android assets 无法可靠列举中文文件名，直接维护清单最可靠。 */
     private val layoutAssets = listOf(
         "TextKeyboardLayout.大同-9+18+26keys.json",
-        "TextKeyboardLayout.九键布局.json",
-        "TextKeyboardLayout.行之-26键.json",
-        "TextKeyboardLayout.行之-万象九键v2.json",
         "TextKeyboardLayout.QM-朝花.json",
         "TextKeyboardLayout.Sandy-数字行26+万象九键.json",
+        "TextKeyboardLayout.Z-新万象9键+26键.json",
         "TextKeyboardLayout.水彩.json",
         "TextKeyboardLayout.普蓝.json"
+    )
+
+    /** 曾安装过的布局只用于识别存量安装，不会再随新安装资源复制。 */
+    private val previouslyBundledLayoutAssets = listOf(
+        "TextKeyboardLayout.九键布局.json",
+        "TextKeyboardLayout.行之-26键.json",
+        "TextKeyboardLayout.行之-万象九键v2.json"
     )
 
     /**
@@ -94,8 +98,6 @@ object BundledPresets {
         "bundled/icon_themes/水彩.json" to setOf(183743, 188289, 262232, 264678, 269247, 266801, 272667, 272801, 273016, 272705, 272839, 289976, 290112),
         "bundled/keyboard_layouts/TextKeyboardLayout.水彩.json" to setOf(30782, 29432, 34547, 35444),
         "bundled/themes/水彩.json" to setOf(838, 817, 844),
-        "bundled/themes/Caramel Dawn.json" to setOf(821, 847),
-        "bundled/themes/Caramel Ember.json" to setOf(849, 875),
         "bundled/icon_themes/普蓝.json" to setOf(62181, 83553, 105328),
         "bundled/keyboard_layouts/TextKeyboardLayout.普蓝.json" to setOf(9436, 9902, 13424),
         "bundled/themes/普蓝.json" to setOf(701),
@@ -127,8 +129,6 @@ object BundledPresets {
             "c825dcf1c754256da3541142970b1d4d61c66299c33aef6f65dde839f3e97018"
         ),
         "bundled/themes/水彩.json" to setOf("be8b517d41aa102aa208b0e3bf584f4ed57031b1bb3e786286f3593194b25e61", "96c8650919c640a6e772a1eb1ee82f4964903a7ac82b1c907abcd453e7ef2117"),
-        "bundled/themes/Caramel Dawn.json" to setOf("68c5a56df986c25adb79cbb29977c502ea3df50c74f7a309c08caf5f95097502", "97e3de79389be0dfc454e6d806d5f1f74b92e18ad1e7707c332a6df606a877c5"),
-        "bundled/themes/Caramel Ember.json" to setOf("159eb32c9061ef6ec015d59743cdf65e6f039e0ff87e6cbafac9620cba9fe52b", "63e34fcdb7e595d5436018f0131b355f11620dd2a593c4bac6a22a73f821e0ce"),
         "bundled/keyboard_layouts/TextKeyboardLayout.QM-朝花.json" to setOf("8f2cad4cd902de675a70f972481d7b612cb7bdeeadfc1e1180132ad29ca1f2c8"),
         "bundled/themes/普蓝.json" to setOf("cf9d28619794404226afa5e8439cca27b34c7040a62533eb00ab6762bc9a13db"),
         "bundled/fonts/字体图标.otf" to setOf("613c6c34aeb93b6d2ab2ff9f35fec27a6a94d8cca05908de9b253c6eeb99776b"),
@@ -162,19 +162,14 @@ object BundledPresets {
     private val themeAssets = listOf(
         "森林集·write.json",
         "长日将烬.json",
-        "braun-minimal-dark.json",
-        "braun-minimal-light.json",
         "github-dark-dim.json",
         "industrial-orange-light.json",
         "isGboard.json",
-        "sage-journey.json",
-        "WeChat Dark.json",
-        "wechat-light.json"
+        "sage-journey.json"
     )
 
     private val iconThemeAssets = listOf(
         "谷歌.json",
-        "无题.json",
         "长日将烬.json"
     )
 
@@ -200,6 +195,14 @@ object BundledPresets {
     )
 
     private val skinBundles = mapOf(
+        "braun-minimal.tgskin" to mapOf(
+            "theme/theme.json" to "theme/braun-minimal-light.json",
+            "theme_dark/theme.json" to "theme/braun-minimal-dark.json",
+        ),
+        "wechat.tgskin" to mapOf(
+            "theme/theme.json" to "theme/wechat-light.json",
+            "theme_dark/theme.json" to "theme/WeChat Dark.json",
+        ),
         "watercolor.tgskin" to kitEntries("水彩"),
         "prussian-blue.tgskin" to kitEntries("普蓝"),
         "caramel.tgskin" to mapOf(
@@ -237,7 +240,7 @@ object BundledPresets {
         val configDir = UserConfigFiles.configDir() ?: File(extDir, "config").apply { mkdirs() }
         // 只有第一次铺内置布局时才自动选中第一套；之后用户显式选择 "default" 也要保留，
         // 不能因为每次启动都跑一遍而把他改回内置布局。
-        val hadBundledLayout = layoutAssets.any { File(configDir, it).isFile }
+        val hadBundledLayout = (layoutAssets + previouslyBundledLayoutAssets).any { File(configDir, it).isFile }
         layoutAssets.forEach { name ->
             installAsset("bundled/keyboard_layouts/$name", File(configDir, name)).let { installedCount += it }
         }
@@ -272,7 +275,6 @@ object BundledPresets {
         skinBundles.forEach { (archive, targets) ->
             installedCount += installSkinBundle(extDir, archive, targets)
         }
-        installedCount += retireCaramelOriginals(themeDir)
 
         // 图标主题：安装到 icon_themes/
         val iconThemeDir = File(extDir, "icon_themes").apply { mkdirs() }
@@ -289,19 +291,6 @@ object BundledPresets {
         if (installedCount > 0) {
             Timber.i("Bundled presets installed %d file(s)", installedCount)
         }
-    }
-
-    private fun retireCaramelOriginals(themeDir: File): Int = synchronized(ThemeFilesManager) {
-        val originals = renamedCaramelThemes.keys.map { File(themeDir, "$it.json") }.filter { file ->
-            val path = "bundled/themes/${file.name}"
-            knownOriginalDigest(path, file, assetSizes[path]) != null
-        }
-        if (originals.isEmpty()) return@synchronized 0
-        // A pre-existing definition can have the expected filename but fail to load.
-        val installed = ThemeFilesManager.listThemes()
-        if (installed.none { it.name == CARAMEL_LIGHT && !it.isDark } ||
-            installed.none { it.name == CARAMEL_DARK && it.isDark }) return@synchronized 0
-        originals.count { it.delete() }
     }
 
     private fun installSkinBundle(extDir: File, archive: String, targets: Map<String, String>): Int = runCatching {
