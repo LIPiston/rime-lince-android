@@ -35,6 +35,7 @@ class InputBindingStartupTest {
         BindingNativeShadow.reset()
         NativeTestShadow.delegate = BindingNativeShadow()
         AppPrefs.getInstance().keyboard.useSingleRimeSession.setValue(true)
+        AppPrefs.getInstance().keyboard.startInChineseMode.setValue(false)
     }
 
     private fun createBackend(
@@ -172,6 +173,32 @@ class InputBindingStartupTest {
             assertTrue("A mode restored by Rime must not be replaced by the previous editor's mode", currentSnapshot().ascii)
             assertEquals(2L, BindingNativeShadow.created)
             assertEquals(0L, BindingNativeShadow.reused)
+        } finally {
+            singleSession.setValue(true)
+        }
+    }
+
+    @Test fun startInChineseModeResetsReusedAndRestoredAscii() = runBlocking {
+        createBackend()
+        AppPrefs.getInstance().keyboard.startInChineseMode.setValue(true)
+        bind("editor.one")
+        backend.toggleIme()
+        assertTrue(currentSnapshot().ascii)
+
+        bind("editor.two")
+
+        assertFalse("Starting Chinese must reset a reused session's ascii mode", currentSnapshot().ascii)
+        assertEquals(1L, BindingNativeShadow.created)
+        assertEquals(1L, BindingNativeShadow.reused)
+
+        BindingNativeShadow.initialAscii = true
+        val singleSession = AppPrefs.getInstance().keyboard.useSingleRimeSession
+        singleSession.setValue(false)
+        try {
+            bind("editor.three")
+
+            assertFalse("Starting Chinese must override Rime's restored ascii option", currentSnapshot().ascii)
+            assertEquals(2L, BindingNativeShadow.created)
         } finally {
             singleSession.setValue(true)
         }
@@ -405,7 +432,9 @@ internal class BindingNativeShadow : NativeTestDelegate {
 
     override fun sessionStats() = longArrayOf(created, reused, 0)
     override fun operationTiming() = LongArray(16)
-    override fun beginInput(value: Long, program: String, sensitive: Boolean, reuseAcrossApps: Boolean): Snapshot {
+    override fun beginInput(value: Long, program: String, sensitive: Boolean, reuseAcrossApps: Boolean): Snapshot =
+        beginInput(value, program, sensitive, reuseAcrossApps, resetAscii = false)
+    override fun beginInput(value: Long, program: String, sensitive: Boolean, reuseAcrossApps: Boolean, resetAscii: Boolean): Snapshot {
         record("begin"); generation = value
         if (gate == 0) {
             // The boundary supplies librime's initialized/restored state. Ordinary reuse can
@@ -418,6 +447,7 @@ internal class BindingNativeShadow : NativeTestDelegate {
             } else {
                 created++; schema = initialSchema; ascii = initialAscii; inlineAscii = false
             }
+            if (resetAscii && ascii) { ascii = false; inlineAscii = false }
         }
         noLearning = sensitive; currentProgram = program; preedit = ""
         return snapshot()

@@ -15,6 +15,8 @@ internal interface NativeTestDelegate {
     fun beginInput(value: Long, program: String, sensitive: Boolean): Snapshot = error("Unexpected native beginInput")
     fun beginInput(value: Long, program: String, sensitive: Boolean, reuseAcrossApps: Boolean): Snapshot =
         beginInput(value, program, sensitive)
+    fun beginInput(value: Long, program: String, sensitive: Boolean, reuseAcrossApps: Boolean, resetAscii: Boolean): Snapshot =
+        beginInput(value, program, sensitive, reuseAcrossApps)
     fun key(value: Long, sym: Int, mask: Int, release: Boolean): Snapshot = error("Unexpected native key")
     fun key(value: Long, sym: Int, mask: Int, release: Boolean, statistics: Boolean): Snapshot = key(value, sym, mask, release)
     fun action(value: Long, previous: Long, action: Int, index: Int, name: String): Snapshot = error("Unexpected native action")
@@ -42,8 +44,8 @@ internal class NativeTestShadow {
     }
     @Implementation fun sessionStats() = delegate.sessionStats()
     @Implementation fun operationTiming() = delegate.operationTiming()
-    @Implementation fun beginInput(value: Long, program: String, sensitive: Boolean, reuseAcrossApps: Boolean) =
-        delegate.beginInput(value, program, sensitive, reuseAcrossApps)
+    @Implementation fun beginInput(value: Long, program: String, sensitive: Boolean, reuseAcrossApps: Boolean, resetAscii: Boolean) =
+        delegate.beginInput(value, program, sensitive, reuseAcrossApps, resetAscii)
     @Implementation fun key(value: Long, sym: Int, mask: Int, release: Boolean, statistics: Boolean) = delegate.key(value, sym, mask, release, statistics)
     @Implementation fun action(value: Long, previous: Long, action: Int, index: Int, name: String, statistics: Boolean) =
         delegate.action(value, previous, action, index, name, statistics)

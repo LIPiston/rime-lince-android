@@ -376,6 +376,9 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
     private fun useSingleRimeSession(): Boolean =
         !AppPrefs.isInitialized() || AppPrefs.getInstance().keyboard.useSingleRimeSession.getValue()
 
+    private fun startInChineseMode(): Boolean =
+        AppPrefs.isInitialized() && AppPrefs.getInstance().keyboard.startInChineseMode.getValue()
+
     private fun forwardsKeysDirectly(): Boolean = directBootMode ||
         flags.flags and CapabilityFlag.Disable.flag != 0UL || passwordBlocksIme()
 
@@ -415,7 +418,9 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
         val details = interactivePriority.run {
             val before = Native.sessionStats()
             val beginAt = SystemClock.elapsedRealtimeNanos()
-            val result = Native.beginInput(generation, program, noLearning, useSingleRimeSession())
+            val result = Native.beginInput(
+                generation, program, noLearning, useSingleRimeSession(), startInChineseMode()
+            )
             val beginDone = SystemClock.elapsedRealtimeNanos()
             val beginTiming = if (BuildConfig.INPUT_DIAGNOSTICS) Native.operationTiming() else null
             // Rime already applies saved options, schema resets and its schema-selection

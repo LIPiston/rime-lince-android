@@ -389,6 +389,7 @@ class SettingsEntryNavigationTest {
             assertEquals(listOf(activity.getString(R.string.rime_engine_variants_title),
                 activity.getString(R.string.rime_assistant_title), "Engine option",
                 activity.getString(R.string.use_single_rime_session),
+                activity.getString(R.string.start_in_chinese_mode),
                 activity.getString(R.string.allow_ime_in_password_fields)),
                 rime.preferenceScreen.entries().map { it.title })
             assertNull(rime.preferenceScreen.findPreference<Preference>("webdav_sync"))
@@ -437,6 +438,7 @@ class SettingsEntryNavigationTest {
         assertEquals(breadcrumb, variants.pathRes)
         assertEquals(RimeEngineManagerActivity::class.java, variants.activityClass)
         assertNull(variants.route)
+        assertEquals(breadcrumb, entries.single { it.titleRes == R.string.start_in_chinese_mode }.pathRes)
         assertEquals(breadcrumb, entries.single { it.titleRes == R.string.allow_ime_in_password_fields }.pathRes)
     }
 

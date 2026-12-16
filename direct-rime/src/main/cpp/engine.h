@@ -54,7 +54,7 @@ public:
                int minLogLevel = 2);
     void stop();
     Snapshot begin(int64_t generation, const std::string& program, bool noLearning = false,
-                   bool reuseAcrossApps = false);
+                   bool reuseAcrossApps = false, bool resetAscii = false);
     Snapshot end(int64_t generation);
     Snapshot key(int64_t generation, int sym, int mask, bool release, bool statistics = false);
     // Candidate/tab indices belong to a particular snapshot, never a later composition.
@@ -117,7 +117,7 @@ private:
     void readStatus(Snapshot& snapshot);
     int64_t captureInputStatistics(bool requested) const;
     void clearSession();
-    void bindSession(bool noLearning, bool reuse);
+    void bindSession(bool noLearning, bool reuse, bool resetAscii = false);
     void configureLog(bool enable);
     void initialize(bool fullCheck);
     void acceptUsableDeployment();

@@ -1467,6 +1467,33 @@ void testCrossApplicationSessionReuse() {
     CHECK(engine.begin(7, "editor.two", false, true).gate == Ready && f.created == 4 && !f.noLearning);
     engine.stop();
 }
+void testStartInChineseResetsRestoredAscii() {
+    f = {}; f.saveOptions = {"ascii_mode"};
+    auto a = api(); Engine engine(&a); engine.start("shared", "user");
+    auto value = engine.begin(1, "editor.one");
+    CHECK(!value.ascii);
+    value = engine.action(1, value.revision, 8, 1, "ascii_mode");
+    CHECK(value.ascii && f.savedOptions["var/option/ascii_mode"]);
+    // Without the preference a fresh session keeps Rime's restored ascii option.
+    value = engine.begin(2, "editor.two");
+    CHECK(value.ascii);
+    // Opt-in start-in-Chinese clears both a reused session and a restored option.
+    value = engine.begin(3, "editor.two", false, true, true);
+    CHECK(!value.ascii && !f.savedOptions["var/option/ascii_mode"]);
+    CHECK(f.created == 2 && f.destroyed == 1);
+    value = engine.action(3, value.revision, 6, 0, "");
+    CHECK(value.ascii);
+    value = engine.begin(4, "editor.three", false, false, true);
+    CHECK(!value.ascii && !f.savedOptions["var/option/ascii_mode"]);
+    CHECK(f.userConfigWrites == 4);
+    // A sensitive session resets only its runtime state and never writes user.yaml.
+    value = engine.action(4, value.revision, 6, 0, "");
+    CHECK(value.ascii && f.savedOptions["var/option/ascii_mode"]);
+    CHECK(f.userConfigWrites == 5);
+    value = engine.begin(5, "password", true, false, true);
+    CHECK(!value.ascii && f.savedOptions["var/option/ascii_mode"] && f.userConfigWrites == 5);
+    engine.stop();
+}
 void testSchemaPrivacySurvivesOrdinaryEditors() {
     f = {}; f.schemaPrivateByDefault = true; f.saveOptions = {"private_mode"};
     auto a = api(); Engine engine(&a); engine.start("shared", "user");
@@ -1869,7 +1896,7 @@ int main(int argc, char** argv) {
             return 0;
         }
         if (argc != 1) { std::cerr << "usage: engine-test [--statistics|--stroke]\n"; return 2; }
-        testSchemaPrivacySurvivesOrdinaryEditors();
+        testSchemaPrivacySurvivesOrdinaryEditors(); testStartInChineseResetsRestoredAscii();
         testStrokeContract();
         testInputContract(); testEngineLogLevel(); testMaintenanceAndAbi(); testFrontendExtensions(); testCandidateSequenceKeys(); testCandidateSequence(); testCandidateDeleteKeys(); testReadOnlyRefresh(); testOptionalInputStatistics(); testInputStatisticsUnicodeAndPresentationReuse(); testSyncCompletion(); testSyncDirectoryIsReadFromRime(); testPresentationReuse(); testUnicode(); testOptionInvalidation(); testStatusCache(); testCandidateIteratorFailureDoesNotReclosePartialApiState(); testFrontendWritesOnlySaveableOptions(); testAsciiToggleSharesSavedOptionRule(); testSavedOptionsFlushUserYamlAtomically(); testSavedOptionsFlushFailsClosedForUnaddressableKeys(); testSavedOptionsFlushRetriesAfterWriteFailure(); testDirtyPrimeStillFlushesPendingSaveOption(); testDirtyPrimeFlushFailureKeepsBaselineUnknown(); testInternalSwitcherSaveOptionFlushesUserYaml(); testSessionReuseAndEditorIsolation(); testCrossApplicationSessionReuse(); testLearningPolicyChangesReplaceNativeSession(); testGeneratedConfigInvalidation(); testUsableDeploymentWarning(); testEvoPrismResolution(); testInputTypeSelection(); testCurrentSchemaPreference(); std::cout << "engine contract: passed\n";
     }

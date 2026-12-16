@@ -772,7 +772,7 @@ void Engine::clearSession() {
     if (!sensitive && !alreadyPrivate) api_->set_option(session_, "private_mode", false);
     sessionNoLearning_ = sensitive;
 }
-void Engine::bindSession(bool noLearning, bool reuse) {
+void Engine::bindSession(bool noLearning, bool reuse, bool resetAscii) {
     active_ = false;
     if (noLearning) sessionNoLearning_ = true;
     if (reuse) {
@@ -795,12 +795,17 @@ void Engine::bindSession(bool noLearning, bool reuse) {
     sessionNoLearning_ = noLearning;
     api_->set_property(session_, "client_app", sessionProgram_.c_str());
     applyInputTypePreference();
+    if (resetAscii && api_->get_option(session_, "ascii_mode")) {
+        // Sensitive sessions keep their reset session-local; never persist their options.
+        if (noLearning) api_->set_option(session_, "ascii_mode", false);
+        else setOption("ascii_mode", false);
+    }
     primeUserOptionCache();
     active_ = true;
     flushNotifiedSaveOptions();
 }
 Snapshot Engine::begin(int64_t generation, const std::string& program, bool noLearning,
-                       bool reuseAcrossApps) {
+                       bool reuseAcrossApps, bool resetAscii) {
     Trace trace("rime.direct.bind");
     owner();
     timing_.fill(0);
@@ -821,7 +826,7 @@ Snapshot Engine::begin(int64_t generation, const std::string& program, bool noLe
         const bool reuse = session_ && !noLearning && !sessionNoLearning_ &&
             (sameEditorProgram || reuseAcrossApps) && api_->find_session(session_);
         sessionProgram_ = program;
-        bindSession(noLearning, reuse);
+        bindSession(noLearning, reuse, resetAscii);
       } }
     return snapshot(generation);
 }
