@@ -64,7 +64,12 @@ internal fun Fragment.withSettingsPage(content: View): View {
     } else {
         page.toolbar.title = title
     }
-    page.toolbar.setNavigationOnClickListener { host.onSupportNavigateUp() }
+    page.toolbar.setNavigationOnClickListener {
+        // Ignore a toolbar that is leaving, but allow the current subpage to pop mid-entry.
+        if (isAdded && parentFragmentManager.primaryNavigationFragment === this && (!home || isResumed)) {
+            host.onSupportNavigateUp()
+        }
+    }
     KeyboardTestMenu.attach(page.toolbar, host)
     page.settingsPageContent.addView(content, ViewGroup.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT

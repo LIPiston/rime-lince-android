@@ -478,13 +478,13 @@ object SettingsSearchIndex {
         SettingsSearchEntry(
             R.string.settings_ui_motion_enter,
             P_APPEARANCE + listOf(R.string.settings_ui_appearance, R.string.settings_ui_motion_title),
-            listOf("enter animation", "页面切换", "滑入"),
+            listOf("enter animation", "页面切换", "滑入", "MD3", "共享轴", "视差", "推拉"),
             route = SettingsRoute.SettingsUiMotion
         ),
         SettingsSearchEntry(
             R.string.settings_ui_motion_return,
             P_APPEARANCE + listOf(R.string.settings_ui_appearance, R.string.settings_ui_motion_title),
-            listOf("return animation", "back animation", "滑出"),
+            listOf("return animation", "back animation", "滑出", "共享轴", "视差", "推拉"),
             route = SettingsRoute.SettingsUiMotion
         ),
         SettingsSearchEntry(

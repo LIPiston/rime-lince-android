@@ -34,6 +34,7 @@ class SettingsUiMotionFragment : PaddingPreferenceFragment() {
         preferenceScreen = preferenceManager.createPreferenceScreen(requireContext())
         category(R.string.settings_ui_motion_pages)
         val styles = listOf(
+            Style.MD3_HORIZONTAL to R.string.settings_ui_motion_md3_horizontal,
             Style.HORIZONTAL to R.string.settings_ui_motion_horizontal,
             Style.VERTICAL to R.string.settings_ui_motion_vertical,
             Style.SCALE to R.string.settings_ui_motion_scale,
@@ -113,7 +114,7 @@ class SettingsUiMotionFragment : PaddingPreferenceFragment() {
         isIconSpaceReserved = false
         summaryProvider = ListPreference.SimpleSummaryProvider.getInstance()
         setOnPreferenceChangeListener { _, value ->
-            changed(Style.fromValue(value.toString(), Style.HORIZONTAL))
+            changed(Style.fromValue(value.toString(), Style.MD3_HORIZONTAL))
             true
         }
     }.also { preferenceScreen.addPreference(it) }

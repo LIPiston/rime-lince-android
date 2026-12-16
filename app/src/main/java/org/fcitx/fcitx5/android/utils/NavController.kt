@@ -8,7 +8,6 @@ package org.fcitx.fcitx5.android.utils
 import androidx.navigation.NavController
 
 fun <T : Any> NavController.navigateWithAnim(route: T) {
-    // Destinations own the motion for their entire page, including the header. Forward
-    // navigation and predictive back therefore use the same Material transition.
+    // Each destination owns the motion for its entire page, including the header.
     navigate(route)
 }

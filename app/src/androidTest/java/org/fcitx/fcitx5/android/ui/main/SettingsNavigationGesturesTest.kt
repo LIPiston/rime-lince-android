@@ -13,15 +13,18 @@ import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.inspector.WindowInspector
 import android.widget.EditText
+import android.widget.ListView
 import android.widget.TextView
 import androidx.appcompat.widget.Toolbar
 import androidx.navigation.fragment.NavHostFragment
+import androidx.preference.ListPreference
 import androidx.preference.PreferenceManager
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.recyclerview.widget.RecyclerView
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.prefs.SettingsUiMotionPreferences
+import org.fcitx.fcitx5.android.data.prefs.SettingsUiMotionPreferences.Style
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.data.theme.ThemePreset
 import org.fcitx.fcitx5.android.ui.main.settings.SettingsRoute
@@ -62,14 +65,24 @@ class SettingsNavigationGesturesTest {
     private fun host(activity: MainActivity) =
         activity.supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as NavHostFragment
 
-    private fun awaitPage(activity: MainActivity, expected: Class<*>) =
-        awaitCondition("Page did not settle: ${expected.simpleName}") {
-            val page = host(activity).childFragmentManager.primaryNavigationFragment
-            activity.hasWindowFocus() && page != null && expected.isInstance(page) && page.isResumed &&
-                page.view?.let { it.width > 0 && kotlin.math.abs(it.translationX) < 1f &&
-                    kotlin.math.abs(it.translationY) < 1f && kotlin.math.abs(it.scaleX - 1f) < 0.01f &&
-                    kotlin.math.abs(it.scaleY - 1f) < 0.01f && it.alpha > 0.99f } == true
+    private fun awaitPage(activity: MainActivity, expected: Class<*>) {
+        var lastState = ""
+        try {
+            awaitCondition("Page did not settle: ${expected.simpleName}") {
+                val page = host(activity).childFragmentManager.primaryNavigationFragment
+                val view = page?.view ?: return@awaitCondition false
+                lastState = "page=${page.javaClass.simpleName} resumed=${page.isResumed} " +
+                    "translation=(${view.translationX},${view.translationY}) scale=${view.scaleX} alpha=${view.alpha}"
+                activity.hasWindowFocus() && expected.isInstance(page) && page.isResumed &&
+                    view.width > 0 && kotlin.math.abs(view.translationX) < 1f &&
+                    kotlin.math.abs(view.translationY) < 1f && kotlin.math.abs(view.scaleX - 1f) < 0.01f &&
+                    kotlin.math.abs(view.scaleY - 1f) < 0.01f && view.alpha > 0.99f &&
+                    !view.clipToOutline && view.clipBounds == null && view.elevation == 0f
+            }
+        } catch (e: AssertionError) {
+            throw AssertionError("${e.message} [$lastState]", e)
         }
+    }
 
     private fun awaitWindow(activity: Activity) = awaitCondition("Activity must regain focus without the IME") {
         activity.hasWindowFocus() && !activity.isFinishing && activity.window.decorView.width > 0 &&
@@ -95,15 +108,24 @@ class SettingsNavigationGesturesTest {
         shell("pm grant ${context.packageName} android.permission.POST_NOTIFICATIONS")
         val preferences = PreferenceManager.getDefaultSharedPreferences(context)
         val notifications = preferences.all["need_notifications"] as? Boolean
+        val predictiveWasSet = preferences.contains(SettingsUiMotionPreferences.KEY_PREDICTIVE)
+        val savedMotion = listOf(
+            SettingsUiMotionPreferences.KEY_ENTER,
+            SettingsUiMotionPreferences.KEY_RETURN,
+            SettingsUiMotionPreferences.KEY_DURATION
+        ).associateWith { preferences.getString(it, null) }
         preferences.edit().putBoolean("need_notifications", false).commit()
         SettingsUiMotionPreferences.save(context, old.copy(
-            enter = SettingsUiMotionPreferences.Style.HORIZONTAL,
-            returning = SettingsUiMotionPreferences.Style.FOLLOW, predictiveBack = true))
+            enter = Style.HORIZONTAL,
+            returning = Style.FOLLOW, predictiveBack = true))
         try {
             block(old)
         } finally {
-            SettingsUiMotionPreferences.save(context, old)
+            // Keep unset choices and the original speed encoding intact on upgrades.
             val editor = preferences.edit()
+            savedMotion.forEach { (key, value) -> editor.putString(key, value) }
+            if (predictiveWasSet) editor.putBoolean(SettingsUiMotionPreferences.KEY_PREDICTIVE, old.predictiveBack)
+            else editor.remove(SettingsUiMotionPreferences.KEY_PREDICTIVE)
             if (notifications == null) editor.remove("need_notifications")
             else editor.putBoolean("need_notifications", notifications)
             check(editor.commit())
@@ -117,7 +139,10 @@ class SettingsNavigationGesturesTest {
         finally { event.recycle() }
     }
 
-    private fun swipeBack(activity: Activity, cancel: Boolean, right: Boolean, name: String) {
+    private fun swipeBack(
+        activity: Activity, cancel: Boolean, right: Boolean, name: String,
+        preview: (() -> Boolean)? = null
+    ) {
         val width = activity.resources.displayMetrics.widthPixels.toFloat()
         val y = activity.resources.displayMetrics.heightPixels * 0.6f
         val down = SystemClock.uptimeMillis()
@@ -129,6 +154,7 @@ class SettingsNavigationGesturesTest {
         try {
             send(MotionEvent.ACTION_DOWN, 0f)
             for (step in 1..12) { send(MotionEvent.ACTION_MOVE, step * 0.025f); SystemClock.sleep(20) }
+            if (preview != null) awaitCondition("Missing preview for $name", preview)
             capture("$name-progress")
             if (cancel) {
                 for (step in 11 downTo 0) { send(MotionEvent.ACTION_MOVE, step * 0.025f); SystemClock.sleep(20) }
@@ -151,26 +177,34 @@ class SettingsNavigationGesturesTest {
     }
 
     @Test fun cancellingThenCompletingBothEdgeGesturesKeepsNavigationConsistent() = gestures { old ->
-            for (style in listOf(SettingsUiMotionPreferences.Style.HORIZONTAL,
-                SettingsUiMotionPreferences.Style.VERTICAL, SettingsUiMotionPreferences.Style.SCALE,
-                SettingsUiMotionPreferences.Style.FADE)) {
-                SettingsUiMotionPreferences.save(context, old.copy(enter = style,
-                    returning = SettingsUiMotionPreferences.Style.FOLLOW, predictiveBack = true))
-                val activity = launchMain(SettingsRoute.SettingsGroup(SettingsGroupSpecs.ID_APPEARANCE))
-                try {
-                    awaitPage(activity, SettingsGroupFragment::class.java)
-                    navigate(activity, SettingsRoute.SettingsUiAppearance)
-                    awaitPage(activity, SettingsUiAppearanceFragment::class.java)
-                    swipeBack(activity, cancel = true, right = false, name = style.value + "-cancel")
-                    awaitPage(activity, SettingsUiAppearanceFragment::class.java)
-                    capture("${style.value}-cancelled")
-                    swipeBack(activity, cancel = false, right = true, name = style.value + "-commit")
-                    awaitPage(activity, SettingsGroupFragment::class.java)
-                    navigate(activity, SettingsRoute.Theme)
-                    awaitPage(activity, ThemeFragment::class.java)
-                    capture("theme-${style.value}")
-                } finally { finish(activity) }
-            }
+        for (style in listOf(Style.MD3_HORIZONTAL, Style.HORIZONTAL, Style.VERTICAL, Style.SCALE, Style.FADE)) {
+            SettingsUiMotionPreferences.save(context, old.copy(
+                enter = style, returning = Style.FOLLOW, predictiveBack = true
+            ))
+            val activity = launchMain(SettingsRoute.SettingsGroup(SettingsGroupSpecs.ID_APPEARANCE))
+            try {
+                awaitPage(activity, SettingsGroupFragment::class.java)
+                navigate(activity, SettingsRoute.SettingsUiAppearance)
+                awaitPage(activity, SettingsUiAppearanceFragment::class.java)
+                lateinit var page: View
+                onMain { page = host(activity).childFragmentManager.primaryNavigationFragment!!.requireView() }
+                fun preview(sign: Int) = when (style) {
+                    Style.MD3_HORIZONTAL -> page.clipToOutline && page.scaleX < 1f &&
+                        page.translationX * sign > 0f && page.translationX * sign < (1f - page.scaleX) * page.width / 2
+                    Style.HORIZONTAL -> page.translationX * sign > 0f && page.scaleX == 1f
+                    Style.VERTICAL -> page.translationY > 0f && page.translationX == 0f
+                    else -> page.alpha < 1f
+                }
+                swipeBack(activity, cancel = true, right = false, name = style.value + "-cancel") { preview(1) }
+                awaitPage(activity, SettingsUiAppearanceFragment::class.java)
+                capture("${style.value}-cancelled")
+                swipeBack(activity, cancel = false, right = true, name = style.value + "-commit") { preview(-1) }
+                awaitPage(activity, SettingsGroupFragment::class.java)
+                navigate(activity, SettingsRoute.Theme)
+                awaitPage(activity, ThemeFragment::class.java)
+                capture("theme-${style.value}")
+            } finally { finish(activity) }
+        }
     }
 
     @Test fun repeatedBackGesturesReturnThroughEachDestination() = gestures {
@@ -384,5 +418,88 @@ class SettingsNavigationGesturesTest {
             swipeBack(activity, cancel = false, right = true, name = "theme-page-commit")
             awaitPage(activity, SettingsGroupFragment::class.java)
         } finally { finish(activity) }
+    }
+
+    @Test fun motionPickerPersistsParallaxAndReturnsToSharedAxis() = gestures {
+        SettingsUiMotionPreferences.save(context, SettingsUiMotionPreferences.Selection())
+        val activity = launchMain(SettingsRoute.SettingsUiMotion)
+        fun enterPreference(): ListPreference {
+            val page = host(activity).childFragmentManager.primaryNavigationFragment as SettingsUiMotionFragment
+            return checkNotNull(page.findPreference(SettingsUiMotionPreferences.KEY_ENTER))
+        }
+        try {
+            awaitPage(activity, SettingsUiMotionFragment::class.java)
+            onMain { assertEquals(Style.MD3_HORIZONTAL.value, enterPreference().value) }
+            instrumentation.uiAutomation.waitForIdle(250, 4000)
+            capture("motion-default")
+            for (style in listOf(Style.HORIZONTAL, Style.MD3_HORIZONTAL)) {
+                onMain { enterPreference().performClick() }
+                lateinit var list: ListView
+                awaitCondition("Motion choices must open") {
+                    list = WindowInspector.getGlobalWindowViews().asSequence().flatMap(::descendants)
+                        .filterIsInstance<ListView>().firstOrNull { it.hasWindowFocus() && it.childCount > 0 }
+                        ?: return@awaitCondition false
+                    true
+                }
+                instrumentation.uiAutomation.waitForIdle(250, 4000)
+                capture("motion-choices-${style.value}")
+                onMain {
+                    val index = enterPreference().findIndexOfValue(style.value)
+                    val row = checkNotNull(list.getChildAt(index - list.firstVisiblePosition))
+                    assertTrue(list.performItemClick(row, index, list.getItemIdAtPosition(index)))
+                }
+                awaitCondition("Both directions must follow the selection") {
+                    activity.hasWindowFocus() && SettingsUiMotionPreferences.read(context).returnStyle == style
+                }
+                onMain { activity.onSupportNavigateUp() }
+                awaitPage(activity, MainFragment::class.java)
+                navigate(activity, SettingsRoute.SettingsUiMotion)
+                awaitPage(activity, SettingsUiMotionFragment::class.java)
+                onMain { assertEquals(style.value, enterPreference().value) }
+            }
+        } finally { finish(activity) }
+    }
+
+    @Test fun rapidBackTapsFromDeepSettingsWithoutPredictiveBackSettleCleanly() = gestures { old ->
+        for (style in listOf(Style.MD3_HORIZONTAL, Style.HORIZONTAL)) {
+            SettingsUiMotionPreferences.save(context, old.copy(
+                enter = style,
+                returning = Style.FOLLOW,
+                predictiveBack = false
+            ))
+            val activity = launchMain(SettingsRoute.SettingsGroup(SettingsGroupSpecs.ID_APPEARANCE))
+            try {
+                awaitPage(activity, SettingsGroupFragment::class.java)
+                navigate(activity, SettingsRoute.SettingsUiAppearance)
+                awaitPage(activity, SettingsUiAppearanceFragment::class.java)
+                navigate(activity, SettingsRoute.SettingsUiMotion)
+                awaitPage(activity, SettingsUiMotionFragment::class.java)
+
+                // A second click on the departing toolbar must not pop its successor.
+                lateinit var back: View
+                onMain {
+                    val page = host(activity).childFragmentManager.primaryNavigationFragment!!.requireView()
+                    val toolbar = page.findViewById<Toolbar>(R.id.toolbar)
+                    back = descendants(toolbar).first { it.contentDescription == toolbar.navigationContentDescription }
+                    assertTrue(back.performClick())
+                }
+                SystemClock.sleep(80)
+                onMain { back.performClick() }
+                awaitPage(activity, SettingsUiAppearanceFragment::class.java)
+                navigate(activity, SettingsRoute.SettingsUiMotion)
+                awaitPage(activity, SettingsUiMotionFragment::class.java)
+
+                repeat(3) {
+                    onMain { activity.onBackPressedDispatcher.onBackPressed() }
+                    SystemClock.sleep(80)
+                }
+                awaitPage(activity, MainFragment::class.java)
+                awaitCondition("Settled home page must have clean translation and elevation for ${style.value}") {
+                    val view = host(activity).childFragmentManager.primaryNavigationFragment?.view
+                        ?: return@awaitCondition false
+                    !activity.isFinishing && view.translationX == 0f && view.translationY == 0f && view.elevation == 0f
+                }
+            } finally { finish(activity) }
+        }
     }
 }
