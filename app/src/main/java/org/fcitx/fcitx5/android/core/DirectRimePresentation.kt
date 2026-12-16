@@ -13,6 +13,9 @@ internal object DirectRimePresentation {
         else -> FormattedText.Empty
     }
 
+    fun isSymbolCommand(raw: String?): Boolean = !raw.isNullOrEmpty() &&
+        (raw[0] in 'A'..'Z' || raw.startsWith("/rc"))
+
     fun inputPanel(
         snapshot: Snapshot,
         preeditMode: String,
@@ -21,6 +24,7 @@ internal object DirectRimePresentation {
         statusHint: String,
         startupError: String,
         statusHintId: Long,
+        wanxiangSymbolMode: Boolean = false,
     ): FcitxEvent.InputPanelEvent.Data {
         val tabs = if (snapshot.tabs.isEmpty()) EMPTY_TABS else {
             val context = CandidateTabActionContext(snapshot.generation, snapshot.tabsRevision)
@@ -48,6 +52,7 @@ internal object DirectRimePresentation {
             tabs,
             statusHintId = if (snapshot.ready) statusHintId else 0,
             stroke = strokeState(snapshot, !directInput && bindingUsable),
+            wanxiangSymbolMode = !directInput && bindingUsable && snapshot.ready && wanxiangSymbolMode,
         )
     }
 

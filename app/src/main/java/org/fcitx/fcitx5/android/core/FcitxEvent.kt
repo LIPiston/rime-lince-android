@@ -93,6 +93,7 @@ sealed class FcitxEvent<T>(open val data: T) {
             val auxBarActions: Array<AuxBarAction> = emptyArray(),
             val statusHintId: Long = 0,
             val stroke: StrokeFilterState = StrokeFilterState(),
+            val wanxiangSymbolMode: Boolean = false,
         ) {
             constructor() : this(
                 FormattedText.Empty,
@@ -114,6 +115,7 @@ sealed class FcitxEvent<T>(open val data: T) {
                 if (!auxBarActions.contentEquals(other.auxBarActions)) return false
                 if (statusHintId != other.statusHintId) return false
                 if (stroke != other.stroke) return false
+                if (wanxiangSymbolMode != other.wanxiangSymbolMode) return false
 
                 return true
             }
@@ -126,6 +128,7 @@ sealed class FcitxEvent<T>(open val data: T) {
                 result = 31 * result + auxBarActions.contentHashCode()
                 result = 31 * result + statusHintId.hashCode()
                 result = 31 * result + stroke.hashCode()
+                result = 31 * result + wanxiangSymbolMode.hashCode()
                 return result
             }
         }

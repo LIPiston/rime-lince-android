@@ -13,8 +13,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import java.util.Collections
-import java.util.WeakHashMap
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import org.fcitx.fcitx5.android.FcitxApplication
@@ -45,11 +43,11 @@ internal object JsTextProcessing {
     }
     private val updates = MutableStateFlow(0L)
     val changes: StateFlow<Long> = updates.asStateFlow()
-    private val controllers = Collections.newSetFromMap(WeakHashMap<JsTextProcessingController, Boolean>())
-    internal fun register(controller: JsTextProcessingController) { synchronized(controllers) { controllers += controller } }
+    private val controllers = JsTextProcessingControllerRegistry<JsTextProcessingController>()
+    internal fun register(controller: JsTextProcessingController) { controllers.register(controller) }
     internal fun changed() { updates.value += 1 }
     private fun invalidate(pluginId: String? = null) {
-        synchronized(controllers) { controllers.toList() }.forEach { it.invalidateSource(pluginId) }
+        controllers.snapshot().forEach { it.invalidateSource(pluginId) }
     }
     fun onPluginSourceChanging(pluginId: String) = invalidate(pluginId)
     fun onPluginAuthorizationChanging(pluginId: String) = invalidate(pluginId)

@@ -48,6 +48,26 @@ class DirectRimePresentationTest {
         tabsRevision = tabsRevision,
     )
 
+    @Test fun wanxiangSymbolModeSurvivesReuseAndInvalidatesIdenticalDisplay() {
+        val value = snapshot()
+        val reused = Snapshot.reusePresentation(value, 12)
+        assertTrue(reused.isUnchangedRelease(value))
+        val ordinary = DirectRimePresentation.inputPanel(value, "No", false, true, "", "", 0)
+        val command = DirectRimePresentation.inputPanel(reused, "No", false, true, "", "", 0,
+            wanxiangSymbolMode = true)
+        assertTrue(command.wanxiangSymbolMode)
+        assertFalse(ordinary == command)
+        assertEquals(ordinary, command.copy(wanxiangSymbolMode = false))
+    }
+
+    @Test fun symbolCommandsMatchRawPrefixesOnly() {
+        for (letter in 'A'..'Z') assertTrue(DirectRimePresentation.isSymbolCommand("${letter}12"))
+        for (code in listOf("/rc", "/rc2026", "V(2-1)")) assertTrue(DirectRimePresentation.isSymbolCommand(code))
+        for (code in listOf(null, "", "ni", "/r", "/RC", "aV", "1/rc", "１２", "Ａ")) {
+            assertFalse(DirectRimePresentation.isSymbolCommand(code))
+        }
+    }
+
     @Test fun mapsPreeditModesWithoutHoldingPresentationState() {
         val value = snapshot()
         val composing = DirectRimePresentation.clientPreedit(value, "ComposingText")

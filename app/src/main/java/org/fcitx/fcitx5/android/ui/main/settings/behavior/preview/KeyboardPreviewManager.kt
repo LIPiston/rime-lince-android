@@ -328,6 +328,9 @@ class KeyboardPreviewManager(
                         this["tab_visible_count"] = JsonPrimitive(auxBarConfig.tabVisibleCount)
                     }
                     if (auxBarConfig.pinLastKey) this["pin_last_key"] = JsonPrimitive(true)
+                    // Keep the legacy list untouched; TextKeyboard selects T9 function keys
+                    // from this independent object and passes config.t9 through to BaseKeyboard.
+                    auxBarConfig.t9?.let { this["t9"] = LayoutJsonUtils.auxBarT9ConfigToJson(it) }
                     if (auxBarKeys.isNotEmpty()) {
                         this["keys"] = JsonArray(auxBarKeys.map { keyMap ->
                             JsonObject(keyMap.entries.associate { (k, v) ->

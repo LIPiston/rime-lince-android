@@ -3183,7 +3183,7 @@ class InputView(
 
     val keyboardView: View
 
-    internal fun showKeyEffect(key: KeyView) {
+    internal fun showKeyEffect(key: View) {
         if (!key.isAttachedToWindow || !windowManager.view.isShown || !service.canShowTypingEffects()) return
         val prefs = ThemeManager.prefs
         val style = prefs.keyEffectStyle.getValue()

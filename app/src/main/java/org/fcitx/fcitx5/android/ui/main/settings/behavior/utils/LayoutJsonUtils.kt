@@ -43,6 +43,59 @@ object LayoutJsonUtils {
         return CandidateFilterMode.fromValue((meta?.get(CANDIDATE_FILTER_MODE_KEY) as? JsonPrimitive)?.contentOrNull)
     }
 
+    /** Missing/invalid t9 means unset, never migration from the legacy aux_bar.keys. */
+    fun readAuxBarT9Config(auxBar: JsonObject): AuxBarT9Config? {
+        val t9 = auxBar["t9"] as? JsonObject ?: return null
+        val symbols = (t9["symbols"] as? JsonArray)?.mapNotNull { element ->
+            (element as? JsonPrimitive)?.takeIf { it.isString }?.content
+                ?.trim()?.takeIf { it.isNotEmpty() }
+        } ?: AuxBarT9Config.DEFAULT_SYMBOLS
+        val backgroundColor = (t9["background_color"] as? JsonPrimitive)
+            ?.takeUnless { it.isString }?.intOrNull
+        val backgroundColorRef = (t9["background_color_ref"] as? JsonPrimitive)
+            ?.takeIf { it.isString }?.content?.takeIf { it.isNotBlank() }
+        val textColor = (t9["text_color"] as? JsonPrimitive)
+            ?.takeUnless { it.isString }?.intOrNull
+        val textColorRef = (t9["text_color_ref"] as? JsonPrimitive)
+            ?.takeIf { it.isString }?.content?.takeIf { it.isNotBlank() }
+        val shadowColor = (t9["shadow_color"] as? JsonPrimitive)
+            ?.takeUnless { it.isString }?.intOrNull
+        val shadowColorRef = (t9["shadow_color_ref"] as? JsonPrimitive)
+            ?.takeIf { it.isString }?.content?.takeIf { it.isNotBlank() }
+        val keys = (t9["keys"] as? JsonArray)?.let { array ->
+            // Filter invalid elements before the generic row parser (including its log path).
+            parseLayoutRows(JsonArray(listOf(JsonArray(array.filterIsInstance<JsonObject>()))))
+                .firstOrNull()
+        } ?: emptyList()
+        return AuxBarT9Config(
+            symbols, backgroundColor, keys, backgroundColorRef,
+            textColor, textColorRef, shadowColor, shadowColorRef
+        ).immutableCopy()
+    }
+
+    /** Always write both lists, including explicit empties, and preserve transparent Int 0. */
+    fun auxBarT9ConfigToJson(config: AuxBarT9Config): JsonObject = JsonObject(
+        linkedMapOf<String, JsonElement>(
+            "symbols" to JsonArray(config.symbols.map(::JsonPrimitive)),
+            "background_color" to (config.backgroundColor?.let(::JsonPrimitive) ?: JsonNull),
+            "keys" to JsonArray(config.keys.map { key ->
+                JsonObject(key.mapValues { (_, value) -> convertToJsonProperty(value) })
+            })
+        ).apply {
+            config.backgroundColorRef?.takeIf { it.isNotBlank() }?.let {
+                put("background_color_ref", JsonPrimitive(it))
+            }
+            config.textColor?.let { put("text_color", JsonPrimitive(it)) }
+            config.textColorRef?.takeIf { it.isNotBlank() }?.let {
+                put("text_color_ref", JsonPrimitive(it))
+            }
+            config.shadowColor?.let { put("shadow_color", JsonPrimitive(it)) }
+            config.shadowColorRef?.takeIf { it.isNotBlank() }?.let {
+                put("shadow_color_ref", JsonPrimitive(it))
+            }
+        }
+    )
+
     /** Presence matters: explicit null/invalid values reset to pinyin instead of inheriting. */
     fun hasCandidateFilterMode(layoutElement: JsonElement?): Boolean =
         ((layoutElement as? JsonObject)?.get("__meta__") as? JsonObject)
@@ -1692,11 +1745,12 @@ object LayoutJsonUtils {
             // Only the independent map represents field presence: an effective inherited
             // value on AuxBarConfig must not become an accidental child override.
             val filterMode = layoutCandidateFilterModes[overrideKey]
-            if (portrait == null && landscape == null && auxBarConfig == null && filterMode == null) return null
+            if (portrait == null && landscape == null && overrideKey !in layoutAuxBarConfigs && filterMode == null) return null
             val meta = mutableMapOf<String, JsonElement>()
             filterMode?.let { meta[CANDIDATE_FILTER_MODE_KEY] = JsonPrimitive(it.value) }
             portrait?.let { meta["keyboard_height_percent"] = JsonPrimitive(it) }
             landscape?.let { meta["keyboard_height_percent_landscape"] = JsonPrimitive(it) }
+            if (overrideKey in layoutAuxBarConfigs && auxBarConfig == null) meta["aux_bar"] = JsonNull
             auxBarConfig?.let { config ->
                 val posStr = when (config.position) {
                     AuxBarPosition.Top -> "top"
@@ -1714,6 +1768,7 @@ object LayoutJsonUtils {
                     auxBarObj["tab_visible_count"] = JsonPrimitive(config.tabVisibleCount)
                 }
                 if (config.pinLastKey) auxBarObj["pin_last_key"] = JsonPrimitive(true)
+                config.t9?.let { auxBarObj["t9"] = auxBarT9ConfigToJson(it) }
                 layoutAuxBarKeys[overrideKey]?.takeIf { it.isNotEmpty() }?.let { keys ->
                     auxBarObj["keys"] = JsonArray(keys.map { keyMap ->
                         JsonObject(
@@ -1791,7 +1846,7 @@ object LayoutJsonUtils {
 
         // A mode-only child deliberately has no rows: runtime keeps its normal row fallback.
         // Keep these owners rather than fabricating an empty (invalid) keyboard arrangement.
-        layoutCandidateFilterModes.keys.forEach { key ->
+        (layoutCandidateFilterModes.keys + layoutAuxBarConfigs.keys).forEach { key ->
             val identity = parseEntryKey(key) ?: return@forEach
             if (identity.isSplit) return@forEach
             val bucket = buckets.getOrPut(identity.layoutName) { Bucket() }

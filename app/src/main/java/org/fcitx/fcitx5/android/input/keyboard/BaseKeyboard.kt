@@ -68,6 +68,8 @@ import org.fcitx.fcitx5.android.data.prefs.ManagedPreference
 import org.fcitx.fcitx5.android.data.prefs.SplitKeyboardStateManager
 import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
+import org.fcitx.fcitx5.android.data.theme.ThemeSurface
+import org.fcitx.fcitx5.android.data.theme.surfaceDrawable
 import org.fcitx.fcitx5.android.data.theme.ThemePrefs.KeyRippleMode
 import org.fcitx.fcitx5.android.input.keyboard.AuxBarPosition
 import org.fcitx.fcitx5.android.input.AutoScaleTextView
@@ -141,7 +143,7 @@ abstract class BaseKeyboard(
 
     private fun strokeInput(): StrokeGestureInput = strokeGestureInput ?: StrokeGestureInput(
         this, theme, { strokeFilterState }, { candidateFilterSource },
-        { supportsStrokeGesture && keyActionListener != null &&
+        { supportsStrokeGesture && !keepT9Symbols && keyActionListener != null &&
             prefs.keyboard.strokeGestureEnabled.getValue() &&
             getService()?.stickyModifiers?.hasActiveModifiers != true },
         { x, y -> findTargetChild(x, y) as? KeyView },
@@ -191,6 +193,13 @@ abstract class BaseKeyboard(
         P4ViewTiming.spanLazy("view.keyboard.on_measure", { javaClass.simpleName }, { P4ViewTiming.viewId(this) }) {
             super.onMeasure(widthMeasureSpec, heightMeasureSpec)
             if (!::keyRows.isInitialized) return
+            // A fresh auxiliary bar has no laid-out height yet. Size its function keys
+            // from this measurement, not from icon/text WRAP_CONTENT or the old bounds.
+            // Re-solve the constraints now so the first layout already reserves their
+            // final height, even when an icon-theme refresh keeps the keyboard size.
+            if (relayoutAuxBarLastKeyHolder(auxBarInnerContainer?.measuredHeight ?: 0)) {
+                super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+            }
             val letterKeys = keyRows.asSequence().flatMap { it.children }
                 .filterIsInstance<TextKeyView>()
                 .filter { it.visibility == View.VISIBLE && it.measuredWidth > 0 && it.measuredHeight > 0 &&
@@ -334,16 +343,28 @@ abstract class BaseKeyboard(
     var strokeFilterState = org.fcitx.fcitx5.android.core.StrokeFilterState()
         private set
     private var strokeHasPreedit = false
+    private var wanxiangSymbolMode = false
+    private val keepT9Symbols: Boolean
+        // Existing strokes own operator keys in Rime. Let the user clear them first.
+        get() = wanxiangSymbolMode && hasVerticalT9Bar && strokeFilterState.sequence.isEmpty()
+    internal val hasVerticalT9Bar: Boolean
+        get() = auxBarConfig?.let {
+            it.pinLastKey && (it.position == AuxBarPosition.Left || it.position == AuxBarPosition.Right)
+        } == true
     val showsStrokeControls: Boolean
-        get() = shouldShowStrokeFilter(candidateFilterMode, strokeFilterState, strokeHasPreedit)
+        get() = !keepT9Symbols && shouldShowStrokeFilter(candidateFilterMode, strokeFilterState, strokeHasPreedit)
 
     fun updateStrokeFilter(
         state: org.fcitx.fcitx5.android.core.StrokeFilterState,
-        hasPreedit: Boolean
+        hasPreedit: Boolean,
+        wanxiangSymbolMode: Boolean = false
     ) {
-        if (strokeFilterState == state && strokeHasPreedit == hasPreedit) return
+        if (strokeFilterState == state && strokeHasPreedit == hasPreedit &&
+            this.wanxiangSymbolMode == wanxiangSymbolMode) return
+        this.wanxiangSymbolMode = wanxiangSymbolMode
         strokeHasPreedit = hasPreedit
-        if (strokeFilterState.context.inputSession != state.context.inputSession) {
+        if (strokeFilterState.context.inputSession != state.context.inputSession ||
+            (wanxiangSymbolMode && hasVerticalT9Bar && state.sequence.isEmpty())) {
             cancelStrokeGesture()
         } else if (strokeFilterState.context != state.context || !state.available) {
             // A long-press action may change the composition while the key still owns UP.
@@ -557,7 +578,7 @@ abstract class BaseKeyboard(
     private val spreadRippleRequest: (KeyView, Float, Float) -> Unit = { key, _, _ -> requestKeyRipple(key) }
     // 「按键特效 / 落字特效」绘制层。无条件创建：键盘实例由 KeyboardWindow 缓存复用，
     // reloadLayout() 只在首次创建时跑一次，开关状态改为在触发时实时读偏好（见 refreshEffectPrefs）。
-    private val keyEffectRequest: (KeyView) -> Unit = { key ->
+    private val keyEffectRequest: (View) -> Unit = { key ->
         if (ThemeManager.prefs.keyEffectEnabled.getValue()) getService()?.inputView?.showKeyEffect(key)
     }
     private var cachedWaterRippleColor: Int? = null
@@ -572,7 +593,7 @@ abstract class BaseKeyboard(
     private var auxBarInnerContainer: ConstraintLayout? = null
     private var auxBarScrollableAdapter: AuxBarAdapter? = null
     private var auxBarPinnedAdapter: AuxBarAdapter? = null
-    private var auxBarScrollableRv: RecyclerView? = null
+    private var auxBarScrollableRv: AuxBarRecyclerView? = null
     private var auxBarKeyAdapter: AuxBarKeyAdapter? = null
     private var mainGridContainer: ConstraintLayout? = null
     // 纵向（Left/Right）辅助栏的自定义按键 scrollable 区容器：保留现有
@@ -584,15 +605,20 @@ abstract class BaseKeyboard(
     private val auxBarScrollableItemViews = mutableListOf<View>()
     // 与 [auxBarScrollableItemViews] 一一对应的自定义行高（KeyDef.rowHeightPercent）。
     private val auxBarScrollableItemRowHeights = mutableListOf<Float?>()
-    // 有编码（音节 tabs 或笔画筛选）时，固定在筛选区域下方的“最后一个自定义按键”
-    // 承载容器；高度取该键在无编码时的原始高度。
+    // T9 的符号列表与完整功能键相互独立；有／无编码复用底部功能键实例。
     private var auxBarLastKeyHolder: LinearLayout? = null
-    private var auxBarLastKeyDef: KeyDef? = null
-    // 全部可见自定义按键的 rowHeightPercent，用于换算最后一个键的原始高度。
+    private var auxBarLastKeyDefs: List<KeyDef> = emptyList()
+    private var auxBarSymbolAdapter: AuxBarSymbolAdapter? = null
     private var auxBarCustomRowHeights: List<Float?> = emptyList()
+    // Recalculate a WRAP_CONTENT holder's child heights outside its parent's
+    // layout callback, so their requestLayout() starts a fresh measure pass.
+    // Icon-theme refreshes also rebuild this bar without changing its bounds.
     private val auxBarInnerLayoutListener =
-        View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-            relayoutAuxBarLastKeyHolder()
+        View.OnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
+            view.post {
+                // A second reload may already have replaced this auxiliary bar.
+                if (view === auxBarInnerContainer) relayoutAuxBarLastKeyHolder()
+            }
         }
     // scrollable 容器高度变化时重排自定义按键高度；挂在容器自身上，随容器一起回收。
     private val auxBarScrollableContainerLayoutListener =
@@ -848,7 +874,8 @@ abstract class BaseKeyboard(
         auxBarScrollableItemViews.clear()
         auxBarScrollableItemRowHeights.clear()
         auxBarLastKeyHolder = null
-        auxBarLastKeyDef = null
+        auxBarLastKeyDefs = emptyList()
+        auxBarSymbolAdapter = null
         auxBarCustomRowHeights = emptyList()
         auxBarKeyAdapter = null
         mainGridContainer = null
@@ -934,13 +961,19 @@ abstract class BaseKeyboard(
             val auxBarInnerLayout = constraintLayout()
             // 横向（Top/Bottom）与纵向（Left/Right）tabs 都使用 RecyclerView；
             // 纵向自定义辅助按键仍由下方的 LinearLayout 单独承载。
-            val scrollableRv = recyclerView {
+            val scrollableRv = AuxBarRecyclerView(context).apply {
+                id = View.generateViewId()
                 layoutManager = LinearLayoutManager(context).apply {
                     orientation = if (isVertical) {
                         LinearLayoutManager.VERTICAL
                     } else {
                         LinearLayoutManager.HORIZONTAL
                     }
+                }
+                // The system focus overlay covers the entire list, including the margins
+                // outside the T9 key face. Keep row press feedback and focus navigation.
+                if (isVertical && auxBarConfig.pinLastKey && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    setDefaultFocusHighlightEnabled(false)
                 }
                 isNestedScrollingEnabled = isVertical
                 overScrollMode = OVER_SCROLL_NEVER
@@ -962,7 +995,7 @@ abstract class BaseKeyboard(
                 .maxByOrNull { it.value }
                 ?.key ?: 16f
             val scrollableAdapter = AuxBarAdapter(theme, vMargin, hMargin, auxBarConfig.position,
-                keyTextSize, strokeState = { strokeFilterState }) { action ->
+                keyTextSize, strokeState = { strokeFilterState }, onHit = ::onAuxBarHit) { action ->
                 val target = action.strokeTarget
                 if (target != null) {
                     if (showsStrokeControls && strokeFilterState.available && target.context == strokeFilterState.context) {
@@ -973,12 +1006,30 @@ abstract class BaseKeyboard(
                 }
             }
             scrollableRv.adapter = scrollableAdapter
+            val symbolAdapter = AuxBarSymbolAdapter(theme, vMargin, hMargin, keyTextSize,
+                onHit = ::onAuxBarHit, editorSession = getService()?.editorSession) { symbol ->
+                val action = KeyAction.CommitAction(symbol, t9CalculatorKey(symbol))
+                keyActionListener?.onKeyAction(action, KeyActionListener.Source.Keyboard)
+            }
             val keyAdapter = AuxBarKeyAdapter(
                 vertical = isVertical,
+                onItemRemoved = ::unregisterAuxBarKeyView,
                 keyViewFactory = { def, index ->
                     createKeyView(def, registerComposeAware = false).also { keyView ->
                         keyView.themeKeyAddress = "$themeKeyGroup/aux/${index + 1}"
+                        if (isVertical && auxBarConfig?.pinLastKey == true && def.composeOverride != null) {
+                            gestureBaselines[keyView]?.let { baseline ->
+                                composeAwareKeys += ComposeAwareKey(def, keyView, baseline)
+                            }
+                        }
                         applyConfiguredFonts(keyView)
+                        val onCancel = keyView.onCancelGesturesListener
+                        keyView.onCancelGesturesListener = { current ->
+                            onCancel?.invoke(current)
+                            if (keyView.usesSharedAuxBarBackground) {
+                                finishT9AuxBarCancelledKey(keyView)
+                            }
+                        }
                         // 辅助栏按键与主键盘按键共用同一套水波纹：不挂这个回调时，点九键
                         // 左侧辅助栏（？ ! " 符）完全不出波纹。中心仍由 requestKeyRipple
                         // 按窗口坐标换算，辅助栏整体偏移、纵向均分高度都不影响落点。
@@ -995,7 +1046,8 @@ abstract class BaseKeyboard(
                 isVerticalScrollBarEnabled = false
                 isHorizontalScrollBarEnabled = false
             }
-            val pinnedAdapter = AuxBarAdapter(theme, vMargin, hMargin, auxBarConfig.position, keyTextSize) { action ->
+            val pinnedAdapter = AuxBarAdapter(theme, vMargin, hMargin, auxBarConfig.position,
+                keyTextSize, onHit = ::onAuxBarHit) { action ->
                 keyActionListener?.onKeyAction(KeyAction.AuxBarTrigger(action.tabTarget), KeyActionListener.Source.Keyboard)
             }
             pinnedRv.adapter = pinnedAdapter
@@ -1012,7 +1064,7 @@ abstract class BaseKeyboard(
                 auxBarScrollableContainer = scrollableContainer
                 auxBarScrollableItemViews.clear()
                 auxBarScrollableItemRowHeights.clear()
-                // 底部：有编码时展示“最后一个自定义按键”（原位置、原大小）。
+                // 底部完整辅助功能键组：与符号／音节列表独立，有无码均保留。
                 val lastKeyHolder = LinearLayout(context).apply {
                     orientation = LinearLayout.VERTICAL
                     visibility = View.GONE
@@ -1033,7 +1085,7 @@ abstract class BaseKeyboard(
                     centerHorizontally()
                     above(pinnedRv)
                 })
-                auxBarInnerLayout.add(lastKeyHolder, lParams(height = wrapContent) {
+                auxBarInnerLayout.add(lastKeyHolder, lParams(width = matchParent, height = wrapContent) {
                     bottomOfParent()
                     centerHorizontally()
                 })
@@ -1119,6 +1171,7 @@ abstract class BaseKeyboard(
             auxBarPinnedAdapter = pinnedAdapter
             auxBarScrollableRv = scrollableRv
             auxBarKeyAdapter = keyAdapter
+            auxBarSymbolAdapter = symbolAdapter
             mainGridContainer = mainGrid
             // Keep aux bar usable before first candidate update (e.g. in preview or idle startup):
             // if no tabs are available, show configured fallback keys immediately.
@@ -1165,6 +1218,7 @@ abstract class BaseKeyboard(
         // Stroke mode replaces syllable tabs, not the layout's idle shortcut keys.
         // Never fall back to stale syllables when the real preedit just became empty.
         val filterActions = when {
+            keepT9Symbols -> emptyList()
             showsStrokeControls -> strokeAuxBarActions()
             candidateFilterMode == CandidateFilterMode.STROKE -> emptyList()
             else -> actions
@@ -1211,6 +1265,7 @@ abstract class BaseKeyboard(
             applyVerticalAuxBarContent(scrollable, pinned, customKeys)
             return
         }
+        auxBarScrollableRv?.clearT9ContentClip()
         val rv = auxBarScrollableRv
         val adapter = if (hasTabs) auxBarScrollableAdapter else auxBarKeyAdapter
         if (rv?.adapter !== adapter) {
@@ -1236,9 +1291,17 @@ abstract class BaseKeyboard(
         pinned: List<AuxBarAction>,
         customKeys: List<KeyDef>
     ) {
+        if (auxBarConfig?.pinLastKey == true) {
+            applyT9AuxBarContent(scrollable, pinned, customKeys)
+            return
+        }
         val container = auxBarScrollableContainer ?: return
         val tabsRv = auxBarScrollableRv ?: return
         val scrollableAdapter = auxBarScrollableAdapter ?: return
+        tabsRv.clearT9ContentClip()
+        tabsRv.background = null
+        scrollableAdapter.setGrouped(false)
+        auxBarKeyAdapter?.setGrouped(false)
         val hasTabs = scrollable.isNotEmpty() || pinned.isNotEmpty()
 
         if (hasTabs) {
@@ -1285,80 +1348,188 @@ abstract class BaseKeyboard(
         relayoutVerticalAuxBarItems()
     }
 
-    /**
-     * 有编码时在 tabs 下方固定显示最后一个自定义辅助按键。一般保留无编码时的高度；
-     * 键过高时压缩以保证音节仍可见。没有自定义按键或无编码时隐藏。
-     */
+    /** T9：无编码时是独立符号列表，有编码时是引擎音节；功能键不混入列表。 */
+    private fun applyT9AuxBarContent(
+        scrollable: List<AuxBarAction>,
+        pinned: List<AuxBarAction>,
+        customKeys: List<KeyDef>
+    ) {
+        val rv = auxBarScrollableRv ?: return
+        val tabs = auxBarScrollableAdapter ?: return
+        val symbols = auxBarSymbolAdapter ?: return
+        val config = auxBarConfig?.t9 ?: AuxBarT9Config()
+        val hasTabs = scrollable.isNotEmpty() || pinned.isNotEmpty()
+        val oldAdapter = rv.adapter
+        auxBarScrollableContainer?.let { container ->
+            clearAuxBarKeyViews(container)
+            container.visibility = View.GONE
+        }
+        auxBarScrollableItemViews.clear()
+        auxBarScrollableItemRowHeights.clear()
+        tabs.setGrouped(true)
+        updateT9AuxBarTextColor(config)
+        // 不再把旧自定义键作为合并项；完整手势只属于独立功能键。
+        auxBarKeyAdapter?.setGrouped(false)
+        auxBarPinnedAdapter?.updateActions(emptyList())
+        auxBarPinnedRv?.visibility = View.GONE
+        val nextAdapter = if (hasTabs) tabs else symbols
+        if (oldAdapter !== nextAdapter) {
+            rv.stopScroll()
+            rv.adapter = nextAdapter
+        }
+        val changed = if (hasTabs) {
+            symbols.updateSymbols(emptyList())
+            tabs.updateActions(scrollable + pinned)
+        } else {
+            tabs.updateActions(emptyList())
+            symbols.updateSymbols(config.symbols)
+        }
+        rv.visibility = if (nextAdapter.itemCount > 0) View.VISIBLE else View.GONE
+        rv.background = if (nextAdapter.itemCount > 0) t9AuxBarBackground() else null
+        rv.setPadding(0, 0, 0, 0)
+        if (changed || oldAdapter !== nextAdapter) {
+            rv.stopScroll()
+            rv.scrollToPosition(0)
+        }
+        showAuxBarLastKey(customKeys)
+        relayoutVerticalAuxBarTabs()
+    }
+
+    private fun updateT9AuxBarTextColor(t9: AuxBarT9Config) {
+        val color = LayoutKeyColorResolver.resolve(context, theme, t9.textColor, t9.textColorRef)
+            ?: theme.keyTextColor
+        auxBarScrollableAdapter?.updateT9TextColor(color)
+        auxBarSymbolAdapter?.updateT9TextColor(color)
+    }
+
+    /** 一张连续键面，音节和空闲按键完全共用底色、边距、圆角和滚动条。 */
+    private fun t9AuxBarBackground(): Drawable {
+        val prefs = ThemeManager.prefs
+        val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val h = dp((if (landscape) prefs.keyHorizontalMarginLandscape else prefs.keyHorizontalMargin).getValue())
+        val v = dp((if (landscape) prefs.keyVerticalMarginLandscape else prefs.keyVerticalMargin).getValue())
+        val radius = dp(prefs.auxBarRadius.getValue().toFloat())
+        // Derive the content clip from the very same geometry as this surface.
+        auxBarScrollableRv?.setT9ContentClip(h, v, radius)
+        // 显式色和颜色引用（包括透明 0）优先于点九贴图和主题的无边框选项。
+        val t9 = auxBarConfig?.t9
+        val color = t9?.let {
+            LayoutKeyColorResolver.resolve(context, theme, it.backgroundColor, it.backgroundColorRef)
+        }
+        val shadow = t9?.let {
+            LayoutKeyColorResolver.resolve(context, theme, it.shadowColor, it.shadowColorRef)
+        }
+        if (shadow != null) {
+            val fill = color ?: theme.keyBackgroundColor
+            // Alpha fills need an edge only: a full-size shadow would fill their center.
+            return if (Color.alpha(fill) < 255 || prefs.keyBorderStroke.getValue()) {
+                borderedKeyBackgroundDrawable(fill, shadow, radius, dp(1), h, v)
+            } else {
+                shadowedKeyBackgroundDrawable(fill, shadow, radius, dp(1), h, v)
+            }
+        }
+        color?.let {
+            // Keep the existing solid surface when only a background is configured,
+            // including explicit transparency; never add the theme's opaque shadow.
+            return insetRadiusDrawable(h, v, radius, color)
+        }
+        // 未指定颜色时继续跟随主题功能区点九表面。
+        val patch = theme.surfaceDrawable(ThemeSurface.FUNCTION) ?: theme.surfaceDrawable(ThemeSurface.KEY)
+        return when {
+            patch != null -> InsetDrawable(patch, h, v, h, v)
+            !prefs.keyBorder.getValue() -> insetRadiusDrawable(h, v, radius, Color.TRANSPARENT)
+            prefs.keyBorderStroke.getValue() -> borderedKeyBackgroundDrawable(
+                theme.keyBackgroundColor, theme.keyShadowColor, radius, dp(1), h, v)
+            else -> shadowedKeyBackgroundDrawable(
+                theme.keyBackgroundColor, theme.keyShadowColor, radius, dp(1), h, v)
+        }
+    }
+
+    /** 独立功能键组不从符号列表拆取；各键保留完整动作与配色。 */
     private fun showAuxBarLastKey(customKeys: List<KeyDef>) {
         val holder = auxBarLastKeyHolder ?: return
-        val visible = customKeys.take(keyRows.size)
-        val last = visible.lastOrNull()
         val keyAdapter = auxBarKeyAdapter
-        if (last == null || keyAdapter == null) {
+        if (customKeys.isEmpty() || keyAdapter == null) {
             clearAuxBarKeyViews(holder)
             holder.visibility = View.GONE
-            auxBarLastKeyDef = null
+            auxBarLastKeyDefs = emptyList()
             auxBarCustomRowHeights = emptyList()
             return
         }
-        auxBarCustomRowHeights = visible.map { it.rowHeightPercent?.takeIf { p -> p in 1f..100f } }
-        if (auxBarLastKeyDef !== last || holder.childCount == 0) {
+        auxBarCustomRowHeights = customKeys.map { it.rowHeightPercent?.takeIf { p -> p in 1f..100f } }
+        val sameDefs = customKeys.size == auxBarLastKeyDefs.size &&
+            customKeys.indices.all { customKeys[it] === auxBarLastKeyDefs[it] }
+        if (!sameDefs || holder.childCount != customKeys.size) {
             clearAuxBarKeyViews(holder)
-            val item = keyAdapter.createItemView(holder, last, visible.lastIndex)
-            val keyView = item.tag as? KeyView
-            if (keyView != null && last.composeOverride != null) {
-                gestureBaselines[keyView]?.let { baseline ->
-                    composeAwareKeys += ComposeAwareKey(last, keyView, baseline)
-                }
+            customKeys.forEachIndexed { index, key ->
+                holder.addView(keyAdapter.createItemView(holder, key, index))
             }
-            holder.addView(item)
-            auxBarLastKeyDef = last
+            auxBarLastKeyDefs = customKeys.toList()
         }
         holder.visibility = View.VISIBLE
         relayoutAuxBarLastKeyHolder()
+    }
+
+    /** Cancel only local transient state; a list drag must never edit the selection. */
+    private fun finishT9AuxBarCancelledKey(key: KeyView) {
+        onPopupAction(PopupAction.DismissAction(key.id))
+        if (key.def.viewId == R.id.button_backspace) {
+            dismissBackspaceClearPopup()
+            backspaceClearTriggered = false
+            getService()?.backspaceBoundaryGuard?.onUserKeyAction()
+        }
+        // An already-started hold-to-speak needs its release even if the item is
+        // recycled. A plain drag before the hold delay emits no action.
+        if (key.def.viewId == R.id.button_space && key.strokeTakeoverBlocked) {
+            dispatchKeyAction(KeyAction.VoiceInputHoldEnd)
+        }
+    }
+
+    private fun unregisterAuxBarKeyView(keyView: KeyView) {
+        keyView.cancelGestures()
+        onPopupAction(PopupAction.DismissAction(keyView.id))
+        removeSpaceKeyEntry(keyView)
+        statisticsKeys.remove(keyView)
+        stickyModifierViews.remove(keyView)
+        gestureBaselines.remove(keyView)
+        composeAwareKeys.removeAll { it.keyView === keyView }
+        pendingComposeRecreations = pendingComposeRecreations
+            ?.filterNot { it.keyView === keyView }
+            ?.takeIf { it.isNotEmpty() }
     }
 
     /** Remove auxiliary views from the registries before their containers leave the tree. */
     private fun clearAuxBarKeyViews(container: LinearLayout) {
         for (index in 0 until container.childCount) {
             val keyView = container.getChildAt(index).tag as? KeyView ?: continue
-            removeSpaceKeyEntry(keyView)
-            composeAwareKeys.removeAll { it.keyView === keyView }
-            pendingComposeRecreations = pendingComposeRecreations
-                ?.filterNot { it.keyView === keyView }
-                ?.takeIf { it.isNotEmpty() }
+            unregisterAuxBarKeyView(keyView)
         }
         container.removeAllViews()
     }
 
-    /** Prefer the idle key height, while reserving at least half the bar for syllables. */
-    private fun relayoutAuxBarLastKeyHolder() {
-        val holder = auxBarLastKeyHolder ?: return
-        if (holder.visibility != View.VISIBLE) return
-        val child = holder.getChildAt(0) ?: return
-        val total = auxBarInnerContainer?.height ?: 0
-        // The inner container's layout listener will retry after its size becomes available.
-        if (total <= 0) return
-        val count = auxBarCustomRowHeights.size
-        if (count == 0) return
-        val heights = if (auxBarCustomRowHeights.any { it != null }) {
-            val percents = resolveHeightPercents(auxBarCustomRowHeights)
-            var used = 0
-            IntArray(count) { i ->
-                val h = if (i == count - 1) total - used
-                else (total * percents[i] / 100f).roundToInt()
-                h.coerceAtLeast(0).also { used += it }
+    /** 功能键按原行高语义分配；返回是否需要重新测量父容器。 */
+    private fun relayoutAuxBarLastKeyHolder(
+        total: Int = auxBarInnerContainer?.height ?: 0
+    ): Boolean {
+        val holder = auxBarLastKeyHolder ?: return false
+        if (holder.visibility != View.VISIBLE || holder.childCount == 0 || total <= 0) return false
+        val heights = AuxBarT9Layout.functionKeyHeights(
+            total, keyRows.size, auxBarCustomRowHeights,
+            rowHeightPercents.lastOrNull() ?: defaultRowHeightPercent(keyRows.size)
+        )
+        var changed = false
+        for (index in 0 until holder.childCount) {
+            val child = holder.getChildAt(index)
+            val h = heights.getOrElse(index) { 0 }
+            val lp = child.layoutParams as? LinearLayout.LayoutParams
+                ?: LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, h)
+            if (lp.height != h) {
+                lp.height = h
+                child.layoutParams = lp
+                changed = true
             }
-        } else {
-            IntArray(count) { total / count }
         }
-        val h = heights[count - 1].coerceAtMost(total / 2)
-        val lp = child.layoutParams as? LinearLayout.LayoutParams
-            ?: LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, h)
-        if (lp.height != h) {
-            lp.height = h
-            child.layoutParams = lp
-        }
+        return changed
     }
 
     /**
@@ -1370,10 +1541,18 @@ abstract class BaseKeyboard(
         val adapter = auxBarScrollableAdapter ?: return
         // A zero-height viewport may persist; its layout listener retries when it gains height.
         if (rv.height <= 0) return
-        // Stroke mode uses exactly five slots, through the same syllable sizing path.
-        val visibleCount = if (showsStrokeControls) 5f
-            else auxBarConfig?.tabVisibleCount ?: AuxBarConfig.DEFAULT_TAB_VISIBLE_COUNT
-        val heights = resolveVerticalAuxBarTabItemHeights(rv.height, adapter.itemCount, visibleCount)
+        val t9 = auxBarConfig?.pinLastKey == true
+        val configuredCount = auxBarConfig?.tabVisibleCount ?: AuxBarConfig.DEFAULT_TAB_VISIBLE_COUNT
+        if (t9 && rv.adapter === auxBarSymbolAdapter) {
+            auxBarSymbolAdapter?.let { symbols ->
+                symbols.setVerticalItemHeights(AuxBarT9Layout.itemHeights(rv.height, symbols.itemCount, configuredCount))
+            }
+            return
+        }
+        // 五类笔画保持原来的五槽；T9 普通音节与符号使用同一可见行数。
+        val visibleCount = if (showsStrokeControls) 5f else configuredCount
+        val heights = if (t9) AuxBarT9Layout.itemHeights(rv.height, adapter.itemCount, visibleCount)
+            else resolveVerticalAuxBarTabItemHeights(rv.height, adapter.itemCount, visibleCount)
         adapter.setVerticalItemHeights(heights)
     }
 
@@ -1906,6 +2085,11 @@ abstract class BaseKeyboard(
         }
     }
 
+    private fun onAuxBarHit(view: View) {
+        requestKeyRipple(view) // The shared layer exists only in Spread mode.
+        keyEffectRequest(view)
+    }
+
     /**
      * 触发一次键面水波纹，中心取按键中心。
      *
@@ -2048,6 +2232,7 @@ abstract class BaseKeyboard(
             }
         }
         rows.forEach(::visit)
+        auxBarLastKeyHolder?.let(::visit)
     }
 
     private fun syncStickyModifierController() {
@@ -2139,6 +2324,23 @@ abstract class BaseKeyboard(
                 row.children.forEach { child ->
                     (child as? KeyView)?.updateTheme(newTheme)
                 }
+            }
+        }
+        auxBarLastKeyHolder?.let { holder ->
+            for (index in 0 until holder.childCount) {
+                (holder.getChildAt(index).tag as? KeyView)?.updateTheme(newTheme)
+            }
+        }
+        auxBarSymbolAdapter?.updateTheme(newTheme)
+        auxBarScrollableAdapter?.updateTheme(newTheme)
+        auxBarPinnedAdapter?.updateTheme(newTheme)
+        val config = auxBarConfig
+        if (config?.pinLastKey == true &&
+            (config.position == AuxBarPosition.Left || config.position == AuxBarPosition.Right)) {
+            updateT9AuxBarTextColor(config.t9 ?: AuxBarT9Config())
+            if (auxBarScrollableRv?.visibility == View.VISIBLE) {
+                auxBarScrollableRv?.background = t9AuxBarBackground()
+                auxBarScrollableRv?.setPadding(0, 0, 0, 0)
             }
         }
 
@@ -2565,6 +2767,16 @@ abstract class BaseKeyboard(
         }
         val newView = createKeyView(def, registerComposeAware = false, appearanceOverride = appearance)
         newView.themeKeyAddress = oldView.themeKeyAddress
+        newView.usesSharedAuxBarBackground = oldView.usesSharedAuxBarBackground
+        if (newView.usesSharedAuxBarBackground) {
+            newView.swipeEnabled = false
+            newView.holdSwipeEnabled = false
+            val onCancel = newView.onCancelGesturesListener
+            newView.onCancelGesturesListener = { current ->
+                onCancel?.invoke(current)
+                finishT9AuxBarCancelledKey(newView)
+            }
+        }
         applyConfiguredFonts(newView)
         newView.layoutMarginLeft = oldView.layoutMarginLeft
         newView.layoutMarginRight = oldView.layoutMarginRight
@@ -3248,6 +3460,15 @@ abstract class BaseKeyboard(
                         oldOnGestureListener.onGesture(currentView, event)
                     }
                 }
+            }
+        }
+        if (view.usesSharedAuxBarBackground) {
+            view.swipeEnabled = false
+            view.holdSwipeEnabled = false
+            val onCancel = view.onCancelGesturesListener
+            view.onCancelGesturesListener = { current ->
+                onCancel?.invoke(current)
+                finishT9AuxBarCancelledKey(view)
             }
         }
     }
@@ -4475,18 +4696,42 @@ abstract class BaseKeyboard(
 }
 
 class AuxBarAdapter(
-    private val theme: Theme,
+    private var theme: Theme,
     private val vMargin: Int,
     private val hMargin: Int,
     private val position: AuxBarPosition,
     private val keyTextSize: Float,
     private val strokeState: () -> org.fcitx.fcitx5.android.core.StrokeFilterState = { org.fcitx.fcitx5.android.core.StrokeFilterState() },
+    private val onHit: (View) -> Unit = {},
     private val onTrigger: (AuxBarAction) -> Unit
 ) : RecyclerView.Adapter<AuxBarAdapter.ViewHolder>() {
 
     private var actions = listOf<AuxBarAction>()
+    private var grouped = false
+    private var t9TextColorOverride: Int? = null
     private var verticalItemHeights = IntArray(0)
     private val boundHolders = WeakHashMap<ViewHolder, Unit>()
+
+    fun setGrouped(value: Boolean) {
+        if (grouped == value) return
+        grouped = value
+        if (!value) t9TextColorOverride = null
+        boundHolders.keys.toList().forEach { applyThemeStyling(it.view) }
+    }
+
+    fun updateT9TextColor(value: Int?) {
+        val color = if (grouped) value else null
+        if (t9TextColorOverride == color) return
+        t9TextColorOverride = color
+        boundHolders.keys.toList().forEach { applyThemeStyling(it.view) }
+    }
+
+    fun updateTheme(value: Theme) {
+        theme = value
+        boundHolders.keys.toList().forEach { holder ->
+            applyThemeStyling(holder.view)
+        }
+    }
 
     private val keyBorder: Boolean by lazy { ThemeManager.prefs.keyBorder.getValue() }
     private val keyBorderStroke: Boolean by lazy { ThemeManager.prefs.keyBorderStroke.getValue() }
@@ -4525,7 +4770,7 @@ class AuxBarAdapter(
         val ctx = parent.context
         radius = ctx.dp(ThemeManager.prefs.auxBarRadius.getValue().toFloat())
         val isHorizontal = position == AuxBarPosition.Top || position == AuxBarPosition.Bottom
-        val view = CustomGestureView(ctx).apply {
+        val view = AuxBarItemView(ctx, onHit).apply {
             val extraHPad = if (isHorizontal) ctx.dp(12) else 0
             setPadding(hMargin + extraHPad, vMargin, hMargin + extraHPad, vMargin)
             layoutParams = ViewGroup.LayoutParams(
@@ -4559,7 +4804,7 @@ class AuxBarAdapter(
     fun createItemView(parent: ViewGroup): View {
         val ctx = parent.context
         radius = ctx.dp(ThemeManager.prefs.keyRadius.getValue().toFloat())
-        val view = CustomGestureView(ctx).apply {
+        val view = AuxBarItemView(ctx, onHit).apply {
             setPadding(hMargin, vMargin, hMargin, vMargin)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -4591,11 +4836,26 @@ class AuxBarAdapter(
         val label = item.tag as? AutoScaleTextView ?: return
         label.text = action.text
         label.setFontTypeFace("key_main_font")
-        item.setOnClickListener { onTrigger(action) }
+        item.setOnClickListener {
+            (item as? AuxBarItemView)?.confirmedTap()
+            onTrigger(action)
+        }
     }
 
     private fun applyThemeStyling(view: CustomGestureView) {
         val ctx = view.context
+        (view.tag as? AutoScaleTextView)?.setTextColor(
+            if (grouped) t9TextColorOverride ?: theme.keyTextColor else theme.keyTextColor
+        )
+        if (grouped) {
+            view.background = null
+            view.foreground = StateListDrawable().apply {
+                addState(intArrayOf(android.R.attr.state_pressed),
+                    InsetDrawable(ColorDrawable(theme.keyPressHighlightColor), hMargin, vMargin, hMargin, vMargin))
+            }
+            (view as? AuxBarItemView)?.applyRipple(theme.keyPressHighlightColor, hMargin, vMargin)
+            return
+        }
         val drawHMargin = hMargin
         val drawVMargin = vMargin
         val bkgColor = theme.keyBackgroundColor
@@ -4634,6 +4894,8 @@ class AuxBarAdapter(
                 )
             }
         }
+        (view as? AuxBarItemView)?.applyRipple(theme.keyPressHighlightColor, hMargin, vMargin,
+            if (keyBorder) radius else 0f)
     }
 
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
@@ -4650,12 +4912,14 @@ class AuxBarAdapter(
             holder.view.layoutParams = lp
         }
         boundHolders[holder] = Unit
+        applyThemeStyling(holder.view)
         holder.bind(action, onTrigger, strokeState)
     }
 
     override fun onViewRecycled(holder: ViewHolder) {
         boundHolders.remove(holder)
         holder.invalidateStrokeAction(emptyList())
+        (holder.view as? AuxBarItemView)?.resetEffects()
         super.onViewRecycled(holder)
     }
 
@@ -4712,6 +4976,7 @@ class AuxBarAdapter(
                 val selected = if (strokeTouchActive) pressedAction else action
                 if (view.isEnabled && selected != null && selected.enabled &&
                     (selected.strokeTarget == null || strokeIsCurrent(selected))) {
+                    (view as? AuxBarItemView)?.confirmedTap()
                     trigger(selected)
                 }
             }
@@ -4743,6 +5008,7 @@ class AuxBarAdapter(
 
         fun bind(value: AuxBarAction, onTrigger: (AuxBarAction) -> Unit,
             strokeState: () -> org.fcitx.fcitx5.android.core.StrokeFilterState) {
+            if (action != value) (view as? AuxBarItemView)?.resetEffects()
             if (action != value && (action?.strokeTarget != null || value.strokeTarget != null)) {
                 view.cancelGestures()
                 cancelStrokeTouch()
@@ -4767,22 +5033,34 @@ class AuxBarAdapter(
  */
 class AuxBarKeyAdapter(
     private val vertical: Boolean,
+    private val onItemRemoved: (KeyView) -> Unit = {},
     private val keyViewFactory: (KeyDef, Int) -> KeyView
 ) : RecyclerView.Adapter<AuxBarKeyAdapter.ViewHolder>() {
 
+    private var grouped = false
+    private var verticalItemHeights = IntArray(0)
     private var keys = listOf<KeyDef>()
     private var keySignatures = listOf<String>()
     private var minItemHeightPx: Int = -1
     private var attachedRecyclerView: RecyclerView? = null
     private var lastHorizontalWidth: Int = -1
     private val horizontalLayoutChangeListener =
-        View.OnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
+        View.OnLayoutChangeListener { view, left, _, right, _, oldLeft, _, oldRight, _ ->
             if (vertical) return@OnLayoutChangeListener
             val width = right - left
             val oldWidth = oldRight - oldLeft
             if (width > 0 && width != oldWidth && width != lastHorizontalWidth) {
                 lastHorizontalWidth = width
-                notifyDataSetChanged()
+                // View.layout() clears FORCE_LAYOUT after these listeners. Notify only
+                // after it returns, so the width-dependent rebind gets a fresh layout.
+                val rv = view as RecyclerView
+                rv.post {
+                    // A mode switch or another resize may have superseded this callback.
+                    if (attachedRecyclerView === rv && rv.adapter === this@AuxBarKeyAdapter &&
+                        rv.width == width && lastHorizontalWidth == width) {
+                        notifyDataSetChanged()
+                    }
+                }
             }
         }
 
@@ -4793,19 +5071,33 @@ class AuxBarKeyAdapter(
         }
     }
 
-    fun updateKeys(newKeys: List<KeyDef>) {
+    fun setGrouped(value: Boolean) {
+        if (grouped == value) return
+        grouped = value
+        notifyDataSetChanged()
+    }
+
+    fun setVerticalItemHeights(heights: IntArray) {
+        if (verticalItemHeights.contentEquals(heights)) return
+        verticalItemHeights = heights.copyOf()
+        notifyDataSetChanged()
+    }
+
+    fun updateKeys(newKeys: List<KeyDef>): Boolean {
         val newSignatures = newKeys.map(::buildKeySignature)
-        if (newSignatures == keySignatures) return
+        if (newSignatures == keySignatures && newKeys.indices.all { newKeys[it] === keys[it] }) return false
         keys = newKeys
         keySignatures = newSignatures
         notifyDataSetChanged()
+        return true
     }
 
     override fun getItemCount() = keys.size
 
     override fun getItemId(position: Int): Long {
         val sig = keySignatures.getOrNull(position) ?: return RecyclerView.NO_ID
-        return sig.hashCode().toLong()
+        // 合并区允许同类型／同文案键重复，不能把签名哈希当作唯一 ID。
+        return if (grouped) position.toLong() else sig.hashCode().toLong()
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
@@ -4841,6 +5133,24 @@ class AuxBarKeyAdapter(
             }
         }
         holder.bind(key, signature, position)
+        if (vertical && grouped) {
+            holder.itemView.minimumHeight = 0
+            holder.itemView.layoutParams = (holder.itemView.layoutParams as? RecyclerView.LayoutParams
+                ?: RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)).apply {
+                width = ViewGroup.LayoutParams.MATCH_PARENT
+                height = verticalItemHeights.getOrNull(position) ?: ViewGroup.LayoutParams.WRAP_CONTENT
+            }
+        }
+    }
+
+    override fun onViewRecycled(holder: ViewHolder) {
+        holder.clear()
+        super.onViewRecycled(holder)
+    }
+
+    override fun onViewDetachedFromWindow(holder: ViewHolder) {
+        holder.cancelTouch()
+        super.onViewDetachedFromWindow(holder)
     }
 
     override fun onAttachedToRecyclerView(recyclerView: RecyclerView) {
@@ -4865,16 +5175,32 @@ class AuxBarKeyAdapter(
 
     inner class ViewHolder(private val container: FrameLayout) : RecyclerView.ViewHolder(container) {
         private var boundSignature: String? = null
+        private var boundKey: KeyDef? = null
         private var boundPosition = RecyclerView.NO_POSITION
         private var keyView: KeyView? = null
 
+        fun cancelTouch() {
+            (container.tag as? KeyView)?.cancelGestures()
+        }
+
+        fun clear() {
+            val existing = container.tag as? KeyView
+            if (existing != null) onItemRemoved(existing)
+            container.removeAllViews()
+            container.tag = null
+            keyView = null
+            boundKey = null
+            boundSignature = null
+            boundPosition = RecyclerView.NO_POSITION
+        }
+
         fun bind(key: KeyDef, signature: String, position: Int) {
-            var current = keyView
-            if (current == null || boundSignature != signature || boundPosition != position) {
-                container.removeAllViews()
+            var current = container.tag as? KeyView ?: keyView
+            if (current == null || boundKey !== key || boundSignature != signature || boundPosition != position) {
+                clear()
                 current = keyViewFactory(key, position).also { created ->
                     created.setOnTouchListener { v, event ->
-                        when (event.actionMasked) {
+                        if (!grouped) when (event.actionMasked) {
                             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
                                 v.parent?.requestDisallowInterceptTouchEvent(true)
                             }
@@ -4888,21 +5214,30 @@ class AuxBarKeyAdapter(
                         created,
                         ViewGroup.LayoutParams(
                             if (!vertical) ViewGroup.LayoutParams.WRAP_CONTENT else ViewGroup.LayoutParams.MATCH_PARENT,
-                            if (!vertical) ViewGroup.LayoutParams.MATCH_PARENT else
+                            if (!vertical || grouped) ViewGroup.LayoutParams.MATCH_PARENT else
                                 if (minItemHeightPx > 0) minItemHeightPx else container.context.dp(52)
                         )
                     )
                 }
                 keyView = current
+                container.tag = current
+                boundKey = key
                 boundSignature = signature
                 boundPosition = position
+            }
+            current.usesSharedAuxBarBackground = grouped
+            if (grouped) {
+                // 上下拖动交给 RecyclerView；收到 CANCEL 后原点击／长按不会再落下。
+                current.swipeEnabled = false
+                current.holdSwipeEnabled = false
             }
             if (vertical) {
                 current.layoutParams = (current.layoutParams ?: ViewGroup.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
                 )).apply {
-                    height = if (minItemHeightPx > 0) minItemHeightPx else container.context.dp(52)
+                    height = if (grouped) ViewGroup.LayoutParams.MATCH_PARENT
+                        else if (minItemHeightPx > 0) minItemHeightPx else container.context.dp(52)
                 }
             } else {
                 current.layoutParams = (current.layoutParams ?: ViewGroup.LayoutParams(

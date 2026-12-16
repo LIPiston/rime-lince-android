@@ -55,6 +55,22 @@ class DirectRimePublicationStateTest {
         schemaName, 0, "你", arrayOf("1"), tabsRevision = 8,
     )
 
+    @Test fun togglingT9OnlyUpdatesTheCurrentPanelWithoutReplayingCommit() {
+        val state = state()
+        build(state, snapshot(commit = "你"))
+        val original = state.inputPanelCached
+        val version = state.candidateVersion
+        assertTrue(state.updateT9SymbolMode(6, true).isEmpty())
+        val event = state.updateT9SymbolMode(7, true).single()
+        assertTrue(event is FcitxEvent.InputPanelEvent)
+        assertEquals(7L, event.inputSession)
+        assertEquals(original.copy(wanxiangSymbolMode = true), state.inputPanelCached)
+        assertTrue(state.updateT9SymbolMode(7, true).isEmpty())
+        assertTrue(state.updateT9SymbolMode(7, false).single() is FcitxEvent.InputPanelEvent)
+        assertEquals(original, state.inputPanelCached)
+        assertEquals(version, state.candidateVersion)
+    }
+
     private fun panel(value: Snapshot, hint: String = "", hintId: Long = 0) =
         DirectRimePresentation.inputPanel(value, "ComposingText", false, true, hint, "", hintId)
 

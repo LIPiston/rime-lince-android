@@ -102,7 +102,7 @@ sealed class KeyAction {
         val up: Boolean = false
     ) : KeyAction()
 
-    data class CommitAction(val text: String) : KeyAction()
+    data class CommitAction(val text: String, val calculatorKey: Char? = null) : KeyAction()
 
     data class CapsAction(val lock: Boolean) : KeyAction()
 

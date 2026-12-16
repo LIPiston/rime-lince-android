@@ -32,7 +32,8 @@ class StrokeAuxBarVisibilityTest {
     private val tabs = syllables + AuxBarAction(0, "", isSeparator = true) + pinned
 
     private class Layout(position: AuxBarPosition, mode: CandidateFilterMode) {
-        var config = AuxBarConfig(position, 15f, pinLastKey = true, filterMode = mode)
+        var config = AuxBarConfig(position, 15f, pinLastKey = true, filterMode = mode,
+            t9 = AuxBarT9Config(symbols = listOf("……", "多字符整行", "“”")))
         var keys = listOf(AlphabetKey("x", "!"), AlphabetKey("y", "?"))
         val rows = List(4) { listOf(AlphabetKey("q", "!")) }
     }
@@ -112,12 +113,43 @@ class StrokeAuxBarVisibilityTest {
 
     private fun assertFallback(keyboard: BaseKeyboard, layout: Layout) {
         assertStrokeHidden(keyboard)
-        assertNoLastKey(keyboard)
+        val verticalT9 = layout.config.pinLastKey &&
+            (layout.config.position == AuxBarPosition.Left || layout.config.position == AuxBarPosition.Right)
+        if (!verticalT9 || layout.keys.isEmpty()) assertNoLastKey(keyboard)
         assertEquals(0, pinnedRecycler(keyboard).adapter!!.itemCount)
         val tabAdapter = ReflectionHelpers.getField<AuxBarAdapter>(keyboard, "auxBarScrollableAdapter")
         assertEquals("stale syllables must not replace idle keys", 0, tabAdapter.itemCount)
         val container = customContainer(keyboard)
-        val items = if (container != null) {
+        val items = if (verticalT9) {
+            container?.let {
+                assertEquals(View.GONE, it.visibility)
+                assertEquals(0, it.childCount)
+            }
+            val rv = recycler(keyboard)
+            assertSame(ReflectionHelpers.getField<AuxBarSymbolAdapter>(keyboard, "auxBarSymbolAdapter"), rv.adapter)
+            val symbols = (layout.config.t9 ?: AuxBarT9Config()).symbols
+            assertEquals(symbols.size, rv.adapter!!.itemCount)
+            assertEquals(if (symbols.isEmpty()) View.GONE else View.VISIBLE, rv.visibility)
+            val symbolItems = boundItems(rv)
+            assertTrue(symbolItems.all { visibleViews(it).none { child -> child is KeyView } })
+            val commits = mutableListOf<KeyAction>()
+            keyboard.keyActionListener = KeyActionListener { action, _ -> commits += action }
+            symbolItems.forEach { assertTrue(it.performClick()) }
+            assertEquals(symbols, commits.map { (it as KeyAction.CommitAction).text })
+            val holder = requireNotNull(lastKeyHolder(keyboard))
+            assertEquals(layout.keys.size, holder.childCount)
+            if (layout.keys.isEmpty()) emptyList() else {
+                assertEquals(View.VISIBLE, holder.visibility)
+                (0 until holder.childCount).map { index ->
+                    holder.getChildAt(index).also { item ->
+                        val key = item.tag as KeyView
+                        assertSame(layout.keys[index].appearance, key.def)
+                        assertEquals("text/aux/${index + 1}", key.themeKeyAddress)
+                        assertFalse(key.usesSharedAuxBarBackground)
+                    }
+                }
+            }
+        } else if (container != null) {
             assertEquals(View.GONE, recycler(keyboard).visibility)
             assertEquals(View.VISIBLE, container.visibility)
             (0 until container.childCount).map { container.getChildAt(it) }
@@ -163,21 +195,24 @@ class StrokeAuxBarVisibilityTest {
         val labels = strokeItems.flatMap { visibleViews(it) }.filterIsInstance<TextView>().filter { it.text.isNotEmpty() }
         assertEquals(listOf("㇐", "㇑", "㇓", "㇔", "㇖"), labels.map { it.text.toString() })
         val vertical = layout.config.position == AuxBarPosition.Left || layout.config.position == AuxBarPosition.Right
-        val last = layout.keys.take(layout.rows.size).lastOrNull()?.takeIf { vertical && layout.config.pinLastKey }
-        val fixedKey = if (last != null) {
+        val fixedKeys = if (vertical && layout.config.pinLastKey && layout.keys.isNotEmpty()) {
             val holder = requireNotNull(lastKeyHolder(keyboard))
             assertEquals(View.VISIBLE, holder.visibility)
-            val key = visibleViews(holder).filterIsInstance<KeyView>().single()
-            assertEquals((last.appearance as KeyDef.Appearance.Text).displayText,
-                (key.def as KeyDef.Appearance.Text).displayText)
-            assertTrue("the shortcut must not inherit stroke availability", key.isEnabled)
-            key
+            assertEquals(layout.keys.size, holder.childCount)
+            (0 until holder.childCount).map { index ->
+                val key = holder.getChildAt(index).tag as KeyView
+                assertSame(layout.keys[index].appearance, key.def)
+                assertEquals("text/aux/${index + 1}", key.themeKeyAddress)
+                assertFalse(key.usesSharedAuxBarBackground)
+                assertTrue("Functions must not inherit stroke availability", key.isEnabled)
+                key
+            }
         } else {
             assertNoLastKey(keyboard)
-            null
+            emptyList()
         }
-        assertEquals("no residual idle or automatic shortcut outside the shared list",
-            listOfNotNull(fixedKey).toSet(), visible.filter { it.isClickable }.toSet())
+        assertEquals("Only all configured function keys remain outside the shared list",
+            fixedKeys.toSet(), visible.filter { it.isClickable }.toSet())
         val actions = ReflectionHelpers.getField<List<AuxBarAction>>(controls.adapter!!, "actions")
         assertEquals(listOf("h", "s", "p", "n", "z"), actions.map { it.strokeTarget!!.operation.code })
         assertTrue(actions.all { it.tabTarget == null })
@@ -191,16 +226,27 @@ class StrokeAuxBarVisibilityTest {
         fun labels(recycler: RecyclerView) = boundItems(recycler).flatMap { item ->
             visibleViews(item).filterIsInstance<TextView>().map { it.text.toString() }
         }
-        assertEquals(syllables.map { it.text }, labels(rv))
-        assertEquals(View.VISIBLE, pinnedRecycler(keyboard).visibility)
-        assertEquals(pinned.map { it.text }, labels(pinnedRecycler(keyboard)))
-        customContainer(keyboard)?.let { assertEquals(View.GONE, it.visibility) }
-        lastKeyHolder(keyboard)?.let { holder ->
-            assertEquals(View.VISIBLE, holder.visibility)
-            val key = visibleViews(holder).filterIsInstance<KeyView>().single()
-            assertEquals((layout.keys.last().appearance as KeyDef.Appearance.Text).displayText,
-                (key.def as KeyDef.Appearance.Text).displayText)
+        val vertical = layout.config.position == AuxBarPosition.Left || layout.config.position == AuxBarPosition.Right
+        if (vertical && layout.config.pinLastKey) {
+            assertEquals((syllables + pinned).map { it.text }, labels(rv))
+            assertEquals(View.GONE, pinnedRecycler(keyboard).visibility)
+            assertEquals(0, pinnedRecycler(keyboard).adapter!!.itemCount)
+        } else {
+            assertEquals(syllables.map { it.text }, labels(rv))
+            assertEquals(View.VISIBLE, pinnedRecycler(keyboard).visibility)
+            assertEquals(pinned.map { it.text }, labels(pinnedRecycler(keyboard)))
         }
+        customContainer(keyboard)?.let { assertEquals(View.GONE, it.visibility) }
+        if (vertical && layout.config.pinLastKey && layout.keys.isNotEmpty()) {
+            val holder = requireNotNull(lastKeyHolder(keyboard))
+            assertEquals(View.VISIBLE, holder.visibility)
+            assertEquals(layout.keys.size, holder.childCount)
+            layout.keys.forEachIndexed { index, def ->
+                val key = holder.getChildAt(index).tag as KeyView
+                assertSame(def.appearance, key.def)
+                assertFalse(key.usesSharedAuxBarBackground)
+            }
+        } else assertNoLastKey(keyboard)
         assertTrue("pinLastKey configuration must survive stroke filtering", layout.config.pinLastKey)
     }
 
@@ -384,7 +430,7 @@ class StrokeAuxBarVisibilityTest {
                 assertFiveStrokeItems(keyboard, layout, enabled = false)
                 assertSame(original, requireNotNull(lastKeyHolder(keyboard)).getChildAt(0))
                 assertTrue(shortcut.performClick())
-                assertEquals(listOf(layout.keys.last().character),
+                assertEquals(listOf(layout.keys.first().character),
                     actions.map { (it as KeyAction.FcitxKeyAction).act })
                 keyboard.updateStrokeFilter(state, hasPreedit = true)
                 assertPinyinTabs(keyboard, layout)

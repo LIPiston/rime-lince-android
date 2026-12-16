@@ -73,6 +73,12 @@ interface FcitxAPI : FcitxImmediateState {
     fun invalidateInputSession(): Long = 0
     suspend fun startInputSession(generation: Long, program: String) {}
 
+    /** Only the visible vertical T9 bar needs command-prefix information. */
+    suspend fun setT9SymbolTracking(enabled: Boolean) {}
+
+    /** Evaluated in the input FIFO, after any outstanding digit keys. */
+    suspend fun isCalculatorInput(): Boolean = false
+
     /** A visible preedit frame has presented this transient hint; stale IDs are ignored. */
     suspend fun statusHintPresented(hintId: Long, frameUptimeMillis: Long) {}
 

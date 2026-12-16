@@ -132,6 +132,18 @@ internal class DirectRimePublicationState(
         }
     }
 
+    fun updateT9SymbolMode(generation: Long, enabled: Boolean): List<FcitxEvent<*>> {
+        if (isNewSession(generation)) return emptyList()
+        val panel = synchronized(frameLock) {
+            val current = frontendFrame.inputPanel
+            if (current.wanxiangSymbolMode == enabled) return emptyList()
+            val updated = current.copy(wanxiangSymbolMode = enabled)
+            frontendFrame = frontendFrame.copy(inputPanel = updated)
+            updated
+        }
+        return listOf(FcitxEvent.InputPanelEvent(panel).apply { inputSession = generation })
+    }
+
     fun expireStatusHint(generation: Long): List<FcitxEvent<*>> {
         val panel = synchronized(frameLock) {
             val currentPanel = frontendFrame.inputPanel

@@ -1,7 +1,15 @@
 /* SPDX-License-Identifier: LGPL-2.1-or-later */
 package org.fcitx.fcitx5.android.input.keyboard
 
+import android.content.res.ColorStateList
+import android.graphics.Rect
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
+import android.graphics.drawable.LayerDrawable
+import android.graphics.drawable.StateListDrawable
+import org.fcitx.fcitx5.android.input.EditorSessionTracker
 import android.view.MotionEvent
 import android.view.View
 import androidx.recyclerview.widget.RecyclerView
@@ -22,6 +30,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.util.ReflectionHelpers
 
 /** One renderer for syllables and strokes; only label, action and availability differ. */
 @RunWith(RobolectricTestRunner::class)
@@ -41,8 +50,9 @@ class AuxBarStrokeReuseTest {
         var state = StrokeFilterState(available = true, context = owner.first)
         val calls = mutableListOf<AuxBarAction>()
         val parent = RecyclerView(owner.context)
+        val hits = mutableListOf<View>()
         val adapter = AuxBarAdapter(ThemePreset.PixelLight, 3, 4, position, 23f,
-            strokeState = { state }) { calls += it }
+            strokeState = { state }, onHit = { hits += it }) { calls += it }
         val holder = adapter.createViewHolder(parent, 0)
         val view get() = holder.view
         fun bind(value: AuxBarAction) {
@@ -61,6 +71,174 @@ class AuxBarStrokeReuseTest {
             val event = MotionEvent.obtain(0, 20, action, fingers, properties, coords,
                 0, 0, 1f, 1f, 0, 0, 0, flags)
             try { view.dispatchTouchEvent(event) } finally { event.recycle() }
+        }
+    }
+
+    @Test fun onlyConfirmedFilterTapsEmitOneHitFromTheCurrentRow() {
+        val f = Fixture(this)
+        f.bind(stroke())
+        f.touch(MotionEvent.ACTION_DOWN)
+        f.touch(MotionEvent.ACTION_CANCEL)
+        f.touch(MotionEvent.ACTION_DOWN)
+        f.state = StrokeFilterState(available = true, context = next)
+        f.touch(MotionEvent.ACTION_UP)
+        assertTrue(f.hits.isEmpty())
+        assertTrue(f.calls.isEmpty())
+        for (item in listOf(stroke(next), syllable)) {
+            f.bind(item)
+            f.touch(MotionEvent.ACTION_DOWN)
+            f.touch(MotionEvent.ACTION_UP)
+        }
+        assertEquals(listOf(stroke(next), syllable), f.calls)
+        assertEquals(listOf(f.view, f.view), f.hits)
+    }
+
+    @Test fun symbolsOnlyEmitHitsForTapsAndRespectRippleMode() {
+        val prefs = ThemeManager.prefs
+        val ripple = prefs.keyRippleMode.getValue()
+        val jelly = prefs.keyJellyEnabled.getValue()
+        try {
+            prefs.keyJellyEnabled.setValue(false)
+            val hits = mutableListOf<View>()
+            val commits = mutableListOf<String>()
+            val session = EditorSessionTracker()
+            val first = EditorSessionTracker.Editor("example", 1, 1, 0)
+            val second = first.copy(fieldId = 2)
+            session.start(first, restarting = false)
+            val adapter = AuxBarSymbolAdapter(ThemePreset.PixelLight, 3, 4, 23f,
+                onHit = { hits += it }, editorSession = session) { commits += it }
+            adapter.updateSymbols(listOf("+"))
+            val holder = adapter.createViewHolder(RecyclerView(context), 0)
+            val view = holder.view
+            for (mode in org.fcitx.fcitx5.android.data.theme.ThemePrefs.KeyRippleMode.values()) {
+                prefs.keyRippleMode.setValue(mode)
+                adapter.onBindViewHolder(holder, 0)
+                assertEquals(mode != org.fcitx.fcitx5.android.data.theme.ThemePrefs.KeyRippleMode.None,
+                    view.foreground is android.graphics.drawable.RippleDrawable)
+            }
+            view.layout(0, 0, 120, 90)
+            fun touch(action: Int, y: Float = 40f) {
+                val event = MotionEvent.obtain(0, 20, action, 60f, y, 0)
+                try { view.dispatchTouchEvent(event) } finally { event.recycle() }
+            }
+            touch(MotionEvent.ACTION_DOWN)
+            touch(MotionEvent.ACTION_MOVE, 150f)
+            touch(MotionEvent.ACTION_UP)
+            touch(MotionEvent.ACTION_DOWN)
+            touch(MotionEvent.ACTION_CANCEL)
+            touch(MotionEvent.ACTION_DOWN)
+            session.start(second, restarting = false)
+            touch(MotionEvent.ACTION_UP)
+            touch(MotionEvent.ACTION_DOWN)
+            session.end()
+            touch(MotionEvent.ACTION_UP)
+            touch(MotionEvent.ACTION_DOWN)
+            session.start(second, restarting = false)
+            touch(MotionEvent.ACTION_UP)
+            assertTrue(hits.isEmpty())
+            assertTrue(commits.isEmpty())
+            touch(MotionEvent.ACTION_DOWN)
+            session.start(second, restarting = true)
+            touch(MotionEvent.ACTION_UP)
+            assertEquals(listOf(view), hits)
+            assertEquals(listOf("+"), commits)
+        } finally {
+            prefs.keyRippleMode.setValue(ripple)
+            prefs.keyJellyEnabled.setValue(jelly)
+        }
+    }
+
+    // bind rebuilds these wrappers. Compare the factory's style, not allocation identity.
+    @Test fun clippedSymbolCannotCommitButVisibleContentCan() {
+        val rv = AuxBarRecyclerView(context)
+        rv.layoutManager = androidx.recyclerview.widget.LinearLayoutManager(context)
+        rv.layout(0, 0, 120, 180)
+        rv.setT9ContentClip(4, 8, 12f)
+        val commits = mutableListOf<String>()
+        val adapter = AuxBarSymbolAdapter(ThemePreset.PixelLight, 3, 4, 23f) { commits += it }
+        adapter.updateSymbols(listOf("+"))
+        val holder = adapter.createViewHolder(rv, 0)
+        adapter.onBindViewHolder(holder, 0)
+        val view = holder.view
+        rv.addView(view)
+        fun tap(x: Float, y: Float) {
+            for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                val event = MotionEvent.obtain(0, 20, action, x, y, 0)
+                try { view.dispatchTouchEvent(event) } finally { event.recycle() }
+            }
+        }
+        view.layout(0, -86, 120, 4)
+        tap(60f, 88f) // y=2 in the list: the whole row is clipped.
+        view.layout(0, 0, 120, 90)
+        tap(5f, 9f) // rounded corner
+        tap(2f, 40f)
+        assertTrue(commits.isEmpty())
+        tap(60f, 40f)
+        assertEquals(listOf("+"), commits)
+    }
+
+    private fun assertDrawableStyleEquals(expected: Drawable?, actual: Drawable?) {
+        assertEquals("drawable nullability", expected == null, actual == null)
+        if (expected == null || actual == null) return
+        assertEquals("drawable type", expected.javaClass, actual.javaClass)
+        assertEquals("drawable alpha", expected.alpha, actual.alpha)
+        val expectedPadding = Rect().also { expected.getPadding(it) }
+        val actualPadding = Rect().also { actual.getPadding(it) }
+        assertEquals("drawable padding/insets", expectedPadding, actualPadding)
+        when (expected) {
+            is StateListDrawable -> {
+                actual as StateListDrawable
+                val expectedState = expected.state.copyOf()
+                val actualState = actual.state.copyOf()
+                try {
+                    // setState/current work on API 28 too; public state-list getters do not.
+                    for (state in listOf(intArrayOf(), intArrayOf(android.R.attr.state_pressed))) {
+                        expected.state = state
+                        actual.state = state
+                        assertDrawableStyleEquals(expected.current, actual.current)
+                    }
+                } finally {
+                    expected.state = expectedState
+                    actual.state = actualState
+                }
+            }
+            is LayerDrawable -> {
+                actual as LayerDrawable
+                assertEquals("layer count", expected.numberOfLayers, actual.numberOfLayers)
+                repeat(expected.numberOfLayers) { index ->
+                    assertEquals("layer insets", listOf(expected.getLayerInsetLeft(index),
+                        expected.getLayerInsetTop(index), expected.getLayerInsetRight(index),
+                        expected.getLayerInsetBottom(index)), listOf(actual.getLayerInsetLeft(index),
+                        actual.getLayerInsetTop(index), actual.getLayerInsetRight(index),
+                        actual.getLayerInsetBottom(index)))
+                    assertDrawableStyleEquals(expected.getDrawable(index), actual.getDrawable(index))
+                }
+            }
+            is InsetDrawable -> {
+                // getPadding above exposes the integer insets around these unpadded children.
+                assertDrawableStyleEquals(expected.drawable, (actual as InsetDrawable).drawable)
+            }
+            is GradientDrawable -> {
+                actual as GradientDrawable
+                assertEquals("shape", expected.shape, actual.shape)
+                assertEquals("fill color", expected.color?.getColorForState(expected.state, 0),
+                    actual.color?.getColorForState(actual.state, 0))
+                assertEquals("corner radius", expected.cornerRadius, actual.cornerRadius, 0f)
+                // API 28's cornerRadii getter throws for a uniform radius. Read values
+                // from GradientState; Shadow stroke history is lost when containers clone it.
+                val expectedStyle = ReflectionHelpers.getField<Any>(expected, "mGradientState")
+                val actualStyle = ReflectionHelpers.getField<Any>(actual, "mGradientState")
+                assertArrayEquals(ReflectionHelpers.getField<FloatArray?>(expectedStyle, "mRadiusArray"),
+                    ReflectionHelpers.getField<FloatArray?>(actualStyle, "mRadiusArray"), 0f)
+                assertEquals("stroke width", ReflectionHelpers.getField<Int>(expectedStyle, "mStrokeWidth"),
+                    ReflectionHelpers.getField<Int>(actualStyle, "mStrokeWidth"))
+                val expectedStroke = ReflectionHelpers.getField<ColorStateList?>(expectedStyle, "mStrokeColors")
+                val actualStroke = ReflectionHelpers.getField<ColorStateList?>(actualStyle, "mStrokeColors")
+                assertEquals("stroke color", expectedStroke?.getColorForState(expected.state, expectedStroke.defaultColor),
+                    actualStroke?.getColorForState(actual.state, actualStroke.defaultColor))
+            }
+            is ColorDrawable -> assertEquals("color", expected.color, (actual as ColorDrawable).color)
+            else -> fail("Unsupported aux-bar drawable: ${expected.javaClass.name}")
         }
     }
 
@@ -89,8 +267,8 @@ class AuxBarStrokeReuseTest {
                     assertEquals("㇐", label.text.toString())
                     assertEquals(fontSize, label.textSize, 0f)
                     assertEquals(face, label.typeface)
-                    assertSame(background, f.view.background)
-                    assertSame(foreground, f.view.foreground)
+                    assertDrawableStyleEquals(background, f.view.background)
+                    assertDrawableStyleEquals(foreground, f.view.foreground)
                     assertEquals(padding, listOf(f.view.paddingLeft, f.view.paddingTop, f.view.paddingRight, f.view.paddingBottom))
                     assertEquals(width, f.view.layoutParams.width)
                     assertEquals(height, f.view.layoutParams.height)

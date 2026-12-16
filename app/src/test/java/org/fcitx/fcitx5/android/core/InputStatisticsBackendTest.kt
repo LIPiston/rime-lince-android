@@ -205,6 +205,41 @@ class InputStatisticsBackendTest {
         assertEquals(0, native.rawReads)
     }
 
+    @Test fun t9ReadsOnlyWhileSubscribedAndRechecksExistingComposition() = runBlocking {
+        native.raw = "V1"
+        backend.sendKey('a', 0u, 0, false, 0)
+        assertEquals(0, native.rawReads)
+        backend.setT9SymbolTracking(true)
+        assertTrue(backend.inputPanelCached.wanxiangSymbolMode)
+        backend.setT9SymbolTracking(true)
+        assertEquals(1, native.rawReads)
+        native.raw = "/r"
+        backend.sendKey('c', 0u, 0, false, 0)
+        assertTrue(backend.inputPanelCached.wanxiangSymbolMode)
+        backend.sendKey(FcitxKeyMapping.FcitxKey_BackSpace, 0u, 0, false, 0)
+        assertFalse(backend.inputPanelCached.wanxiangSymbolMode)
+        backend.setT9SymbolTracking(false)
+        val reads = native.rawReads
+        native.raw = "N"
+        backend.sendKey('a', 0u, 0, false, 0)
+        assertFalse(backend.inputPanelCached.wanxiangSymbolMode)
+        assertEquals(reads, native.rawReads)
+    }
+
+    @Test fun t9NeverReadsSensitiveOrDirectInput() = runBlocking {
+        native.raw = "V1"
+        backend.setT9SymbolTracking(true)
+        for (flag in listOf(CapabilityFlag.Password, CapabilityFlag.Sensitive, CapabilityFlag.Disable)) {
+            ReflectionHelpers.setField(backend, "flags", CapabilityFlags(flag).flags.toLong())
+            backend.sendKey('a', 0u, 0, false, 0)
+            assertFalse(backend.isCalculatorInput())
+        }
+        ReflectionHelpers.setField(backend, "flags", 0L)
+        ReflectionHelpers.setField(backend, "appliedNoLearning", true)
+        assertFalse(backend.isCalculatorInput())
+        assertEquals(0, native.rawReads)
+    }
+
     @Test fun sensitiveAndDirectBindingsNeverReadRawForStatistics() = runBlocking {
         for (flag in listOf(CapabilityFlag.Password, CapabilityFlag.Sensitive, CapabilityFlag.Disable)) {
             ReflectionHelpers.setField(backend, "flags", CapabilityFlags(flag).flags.toLong())

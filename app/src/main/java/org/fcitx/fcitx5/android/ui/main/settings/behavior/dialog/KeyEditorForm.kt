@@ -15,7 +15,6 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.widget.BaseAdapter
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.Spinner
@@ -26,19 +25,14 @@ import android.text.TextWatcher
 import kotlinx.serialization.json.JsonObject
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
-import org.fcitx.fcitx5.android.data.theme.SystemColorResourceId
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
-import org.fcitx.fcitx5.android.data.theme.ThemeMonet
 import org.fcitx.fcitx5.android.input.keyboard.StickyModifier
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.utils.LayoutJsonUtils
-import org.fcitx.fcitx5.android.ui.main.settings.theme.SystemColorResourcePickerDialog
 import org.fcitx.fcitx5.android.ui.main.settings.theme.ThemeColorEditorActivity
 import org.fcitx.fcitx5.android.utils.ColorLiteral
-import org.fcitx.fcitx5.android.utils.DeviceUtil
 import org.fcitx.fcitx5.android.utils.serializable
 import splitties.dimensions.dp
 import org.fcitx.fcitx5.android.utils.settingsColor
-import splitties.views.backgroundColor
 import splitties.views.dsl.core.wrapContent
 import java.io.Serializable
 import java.util.Arrays
@@ -62,14 +56,6 @@ class KeyEditorForm(
     val subtitle: String? get() = currentSubModeLabel?.takeIf { isEditingSubModeLayout }
     val canDelete: Boolean get() = keyIndex != null || (composeOverrideEditorMode && hasInitialComposeOverride)
 
-
-    private data class ThemeColorToken(
-        val token: String,
-        val resolver: (org.fcitx.fcitx5.android.data.theme.Theme) -> Int
-    ) {
-        val displayName: String
-            get() = token.replace(Regex("([a-z])([A-Z])"), "$1 $2")
-    }
 
     private data class EditableColorField(
         val customKey: String,
@@ -274,30 +260,6 @@ class KeyEditorForm(
             themeColorGetter = { it.genericActiveForegroundColor },
             supportedTypes = setOf("StickyModifierKey")
         )
-    )
-
-    private val themeColorTokens = listOf(
-        ThemeColorToken("backgroundColor") { it.backgroundColor },
-        ThemeColorToken("barColor") { it.barColor },
-        ThemeColorToken("keyboardColor") { it.keyboardColor },
-        ThemeColorToken("keyBackgroundColor") { it.keyBackgroundColor },
-        ThemeColorToken("keyTextColor") { it.keyTextColor },
-        ThemeColorToken("candidateTextColor") { it.candidateTextColor },
-        ThemeColorToken("candidateLabelColor") { it.candidateLabelColor },
-        ThemeColorToken("candidateCommentColor") { it.candidateCommentColor },
-        ThemeColorToken("altKeyBackgroundColor") { it.altKeyBackgroundColor },
-        ThemeColorToken("altKeyTextColor") { it.altKeyTextColor },
-        ThemeColorToken("accentKeyBackgroundColor") { it.accentKeyBackgroundColor },
-        ThemeColorToken("accentKeyTextColor") { it.accentKeyTextColor },
-        ThemeColorToken("keyPressHighlightColor") { it.keyPressHighlightColor },
-        ThemeColorToken("keyShadowColor") { it.keyShadowColor },
-        ThemeColorToken("popupBackgroundColor") { it.popupBackgroundColor },
-        ThemeColorToken("popupTextColor") { it.popupTextColor },
-        ThemeColorToken("spaceBarColor") { it.spaceBarColor },
-        ThemeColorToken("dividerColor") { it.dividerColor },
-        ThemeColorToken("clipboardEntryColor") { it.clipboardEntryColor },
-        ThemeColorToken("genericActiveBackgroundColor") { it.genericActiveBackgroundColor },
-        ThemeColorToken("genericActiveForegroundColor") { it.genericActiveForegroundColor }
     )
 
     fun acceptMacroResult(result: androidx.activity.result.ActivityResult) {
@@ -1496,88 +1458,17 @@ class KeyEditorForm(
         val colorEditorEnabled = (!composeOverrideEditorMode || independentColor) &&
             (selectedType != "PlaceholderKey" || placeholderCustomColor)
         availableColorFields().forEach { field ->
-            val title = getString(field.labelRes)
             val colorSource = if (colorEditorEnabled) keyColorOverrides else inheritedBaseKeyColorData
-            val customColor = parseColorInt(colorSource[field.customKey])
-            val colorRef = colorSource[field.monetKey] as? String
-            val modeText = when {
-                colorRef != null -> formatColorReferenceName(colorRef)
-                customColor != null -> formatAndroidColorCode(customColor)
-                else -> getString(R.string.text_keyboard_layout_key_color_mode_theme)
-            }
-            val resolvedColor = resolveColorReference(theme, colorRef) ?: customColor ?: field.themeColorGetter(theme)
-
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, dp(8), 0, dp(8))
-                minimumHeight = dp(56)
-                val rippleShape = com.google.android.material.shape.ShapeAppearanceModel.builder()
-                    .setAllCornerSizes(dp(12).toFloat()).build()
-                background = android.graphics.drawable.RippleDrawable(
-                    android.content.res.ColorStateList.valueOf(settingsColor(androidx.appcompat.R.attr.colorControlHighlight)),
-                    null, com.google.android.material.shape.MaterialShapeDrawable(rippleShape).apply {
-                        fillColor = android.content.res.ColorStateList.valueOf(android.graphics.Color.WHITE)
-                    })
-                if (colorEditorEnabled) {
-                    setOnClickListener { showColorFieldOptions(field) }
-                    isClickable = true
-                    isFocusable = true
-                } else {
-                    isClickable = false
-                    isFocusable = false
-                    alpha = 0.55f
-                }
-
-                addView(
-                    TextView(this@KeyEditorForm).apply {
-                        text = title
-                        textSize = 13f
-                        setTextColor(settingsColor(android.R.attr.textColorSecondary))
-                    },
-                    LinearLayout.LayoutParams(dp(96), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                        rightMargin = dp(8)
-                    }
-                )
-
-                addView(
-                    LinearLayout(this@KeyEditorForm).apply {
-                        orientation = LinearLayout.HORIZONTAL
-                        gravity = Gravity.END or Gravity.CENTER_VERTICAL
-
-                        addView(
-                            TextView(this@KeyEditorForm).apply {
-                                text = modeText
-                                textSize = 13f
-                                setTextColor(settingsColor(android.R.attr.textColorPrimary))
-                            },
-                            LinearLayout.LayoutParams(
-                                LinearLayout.LayoutParams.WRAP_CONTENT,
-                                LinearLayout.LayoutParams.WRAP_CONTENT
-                            ).apply {
-                                rightMargin = dp(8)
-                            }
-                        )
-
-                        addView(
-                            View(this@KeyEditorForm).apply {
-                                background = android.graphics.drawable.GradientDrawable().apply {
-                                    shape = android.graphics.drawable.GradientDrawable.RECTANGLE
-                                    cornerRadius = dp(8).toFloat()
-                                    setColor(resolvedColor)
-                                }
-                            },
-                            LinearLayout.LayoutParams(dp(28), dp(28))
-                        )
-                    },
-                    LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                        weight = 1f
-                    }
-                )
-            }
-
             fieldsContainer.addView(
-                row,
+                KeyColorEditor.createRow(
+                    context = this,
+                    labelRes = field.labelRes,
+                    customColor = parseColorInt(colorSource[field.customKey]),
+                    colorRef = colorSource[field.monetKey] as? String,
+                    themeColor = field.themeColorGetter(theme),
+                    enabled = colorEditorEnabled,
+                    onClick = { showColorFieldOptions(field) }
+                ),
                 LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
@@ -1589,208 +1480,24 @@ class KeyEditorForm(
     private fun showColorFieldOptions(field: EditableColorField) {
         if (composeOverrideEditorMode && !independentColor) return
         if (selectedType == "PlaceholderKey" && !placeholderCustomColor) return
-        val supportsMonet = ThemeMonet.supportsCustomMappingEditor(this)
-        val options = mutableListOf<String>()
-        val actions = mutableListOf<() -> Unit>()
-
-        options += getString(R.string.text_keyboard_layout_key_color_mode_theme)
-        actions += {
-            persistCurrentDraft()
-            setColorOverride(field, null, null)
-            rebuildFields()
-            updateActionButtonState()
-        }
-
-        options += getString(R.string.text_keyboard_layout_key_color_mode_custom)
-        actions += { openCustomColorEditor(field) }
-
-        options += getString(R.string.text_keyboard_layout_key_color_mode_theme_key_pick)
-        actions += { openThemeColorTokenPicker(field) }
-
-        if (supportsMonet) {
-            options += getString(R.string.text_keyboard_layout_key_color_mode_monet_pick)
-            actions += { openMonetColorPicker(field) }
-        }
-        MaterialAlertDialogBuilder(this)
-            .setTitle(field.labelRes)
-            .setItems(options.toTypedArray()) { _, which ->
-                actions.getOrNull(which)?.invoke()
-            }
-            .show()
-    }
-
-    private fun openThemeColorTokenPicker(field: EditableColorField) {
-        val availableTokens = availableThemeTokensForField(field)
-        if (availableTokens.isEmpty()) return
-
-        val theme = ThemeManager.activeTheme
-        val currentToken = (keyColorOverrides[field.monetKey] as? String)
-            ?.takeIf { it.startsWith(THEME_COLOR_REF_PREFIX) }
-            ?.removePrefix(THEME_COLOR_REF_PREFIX)
-        val checkedIndex = availableTokens.indexOfFirst { it.token == currentToken }
-
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.text_keyboard_layout_key_color_mode_theme_key_pick)
-            .setSingleChoiceItems(
-                ThemeColorTokenPreviewAdapter(this, availableTokens, theme),
-                checkedIndex
-            ) { dialog, which ->
-                val token = availableTokens.getOrNull(which)?.token ?: return@setSingleChoiceItems
-                persistCurrentDraft()
-                setColorOverride(field, null, "$THEME_COLOR_REF_PREFIX$token")
-                dialog.dismiss()
+        val fallbackColor = KeyColorEditor.resolveColorReference(this, inheritedBaseKeyColorData[field.monetKey] as? String)
+            ?: parseColorInt(inheritedBaseKeyColorData[field.customKey])
+            ?: field.themeColorGetter(ThemeManager.activeTheme)
+        KeyColorEditor.showOptions(
+            context = this,
+            titleRes = field.labelRes,
+            fieldName = field.customKey,
+            customColor = parseColorInt(keyColorOverrides[field.customKey]),
+            colorRef = keyColorOverrides[field.monetKey] as? String,
+            fallbackColor = fallbackColor,
+            launchColor = launchColor,
+            onChange = { customColor, colorRef ->
+                setColorOverride(field, customColor, colorRef)
                 rebuildFields()
                 updateActionButtonState()
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
-    }
-
-    private fun openCustomColorEditor(field: EditableColorField) {
-        persistCurrentDraft()
-        val theme = ThemeManager.activeTheme
-        val current = parseColorInt(keyColorOverrides[field.customKey])
-            ?: resolveColorReference(theme, keyColorOverrides[field.monetKey] as? String)
-            ?: resolveColorReference(theme, inheritedBaseKeyColorData[field.monetKey] as? String)
-            ?: parseColorInt(inheritedBaseKeyColorData[field.customKey])
-            ?: field.themeColorGetter(theme)
-        if (DeviceUtil.isHMOS) {
-            launchColor(
-                ThemeColorEditorActivity.EditorInput(
-                    fieldName = field.customKey,
-                    titleRes = field.labelRes,
-                    initialColor = current
-                )
-            )
-            return
-        }
-        launchColor(
-            ThemeColorEditorActivity.EditorInput(
-                fieldName = field.customKey,
-                titleRes = field.labelRes,
-                initialColor = current
-            )
+            },
+            beforeChange = ::persistCurrentDraft
         )
-    }
-
-    private fun openMonetColorPicker(field: EditableColorField) {
-        if (!ThemeMonet.supportsCustomMappingEditor(this)) {
-            Toast.makeText(this, R.string.text_keyboard_layout_key_color_monet_unavailable, Toast.LENGTH_SHORT).show()
-            return
-        }
-        val available = SystemColorResourceId.getAvailableForSdk(Build.VERSION.SDK_INT)
-        val current = (keyColorOverrides[field.monetKey] as? String)
-            ?.takeUnless { it.startsWith(THEME_COLOR_REF_PREFIX) }
-            ?.let(SystemColorResourceId::fromResourceName)
-            ?: available.firstOrNull()
-            ?: return
-        SystemColorResourcePickerDialog.show(
-            this,
-            current,
-            listener = object : SystemColorResourcePickerDialog.OnColorResourceSelectedListener {
-                override fun onColorResourceSelected(resourceId: SystemColorResourceId?) {
-                    resourceId ?: return
-                    persistCurrentDraft()
-                    setColorOverride(field, null, resourceId.resourceId)
-                    rebuildFields()
-                    updateActionButtonState()
-                }
-            }
-        )
-    }
-
-    private fun resolveMonetColor(resourceName: String?): Int? {
-        val name = resourceName?.takeIf { it.isNotBlank() } ?: return null
-        val colorResId = resources.getIdentifier(name, "color", "android")
-        if (colorResId == 0) return null
-        return runCatching { getColor(colorResId) }.getOrNull()
-    }
-
-    private fun resolveThemeTokenColor(theme: org.fcitx.fcitx5.android.data.theme.Theme, token: String?): Int? {
-        val value = token?.takeIf { it.isNotBlank() } ?: return null
-        return themeColorTokens.firstOrNull { it.token == value }?.resolver?.invoke(theme)
-    }
-
-    private fun resolveColorReference(theme: org.fcitx.fcitx5.android.data.theme.Theme, ref: String?): Int? {
-        val value = ref?.takeIf { it.isNotBlank() } ?: return null
-        return if (value.startsWith(THEME_COLOR_REF_PREFIX)) {
-            resolveThemeTokenColor(theme, value.removePrefix(THEME_COLOR_REF_PREFIX))
-        } else {
-            resolveMonetColor(value)
-        }
-    }
-
-    private fun formatColorReferenceName(ref: String): String {
-        return if (ref.startsWith(THEME_COLOR_REF_PREFIX)) {
-            val token = ref.removePrefix(THEME_COLOR_REF_PREFIX)
-            getString(R.string.text_keyboard_layout_key_color_mode_theme_ref, formatThemeColorTokenName(token))
-        } else {
-            formatMonetResourceName(ref)
-        }
-    }
-
-    private fun availableThemeTokensForField(field: EditableColorField): List<ThemeColorToken> {
-        return themeColorTokens
-    }
-
-    private fun formatThemeColorTokenName(token: String): String {
-        return themeColorTokens.firstOrNull { it.token == token }?.displayName
-            ?: token.replace(Regex("([a-z])([A-Z])"), "$1 $2")
-    }
-
-    private class ThemeColorTokenPreviewAdapter(
-        private val context: android.content.Context,
-        private val tokens: List<ThemeColorToken>,
-        private val theme: org.fcitx.fcitx5.android.data.theme.Theme
-    ) : BaseAdapter() {
-        override fun getCount(): Int = tokens.size
-        override fun getItem(position: Int): Any = tokens[position]
-        override fun getItemId(position: Int): Long = position.toLong()
-
-        override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-            val row = (convertView as? LinearLayout) ?: LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(context.dp(12), context.dp(10), context.dp(12), context.dp(10))
-                val colorPreview = View(context).apply {
-                    layoutParams = LinearLayout.LayoutParams(context.dp(20), context.dp(20))
-                }
-                val nameText = TextView(context).apply {
-                    setTextColor(context.settingsColor(android.R.attr.textColorPrimary))
-                    textSize = 14f
-                    layoutParams = LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT
-                    ).apply {
-                        marginStart = context.dp(12)
-                    }
-                }
-                addView(colorPreview)
-                addView(nameText)
-                tag = ThemeColorTokenRowHolder(colorPreview, nameText)
-            }
-            val holder = row.tag as ThemeColorTokenRowHolder
-            val token = tokens[position]
-            holder.colorPreview.background = android.graphics.drawable.GradientDrawable().apply {
-                cornerRadius = context.dp(4).toFloat()
-                setColor(token.resolver(theme))
-            }
-            holder.nameText.text = token.displayName
-            return row
-        }
-    }
-
-    private data class ThemeColorTokenRowHolder(
-        val colorPreview: View,
-        val nameText: TextView
-    )
-
-    private fun formatMonetResourceName(resourceName: String): String {
-        return resourceName.removePrefix("system_").replace("_", " ")
-    }
-
-    private fun formatAndroidColorCode(color: Int): String {
-        return String.format("#%08X", color)
     }
 
     private fun parseColorInt(value: Any?): Int? {
@@ -2738,7 +2445,6 @@ class KeyEditorForm(
     companion object {
         const val EXTRA_SECTION = "editor_section"
         private const val STATE_BASELINE = "editor_baseline"
-        private const val THEME_COLOR_REF_PREFIX = "theme:"
         private const val TAG = "KeyEditor"
 
         /** Bundle keys for the unsaved draft (see onSaveInstanceState). */

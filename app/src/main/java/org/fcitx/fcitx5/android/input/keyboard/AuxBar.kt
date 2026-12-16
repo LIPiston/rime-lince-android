@@ -19,12 +19,14 @@ enum class CandidateFilterMode(val value: String) {
 data class AuxBarConfig(
     val position: AuxBarPosition,
     val sizePercent: Float,
-    /** 纵向（左/右）音节栏同时可见的音节数；默认 6.5（露出半个以提示可滚动）。 */
+    /** 纵向（左/右）音节与 T9 符号区同时可见的项目数；默认 6.5。 */
     val tabVisibleCount: Float = DEFAULT_TAB_VISIBLE_COUNT,
-    /** 有编码时，是否在音节下方固定显示自定义辅助按键的最后一个。 */
+    /** 左/右辅助栏的 T9 模式开关。保存键仍为 pin_last_key，关闭不清除独立内容。 */
     val pinLastKey: Boolean = false,
     /** 筛选方式独立保存在所属子布局的 __meta__.candidate_filter_mode。 */
-    val filterMode: CandidateFilterMode = CandidateFilterMode.PINYIN
+    val filterMode: CandidateFilterMode = CandidateFilterMode.PINYIN,
+    /** null 表示尚未配置；T9 启用时使用 t9 ?: AuxBarT9Config()。 */
+    val t9: AuxBarT9Config? = null
 ) {
     companion object {
         const val DEFAULT_TAB_VISIBLE_COUNT = 6.5f

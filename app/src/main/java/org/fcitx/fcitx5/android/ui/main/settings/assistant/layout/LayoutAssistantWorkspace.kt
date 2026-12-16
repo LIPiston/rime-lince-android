@@ -123,11 +123,18 @@ internal data class LayoutAssistantState(
             put("heights", LayoutAssistantPatch.toJson(document.heights))
             put("landscapeHeights", LayoutAssistantPatch.toJson(document.landscapeHeights))
             put("auxKeys", LayoutAssistantPatch.toJson(document.auxKeys))
+            // Keep T9 content local to the digest, including inactive bars and other owners.
             put("auxConfigs", buildJsonObject {
-                document.auxConfigs.forEach { (key, config) -> put(key, config?.let { buildJsonObject {
-                    put("position", it.position.name); put("sizePercent", it.sizePercent)
-                    put("tabVisibleCount", it.tabVisibleCount); put("pinLastKey", it.pinLastKey)
-                } } ?: JsonNull) }
+                document.auxConfigs.forEach { (key, config) ->
+                    put(key, config?.let {
+                        buildJsonObject {
+                            put("position", it.position.name); put("sizePercent", it.sizePercent)
+                            put("tabVisibleCount", it.tabVisibleCount); put("pinLastKey", it.pinLastKey)
+                            put("filterMode", it.filterMode.value)
+                            put("t9", it.t9?.let(LayoutJsonUtils::auxBarT9ConfigToJson) ?: JsonNull)
+                        }
+                    } ?: JsonNull)
+                }
             })
         }
         fun canonical(value: JsonElement): JsonElement = when (value) {

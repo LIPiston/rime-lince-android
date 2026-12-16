@@ -32,8 +32,16 @@ internal class TextKeyboardLayoutState(
 
     var candidateFilterSource: CandidateFilterSource = CandidateFilterSource()
 
-    /** Raw aux bar keys resolved by the last layout pass of this keyboard. */
+    /** Legacy aux_bar.keys only; never replace this list with T9 function keys. */
     var auxBarKeys: List<Map<String, Any?>> = emptyList()
+
+    val isAuxBarT9: Boolean
+        get() = auxBarConfig?.let {
+            it.pinLastKey && (it.position == AuxBarPosition.Left || it.position == AuxBarPosition.Right)
+        } == true
+
+    val effectiveAuxBarKeys: List<Map<String, Any?>>
+        get() = if (isAuxBarT9) (auxBarConfig?.t9 ?: AuxBarT9Config()).keys else auxBarKeys
 
     /** Inputs that affect how a raw auxiliary key is resolved into its appearance and actions. */
     data class AuxBarKeyContext(
@@ -45,16 +53,21 @@ internal class TextKeyboardLayoutState(
 
     private var cachedAuxBarKeySource: List<Map<String, Any?>>? = null
     private var cachedAuxBarKeyContext: AuxBarKeyContext? = null
+    private var cachedAuxBarKeyIsT9: Boolean = false
     private var cachedAuxBarKeyDefs: List<KeyDef> = emptyList()
 
-    /** The raw keys are replaced on each layout reload; reuse their definitions between updates. */
+    /** Cache the effective source and mode; toggling T9 must not reuse legacy definitions. */
     fun resolveAuxBarKeyDefs(context: AuxBarKeyContext, resolve: () -> List<KeyDef>): List<KeyDef> {
-        if (cachedAuxBarKeySource === auxBarKeys && cachedAuxBarKeyContext == context) {
+        val source = effectiveAuxBarKeys
+        val isT9 = isAuxBarT9
+        if (cachedAuxBarKeySource === source && cachedAuxBarKeyContext == context &&
+            cachedAuxBarKeyIsT9 == isT9) {
             return cachedAuxBarKeyDefs
         }
         return resolve().also {
-            cachedAuxBarKeySource = auxBarKeys
+            cachedAuxBarKeySource = source
             cachedAuxBarKeyContext = context
+            cachedAuxBarKeyIsT9 = isT9
             cachedAuxBarKeyDefs = it
         }
     }

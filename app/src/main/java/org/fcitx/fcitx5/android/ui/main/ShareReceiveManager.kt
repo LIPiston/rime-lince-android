@@ -90,10 +90,8 @@ class ShareReceiveManager(
         data class ThemeJson(val decoded: ThemeQrTransferCodec.DecodedTheme) : DetectionResult
         data class ThemeZip(val zipFile: File, val decodedTheme: Theme.Custom) : DetectionResult
         data class LayoutJson(
-            val parsed: Map<String, List<List<Map<String, Any?>>>>,
-            val profile: String?,
-            val heightOverrides: Map<String, Int>,
-            val heightOverridesLandscape: Map<String, Int>
+            val dataManager: LayoutDataManager,
+            val profile: String?
         ) : DetectionResult
         data class PopupJson(val parsed: JsonObject) : DetectionResult
         data class IconThemeJson(val theme: IconTheme) : DetectionResult
@@ -311,17 +309,7 @@ class ShareReceiveManager(
         val label = normalizedProfile.ifBlank { UserConfigFiles.DEFAULT_TEXT_KEYBOARD_LAYOUT_PROFILE }
         val confirmed = confirmImportOverwrite(activity.getString(R.string.share_receive_layout_overwrite_message, label))
         if (!confirmed) return
-        val dataManager = LayoutDataManager(activity)
-        layout.parsed.toSortedMap().forEach { (key, value) ->
-            dataManager.entries[key] = value.map { row ->
-                row.map { cell -> cell.toMutableMap() }.toMutableList()
-            }.toMutableList()
-        }
-        dataManager.layoutHeightPercentOverrides.clear()
-        dataManager.layoutHeightPercentOverrides.putAll(layout.heightOverrides)
-        dataManager.layoutHeightPercentOverridesLandscape.clear()
-        dataManager.layoutHeightPercentOverridesLandscape.putAll(layout.heightOverridesLandscape)
-        val saved = withContext(Dispatchers.IO) { dataManager.saveToFile(targetFile) }
+        val saved = withContext(Dispatchers.IO) { layout.dataManager.saveToFile(targetFile) }
         check(saved) { activity.getString(R.string.text_keyboard_layout_save_failed) }
         ConfigProviders.ensureWatching()
         val currentProfile = AppPrefs.getInstance().keyboard.textKeyboardLayoutProfile.getValue()
@@ -650,14 +638,10 @@ class ShareReceiveManager(
             ?.let(UserConfigFiles::normalizeTextKeyboardLayoutProfile)
             ?: fallbackProfile
         val dataManager = LayoutDataManager(activity)
-        val parsed = dataManager.parseJsonText(content.jsonText, "share-import", fallbackToDefault = false)
-        check(parsed.isNotEmpty()) { activity.getString(R.string.share_receive_target_not_supported) }
-        return DetectionResult.LayoutJson(
-            parsed = parsed,
-            profile = profile,
-            heightOverrides = dataManager.latestParsedLayoutHeightPercentOverrides(),
-            heightOverridesLandscape = dataManager.latestParsedLayoutHeightPercentOverridesLandscape()
-        )
+        check(dataManager.loadSharedLayout(content.jsonText)) {
+            activity.getString(R.string.share_receive_target_not_supported)
+        }
+        return DetectionResult.LayoutJson(dataManager, profile)
     }
 
     private suspend fun decodeTextOrQrFromUri(uri: Uri): DecodedContent {

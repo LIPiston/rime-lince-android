@@ -794,7 +794,7 @@ class TextKeyboard private constructor(
             val objectElement = layoutElement as? JsonObject ?: return null
             val meta = objectElement[LAYOUT_META_KEY] as? JsonObject ?: return null
             val auxBarConfig = meta[LAYOUT_META_AUX_BAR_KEY] as? JsonObject ?: return null
-            val position = when (auxBarConfig["position"]?.jsonPrimitive?.content) {
+            val position = when ((auxBarConfig["position"] as? JsonPrimitive)?.content) {
                 "top" -> AuxBarPosition.Top
                 "bottom" -> AuxBarPosition.Bottom
                 "left" -> AuxBarPosition.Left
@@ -805,7 +805,7 @@ class TextKeyboard private constructor(
             val sizePercent = if (position == AuxBarPosition.AbovePreedit) {
                 0f
             } else {
-                auxBarConfig["size_percent"]?.jsonPrimitive?.floatOrNull
+                (auxBarConfig["size_percent"] as? JsonPrimitive)?.floatOrNull
                     ?.takeIf { it.isFinite() }
                     ?.coerceIn(5f, 95f)
                     ?: return null
@@ -814,9 +814,10 @@ class TextKeyboard private constructor(
                 position,
                 sizePercent,
                 AuxBarConfig.normalizeTabVisibleCount(
-                    auxBarConfig["tab_visible_count"]?.jsonPrimitive?.floatOrNull
+                    (auxBarConfig["tab_visible_count"] as? JsonPrimitive)?.floatOrNull
                 ),
-                auxBarConfig["pin_last_key"]?.jsonPrimitive?.booleanOrNull ?: false
+                (auxBarConfig["pin_last_key"] as? JsonPrimitive)?.booleanOrNull ?: false,
+                t9 = LayoutJsonUtils.readAuxBarT9Config(auxBarConfig)
             )
         }
 
@@ -842,7 +843,7 @@ class TextKeyboard private constructor(
                 subModeLabel, schemaId, subModeName, legacyTargetIsUp
             )
             return state.resolveAuxBarKeyDefs(keyContext) {
-                state.auxBarKeys.mapNotNull { keyMap ->
+                state.effectiveAuxBarKeys.mapNotNull { keyMap ->
                     runCatching {
                         val jsonObject = JsonObject(
                             keyMap.mapValues { (_, v) -> LayoutJsonUtils.convertToJsonProperty(v) }

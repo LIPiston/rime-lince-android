@@ -15,6 +15,10 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.*
 import org.fcitx.fcitx5.android.R
+import org.fcitx.fcitx5.android.input.keyboard.AuxBarConfig
+import org.fcitx.fcitx5.android.input.keyboard.AuxBarPosition
+import org.fcitx.fcitx5.android.input.keyboard.AuxBarT9Config
+import org.fcitx.fcitx5.android.input.keyboard.CandidateFilterMode
 import org.fcitx.fcitx5.android.input.voice.js.JsPluginApp
 import org.fcitx.fcitx5.android.input.voice.js.JsVoiceProviders
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.data.*
@@ -379,6 +383,55 @@ class LayoutAssistantWorkspaceTest {
         current = baseline
         assertTrue(runCatching { workspace.capture() }.isFailure)
         assertEquals(1, flushes)
+    }
+
+    @Test fun restoreTracksOtherOwnersT9EvenWhenDisabledWithoutSharingItInTheRequest() = runWorkspaceTest {
+        val initial = initial()
+        val owner = "rime:schema"
+        val split = "$owner:__variant__:split"
+        val document = initial.document.copy(entries = initial.document.entries +
+            (split to initial.document.entries.getValue("rime")))
+        val bar = AuxBarConfig(AuxBarPosition.Left, 15f, pinLastKey = false,
+            t9 = AuxBarT9Config(symbols = listOf("+")))
+        val bars = mapOf("rime" to bar, owner to bar)
+        var current = initial.copy(document = document.copy(auxConfigs = bars))
+        val workspace = newWorkspace(context, { true }, { current }, { _, _ -> View(context) },
+            { _, _ -> fail("Restore must not apply") })
+        val snapshot = workspace.capture()
+        val changed = bar.copy(t9 = AuxBarT9Config(symbols = listOf("×")))
+        for (target in listOf(owner, "rime")) {
+            current = initial.copy(document = document.copy(auxConfigs = mapOf("rime" to bar, owner to bar) + (target to changed)))
+            val reopened = workspace.captureForRestore()
+            assertNotEquals(snapshot.fingerprint, reopened.fingerprint)
+            assertNotEquals(snapshot.recoveryFingerprint, reopened.recoveryFingerprint)
+            assertEquals(snapshot.context, reopened.context)
+        }
+    }
+
+    @Test fun localFingerprintPreservesT9ListsColorsAndNestedMacrosButNotMapOrder() {
+        val initial = initial()
+        fun key(vararg steps: String) = mapOf("type" to "MacroKey", "tap" to mapOf(
+            "macro" to steps.map { mapOf("type" to "text", "text" to it) }))
+        val t9 = AuxBarT9Config(symbols = listOf("+", "×", "+"), keys = listOf(key("a", "b"), key("c")))
+        val bar = AuxBarConfig(AuxBarPosition.Left, 15f, pinLastKey = true, t9 = t9)
+        fun fingerprint(config: AuxBarConfig?) = initial.copy(document = initial.document.copy(
+            auxConfigs = mapOf("rime" to config))).fingerprint()
+        val baseline = fingerprint(bar)
+        for (changed in listOf(
+            t9.copy(symbols = listOf("+", "+", "×")), t9.copy(symbols = listOf("+", "×")),
+            t9.copy(backgroundColor = 0), t9.copy(backgroundColorRef = "bg"),
+            t9.copy(textColor = 0), t9.copy(textColorRef = "text"),
+            t9.copy(shadowColor = 0), t9.copy(shadowColorRef = "shadow"),
+            t9.copy(keys = t9.keys.reversed()), t9.copy(keys = listOf(key("b", "a"), key("c"))),
+            t9.copy(keys = listOf(key("a", "B"), key("c"))),
+        )) {
+            assertNotEquals(changed.toString(), baseline, fingerprint(bar.copy(t9 = changed)))
+        }
+        val reordered = t9.keys.map { it.entries.reversed().associate { (k, v) -> k to v } }
+        assertEquals(baseline, fingerprint(bar.copy(t9 = t9.copy(keys = reordered))))
+        assertNotEquals(baseline, fingerprint(bar.copy(filterMode = CandidateFilterMode.STROKE)))
+        assertNotEquals(fingerprint(bar.copy(t9 = null)), fingerprint(bar.copy(t9 = AuxBarT9Config())))
+        assertNotEquals(initial.fingerprint(), fingerprint(null)) // Absent inherits; explicit null disables.
     }
 
     @Test fun invalidOrUnavailableInlineDraftCannotBeCapturedAndBadProposalNeverRenders() = runWorkspaceTest {

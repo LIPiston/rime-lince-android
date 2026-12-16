@@ -13,14 +13,14 @@ import java.util.UUID
 @MainThread
 internal class LayoutEditorResultStore {
     enum class Channel { KEY, AUX, PROFILE, LAYOUT, IMAGE, SCAN }
-    data class Target(val profile: String, val entry: String, val token: String)
+    data class Target(val profile: String, val entry: String, val token: String, val t9: Boolean = false)
     data class Pending(val channel: Channel, val target: Target?, val data: Intent)
 
     private val awaiting = mutableMapOf<Channel, Target>()
     private val pending = linkedMapOf<Channel, Pending>()
 
-    fun begin(channel: Channel, profile: String, entry: String, intent: Intent) {
-        val target = Target(profile, entry, UUID.randomUUID().toString())
+    fun begin(channel: Channel, profile: String, entry: String, intent: Intent, t9: Boolean = false) {
+        val target = Target(profile, entry, UUID.randomUUID().toString(), t9)
         awaiting[channel] = target
         intent.putExtra(EXTRA_REQUEST_TOKEN, target.token)
     }
@@ -78,11 +78,13 @@ internal class LayoutEditorResultStore {
         putString("profile", profile)
         putString("entry", entry)
         putString("token", token)
+        putBoolean("t9", t9)
     }
 
     private fun Bundle.toTarget(): Target? {
         return Target(getString("profile") ?: return null,
-            getString("entry") ?: return null, getString("token") ?: return null)
+            getString("entry") ?: return null, getString("token") ?: return null,
+            getBoolean("t9", false))
     }
 
     companion object {

@@ -169,6 +169,29 @@ abstract class KeyView(
     private var keySurfaceImage: Drawable? = null
     private var pressedKeySurfaceImage: Drawable? = null
 
+    /** T9 列表由父级绘制一整块键面；每项保留文字、图标、手势及按压高亮。 */
+    internal var usesSharedAuxBarBackground = false
+        set(value) {
+            if (field == value) return
+            field = value
+            if (value) applySharedAuxBarBackground() else updateTheme(theme)
+        }
+
+    private fun applySharedAuxBarBackground() {
+        appearanceView.background = null
+        keySurfaceImage = null
+        pressedKeySurfaceImage = null
+        waterRippleFillColor = null
+        updateSpaceDecoration(null)
+        if (def.transparentBackground) {
+            appearanceView.foreground = null
+        } else {
+            // 连续键面不重建每项键底；粘滞激活态改由前景显示，不能因去底而消失。
+            stickySuppressesActivatedHighlight = false
+            setupPressHighlight(InsetDrawable(ColorDrawable(theme.keyPressHighlightColor), hMargin, vMargin, hMargin, vMargin))
+        }
+    }
+
     init {
         val prefs = ThemeManager.prefs
         bordered = prefs.keyBorder.getValue()
@@ -408,6 +431,10 @@ abstract class KeyView(
     }
 
     private fun applySurfaceBackground(keyHeight: Int) {
+        if (usesSharedAuxBarBackground) {
+            applySharedAuxBarBackground()
+            return
+        }
         if (def.transparentBackground || isStickyActiveAppearance) {
             updateSpaceDecoration(null)
             keySurfaceImage = null
@@ -786,6 +813,18 @@ abstract class KeyView(
             if (rippleMode == KeyRippleMode.Spread) onWaterRippleRequest?.invoke(this, event.x, event.y)
             startJelly(event.x, event.y)
         }
+        if (usesSharedAuxBarBackground) {
+            // Compose/pref rebinding may restore a key's swipe flags. The shared list
+            // owns vertical drags even after such a rebind, not the individual key.
+            swipeEnabled = false
+            holdSwipeEnabled = false
+            if (event.actionMasked == MotionEvent.ACTION_CANCEL) {
+                // RecyclerView interception is cancellation, not an ordinary release:
+                // do not deliver a Backspace/Space/popup Up action while scrolling.
+                cancelGestures()
+                return true
+            }
+        }
         return super.onTouchEvent(event)
     }
 
@@ -804,6 +843,10 @@ abstract class KeyView(
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        if (usesSharedAuxBarBackground) {
+            applySharedAuxBarBackground()
+            return
+        }
         if (def.transparentBackground) return
         val specialKeyOvalShapeEnabled = ThemeManager.prefs.specialKeyOvalShape.getValue()
         when (def.viewId) {
@@ -873,6 +916,7 @@ abstract class KeyView(
         if (w > 0 && h > 0) {
             onSizeChanged(w, h, w, h)
         }
+        if (usesSharedAuxBarBackground) applySharedAuxBarBackground()
         notifyWaterRippleOcclusionChanged(previouslyOccluded)
     }
 }

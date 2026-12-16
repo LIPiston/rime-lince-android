@@ -637,7 +637,9 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     fun postFcitxKeyJob(block: suspend FcitxAPI.() -> Unit): Job = postFcitxKeyJob("key", block)
 
     /** Literal keys, clipboard text and final voice results share the admitted input FIFO. */
-    fun commitLiteralTextOrdered(text: String, cursor: Int = -1, onResult: ((Boolean) -> Unit)? = null): Job {
+    fun commitLiteralTextOrdered(
+        text: String, cursor: Int = -1, calculatorKey: Char? = null, onResult: ((Boolean) -> Unit)? = null
+    ): Job {
         val editor = editorSession.capture()
         val connection = currentInputConnection
         if (editor == null || connection == null) {
@@ -650,6 +652,12 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
                 editor.isCurrent() && currentInputConnection === connection && FcitxDaemon.canDeliverInputKey(ticket)
             }
             if (!current) return@postFcitxKeyJobWithTicket
+            // Decide after pending KP keys, before the literal path selects a candidate and resets Rime.
+            if (calculatorKey != null && isCalculatorInput()) {
+                sendKey(calculatorKey, KeyStates.Virtual.states)
+                accepted = true
+                return@postFcitxKeyJobWithTicket
+            }
             awaitTextProcessingEvents(this)
             val capturing = withContext(Dispatchers.Main.immediate) { textProcessing.isActive }
             if (capturing) confirmRimeForTextProcessing(this)
