@@ -627,7 +627,7 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
     }
 
     private fun legacySwipeTargetsUp() = LayoutJsonUtils.legacySwipeTargetsUpFromSettings(
-        AppPrefs.getInstance().keyboard.swipeSymbolDirection.getValue(), ThemeManager.prefs.punctuationPosition.getValue()
+        AppPrefs.getInstance().keyboard.swipeSymbolDirection.getValue()
     )
 
     private fun selectedKeyData(): Map<String, Any?>? {

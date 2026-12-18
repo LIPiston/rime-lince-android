@@ -13,8 +13,12 @@ from pathlib import Path
 from bundle import ROOT, encoded, git, provenance, safe, sha
 
 MARKER = 'SOURCE_ARCHIVE.json'
-NEW_ROOTS = ('tools/lince/', 'rime/android/', 'branding/', 'app/src/main/java/org/fcitx/fcitx5/android/input/panel/')
+NEW_ROOTS = ('tools/lince/', 'rime/android/', 'branding/', 'app/src/main/java/org/fcitx/fcitx5/android/input/panel/',
+             'app/src/main/res/drawable-xxxhdpi/', 'app/src/main/res/mipmap-mdpi/',
+             'app/src/main/res/mipmap-hdpi/', 'app/src/main/res/mipmap-xhdpi/',
+             'app/src/main/res/mipmap-xxhdpi/', 'app/src/main/res/mipmap-xxxhdpi/')
 NEW_FILES = {'IMPLEMENTATION_PLAN.zh-CN.md',
+             'app/src/main/res/layout/preference_settings_category_summary.xml',
              'app/src/main/java/org/fcitx/fcitx5/android/data/stats/UvvStatistics.kt',
              'app/src/main/java/org/fcitx/fcitx5/android/input/editing/TextEditingDefaults.kt',
              'app/src/test/java/org/fcitx/fcitx5/android/data/stats/UvvStatisticsTest.kt',

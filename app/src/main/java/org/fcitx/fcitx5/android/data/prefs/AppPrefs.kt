@@ -246,7 +246,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
         val swipeSymbolDirection = enumList(
             R.string.swipe_symbol_behavior,
             "swipe_symbol_behavior",
-            SwipeSymbolDirection.Auto
+            SwipeSymbolDirection.Down
         )
         val strokeGestureEnabled = switch(
             R.string.stroke_gesture_enabled,

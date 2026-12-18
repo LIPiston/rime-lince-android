@@ -1364,8 +1364,7 @@ class KeyEditorForm(
             )
         } else {
             LayoutJsonUtils.legacySwipeTargetsUpFromSettings(
-                AppPrefs.getInstance().keyboard.swipeSymbolDirection.getValue(),
-                ThemeManager.prefs.punctuationPosition.getValue()
+                AppPrefs.getInstance().keyboard.swipeSymbolDirection.getValue()
             )
         }
         return !targetsUp

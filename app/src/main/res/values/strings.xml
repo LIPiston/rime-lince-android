@@ -5,6 +5,8 @@
     <string name="save">保存</string>
     <string name="input_methods">输入法</string>
     <string name="rime_settings">中州韵引擎设置</string>
+    <string name="rime_settings_group">中州韵设置</string>
+    <string name="rime_settings_compatibility">如果你希望自己导入方案的话请慎重，该 App 是配合猞猁拼音制作的，不保证兼容，出现 bug 的话不好意思。</string>
     <string name="addons">附加组件</string>
     <string name="conf">配置</string>
     <string name="global_options">全局选项</string>
@@ -434,10 +436,10 @@
     <string name="disable_addon_warn_dep">禁用%1$s</string>
     <string name="disable_addon_warn_optdep">禁用%1$s中的某些功能</string>
     <string name="disable_addon_warn_confirm">确定要禁用它吗？</string>
-    <string name="swipe_symbol_behavior">符号划动方向（符号隐藏时）</string>
+    <string name="swipe_symbol_behavior">快捷符号滑动方向</string>
     <string name="swipe_down">下划</string>
     <string name="swipe_up">上划</string>
-    <string name="swipe_auto">自动</string>
+    <string name="swipe_auto">上滑或下滑</string>
     <string name="disabled">禁用</string>
     <string name="system_default">系统默认</string>
     <string name="editor_info_inspector">编辑器信息 (EditorInfo) 检查器</string>

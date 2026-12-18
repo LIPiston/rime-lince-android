@@ -1175,13 +1175,8 @@ class AltTextKeyView(
     private var lastLayoutMode: AltTextLayoutMode? = null
     private var lastNinePatchHintArea: NinePatchHintArea? = null
 
-    /**
-     * 手势方向用的布局：与副标签是否显示无关。
-     *
-     * 关掉副标签只是不画，键上仍然有上/下滑标签；如果手势也按 Hidden 走，就会退回
-     * [SwipeSymbolDirection] 的默认方向，同一个键的可用滑动方向被主题设置改掉。
-     */
-    private var lastGestureLayoutMode: AltTextLayoutMode? = null
+    /** 不含副标签显示开关的几何布局缓存，仅用于绘制；手势不读取此状态。 */
+    private var lastLabelLayoutMode: AltTextLayoutMode? = null
 
     /** 上次布局时“副标签存在时移动主字符”的取值；开关变了要重排图标层。 */
     private var lastMoveMainTextForAltLabel: Boolean? = null
@@ -1266,7 +1261,7 @@ class AltTextKeyView(
         altText1.setTextSize(TypedValue.COMPLEX_UNIT_SP, resolveBaseAltTextSizeSp() * scale)
         altText1.requestLayout()
         lastLayoutMode = null
-        lastGestureLayoutMode = null
+        lastLabelLayoutMode = null
         applyLayout()
     }
 
@@ -1526,13 +1521,8 @@ class AltTextKeyView(
         altText.gravity = Gravity.CENTER
     }
 
-    /**
-     * 副标签的几何布局：只看标签内容与键高，**不看**「显示按键副标签」这个开关。
-     *
-     * 手势方向必须基于这个结果：开关关掉时标签不画，但键上的上/下滑标签仍然存在，
-     * 方向不能跟着一起消失（见 [shouldTriggerAltBySwipe]）。
-     */
-    private fun resolveGestureLayoutMode(keyHeight: Int): AltTextLayoutMode {
+    /** 副标签的几何布局；只负责显示，滑动方向由行为设置和明确的动作槽决定。 */
+    private fun resolveLabelLayoutMode(keyHeight: Int): AltTextLayoutMode {
         val pref = punctuationPositionForKey()
         if (def.directionalSwipeLabels) {
             // 方向性标签（上滑/下滑标签）的位置只由标签自己的方向决定：上滑标签在上面、
@@ -1611,7 +1601,7 @@ class AltTextKeyView(
         }
         // 主题里手动开启「副标签显示在侧边」后，字母键的标点副标签也跟随所选侧：
         // 上滑标签贴所选侧的顶角、下滑标签贴同侧的底角。位置只由该设置决定，不再看键高，
-        // 与方向性标签分支保持一致；滑动方向不变（顶部标签仍上滑、底部标签仍下滑）。
+        // 与方向性标签分支保持一致；位置调整不改变滑动方向。
         if (ThemeManager.prefs.altLabelOnSide.getValue()) {
             val atLeft = ThemeManager.prefs.altLabelSide.getValue() == AltLabelSide.Left
             return when (preferred) {
@@ -1650,24 +1640,19 @@ class AltTextKeyView(
         }
     }
 
-    /** 副标签的绘制布局：开关关掉时直接 Hidden，不占位、不重新测量，键面只剩图标或主字符。 */
-    private fun resolveLayoutMode(keyHeight: Int): AltTextLayoutMode =
-        if (ThemeManager.prefs.showKeyAltLabels.getValue()) resolveGestureLayoutMode(keyHeight)
-        else AltTextLayoutMode.Hidden
-
     private fun applyLayout(keyWidth: Int = appearanceView.width, keyHeight: Int = appearanceView.height): Boolean {
-        val gestureMode = resolveGestureLayoutMode(keyHeight)
-        val mode = if (ThemeManager.prefs.showKeyAltLabels.getValue()) gestureMode
+        val labelMode = resolveLabelLayoutMode(keyHeight)
+        val mode = if (ThemeManager.prefs.showKeyAltLabels.getValue()) labelMode
         else AltTextLayoutMode.Hidden
         val hintArea = ninePatchHintArea(keyWidth, keyHeight)
         val moveMainText = ThemeManager.prefs.moveMainTextForAltLabel.getValue()
-        if (mode == lastLayoutMode && gestureMode == lastGestureLayoutMode &&
+        if (mode == lastLayoutMode && labelMode == lastLabelLayoutMode &&
             moveMainText == lastMoveMainTextForAltLabel && hintArea == lastNinePatchHintArea
         ) return false
         val updateHintArea = hintArea != null || lastNinePatchHintArea != null
         lastNinePatchHintArea = hintArea
         lastLayoutMode = mode
-        lastGestureLayoutMode = gestureMode
+        lastLabelLayoutMode = labelMode
         lastMoveMainTextForAltLabel = moveMainText
         val keepDirectionalLabel = when (mode) {
             AltTextLayoutMode.DirectionalUpTopRight,
@@ -1713,7 +1698,7 @@ class AltTextKeyView(
     fun refreshAltTextLayout() {
         iconLayer?.updateDescription()
         lastLayoutMode = null
-        lastGestureLayoutMode = null
+        lastLabelLayoutMode = null
         lastMoveMainTextForAltLabel = null
         applyLayout()
     }
@@ -1724,40 +1709,24 @@ class AltTextKeyView(
     fun reapplyIconThemeOverride() {
         iconLayer?.refresh() ?: return
         lastLayoutMode = null
-        lastGestureLayoutMode = null
+        lastLabelLayoutMode = null
         applyLayout()
     }
 
     override fun shouldTriggerAltBySwipe(totalY: Int, fallback: SwipeSymbolDirection): Boolean {
-        if (totalY == 0) return false
-        return when (lastGestureLayoutMode ?: resolveGestureLayoutMode(appearanceView.height)) {
-            AltTextLayoutMode.Bottom,
-            AltTextLayoutMode.BottomLeft,
-            AltTextLayoutMode.BottomRight -> totalY > 0
-            AltTextLayoutMode.TopRight,
-            AltTextLayoutMode.TopCenter,
-            AltTextLayoutMode.TopLeft -> totalY < 0
-            // 方向性标签：上标签只认上滑、下标签只认下滑；标签放在哪个角落不影响动作方向。
-            AltTextLayoutMode.DirectionalUpTopCenter,
-            AltTextLayoutMode.DirectionalUpTopRight,
-            AltTextLayoutMode.DirectionalUpTopLeft -> totalY < 0
-            AltTextLayoutMode.DirectionalDownBottom,
-            AltTextLayoutMode.DirectionalDownBottomRight,
-            AltTextLayoutMode.DirectionalDownBottomLeft -> totalY > 0
-            AltTextLayoutMode.DirectionalTopBottom,
-            AltTextLayoutMode.DirectionalCorners,
-            AltTextLayoutMode.DirectionalCornersLeft -> when {
-                totalY < 0 -> !altText.text.isNullOrBlank()
-                totalY > 0 -> !altText1.text.isNullOrBlank()
-                else -> false
-            }
-            AltTextLayoutMode.Hidden -> fallback.checkY(totalY)
+        // 普通副符号只遵循行为设置；明确的上下滑标签则对应布局中的物理动作槽。
+        // 显示位置、隐藏开关和键高回退都不能改变手势方向。
+        if (!def.directionalSwipeLabels) return fallback.checkY(totalY)
+        return when {
+            totalY < 0 -> !altText.text.isNullOrBlank()
+            totalY > 0 -> !altText1.text.isNullOrBlank()
+            else -> false
         }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         lastLayoutMode = null
-        lastGestureLayoutMode = null
+        lastLabelLayoutMode = null
         applyLayout()
     }
 
@@ -1772,7 +1741,7 @@ class AltTextKeyView(
         altText1.setTextColor(resolveAltTextColor(newTheme.altTextColorFor(def)))
         iconLayer?.refresh(force = false)
         lastLayoutMode = null
-        lastGestureLayoutMode = null
+        lastLabelLayoutMode = null
         applyLayout()
     }
 
@@ -1831,18 +1800,13 @@ class ImageAltTextKeyView(
     private var lastLayoutMode: AltTextLayoutMode? = null
     private var lastNinePatchHintArea: NinePatchHintArea? = null
 
-    /**
-     * 手势方向用的布局：与副标签是否显示无关。
-     *
-     * 关掉副标签只是不画，键上仍然有上/下滑标签；如果手势也按 Hidden 走，就会退回
-     * [SwipeSymbolDirection] 的默认方向，同一个键的可用滑动方向被主题设置改掉。
-     */
-    private var lastGestureLayoutMode: AltTextLayoutMode? = null
+    /** 不含副标签显示开关的几何布局缓存，仅用于绘制；手势不读取此状态。 */
+    private var lastLabelLayoutMode: AltTextLayoutMode? = null
     private var iconThemeTintWithTheme: Boolean? = null
     override val displaysExplicitImage: Boolean get() = hasExplicitIconSlot && iconThemeTintWithTheme != null
 
-    // Reused for measuring main-text height in resolveLayoutMode().
-    // Configured lazily and re-used across calls to avoid per-swipe Skia paint allocation.
+    // Reused for measuring main-text height in resolveLabelLayoutMode().
+    // Configured lazily and re-used across calls to avoid repeated Skia paint allocation during layout.
     private val mainTextMeasurePaint = TextPaint()
     private var cachedMainTextHeight = -1f
     private var cachedAltTextHeight = -1f
@@ -1946,7 +1910,7 @@ class ImageAltTextKeyView(
         altText1.requestLayout()
         invalidateTextMetricsCache()
         lastLayoutMode = null
-        lastGestureLayoutMode = null
+        lastLabelLayoutMode = null
         applyLayout()
     }
 
@@ -2176,17 +2140,12 @@ class ImageAltTextKeyView(
         altText.gravity = Gravity.CENTER
     }
 
-    /**
-     * 副标签的几何布局：只看标签内容与键高，**不看**「显示按键副标签」这个开关。
-     *
-     * 手势方向必须基于这个结果：开关关掉时标签不画，但键上的上/下滑标签仍然存在，
-     * 方向不能跟着一起消失（见 [shouldTriggerAltBySwipe]）。
-     */
-    private fun resolveGestureLayoutMode(keyHeight: Int): AltTextLayoutMode {
+    /** 副标签的几何布局；只负责显示，滑动方向由行为设置和明确的动作槽决定。 */
+    private fun resolveLabelLayoutMode(keyHeight: Int): AltTextLayoutMode {
         val pref = punctuationPositionForKey()
         if (def.directionalSwipeLabels) {
             // 方向性标签的位置只由标签方向决定（上标签在上、下标签在下），刻意不读
-            // 主题的「标点位置」——见 AltTextKeyView.resolveGestureLayoutMode 的同一说明。
+            // 主题的「标点位置」——见 AltTextKeyView.resolveLabelLayoutMode 的同一说明。
             val hasUpLabel = !altText.text.isNullOrBlank()
             val hasDownLabel = !altText1.text.isNullOrBlank()
             if (!hasUpLabel && !hasDownLabel) return AltTextLayoutMode.Hidden
@@ -2282,7 +2241,7 @@ class ImageAltTextKeyView(
         }
         // 主题里手动开启「副标签显示在侧边」后，字母键的标点副标签也跟随所选侧：
         // 上滑标签贴所选侧的顶角、下滑标签贴同侧的底角。位置只由该设置决定，不再看键高，
-        // 与方向性标签分支保持一致；滑动方向不变（顶部标签仍上滑、底部标签仍下滑）。
+        // 与方向性标签分支保持一致；位置调整不改变滑动方向。
         if (ThemeManager.prefs.altLabelOnSide.getValue()) {
             val atLeft = ThemeManager.prefs.altLabelSide.getValue() == AltLabelSide.Left
             return when (preferred) {
@@ -2343,23 +2302,18 @@ class ImageAltTextKeyView(
         }
     }
 
-    /** 副标签的绘制布局：开关关掉时直接 Hidden，不占位、不重新测量，键面只剩图标或主字符。 */
-    private fun resolveLayoutMode(keyHeight: Int): AltTextLayoutMode =
-        if (ThemeManager.prefs.showKeyAltLabels.getValue()) resolveGestureLayoutMode(keyHeight)
-        else AltTextLayoutMode.Hidden
-
     private fun applyLayout(keyWidth: Int = appearanceView.width, keyHeight: Int = appearanceView.height): Boolean {
-        val gestureMode = resolveGestureLayoutMode(keyHeight)
-        val mode = if (ThemeManager.prefs.showKeyAltLabels.getValue()) gestureMode
+        val labelMode = resolveLabelLayoutMode(keyHeight)
+        val mode = if (ThemeManager.prefs.showKeyAltLabels.getValue()) labelMode
         else AltTextLayoutMode.Hidden
         val hintArea = ninePatchHintArea(keyWidth, keyHeight)
-        if (mode == lastLayoutMode && gestureMode == lastGestureLayoutMode && hintArea == lastNinePatchHintArea) {
+        if (mode == lastLayoutMode && labelMode == lastLabelLayoutMode && hintArea == lastNinePatchHintArea) {
             return false
         }
         val updateHintArea = hintArea != null || lastNinePatchHintArea != null
         lastNinePatchHintArea = hintArea
         lastLayoutMode = mode
-        lastGestureLayoutMode = gestureMode
+        lastLabelLayoutMode = labelMode
         val keepDirectionalLabel = when (mode) {
             AltTextLayoutMode.DirectionalUpTopRight,
             AltTextLayoutMode.DirectionalUpTopLeft,
@@ -2402,41 +2356,25 @@ class ImageAltTextKeyView(
 
     fun refreshAltTextLayout() {
         lastLayoutMode = null
-        lastGestureLayoutMode = null
+        lastLabelLayoutMode = null
         applyLayout()
     }
 
     override fun shouldTriggerAltBySwipe(totalY: Int, fallback: SwipeSymbolDirection): Boolean {
-        if (totalY == 0) return false
-        return when (lastGestureLayoutMode ?: resolveGestureLayoutMode(appearanceView.height)) {
-            AltTextLayoutMode.Bottom,
-            AltTextLayoutMode.BottomLeft,
-            AltTextLayoutMode.BottomRight -> totalY > 0
-            AltTextLayoutMode.TopRight,
-            AltTextLayoutMode.TopCenter,
-            AltTextLayoutMode.TopLeft -> totalY < 0
-            // 方向性标签：上标签只认上滑、下标签只认下滑；标签放在哪个角落不影响动作方向。
-            AltTextLayoutMode.DirectionalUpTopCenter,
-            AltTextLayoutMode.DirectionalUpTopRight,
-            AltTextLayoutMode.DirectionalUpTopLeft -> totalY < 0
-            AltTextLayoutMode.DirectionalDownBottom,
-            AltTextLayoutMode.DirectionalDownBottomRight,
-            AltTextLayoutMode.DirectionalDownBottomLeft -> totalY > 0
-            AltTextLayoutMode.DirectionalTopBottom,
-            AltTextLayoutMode.DirectionalCorners,
-            AltTextLayoutMode.DirectionalCornersLeft -> when {
-                totalY < 0 -> !altText.text.isNullOrBlank()
-                totalY > 0 -> !altText1.text.isNullOrBlank()
-                else -> false
-            }
-            AltTextLayoutMode.Hidden -> fallback.checkY(totalY)
+        // 普通副符号只遵循行为设置；明确的上下滑标签则对应布局中的物理动作槽。
+        // 显示位置、隐藏开关和键高回退都不能改变手势方向。
+        if (!def.directionalSwipeLabels) return fallback.checkY(totalY)
+        return when {
+            totalY < 0 -> !altText.text.isNullOrBlank()
+            totalY > 0 -> !altText1.text.isNullOrBlank()
+            else -> false
         }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         invalidateTextMetricsCache()
         lastLayoutMode = null
-        lastGestureLayoutMode = null
+        lastLabelLayoutMode = null
         applyLayout()
     }
 
@@ -2449,7 +2387,7 @@ class ImageAltTextKeyView(
         altText1.setTextColor(resolveAltTextColor(newTheme.altTextColorFor(def)))
         reapplyIconThemeOverride()
         lastLayoutMode = null
-        lastGestureLayoutMode = null
+        lastLabelLayoutMode = null
         applyLayout()
     }
 }

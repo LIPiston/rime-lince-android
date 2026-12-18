@@ -1,5 +1,65 @@
 # 猞猁拼音 Android 实施状态
 
+## 2026-12-19：独立滑动方向、中州韵分组与 Gemini 图标
+
+当前版本 **0.1.3-dev／142（ARM64 Debug）**，本轮构建及来源归档基于本地提交 `717a7ab2fe20c8167f0f0b0fc4a709034b21e52f` 加本轮工作树修改。上一轮工作已提交为 `feat(app): build standalone Lince Pinyin Android app`；本轮已获用户授权本地提交，未创建远端、推送或发布。两个固定子模块保持干净。
+
+### 实际修改
+
+- 普通文字键和图标键的快捷副符号只按 `swipeSymbolDirection` 判断，不再读取标签几何布局。顶部／底部／侧边／隐藏、短键高回退和显示开关均不改变手势。默认值由 `Auto` 改为 `Down`；已有偏好保持，旧 `Auto` 存储值仍为双向，界面明确显示“上滑或下滑”。设置项改名为“快捷符号滑动方向”。
+- 布局明确配置的上下滑宏保留物理方向及既有优先级。旧单槽布局迁移、运行时解析、编辑器和布局管理器统一只读方向设置；双向／禁用没有唯一方向时固定落下滑槽，不再看主题。符号位置变更只刷新标签，避免重建键盘。没有恢复退格上滑全选删除。
+- 两个中州韵入口位于高级页最底部的“中州韵设置”分组，开发者入口在其前。组名下使用12sp可换行辅助文字显示：
+  “如果你希望自己导入方案的话请慎重，该 App 是配合猞猁拼音制作的，不保证兼容，出现 bug 的话不好意思。”
+  使用带 summary 视图的分组布局，保证说明实际可见；搜索路径同步包含该组。
+- 应用图标采用用户提供的 Gemini 图片，原图完整保存为 `branding/lince-gemini-original.png`，SHA-256 `bd00ed5b013c15f94cb6fddaa1f5b6a3c3c158b2f10c6796c7378bc986ed5ff5`。提取猞猁与文字、去除外围灰角，生成绿色背景的自适应前景、五档旧版密度图标、圆形和单色版本；Debug 添加蓝色标记。移除旧图标的夜间覆盖，设置／关于图标和通知遮罩同步来源。README 顶部预览及文字明确声明“Gemini 生成”，新图不套用旧几何图标的 CC0 声明。
+- `branding/generate_icons.py` 可复现全部图标；仅重生成时使用本机 Pillow，普通构建直接使用入库 PNG，不增加 Gradle／运行时依赖。已检查26个生成图像重复生成摘要一致。源码归档允许列表纳入新密度资源和分组布局，README、手测清单与反馈记录同步。
+
+### 本轮验证
+
+固定工具链／SDK／资源子模块版本未改；仅递增应用版本以区分手测安装包。使用 Java17、现有 SDK，Gradle 单进程串行构建，Robolectric 按类独立进程，未连接设备或模拟器。
+
+| 检查 | 结果与证据 |
+| --- | --- |
+| 首轮10类 JVM | **166项通过，失败／错误／跳过均0**。覆盖副标签显示与手势、左右位置、方向、旧布局编辑保存、文本编辑、设置导航／搜索和 NinePatch 主题。`build/lince-independent-swipes/evidence/target-tests.log`、`target-junit.zip` |
+| 最终导航／手势 JVM | **54项通过，失败／错误／跳过均0**。最后补充可读说明绑定后复验导航，并核空格及通用手势。`final-build.log`、`final-junit.zip` |
+| 汇总 | 两轮共220次执行，去重 **186项**；JUnit检查脚本两轮通过。`test-summary.json` |
+| ARM64 Debug | `:app:assembleFxDebug` 通过。APK 实际 versionName `0.1.3-dev`、versionCode `142`，仅 `arm64-v8a` |
+| APK／资源／链接 | `tools/lince/bundle.py audit`、`tools/verify-direct-rime-apk.py`、`tools/audit-direct-rime-link.py` 均通过；72项方案资源，摘要仍为 `9ab67cb5f1bb45cccb16c312de0b67fe8ceeff2ab6a8f92be511d42bf77daa5b`。native仅 `libdirect-rime.so` 和 `libc++_shared.so`，无移除功能残留 |
+| 签名 | apksigner通过；Debug证书 SHA-256仍为 `9f3ddb3ab5104cded877b71c189a51f02c27b432199f4dd8d450ebbc2f41fc6f`，与0.1.2一致 |
+| 图标 | 本地静态圆形／调试／单色预览已检查，见 `evidence/icon-preview.png`；APK中旧版和自适应资源均存在；26个PNG重生成确定。真实启动器遮罩／系统主题图标待手测 |
+| 来源归档 | 展开两个固定子模块，1946个来源文件；独立解包逐文件hash、27个新资源／原图、无Git重新生成资源均通过，见 `source-roundtrip.log`。报告另交付以免摘要自引用 |
+| 发行门禁 | 仍按预期阻塞 `moegirl`、`minecraft`、`hko`、`english-corpus`、`sogou-hotwords` 五项，`debug-distribution.log`；完整资源未裁词，未公开分发 |
+
+### 产物
+
+- 可供手测的 APK：`app/build/outputs/apk/fx/debug/io.github.lipiston.rimelince-0.1.3-dev-fx-arm64-v8a-debug.apk`，**52,128,010字节**；SHA-256 **`4811a53f30f0d9cde7940d1b70793a6b60e6dedd51ae44a1c0372394ebd95c7f`**。
+- Android对应来源：`build/lince-independent-swipes/android-sources.tar.gz`，**32,287,766字节**；SHA-256 **`5987a3948cbddb5ecbf637845308bf373284025ee462becabb054749dee33fd9`**。SDK及依赖来源材料沿用下述历史记录中的固定版本，本轮未变。
+- 证据目录：`build/lince-independent-swipes/evidence/`。APK／来源归档摘要另存 `build/lince-independent-swipes/SHA256SUMS`。
+
+本机复核构建入口（测试类见两份JUnit归档，进程隔离脚本也保存在证据目录）：
+
+```sh
+export JAVA_HOME=/tmp/lince-toolchain/jdk-17.0.21.1+2
+export ANDROID_HOME=/home/lipiston/Android/Sdk
+./gradlew --no-daemon --no-parallel --max-workers=1 \
+  '-Dorg.gradle.jvmargs=-Xmx4096m -Dfile.encoding=UTF-8 -XX:+UseParallelGC' \
+  -Pkotlin.compiler.execution.strategy=in-process -PbuildABI=arm64-v8a :app:assembleFxDebug
+python3 tools/check-junit-results.py app/build/test-results/testFxDebugUnitTest/
+python3 tools/lince/bundle.py audit app/build/outputs/apk/fx/debug/io.github.lipiston.rimelince-0.1.3-dev-fx-arm64-v8a-debug.apk
+python3 tools/verify-direct-rime-apk.py app/build/outputs/apk/fx/debug/io.github.lipiston.rimelince-0.1.3-dev-fx-arm64-v8a-debug.apk
+python3 tools/audit-direct-rime-link.py app/build/outputs/apk/fx/debug/io.github.lipiston.rimelince-0.1.3-dev-fx-arm64-v8a-debug.apk --build-root app/.cxx --prebuilt native/rime-sdk
+```
+
+### 未验证范围
+
+用户手测后反馈“没什么大问题”，并授权提交；尚未提供逐场景设备记录，不能据此将完整设备验收标为通过。设备触摸、真实启动器、深浅色／大字号完整视觉和覆盖升级仍按 `rime/android/MANUAL_TEST.zh-CN.md` 核对；构建和图形测试不代替设备验收。新安装默认下滑；升级保留用户曾保存的方向，若旧值为 Auto，界面会显示“上滑或下滑”，可自行改成下滑。代理未卸载、清数据或操作设备。本次未跑全量 JVM、AndroidTest、Release、其他ABI或远端CI，也未重复验收历史功能的真实输入／数据升级。原有五项许可与设备／发行准备阻塞继续保留。
+
+---
+
+## 0.1.2-dev 历史记录
+
+以下为上一轮报告原文；其中“本轮／当前／未提交”描述当时的0.1.2工作，不代表上方0.1.3的状态、产物或验证。
+
 2026-12-18～19。本轮按第二轮反馈恢复外观和 uvv 统计页面、修复候选侧栏与文本编辑入口、减少切换布局的重复工作，并删除长按退格后上滑全选清空手势。当前版本 **0.1.2-dev／132（ARM64）**。设备验收交由用户执行；本轮没有连接设备、安装、操作或清理数据。
 
 全部修改未提交；未创建发行远端、推送、PR、公开上传或发布。唯一远端为 `zhongzhou-goose`，无 `origin`。两个固定子模块和同级原配置仓库只读。完整词库继续用于本地验证，五项发行许可阻塞见下。

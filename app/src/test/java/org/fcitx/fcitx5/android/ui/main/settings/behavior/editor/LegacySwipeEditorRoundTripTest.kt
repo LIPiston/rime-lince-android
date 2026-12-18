@@ -45,7 +45,8 @@ class LegacySwipeEditorRoundTripTest {
         try {
             for (mode in SwipeSymbolDirection.entries) for (position in PunctuationPosition.entries) {
                 direction.setValue(mode); punctuation.setValue(position)
-                val up = LayoutJsonUtils.legacySwipeTargetsUpFromSettings(mode, position)
+                val up = mode == SwipeSymbolDirection.Up
+                assertEquals(up, LayoutJsonUtils.legacySwipeTargetsUpFromSettings(mode))
                 run {
                     val key = mapOf("type" to type, "label" to "a", "main" to "a", "alt" to "A",
                         "tap" to action, "swipe" to action,

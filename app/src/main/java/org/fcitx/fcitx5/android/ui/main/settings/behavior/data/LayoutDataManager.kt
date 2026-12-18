@@ -14,7 +14,6 @@ import org.fcitx.fcitx5.android.utils.FileUtil
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.*
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
-import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.input.keyboard.AuxBarPosition
 import org.fcitx.fcitx5.android.input.keyboard.AuxBarConfig
 import org.fcitx.fcitx5.android.input.keyboard.AuxBarT9Config
@@ -45,8 +44,7 @@ class LayoutDataManager(private val context: Context) {
 
     private fun legacySwipeTargetIsUp(): Boolean =
         LayoutJsonUtils.legacySwipeTargetsUpFromSettings(
-            AppPrefs.getInstance().keyboard.swipeSymbolDirection.getValue(),
-            ThemeManager.prefs.punctuationPosition.getValue()
+            AppPrefs.getInstance().keyboard.swipeSymbolDirection.getValue()
         )
 
     /**

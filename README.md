@@ -1,6 +1,6 @@
 # 猞猁拼音 Android
 
-<img src="branding/lynx.svg" alt="猞猁拼音" width="96" height="96">
+<img src="branding/lince-icon.png" alt="猞猁拼音，Gemini 生成图标" width="96" height="96">
 
 基于[中州鹅](https://github.com/SandyYuR/Zhongzhou-Goose)的独立 Android 输入法，保留 Fcitx5 Android 前端，直接调用内置 librime。固定的 [LIPiston/rime-lince](https://github.com/LIPiston/rime-lince) 子模块随构建纳入 APK，首次解锁后为新的默认 profile 离线安装、部署；日常中文输入无需下载方案。
 
@@ -33,7 +33,7 @@ applicationId 为 `io.github.lipiston.rimelince`，Debug 为 `io.github.lipiston
 
 事务保存受影响旧资源、部署缓存与 native 标识；部署可用性检查通过才提交版本。失败先关闭引擎再恢复，已有版本可回退；无法关闭时保留日志供下次启动恢复。目录改名／迁移后的非空 profile 采取保守策略，不重新自动接管，见发行检查单。
 
-保留通用导入、备份、恢复、配色主题编辑和重新部署。“中州韵引擎设置”“中州韵方案更新”位于高级设置。JS 插件、QuickJS、图标主题和 Foxy 专用功能已删除；图标统一使用内置默认资源。原生布局助手与外部 Android 语音服务保留，联网功能仍需各自授权及账号。首版禁用万象专用管理，排除待核许可的额外皮肤、字体与布局。应用自动更新入口在独立 Android 发行仓库建立前关闭。
+保留通用导入、备份、恢复、配色主题编辑和重新部署。“中州韵引擎设置”“中州韵方案更新”位于高级设置最底部的“中州韵设置”组，组名下说明自行导入方案的兼容性限制。快捷符号滑动方向独立于键面符号位置，新安装默认下滑；可选上滑、双向或禁用，布局明确设置的上下滑动作保留物理方向。JS 插件、QuickJS、图标主题和 Foxy 专用功能已删除；键盘功能图标统一使用内置默认资源。原生布局助手与外部 Android 语音服务保留，联网功能仍需各自授权及账号。首版禁用万象专用管理，排除待核许可的额外皮肤、字体与布局。应用自动更新入口在独立 Android 发行仓库建立前关闭。
 
 符号／表情／颜文字恢复 Fcitx5 Android 的顶部分组、横向分页和底部按键。单手手柄点按换边、拖动调宽、长按恢复全宽，取消或多指中断不保存未完成尺寸；宽度按当前窗口计算，保留横竖屏偏好。输入统计页与猞猁 `uvv` 共用最近30天数据，支持方案和今日／近三天／近30天筛选；没有 Android 独立采集器。生成副本提供按需只读接口和敏感输入保护，资源序号为 `resourceEpoch=3`，不修改子模块。外观分组可继续自定义键盘配色、字体与按键样式。退格键只保留点击／长按连删及横向滑删，移除长按后上滑清空手势。手测步骤见 [MANUAL_TEST.zh-CN.md](rime/android/MANUAL_TEST.zh-CN.md)。
 
@@ -51,6 +51,8 @@ CI 初始化固定子模块，运行资源／JVM／native 契约、ARM64 Debug �
 
 ## 来源与许可
 
-保留中州鹅、[Fcitx5 Android](https://github.com/fcitx5-android/fcitx5-android)、[fxliang](https://github.com/fxliang/fcitx5-android)、librime、OpenCC、猞猁和雾凇的来源及版权。Android 前端见 [LICENSE](LICENSE)；猞猁主体 GPL-3.0-only，词库、Lua 数据及组件分别遵循自己的声明。SDK 的 octagram 实际锁定版本为 BSD-3-Clause，已按附带 LICENSE 修正元数据。图标源与 CC0 声明见 [branding/NOTICE.md](branding/NOTICE.md)。
+保留中州鹅、[Fcitx5 Android](https://github.com/fcitx5-android/fcitx5-android)、[fxliang](https://github.com/fxliang/fcitx5-android)、librime、OpenCC、猞猁和雾凇的来源及版权。Android 前端见 [LICENSE](LICENSE)；猞猁主体 GPL-3.0-only，词库、Lua 数据及组件分别遵循自己的声明。SDK 的 octagram 实际锁定版本为 BSD-3-Clause，已按附带 LICENSE 修正元数据。
+
+应用图标由 **Gemini 生成**，由用户提供原图并适配 Android 图标。原图与适配说明见 [branding/NOTICE.md](branding/NOTICE.md)。
 
 萌娘、Minecraft、香港天文台数据有明确限制，Google 英文语料与搜狗热词再分发范围待核实。免费不能自动解决这些条件。完整本地资源未静默裁词，发行门禁据实际包清单阻止外部分发。源码归档、签名与设备验收步骤见[发行检查单](RELEASE_CHECKLIST.zh-CN.md)。

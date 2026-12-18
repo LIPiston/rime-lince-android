@@ -109,9 +109,9 @@ object SettingsSearchIndex {
     /** 「输入与候选」：候选栏、候选窗口与语音输入。 */
     private val P_INPUT =
         listOf(R.string.settings_search_group_android, R.string.settings_group_input)
-    /** 「中州韵引擎」：高级设置中的引擎设置与方案更新入口。 */
+    /** 高级设置底部「中州韵设置」中的引擎设置与方案更新入口。 */
     private val P_RIME =
-        P_ADVANCED
+        P_ADVANCED + R.string.rime_settings_group
     private val P_ENGINE = P_RIME + R.string.rime_settings
     private val P_SCHEME = P_RIME + R.string.wanxiang_group
     private val P_CANDIDATES =

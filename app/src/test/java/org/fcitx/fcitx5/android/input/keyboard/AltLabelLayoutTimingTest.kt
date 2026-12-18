@@ -38,6 +38,8 @@ class AltLabelLayoutTimingTest {
     @Before fun useBottomLabels() {
         ThemeManager.prefs.punctuationPosition.setValue(PunctuationPosition.Bottom)
         ThemeManager.prefs.moveMainTextForAltLabel.setValue(true)
+        ThemeManager.prefs.showKeyAltLabels.setValue(true)
+        ThemeManager.prefs.altLabelOnSide.setValue(false)
     }
 
     private fun layout(key: KeyView, heightDp: Int) {
@@ -77,7 +79,52 @@ class AltLabelLayoutTimingTest {
             KeyDef.Appearance.AltText("1", "!", "1", 23f))
         layout(key, 40)
         assertCorner(key.altText, bottom = false)
-        assertTrue(key.shouldTriggerAltBySwipe(-10, SwipeSymbolDirection.Down))
+        assertTrue(key.shouldTriggerAltBySwipe(10, SwipeSymbolDirection.Down))
+        assertFalse(key.shouldTriggerAltBySwipe(-10, SwipeSymbolDirection.Down))
+    }
+
+    @Test fun ordinaryTextAndIconSwipesIgnoreAllLabelPositionsAndHeightFallbacks() {
+        val text = AltTextKeyView(context, ThemePreset.PixelLight,
+            KeyDef.Appearance.AltText("Q", "~", "Q", 23f))
+        val image = ImageAltTextKeyView(context, ThemePreset.PixelLight,
+            KeyDef.Appearance.ImageAltText(R.drawable.ic_baseline_backspace_24, "~"))
+        for (position in PunctuationPosition.entries) for (shown in listOf(true, false)) {
+            ThemeManager.prefs.punctuationPosition.setValue(position)
+            ThemeManager.prefs.showKeyAltLabels.setValue(shown)
+            text.refreshAltTextLayout()
+            image.refreshAltTextLayout()
+            for (key in listOf(text, image)) for (height in listOf(20, 40, 64)) {
+                layout(key, height)
+                val swipe = key as SwipeHintAwareKeyView
+                assertTrue(swipe.shouldTriggerAltBySwipe(10, SwipeSymbolDirection.Down))
+                assertFalse(swipe.shouldTriggerAltBySwipe(-10, SwipeSymbolDirection.Down))
+                assertTrue(swipe.shouldTriggerAltBySwipe(-10, SwipeSymbolDirection.Up))
+                assertFalse(swipe.shouldTriggerAltBySwipe(10, SwipeSymbolDirection.Up))
+                assertTrue(swipe.shouldTriggerAltBySwipe(-10, SwipeSymbolDirection.Auto))
+                assertTrue(swipe.shouldTriggerAltBySwipe(10, SwipeSymbolDirection.Auto))
+                assertFalse(swipe.shouldTriggerAltBySwipe(-10, SwipeSymbolDirection.Disabled))
+                assertFalse(swipe.shouldTriggerAltBySwipe(10, SwipeSymbolDirection.Disabled))
+                assertFalse(swipe.shouldTriggerAltBySwipe(0, SwipeSymbolDirection.Auto))
+            }
+        }
+    }
+
+    @Test fun hiddenDirectionalLabelsKeepTheirPhysicalDirectionsEvenWhenTooShortToDraw() {
+        val text = AltTextKeyView(context, ThemePreset.PixelLight,
+            KeyDef.Appearance.AltText("Q", "", "Q", 23f, altText1 = "~").apply {
+                directionalSwipeLabels = true
+            })
+        val image = ImageAltTextKeyView(context, ThemePreset.PixelLight,
+            KeyDef.Appearance.ImageAltText(R.drawable.ic_baseline_backspace_24, "", altText1 = "~").apply {
+                directionalSwipeLabels = true
+            })
+        ThemeManager.prefs.showKeyAltLabels.setValue(false)
+        for (key in listOf(text, image)) {
+            layout(key, 12)
+            val swipe = key as SwipeHintAwareKeyView
+            assertTrue(swipe.shouldTriggerAltBySwipe(10, SwipeSymbolDirection.Up))
+            assertFalse(swipe.shouldTriggerAltBySwipe(-10, SwipeSymbolDirection.Up))
+        }
     }
 
     @Test fun directionalTextAndIconLabelsUseBothCornersImmediately() {
@@ -142,8 +189,8 @@ class AltLabelLayoutTimingTest {
                 key.refreshAltTextLayout()
                 layout(key, 64)
                 assertSide(key.altText, atLeft, bottom = true)
-                assertTrue(key.shouldTriggerAltBySwipe(10, SwipeSymbolDirection.Up))
-                assertFalse(key.shouldTriggerAltBySwipe(-10, SwipeSymbolDirection.Up))
+                assertFalse(key.shouldTriggerAltBySwipe(10, SwipeSymbolDirection.Up))
+                assertTrue(key.shouldTriggerAltBySwipe(-10, SwipeSymbolDirection.Up))
             }
         } finally {
             ThemeManager.prefs.altLabelOnSide.setValue(false)

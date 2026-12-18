@@ -7,6 +7,8 @@ import android.os.Build
 import android.os.Looper
 import android.os.UserManager
 import android.widget.TextView
+import android.widget.FrameLayout
+import android.view.View
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.view.menu.MenuItemImpl
 import androidx.navigation.fragment.NavHostFragment
@@ -15,6 +17,8 @@ import androidx.preference.ListPreference
 import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
 import androidx.preference.PreferenceGroup
+import androidx.preference.PreferenceCategory
+import androidx.preference.PreferenceGroupAdapter
 import androidx.preference.PreferenceManager
 import androidx.preference.SwitchPreferenceCompat
 import com.google.android.material.appbar.MaterialToolbar
@@ -321,6 +325,25 @@ class SettingsEntryNavigationTest {
         assertTrue(current() is DeveloperFragment)
     }
 
+    @Test fun rimeGroupIsLastAndShowsTheCompatibilityNoteBelowItsTitle() = page { activity, current ->
+        current().preferenceScreen.find(activity.getString(R.string.settings_group_advanced)).performClick()
+        val screen = current().preferenceScreen
+        val category = screen.entries().last() as PreferenceCategory
+        assertEquals(activity.getString(R.string.rime_settings_group), category.title)
+        assertEquals(listOf(activity.getString(R.string.rime_settings), activity.getString(R.string.wanxiang_group)),
+            category.entries().map { it.title })
+        assertEquals(activity.getString(R.string.developer), screen.entries().dropLast(1).last().title)
+        val adapter = PreferenceGroupAdapter(screen)
+        val position = adapter.getPreferenceAdapterPosition(category)
+        val holder = adapter.onCreateViewHolder(FrameLayout(current().requireContext()), adapter.getItemViewType(position))
+        adapter.onBindViewHolder(holder, position)
+        val summary = holder.itemView.findViewById<TextView>(android.R.id.summary)
+        assertEquals(View.VISIBLE, summary.visibility)
+        assertEquals(activity.getString(R.string.rime_settings_compatibility), summary.text.toString())
+        assertTrue(summary.maxLines > 1)
+        assertFalse(holder.itemView.isClickable)
+    }
+
     @Test fun customSchemeUpdateIsTheOnlyEntryInTheUpdateGroup() = page { activity, current ->
         current().preferenceScreen.find(activity.getString(R.string.settings_group_advanced)).performClick()
         current().preferenceScreen.find(activity.getString(R.string.wanxiang_group)).performClick()
@@ -439,7 +462,7 @@ class SettingsEntryNavigationTest {
         val entries = SettingsSearchIndex.entries(activity)
         val variants = entries.single { it.titleRes == R.string.rime_engine_variants_title }
         val breadcrumb = listOf(R.string.settings_search_group_android,
-            R.string.advanced, R.string.rime_settings)
+            R.string.advanced, R.string.rime_settings_group, R.string.rime_settings)
         assertEquals(breadcrumb, variants.pathRes)
         assertEquals(RimeEngineManagerActivity::class.java, variants.activityClass)
         assertNull(variants.route)

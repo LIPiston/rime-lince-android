@@ -94,8 +94,7 @@ class TextKeyboard private constructor(
 
         private fun legacySwipeTargetIsUp(): Boolean =
             LayoutJsonUtils.legacySwipeTargetsUpFromSettings(
-                AppPrefs.getInstance().keyboard.swipeSymbolDirection.getValue(),
-                ThemeManager.prefs.punctuationPosition.getValue()
+                AppPrefs.getInstance().keyboard.swipeSymbolDirection.getValue()
             )
         private var lastModified = 0L
 
@@ -1445,7 +1444,7 @@ class TextKeyboard private constructor(
     @Keep
     private val punctuationPositionListener =
         ManagedPreference.OnChangeListener<ThemePrefs.PunctuationPosition> { _, _ ->
-            refreshLegacySwipeDirections()
+            refreshAltLabelVisibility()
         }
 
     @Keep

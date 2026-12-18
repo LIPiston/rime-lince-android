@@ -11,7 +11,6 @@ import org.fcitx.fcitx5.android.input.keyboard.AuxBarConfig
 import org.fcitx.fcitx5.android.input.action.ButtonAction
 import org.fcitx.fcitx5.android.input.popup.FOLDER_PREFIX
 import org.fcitx.fcitx5.android.core.FcitxKeyMapping
-import org.fcitx.fcitx5.android.data.theme.ThemePrefs
 import org.fcitx.fcitx5.android.utils.ColorLiteral
 
 // Import Macro types explicitly
@@ -785,18 +784,12 @@ object LayoutJsonUtils {
 
     /**
      * 解析旧单槽划动在当前设置下应落入的物理方向。
-     * 明确选择上/下划时直接采用该设置；「自动」和「禁用」没有单一方向，沿用主题的符号位置
-     * 作为旧布局升级时的固定方向（底部落下滑，其余位置落上滑）。
+     * 明确选择上划时采用上划；双向和禁用没有单一方向，按默认下划固定旧字段。
+     * 只读取行为设置，主题的符号显示位置不参与迁移。
      */
     fun legacySwipeTargetsUpFromSettings(
-        direction: SwipeSymbolDirection,
-        punctuationPosition: ThemePrefs.PunctuationPosition
-    ): Boolean = when (direction) {
-        SwipeSymbolDirection.Up -> true
-        SwipeSymbolDirection.Down -> false
-        SwipeSymbolDirection.Auto,
-        SwipeSymbolDirection.Disabled -> punctuationPosition != ThemePrefs.PunctuationPosition.Bottom
-    }
+        direction: SwipeSymbolDirection
+    ): Boolean = direction == SwipeSymbolDirection.Up
 
     /**
      * 将旧版单一 swipe 槽位迁移为物理上划或下划槽位。

@@ -9,20 +9,29 @@ import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.prefs.ManagedPreferenceFragment
 import org.fcitx.fcitx5.android.ui.main.settings.SettingsRoute
+import org.fcitx.fcitx5.android.utils.addCategory
 import org.fcitx.fcitx5.android.utils.addNavigationPreference
 import org.fcitx.fcitx5.android.utils.navigateWithAnim
 
 /** Android input/window compatibility preferences; Rime is configured from its own page. */
 class AdvancedSettingsFragment : ManagedPreferenceFragment(AppPrefs.getInstance().advanced) {
     override fun onPreferenceUiCreated(screen: PreferenceScreen) {
-        screen.addNavigationPreference(R.string.rime_settings, icon = R.drawable.ic_status_rime) {
-            navigateWithAnim(SettingsRoute.InputMethodConfig(getString(R.string.rime_settings), "rime"))
-        }
-        screen.addNavigationPreference(R.string.wanxiang_group, icon = R.drawable.ic_baseline_sync_24) {
-            navigateWithAnim(SettingsRoute.RimeSchemeUpdates)
-        }
         screen.addNavigationPreference(R.string.developer, icon = R.drawable.ic_baseline_code_24) {
             navigateWithAnim(SettingsRoute.Developer)
+        }
+        screen.addCategory(R.string.rime_settings_group) {
+            key = "rime_settings_group"
+            isIconSpaceReserved = false
+            isSingleLineTitle = false
+            shouldDisableView = false
+            layoutResource = R.layout.preference_settings_category_summary
+            setSummary(R.string.rime_settings_compatibility)
+            addNavigationPreference(R.string.rime_settings, icon = R.drawable.ic_status_rime) {
+                navigateWithAnim(SettingsRoute.InputMethodConfig(getString(R.string.rime_settings), "rime"))
+            }
+            addNavigationPreference(R.string.wanxiang_group, icon = R.drawable.ic_baseline_sync_24) {
+                navigateWithAnim(SettingsRoute.RimeSchemeUpdates)
+            }
         }
     }
 }
