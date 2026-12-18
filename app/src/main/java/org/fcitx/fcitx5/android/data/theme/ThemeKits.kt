@@ -15,8 +15,6 @@ object ThemeKits {
     data class Kit(
         /** 键盘布局 profile 名，即 `TextKeyboardLayout.<名称>.json` 里的 `<名称>`。 */
         val layoutProfile: String,
-        /** 图标主题名，即 `icon_themes/<名称>.json` 里的 `<名称>`。 */
-        val iconTheme: String,
         /**
          * 配套的按键副字体，即 `fonts/` 下的文件名（与「字体设定」里列出的名字一致）。
          * 为 null 表示这套主题不改动用户的字体设定。
@@ -33,15 +31,13 @@ object ThemeKits {
         // 副字体是水彩自带的图标字体：布局里用单字（全/剪/复/贴…）当副标签时直接显示成图标。
         "水彩" to Kit(
             layoutProfile = "水彩",
-            iconTheme = "水彩",
             keyAltFont = "字体图标.otf",
             specialKeyOvalShape = false
         ),
         // 普蓝（原「蓝狐狸」）与水彩共用同一份图标字体（两包字体文件 sha256 相同）。
-        // 普蓝在 foxy 上的操作键是圆角矩形，默认的胶囊形会让回车与退格变成圆/椭圆。
+        // 普蓝的操作键使用圆角矩形，默认的胶囊形会让回车与退格变成圆/椭圆。
         "普蓝" to Kit(
             layoutProfile = "普蓝",
-            iconTheme = "普蓝",
             keyAltFont = "字体图标.otf",
             specialKeyOvalShape = false
         )

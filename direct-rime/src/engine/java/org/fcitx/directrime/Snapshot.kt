@@ -135,6 +135,9 @@ internal object Native {
     external fun action(generation: Long, revision: Long, action: Int, index: Int, value: String, statistics: Boolean = false): Snapshot
     external fun rawInput(generation: Long, revision: Long): RawInputState?
     external fun deploy(): Boolean
+    /** Strict deployment result without creating an editor session or consuming an input epoch. */
+    external fun deploymentSucceeded(): Boolean
+    external fun uvvStatistics(): String
     external fun schemas(): Array<String>
     external fun schemaEntries(): Array<String>
     external fun options(): Array<String>

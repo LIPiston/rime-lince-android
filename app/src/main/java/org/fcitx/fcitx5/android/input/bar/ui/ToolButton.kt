@@ -24,7 +24,7 @@ import org.fcitx.fcitx5.android.data.theme.ThemeSurface
 import org.fcitx.fcitx5.android.data.theme.surfaceDrawable
 import org.fcitx.fcitx5.android.data.theme.pressedSurface
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
-import org.fcitx.fcitx5.android.data.theme.IconThemeManager
+import org.fcitx.fcitx5.android.data.theme.DefaultIcons
 import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.input.AutoScaleTextView
 import org.fcitx.fcitx5.android.input.bar.ToolbarMetrics
@@ -186,12 +186,12 @@ class ToolButton(context: Context) : CustomGestureView(context) {
      * @return true 表示用了主题里的内容
      */
     fun setIconFromTheme(slot: String, @DrawableRes fallback: Int): Boolean {
-        val info = IconThemeManager.resolveIconDrawableInfo(slot)
+        val info = DefaultIcons.resolveIconDrawableInfo(slot)
         if (info != null) {
             setIconFromDrawable(info.drawable, tintWithTheme = info.tintWithTheme)
             return true
         }
-        val text = IconThemeManager.resolveIconText(slot)
+        val text = DefaultIcons.resolveIconText(slot)
         if (!text.isNullOrEmpty()) {
             setText(text)
             return true

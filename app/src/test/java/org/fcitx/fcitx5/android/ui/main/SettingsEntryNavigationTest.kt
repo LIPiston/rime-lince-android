@@ -37,10 +37,10 @@ import org.fcitx.fcitx5.android.ui.main.settings.behavior.AdvancedSettingsFragme
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.DataBackupFragment
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.RimeSchemeUpdatesFragment
 import org.fcitx.fcitx5.android.ui.main.settings.group.SettingsGroupFragment
+import org.fcitx.fcitx5.android.ui.main.settings.group.SettingsGroupSpecs
 import org.fcitx.fcitx5.android.ui.main.settings.im.InputMethodConfigFragment
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.webdav.WebDavSyncActivity
 import org.fcitx.fcitx5.android.ui.main.settings.im.RimeEngineManagerActivity
-import org.fcitx.fcitx5.android.ui.main.settings.voice.JsVoicePluginsActivity
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.editor.EditorApplicationShadow
 import org.fcitx.fcitx5.android.ui.main.settings.search.SettingsSearchIndex
 import org.fcitx.fcitx5.android.ui.main.settings.SettingsRoute
@@ -113,6 +113,29 @@ class SettingsEntryNavigationTest {
         ?: entries().filterIsInstance<PreferenceGroup>().firstNotNullOfOrNull { group ->
             runCatching { group.find(title) }.getOrNull()
         } ?: error("Missing preference: $title")
+
+    @Test fun appearanceGroupKeepsThemeCustomizationWithoutIconThemeBundles() = page { activity, _ ->
+        val entries = requireNotNull(SettingsGroupSpecs.find(SettingsGroupSpecs.ID_APPEARANCE))
+            .entries(activity)
+        assertTrue(entries.any { it.title == R.string.theme &&
+            (it.action as? org.fcitx.fcitx5.android.ui.main.settings.group.SettingsGroupAction.Route)?.route == SettingsRoute.Theme })
+        assertFalse(entries.any { it.title == R.string.icon_theme })
+    }
+
+    @Test fun textEditingEntryTargetsCompletePanelAndStatisticsIsInConvenience() = page { activity, current ->
+        current().preferenceScreen.find(activity.getString(R.string.settings_group_convenience)).performClick()
+        val stats = current().preferenceScreen.find(activity.getString(R.string.stats_title))
+        stats.performClick()
+        assertEquals(org.fcitx.fcitx5.android.ui.main.stats.InputStatsActivity::class.java.name,
+            shadowOf(activity).nextStartedActivity.component?.className)
+        current().preferenceScreen.find(activity.getString(R.string.text_editing)).performClick()
+        current().preferenceScreen.find(activity.getString(R.string.text_editing_edit_layout)).performClick()
+        val intent = shadowOf(activity).nextStartedActivity
+        assertTrue(intent.getBooleanExtra(org.fcitx.fcitx5.android.ui.main.settings.behavior.TextKeyboardLayoutEditorActivity.EXTRA_EDIT_TEXT_PANEL, false))
+        assertEquals("editor", intent.getStringExtra(org.fcitx.fcitx5.android.ui.main.settings.behavior.TextKeyboardLayoutEditorActivity.EXTRA_INITIAL_LAYOUT))
+        assertEquals(org.fcitx.fcitx5.android.ui.main.stats.InputStatsActivity::class.java,
+            SettingsSearchIndex.entries(activity).single { it.titleRes == R.string.stats_title }.activityClass)
+    }
 
     @Test fun freshBehaviorPageDefaultsToMediumAndDoesNotExposeDistances() = page { activity, current ->
         val preferences = AppPrefs.getInstance().keyboard
@@ -289,22 +312,7 @@ class SettingsEntryNavigationTest {
         assertEquals(listOf(R.string.about), indexed.pathRes)
     }
 
-    @Test fun jsPluginSettingsOpensTheSameManagerFromConvenienceAndVoice() = page { activity, current ->
-        current().preferenceScreen.find(activity.getString(R.string.settings_group_convenience)).performClick()
-        val convenience = current() as SettingsGroupFragment
-        convenience.preferenceScreen.find(activity.getString(R.string.js_voice_plugins_title)).performClick()
-        val shortcut = shadowOf(activity).nextStartedActivity
-        assertEquals(JsVoicePluginsActivity::class.java.name, shortcut.component?.className)
-        assertTrue(convenience.findNavController().popBackStack())
-        current().preferenceScreen.find(activity.getString(R.string.settings_group_input)).performClick()
-        current().preferenceScreen.find(activity.getString(R.string.keyboard_category_voice)).performClick()
-        current().preferenceScreen.find(activity.getString(R.string.js_voice_plugins_title)).performClick()
-        val original = shadowOf(activity).nextStartedActivity
-        assertEquals(shortcut.component, original.component)
-        val indexed = SettingsSearchIndex.entries(activity).single { it.titleRes == R.string.js_voice_plugins_title }
-        assertEquals(JsVoicePluginsActivity::class.java, indexed.activityClass)
-        assertEquals(listOf(R.string.settings_search_group_android, R.string.settings_group_convenience), indexed.pathRes)
-    }
+
 
     @Test fun developerOpensFromAdvanced() = page { activity, current ->
         current().preferenceScreen.find(activity.getString(R.string.settings_group_advanced)).performClick()
@@ -313,29 +321,25 @@ class SettingsEntryNavigationTest {
         assertTrue(current() is DeveloperFragment)
     }
 
-    @Test fun customSchemeUpdateImmediatelyFollowsWanxiangInTheSameGroup() = page { activity, current ->
-        val rimeEngine = current().preferenceScreen.find(activity.getString(R.string.settings_home_category_rime_engine)) as PreferenceGroup
-        assertEquals(
-            listOf(
-                activity.getString(R.string.rime_settings),
-                activity.getString(R.string.wanxiang_group)
-            ),
-            rimeEngine.entries().map { it.title }
-        )
-        rimeEngine.find(activity.getString(R.string.wanxiang_group)).performClick()
+    @Test fun customSchemeUpdateIsTheOnlyEntryInTheUpdateGroup() = page { activity, current ->
+        current().preferenceScreen.find(activity.getString(R.string.settings_group_advanced)).performClick()
+        current().preferenceScreen.find(activity.getString(R.string.wanxiang_group)).performClick()
         val group = current() as RimeSchemeUpdatesFragment
-        assertEquals(listOf(activity.getString(R.string.wanxiang_update), activity.getString(R.string.scheme_update_title)), group.preferenceScreen.entries().map { it.title })
-        group.preferenceScreen.entries()[1].performClick()
+        assertEquals(listOf(activity.getString(R.string.scheme_update_title)), group.preferenceScreen.entries().map { it.title })
+        assertFalse(SettingsSearchIndex.entries(activity).any { it.titleRes == R.string.wanxiang_update || it.titleRes == R.string.rime_assistant_title })
+        group.preferenceScreen.entries().single().performClick()
         assertEquals(org.fcitx.fcitx5.android.ui.main.rimeupdate.RimeSchemeUpdateActivity::class.java.name,
             shadowOf(activity).nextStartedActivity.component?.className)
         val indexed = SettingsSearchIndex.entries(activity).single { it.titleRes == R.string.scheme_update_title }
         assertEquals(org.fcitx.fcitx5.android.ui.main.rimeupdate.RimeSchemeUpdateActivity::class.java, indexed.activityClass)
     }
 
-    @Test fun engineSettingsGroupPrecedesDailyAdjustments() = page { activity, current ->
+    @Test fun homeStartsWithDailyAdjustmentsAndEngineSettingsLiveInAdvanced() = page { activity, current ->
         val categories = current().preferenceScreen.entries().filterIsInstance<PreferenceGroup>()
-        assertEquals(activity.getString(R.string.settings_home_category_rime_engine), categories.first().title)
-        assertEquals(activity.getString(R.string.settings_home_category_daily), categories[1].title)
+        assertEquals(activity.getString(R.string.settings_home_category_daily), categories.first().title)
+        assertFalse(current().preferenceScreen.entries().any { it.title == activity.getString(R.string.rime_settings) })
+        current().preferenceScreen.find(activity.getString(R.string.settings_group_advanced)).performClick()
+        current().preferenceScreen.find(activity.getString(R.string.rime_settings))
     }
 
     private fun rimePage(raw: RawConfig, block: (MainActivity, InputMethodConfigFragment) -> Unit) {
@@ -350,6 +354,7 @@ class SettingsEntryNavigationTest {
         } as FcitxAPI
         FcitxDaemonTestShadow.install(SettingsNavigationDaemonDelegate(api))
         page { activity, current ->
+            current().preferenceScreen.find(activity.getString(R.string.settings_group_advanced)).performClick()
             current().preferenceScreen.find(activity.getString(R.string.rime_settings)).performClick()
             val rime = current() as InputMethodConfigFragment
             shadowOf(Looper.getMainLooper()).idle()
@@ -387,7 +392,7 @@ class SettingsEntryNavigationTest {
         ))
         rimePage(raw) { activity, rime ->
             assertEquals(listOf(activity.getString(R.string.rime_engine_variants_title),
-                activity.getString(R.string.rime_assistant_title), "Engine option",
+                "Engine option",
                 activity.getString(R.string.use_single_rime_session),
                 activity.getString(R.string.start_in_chinese_mode),
                 activity.getString(R.string.allow_ime_in_password_fields)),
@@ -434,7 +439,7 @@ class SettingsEntryNavigationTest {
         val entries = SettingsSearchIndex.entries(activity)
         val variants = entries.single { it.titleRes == R.string.rime_engine_variants_title }
         val breadcrumb = listOf(R.string.settings_search_group_android,
-            R.string.settings_home_category_rime_engine, R.string.rime_settings)
+            R.string.advanced, R.string.rime_settings)
         assertEquals(breadcrumb, variants.pathRes)
         assertEquals(RimeEngineManagerActivity::class.java, variants.activityClass)
         assertNull(variants.route)
@@ -442,20 +447,7 @@ class SettingsEntryNavigationTest {
         assertEquals(breadcrumb, entries.single { it.titleRes == R.string.allow_ime_in_password_fields }.pathRes)
     }
 
-    @Test fun inputStatisticsIsLastInConvenienceAndSearchUsesThatBreadcrumb() = page { activity, current ->
-        current().preferenceScreen.find(activity.getString(R.string.settings_group_convenience)).performClick()
-        val convenience = current()
-        assertEquals(activity.getString(R.string.stats_title), convenience.preferenceScreen.entries().last().title)
-        convenience.preferenceScreen.find(activity.getString(R.string.stats_title)).performClick()
-        assertEquals(org.fcitx.fcitx5.android.ui.main.stats.InputStatsActivity::class.java.name,
-            shadowOf(activity).nextStartedActivity.component?.className)
-        assertTrue(convenience.findNavController().popBackStack())
-        current().preferenceScreen.find(activity.getString(R.string.settings_group_input)).performClick()
-        assertTrue(runCatching { current().preferenceScreen.find(activity.getString(R.string.stats_title)) }.isFailure)
-        val indexed = SettingsSearchIndex.entries(activity).single { it.titleRes == R.string.stats_title }
-        assertEquals(listOf(R.string.settings_search_group_android, R.string.settings_group_convenience), indexed.pathRes)
-        assertEquals(org.fcitx.fcitx5.android.ui.main.stats.InputStatsActivity::class.java, indexed.activityClass)
-    }
+
 }
 
 /** Navigation and entry placement do not require starting a native input engine. */

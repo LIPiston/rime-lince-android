@@ -5,6 +5,9 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
+import android.widget.Toast
+import org.fcitx.fcitx5.android.data.LinceBundleInstaller
+import org.fcitx.fcitx5.android.data.WanxiangAdvancedFiles
 import org.fcitx.directrime.Native
 import org.fcitx.fcitx5.android.core.engine.ResolvedRimeEngine
 import org.fcitx.fcitx5.android.core.engine.RimeEngineKind
@@ -231,9 +234,7 @@ internal class DirectRimeEngineOperations(
 
     private fun startConfiguredEngine(fullCheck: Boolean) {
         armExternalOperationWatchdog(EXTERNAL_START_TIMEOUT_MS)
-        Native.start(shared().absolutePath, config.user.absolutePath, versionName,
-            fullCheck = fullCheck, minLogLevel = DirectRimeEngineLog.minLevel())
-        owner.started = true
+        startProfile(fullCheck)
     }
 
     private fun prepareMaintenanceRestart() {
@@ -279,9 +280,68 @@ internal class DirectRimeEngineOperations(
         if (activeSelection.kind != RimeEngineKind.BUILTIN) {
             armExternalOperationWatchdog(EXTERNAL_START_TIMEOUT_MS)
         }
-        Native.start(shared().absolutePath, config.user.absolutePath, versionName, fullCheck = true,
-            minLogLevel = DirectRimeEngineLog.minLevel())
-        owner.started = true
+        startProfile(fullCheck = true)
+    }
+
+    fun startInitial() = startProfile(newActivation || WanxiangAdvancedFiles.needsDeploymentRepair(config.user))
+
+    private fun startProfile(fullCheck: Boolean) {
+        val start = {
+            Native.start(shared().absolutePath, config.user.absolutePath, versionName,
+                fullCheck = fullCheck, minLogLevel = DirectRimeEngineLog.minLevel())
+            owner.started = true
+        }
+        // No CE metadata or bundle IO before first unlock. External engines keep their own
+        // profiles; only recover an interrupted local file transaction before opening one.
+        if (directBootMode) { start(); return }
+        val installer = LinceBundleInstaller(config.user, File(config.root, "config/lince-bundles")) {
+            context.assets.open("bundled/rime-lince/$it")
+        }
+        installer.recover()
+        if (activeSelection.kind != RimeEngineKind.BUILTIN) { start(); return }
+        installer.activate(
+            eligible = config.current == "rime" &&
+                config.user.absoluteFile == File(config.dataRoot, "rime").absoluteFile,
+            start = { changed ->
+                Native.start(shared().absolutePath, config.user.absolutePath, versionName,
+                    fullCheck = fullCheck || changed, minLogLevel = DirectRimeEngineLog.minLevel())
+                owner.started = true
+            },
+            stop = { Native.stop(); owner.started = false },
+            verify = { manifest, firstInstall ->
+                check(Native.deploymentSucceeded()) { "猞猁方案部署失败，资源已回滚；请检查日志后重新部署" }
+                val available = Native.schemaEntries().toList().chunked(2).map { it[0] }
+                val current = Native.currentSchema()
+                check(available.isNotEmpty() && current in available) {
+                    "猞猁方案部署后不可用，请检查个人配置并重新部署"
+                }
+                check(File(config.user, "build/$current.schema.yaml").let { it.isFile && it.length() > 0 }) {
+                    "猞猁方案编译文件缺失，请重新部署"
+                }
+                check(manifest.defaultSchema == "lince")
+                if (firstInstall) {
+                    check(current == manifest.defaultSchema && available.containsAll(manifest.schemas)) {
+                        "猞猁默认方案或双拼方案不完整，请重新部署"
+                    }
+                    manifest.schemas.forEach { schema ->
+                        check(File(config.user, "build/$schema.schema.yaml").let { it.isFile && it.length() > 0 }) {
+                            "猞猁方案未编译：$schema"
+                        }
+                    }
+                    listOf("lince.table.bin", "lince.prism.bin", "melt_eng.table.bin", "radical_pinyin.table.bin").forEach {
+                        check(File(config.user, "build/$it").let { file -> file.isFile && file.length() > 0 }) {
+                            "猞猁词典编译文件缺失：$it"
+                        }
+                    }
+                }
+            },
+            recovered = { error ->
+                Logx.e(LogTag.RimeLifecycle, "bundled resource update rolled back: ${error.message}")
+                processHandler.post {
+                    Toast.makeText(context, "猞猁资源更新失败，已恢复旧版：${error.message}", Toast.LENGTH_LONG).show()
+                }
+            },
+        )
     }
 
     private fun scheduleProcessRestart() {

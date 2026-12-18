@@ -173,7 +173,9 @@ class SubModeManager(
         }
 
         // 从 displayText 收集
-        val rows = entries[layoutName] ?: return labels.toList()
+        // A layer-only owner inherits ordinary rows. Its editor/numeric layers
+        // must remain selectable even though no base row entry exists.
+        val rows = entries[layoutName].orEmpty()
 
         rows.forEach { row ->
             row.forEach { key ->

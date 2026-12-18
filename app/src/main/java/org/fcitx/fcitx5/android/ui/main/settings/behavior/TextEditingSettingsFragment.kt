@@ -17,18 +17,15 @@ import org.fcitx.fcitx5.android.data.prefs.ManagedPreferenceFragment
 import org.fcitx.fcitx5.android.data.prefs.ManagedPreferenceProvider
 import org.fcitx.fcitx5.android.input.config.ConfigProviders
 import org.fcitx.fcitx5.android.input.editing.TextEditingLayoutResolver
-import org.fcitx.fcitx5.android.input.editing.TextEditingStyle
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.data.LayoutDataManager
 
 /**
- * 文本编辑布局可为常规风格选择当前 profile 中的任意布局；Foxy 风格仍使用独立的
- * text_editor 底栏，并启用触控板参数。
+ * 文本编辑面板可选择当前 profile 中的布局。
  */
 class TextEditingSettingsFragment :
     ManagedPreferenceFragment(AppPrefs.getInstance().textEditing) {
 
     private val textEditing = AppPrefs.getInstance().textEditing
-    private val promptPreferences = mutableListOf<Preference>()
     private var layoutOverridePreference: Preference? = null
 
     private data class LayoutEntryCache(
@@ -39,33 +36,10 @@ class TextEditingSettingsFragment :
 
     private var layoutEntryCache: LayoutEntryCache? = null
 
-    private val styleChangeListener = ManagedPreferenceProvider.OnChangeListener { key ->
-        if (key == textEditing.style.key) updateFoxyPreferencesEnabled()
-    }
+
 
     override fun onPreferenceUiCreated(screen: PreferenceScreen) {
         val context = requireContext()
-        val prompts = listOf(
-            textEditing.cursorPromptMove to R.string.text_editing_cursor_prompt_move,
-            textEditing.cursorPromptLongPress to R.string.text_editing_cursor_prompt_long_press,
-            textEditing.cursorPromptSelecting to R.string.text_editing_cursor_prompt_selecting,
-            textEditing.cursorPromptReleaseSelection to R.string.text_editing_cursor_prompt_release_selection
-        )
-        prompts.forEach { (managed, titleRes) ->
-            promptPreferences += EditTextPreference(context).apply {
-                key = managed.key
-                title = context.getString(titleRes)
-                dialogTitle = context.getString(titleRes)
-                summaryProvider = Preference.SummaryProvider<EditTextPreference> { preference ->
-                    preference.text?.takeIf { it.isNotBlank() }
-                        ?: context.getString(R.string.text_editing_prompt_default)
-                }
-                setDefaultValue(managed.defaultValue)
-                isIconSpaceReserved = false
-                isSingleLineTitle = false
-            }.also(screen::addPreference)
-        }
-
         layoutOverridePreference = Preference(context).apply {
             key = textEditing.layoutOverride.key
             title = context.getString(R.string.text_editing_layout_override_title)
@@ -87,6 +61,7 @@ class TextEditingSettingsFragment :
                     startActivity(
                         Intent(context, TextKeyboardLayoutEditorActivity::class.java).apply {
                             putExtra(TextKeyboardLayoutEditorActivity.EXTRA_INITIAL_LAYOUT, layoutEditorTarget())
+                            putExtra(TextKeyboardLayoutEditorActivity.EXTRA_EDIT_TEXT_PANEL, true)
                         }
                     )
                     true
@@ -94,8 +69,6 @@ class TextEditingSettingsFragment :
             }
         )
 
-        textEditing.registerOnChangeListener(styleChangeListener)
-        updateFoxyPreferencesEnabled()
     }
 
     private fun buildLayoutOverrideSummary(): String {
@@ -160,31 +133,18 @@ class TextEditingSettingsFragment :
     }
 
     private fun layoutEditorTarget(): String {
-        if (textEditing.style.getValue() == TextEditingStyle.FoxySwipe) {
-            return TextEditingLayoutResolver.TEXT_EDITOR_LAYOUT
-        }
-        val entries = collectLayoutEntries()
-        val selected = textEditing.layoutOverride.getValue().trim()
-            .takeIf { it.isNotEmpty() && it != TextEditingLayoutResolver.BUILTIN && it in entries }
-        return selected
-            ?: TextEditingLayoutResolver.autoDetect(entries, TEXT_EDITING_PREFERRED_BASES)
-            ?: TextEditingLayoutResolver.TEXT_EDITOR_LAYOUT
+        return org.fcitx.fcitx5.android.input.editing.TextEditingDefaults.editorTarget(
+            collectLayoutEntries(), textEditing.layoutOverride.getValue())
     }
 
-    private fun updateFoxyPreferencesEnabled() {
-        val enabled = textEditing.style.getValue() == TextEditingStyle.FoxySwipe
-        promptPreferences.forEach { it.isEnabled = enabled }
-        layoutOverridePreference?.isEnabled = !enabled
-    }
+
 
     override fun onResume() {
         super.onResume()
         layoutOverridePreference?.summary = buildLayoutOverrideSummary()
-        updateFoxyPreferencesEnabled()
     }
 
     override fun onDestroy() {
-        textEditing.unregisterOnChangeListener(styleChangeListener)
         super.onDestroy()
     }
 

@@ -57,8 +57,6 @@ internal class DirectRimePublicationState(
         pagingMode: Int,
         optionsChanged: Boolean,
         forceCandidates: Boolean = false,
-        statistics: InputOperationStatistics? = null,
-        statisticsKey: Int? = null,
     ): List<FcitxEvent<*>> = synchronized(frameLock) {
         val newSession = isNewSession(value.generation)
         val currentFrame = frontendFrame
@@ -69,12 +67,9 @@ internal class DirectRimePublicationState(
         val panelChanged = newSession || panel != currentFrame.inputPanel
 
         val batch = mutableListOf<FcitxEvent<*>>()
-        if (statistics != null && statisticsKey != null && value.ready)
-            batch += FcitxEvent.StatisticsKeyEvent(statistics, statisticsKey)
         if (value.commit.isNotEmpty()) {
             batch += FcitxEvent.CommitStringEvent(FcitxEvent.CommitStringEvent.Data(value.commit, -1)).apply {
                 commitProducedNanos = commitClock.now()
-                this.statistics = statistics
             }
         }
         if (clientChanged) batch += FcitxEvent.ClientPreeditEvent(client)

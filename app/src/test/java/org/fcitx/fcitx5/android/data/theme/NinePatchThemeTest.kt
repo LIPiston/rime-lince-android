@@ -165,7 +165,7 @@ class NinePatchThemeTest {
         assertEquals(0, Color.alpha(wideDense.getPixel(239, 0)))
     }
 
-    @Test fun foxyArchiveKeepsSourceMarkersAndRendersFixedCornersAfterExport() {
+    @Test fun nativeArchiveKeepsSourceMarkersAndRendersFixedCornersAfterExport() {
         val image = sourceImage()
         val imported = importTheme(archive(image)).getOrThrow().second
         try {
@@ -358,8 +358,10 @@ class NinePatchThemeTest {
         ZipOutputStream(bytes).use { out ->
             out.putNextEntry(ZipEntry("theme.json"))
             out.write(
-                """{"type":"foxy.keyboard-theme","name":"nine-patch-test","light":{"keyBackgroundImage":"art/key.9.png"}}"""
-                    .toByteArray()
+                kotlinx.serialization.json.Json.encodeToString<Theme.Custom>(
+                    ThemePreset.PixelLight.deriveCustomNoBackground("nine-patch-test")
+                        .copy(surfaceImages = mapOf(ThemeSurface.KEY to "art/key.9.png"))
+                ).toByteArray()
             )
             out.closeEntry()
             out.putNextEntry(ZipEntry("art/key.9.png"))

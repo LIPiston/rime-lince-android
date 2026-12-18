@@ -27,7 +27,6 @@
     <string name="popup_shifted">Shift</string>
     <string name="popup_text">字符或短语</string>
     <string name="popup_app">应用动作</string>
-    <string name="popup_plugin">JS 工具</string>
     <string name="popup_toolbar">工具栏与文件夹</string>
     <string name="popup_open_toolbar">展开状态区</string>
     <string name="popup_macro">组合动作</string>

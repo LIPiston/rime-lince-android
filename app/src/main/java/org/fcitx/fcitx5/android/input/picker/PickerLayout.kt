@@ -6,60 +6,91 @@ package org.fcitx.fcitx5.android.input.picker
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.view.View
+import android.graphics.drawable.Drawable
 import androidx.constraintlayout.widget.ConstraintLayout
+import androidx.viewpager2.widget.ViewPager2
+import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.theme.Theme
-import org.fcitx.fcitx5.android.input.keyboard.KeyActionListener
-import org.fcitx.fcitx5.android.input.popup.PopupActionListener
+import org.fcitx.fcitx5.android.input.keyboard.*
+import splitties.dimensions.dp
+import splitties.views.dsl.constraintlayout.above
+import splitties.views.dsl.constraintlayout.below
 import splitties.views.dsl.constraintlayout.bottomOfParent
+import splitties.views.dsl.constraintlayout.centerHorizontally
 import splitties.views.dsl.constraintlayout.lParams
-import splitties.views.dsl.constraintlayout.leftOfParent
 import splitties.views.dsl.constraintlayout.matchConstraints
-import splitties.views.dsl.constraintlayout.rightOfParent
 import splitties.views.dsl.constraintlayout.topOfParent
 import splitties.views.dsl.core.add
+import splitties.views.dsl.core.view
+import splitties.views.imageResource
 
-/**
- * 符号面板的外层布局：**面板独占整个键盘区域**。
- *
- * 这里刻意不放底部嵌入式键盘行。早期版本沿用旧结构在底部保留了一行
- * `ABC , <切换> 空格 . 回车`，但符号面板的按键本身是「点一下即时上屏」，
- * 空格/回车/逗号在面板里没有意义，那行只会白白吃掉约 1/4 的键盘高度。
- *
- * 分组与操作栏由 [SymbolPanelStyle] 决定。天鹅风格的表情和颜文字面板共用搜索入口。
- */
 @SuppressLint("ViewConstructor")
-class PickerLayout(
-    context: Context,
-    theme: Theme,
-    catalogType: SymbolCatalogType,
-    columns: Int,
-    textSize: Float,
-    policy: PickerPolicy,
-    keyActionListener: KeyActionListener,
-    popupActionListener: PopupActionListener,
-    onSearchRequested: (SymbolPanelUi) -> Unit = {}
-) : ConstraintLayout(context) {
+class PickerLayout(context: Context, theme: Theme, switchKey: KeyDef) :
+    ConstraintLayout(context) {
 
-    val symbolPanel = SymbolPanelUi(
-        ctx = context,
-        theme = theme,
-        catalogType = catalogType,
-        columns = columns,
-        textSize = textSize,
-        policy = policy,
-        keyActionListener = keyActionListener,
-        popupActionListener = popupActionListener,
-        onSearchRequested = onSearchRequested
-    )
+    class Keyboard(context: Context, theme: Theme, switchKey: KeyDef) : BaseKeyboard(
+        context, theme, {listOf(
+            listOf(
+                LayoutSwitchKey("ABC", TextKeyboard.Name),
+                PunctuationKey(","),
+                switchKey,
+                SpaceKey(),
+                PunctuationKey("."),
+                ReturnKey()
+            )
+        )}
+    ) {
+
+        override fun currentLayoutSignature(): String = "Picker"
+
+        class PunctuationKey(val symbol: String) : KeyDef(
+            Appearance.Text(
+                displayText = symbol,
+                textSize = 23f,
+                percentWidth = 0.1f,
+                variant = Appearance.Variant.Alternative
+            ),
+            setOf(
+                Behavior.Press(KeyAction.FcitxKeyAction(symbol))
+            )
+        )
+
+        val `return`: ImageKeyView? by lazy { findKeyViewById<ImageKeyView>(R.id.button_return) }
+
+        override fun onReturnDrawableUpdate(returnDrawable: Int) {
+            `return`?.img?.imageResource = returnDrawable
+        }
+
+        override fun onReturnDrawableOverride(drawable: Drawable?) {
+            if (drawable != null) {
+                `return`?.img?.setImageDrawable(drawable)
+            }
+        }
+    }
+
+    val embeddedKeyboard = Keyboard(context, theme, switchKey)
+
+    val pager = view(::ViewPager2) { }
+
+    val tabsUi = PickerTabsUi(context, theme)
+
+    val paginationUi = PickerPaginationUi(context, theme)
 
     init {
-        symbolPanel.root.id = View.generateViewId()
-        add(symbolPanel.root, lParams(matchConstraints, matchConstraints) {
+        add(pager, lParams {
             topOfParent()
+            centerHorizontally()
+            above(embeddedKeyboard)
+        })
+        add(embeddedKeyboard, lParams {
+            below(pager)
+            centerHorizontally()
             bottomOfParent()
-            leftOfParent()
-            rightOfParent()
+            matchConstraintPercentHeight = 0.25f
+        })
+        add(paginationUi.root, lParams(matchConstraints, dp(2)) {
+            centerHorizontally()
+            below(pager, dp(-1))
         })
     }
 }

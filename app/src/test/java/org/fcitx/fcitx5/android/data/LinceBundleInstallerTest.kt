@@ -1,0 +1,182 @@
+/* SPDX-License-Identifier: LGPL-2.1-or-later */
+package org.fcitx.fcitx5.android.data
+
+import android.app.Application
+import kotlinx.serialization.json.Json
+import org.fcitx.fcitx5.android.testing.FilesystemFixtures
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.File
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28], application = Application::class)
+class LinceBundleInstallerTest {
+    @get:Rule val temp = TemporaryFolder()
+    private val json = Json { encodeDefaults = true }
+    private fun put(root: File, path: String, content: String) = File(root, path).apply {
+        parentFile!!.mkdirs(); writeText(content)
+    }
+    private fun metadata(user: File, meta: File) = File(meta, LinceBundleInstaller.digest(user.canonicalPath.toByteArray()))
+    private fun bundle(user: File, meta: File, epoch: Int, data: Map<String, String>,
+                       seeds: Set<String> = emptySet(), corrupt: String? = null, space: Long = Long.MAX_VALUE): LinceBundleInstaller {
+        val manifest = LinceBundleInstaller.Manifest(1, 1, epoch,
+            LinceBundleInstaller.digest((epoch.toString() + data.toString()).toByteArray()), "lince", listOf("lince"),
+            data.map { (path, content) -> LinceBundleInstaller.Resource(path,
+                LinceBundleInstaller.digest(content.toByteArray()), content.toByteArray().size.toLong(),
+                if (path in seeds) "seed" else "managed") })
+        return LinceBundleInstaller(user, meta, { space }) { path ->
+            (if (path == "manifest.json") json.encodeToString(manifest)
+             else if (path == "data/$corrupt") "corrupt" else data.getValue(path.removePrefix("data/"))).byteInputStream()
+        }
+    }
+    private fun install(installer: LinceBundleInstaller) = installer.activate(true, {}, {}, { _, _ -> })
+    private fun state(user: File, meta: File) = File(metadata(user, meta), "installed.json").readText()
+
+    @Test fun firstInstallIsCompleteBeforeStartAndRepeatedActivationDoesNotDeployAgain() {
+        val user = temp.newFolder(); val meta = temp.newFolder()
+        val installer = bundle(user, meta, 1, mapOf("default.yaml" to "schema", "lua/mod.lua" to "code"))
+        assertTrue(installer.activate(true, { changed ->
+            assertTrue(changed); assertEquals("code", File(user, "lua/mod.lua").readText())
+            assertFalse(File(metadata(user, meta), "installed.json").exists())
+        }, { fail("no stop") }, { _, first -> assertTrue(first) }))
+        val old = state(user, meta)
+        assertFalse(installer.activate(true, { assertFalse(it) }, { fail("no stop") }, { _, first -> assertFalse(first) }))
+        assertEquals(old, state(user, meta))
+    }
+
+    @Test fun existingForeignAndIneligibleProfilesNeverReadTheBundle() {
+        for (eligible in listOf(false, true)) {
+            val user = temp.newFolder(); val meta = temp.newFolder()
+            if (eligible) put(user, "foreign.schema.yaml", "personal")
+            val installer = LinceBundleInstaller(user, meta) { error("must not open bundle") }
+            var started = false
+            assertFalse(installer.activate(eligible, { assertFalse(it); started = true }, {}, { _, _ -> fail() }))
+            assertTrue(started); assertTrue(meta.list().isNullOrEmpty())
+        }
+    }
+
+    @Test fun upgradesPreserveEditsSeedsDeletionsDatabaseModelsAndCustomSettings() {
+        val user = temp.newFolder(); val meta = temp.newFolder()
+        val old = mapOf("default.yaml" to "v1", "lua/mod.lua" to "old code", "gone.txt" to "old",
+            "deleted.txt" to "old", "custom_phrase.txt" to "seed", "lua/cold_word_drop/drop_words.lua" to "state")
+        val seeds = setOf("custom_phrase.txt", "lua/cold_word_drop/drop_words.lua")
+        install(bundle(user, meta, 1, old, seeds))
+        put(user, "lua/mod.lua", "my code"); File(user, "deleted.txt").delete()
+        put(user, "custom_phrase.txt", "my phrases"); put(user, "lua/cold_word_drop/drop_words.lua", "my hidden words")
+        val personal = mapOf("lince.userdb/data" to "learning", "custom.gram" to "model",
+            "default.custom.yaml" to "patch", "lua/stats.db" to "stats", "sync/device/data" to "sync")
+        personal.forEach { (p, c) -> put(user, p, c) }
+        assertTrue(install(bundle(user, meta, 2, old.minus("gone.txt").mapValues { it.value + "new" } + ("added.txt" to "added"), seeds)))
+        assertEquals("v1new", File(user, "default.yaml").readText())
+        assertEquals("my code", File(user, "lua/mod.lua").readText())
+        assertEquals("my phrases", File(user, "custom_phrase.txt").readText())
+        assertEquals("my hidden words", File(user, "lua/cold_word_drop/drop_words.lua").readText())
+        assertFalse(File(user, "gone.txt").exists()); assertFalse(File(user, "deleted.txt").exists())
+        personal.forEach { (p, c) -> assertEquals(c, File(user, p).readText()) }
+        assertEquals("old codenew", File(metadata(user, meta), "conflicts").walkTopDown().single { it.name == "mod.lua" }.readText())
+        assertTrue(state(user, meta).contains("lua/mod.lua"))
+    }
+
+    @Test fun changedOrDeletedFilesDoNotReappearWhenRemovedThenReintroduced() {
+        val user = temp.newFolder(); val meta = temp.newFolder()
+        install(bundle(user, meta, 1, mapOf("keep.txt" to "a", "deleted.txt" to "x")))
+        File(user, "deleted.txt").delete()
+        install(bundle(user, meta, 2, mapOf("keep.txt" to "b")))
+        install(bundle(user, meta, 3, mapOf("keep.txt" to "c", "deleted.txt" to "new")))
+        assertFalse(File(user, "deleted.txt").exists())
+    }
+
+    @Test fun failedInitialDeploymentRestoresPristineDirectoryAndCanRetry() {
+        val user = temp.newFolder(); val meta = temp.newFolder()
+        val installer = bundle(user, meta, 1, mapOf("default.yaml" to "new", "lua/sub/mod.lua" to "code"))
+        var stopped = false
+        assertTrue(runCatching { installer.activate(true, {
+            put(user, "build/lince.schema.yaml", "bad cache"); put(user, "user.yaml", "generated")
+            put(user, "installation.yaml", "generated"); error("deploy failure")
+        }, { stopped = true }, { _, _ -> }) }.isFailure)
+        assertTrue(stopped); assertTrue(user.list().isNullOrEmpty())
+        assertFalse(File(metadata(user, meta), "installed.json").exists())
+        assertTrue(install(installer))
+    }
+
+    @Test fun upgradeFailureRestoresResourcesCacheSelectionAndVersionBeforeRestartingOldBundle() {
+        val user = temp.newFolder(); val meta = temp.newFolder()
+        install(bundle(user, meta, 1, mapOf("default.yaml" to "old")))
+        val oldState = state(user, meta)
+        put(user, "build/lince.schema.yaml", "old cache"); put(user, "user.yaml", "double_pinyin_flypy")
+        put(user, "lince.userdb/data", "learning")
+        var stops = 0; var fallback = false; var warning = false
+        assertFalse(bundle(user, meta, 2, mapOf("default.yaml" to "new")).activate(true, { changed ->
+            if (changed) {
+                put(user, "build/lince.schema.yaml", "bad cache"); put(user, "user.yaml", "bad selection")
+                error("deploy failure")
+            }
+            assertEquals(1, stops); assertEquals("old", File(user, "default.yaml").readText())
+            assertEquals("old cache", File(user, "build/lince.schema.yaml").readText())
+            assertEquals("double_pinyin_flypy", File(user, "user.yaml").readText()); fallback = true
+        }, { stops++ }, { _, first -> assertFalse(first) }, { warning = true }))
+        assertTrue(fallback && warning); assertEquals(oldState, state(user, meta))
+        assertEquals("learning", File(user, "lince.userdb/data").readText())
+    }
+
+    @Test fun stopFailureLeavesJournalAndNextProcessRecoversRepeatably() {
+        val user = temp.newFolder(); val meta = temp.newFolder()
+        val installer = bundle(user, meta, 1, mapOf("default.yaml" to "new", "lua/mod.lua" to "code"))
+        assertTrue(runCatching { installer.activate(true, { error("start failed") }, { error("stop failed") }, { _, _ -> }) }.isFailure)
+        assertTrue(File(metadata(user, meta), "transaction/journal.json").isFile)
+        assertEquals("new", File(user, "default.yaml").readText())
+        repeat(2) { installer.recover() }
+        assertTrue(user.list().isNullOrEmpty()); assertTrue(install(installer))
+    }
+
+    @Test fun cancellationRollsBackAndNeverStartsAFallback() {
+        val user = temp.newFolder(); val meta = temp.newFolder()
+        install(bundle(user, meta, 1, mapOf("default.yaml" to "old")))
+        var starts = 0
+        assertTrue(runCatching { bundle(user, meta, 2, mapOf("default.yaml" to "new")).activate(true, {
+            starts++; throw java.util.concurrent.CancellationException()
+        }, {}, { _, _ -> }) }.exceptionOrNull() is java.util.concurrent.CancellationException)
+        assertEquals(1, starts); assertEquals("old", File(user, "default.yaml").readText())
+    }
+
+    @Test fun corruptionSpaceFailureDowngradeAndUnsafePathsDoNotPublishAVersion() {
+        val cases = listOf<(File, File) -> LinceBundleInstaller>(
+            { u, m -> bundle(u, m, 1, mapOf("default.yaml" to "good"), corrupt = "default.yaml") },
+            { u, m -> bundle(u, m, 1, mapOf("default.yaml" to "good"), space = 0) },
+            { u, m -> bundle(u, m, 1, mapOf("../escaped.txt" to "bad")) },
+            { u, m -> bundle(u, m, 1, mapOf("user.yaml" to "bad")) },
+            { u, m -> bundle(u, m, 1, mapOf("default.custom.yaml" to "bad")) },
+        )
+        cases.forEach { factory ->
+            val user = temp.newFolder(); val meta = temp.newFolder()
+            assertTrue(runCatching { install(factory(user, meta)) }.isFailure)
+            assertTrue(user.list().isNullOrEmpty()); assertFalse(File(metadata(user, meta), "installed.json").exists())
+        }
+        val user = temp.newFolder(); val meta = temp.newFolder()
+        install(bundle(user, meta, 3, mapOf("default.yaml" to "newer")))
+        assertTrue(runCatching { install(bundle(user, meta, 2, mapOf("default.yaml" to "older"))) }.isFailure)
+        assertEquals("newer", File(user, "default.yaml").readText())
+    }
+
+    @Test fun symbolicLinksInManagedDestinationsNeverChangeOutsideFiles() {
+        val user = temp.newFolder(); val meta = temp.newFolder(); val outside = temp.newFolder()
+        install(bundle(user, meta, 1, mapOf("default.yaml" to "v1")))
+        put(outside, "mod.lua", "personal")
+        FilesystemFixtures.symbolicLink(File(user, "lua").toPath(), outside.toPath())
+        assertFalse(install(bundle(user, meta, 2, mapOf("default.yaml" to "v2", "lua/mod.lua" to "bad"))))
+        assertEquals("personal", File(outside, "mod.lua").readText()); assertEquals("v1", File(user, "default.yaml").readText())
+    }
+
+    @Test fun recreatedOrForeignPathCannotInheritAnotherPathsState() {
+        val first = temp.newFolder(); val second = temp.newFolder(); val meta = temp.newFolder()
+        install(bundle(first, meta, 1, mapOf("default.yaml" to "first")))
+        put(second, "default.yaml", "foreign")
+        assertFalse(install(bundle(second, meta, 2, mapOf("default.yaml" to "second"))))
+        assertEquals("foreign", File(second, "default.yaml").readText())
+    }
+}

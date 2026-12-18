@@ -27,7 +27,7 @@ import org.fcitx.fcitx5.android.core.FcitxAPI
 import org.fcitx.fcitx5.android.daemon.FcitxConnection
 import org.fcitx.fcitx5.android.input.EditorSessionTracker
 import org.fcitx.fcitx5.android.input.FcitxInputMethodService
-import org.fcitx.fcitx5.android.input.voice.js.JsAppDialog
+import org.fcitx.fcitx5.android.input.panel.NativePanelDialog
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.editor.EditorApplicationShadow
 import org.fcitx.fcitx5.android.utils.appContext
 import org.fcitx.fcitx5.android.utils.clipboardManager
@@ -102,12 +102,12 @@ class ClipboardEditorPanelTest {
         host.pause().stop().destroy()
     }
     private fun idle() = shadowOf(Looper.getMainLooper()).idle()
-    private fun open(): JsAppDialog = ClipboardEditor.Session(service, 1, { keyboard }, { it.show() }).also {
+    private fun open(): NativePanelDialog = ClipboardEditor.Session(service, 1, { keyboard }, { it.show() }).also {
         session = it; it.start(); idle()
     }.dialog
     private fun descendants(view: View): List<View> = listOf(view) + if (view is ViewGroup)
         (0 until view.childCount).flatMap { descendants(view.getChildAt(it)) } else emptyList()
-    private fun button(dialog: JsAppDialog, id: String) = descendants(dialog.findViewById(android.R.id.content))
+    private fun button(dialog: NativePanelDialog, id: String) = descendants(dialog.findViewById(android.R.id.content))
         .filterIsInstance<MaterialButton>().single { it.tag == id }
     private fun stored() = runBlocking { dao.get(1)!!.text }
 
@@ -132,7 +132,7 @@ class ClipboardEditorPanelTest {
             bitmap.recycle()
         }
         button(dialog, "cancel").performClick(); idle()
-        assertNull(service.jsAppInputConnection)
+        assertNull(service.panelInputConnection)
         assertEquals("待编辑文本", stored())
         assertEquals("原应用内容", originalEditor.text.toString())
     }

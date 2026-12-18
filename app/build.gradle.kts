@@ -24,7 +24,7 @@ android {
     namespace = packageBase
 
     defaultConfig {
-        applicationId = "io.github.sandyyur.zhongzhougoose"
+        applicationId = "io.github.lipiston.rimelince"
         buildConfigField("boolean", "INPUT_DIAGNOSTICS", inputDiagnostics.toString())
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         manifestPlaceholders["appLabel"] = "@string/direct_rime_app_name"
@@ -58,13 +58,13 @@ android {
         release {
             resValue("mipmap", "app_icon", "@mipmap/ic_launcher")
             resValue("mipmap", "app_icon_round", "@mipmap/ic_launcher_round")
-            resValue("string", "app_name", "中州鹅")
+            resValue("string", "app_name", "猞猁拼音")
             proguardFile("proguard-rules.pro")
         }
         debug {
             resValue("mipmap", "app_icon", "@mipmap/ic_launcher_debug")
             resValue("mipmap", "app_icon_round", "@mipmap/ic_launcher_round_debug")
-            resValue("string", "app_name", "中州鹅")
+            resValue("string", "app_name", "猞猁拼音")
         }
     }
 
@@ -101,7 +101,7 @@ tasks.withType<Test>().configureEach {
 // Validate only checked-in assets; builds never depend on a maintainer's skill directory.
 val verifyAssistantAssets = tasks.register("verifyAssistantAssets") {
     group = "verification"
-    description = "Verify bundled layout skill and original Rime knowledge manifests"
+    description = "Verify bundled layout skill manifest"
     val assistantRoot = layout.projectDirectory.dir("src/main/assets/assistants")
     inputs.dir(assistantRoot)
     doLast {
@@ -123,8 +123,7 @@ val verifyAssistantAssets = tasks.register("verifyAssistantAssets") {
                 }
                 path to hash
             }
-            val contentRoot = if (kind == "rime") root.resolve("foxy") else root
-            val actual = fileTree(contentRoot).files.filter { it.isFile }.map {
+            val actual = fileTree(root).files.filter { it.isFile }.map {
                 it.relativeTo(root).invariantSeparatorsPath
             }.filterNot { kind == "layout" && it in setOf("system.md", manifestName) }.toSet()
             require(files.keys == actual) {
@@ -149,17 +148,54 @@ val verifyAssistantAssets = tasks.register("verifyAssistantAssets") {
             logger.lifecycle("Verified $kind assistant assets: ${files.size} files")
         }
         verify("layout", "skill-manifest.json", canonicalLf = true)
-        verify("rime", "source-manifest.json", canonicalLf = false)
     }
 }
 tasks.named("preBuild") { dependsOn(verifyAssistantAssets) }
 
+// Git metadata is a small input, so changing Gitlink, HEAD or dirty status invalidates the
+// resource task even when file sizes are unchanged. No build fetches a moving branch.
+val linceAssets = layout.buildDirectory.dir("generated/lince-assets")
+val linceProvenance = layout.buildDirectory.file("lince/source.json")
+val validateLinceSource = tasks.register<Exec>("validateLinceSource") {
+    outputs.file(linceProvenance)
+    outputs.upToDateWhen { false }
+    workingDir(rootProject.projectDir)
+    commandLine(providers.gradleProperty("pythonExecutable").getOrElse("python3"),
+        "tools/lince/check_source.py", "--stamp", linceProvenance.get().asFile.absolutePath)
+}
+val prepareLinceBundle = tasks.register<Exec>("prepareLinceBundle") {
+    dependsOn(validateLinceSource)
+    workingDir(rootProject.projectDir)
+    inputs.files(rootProject.fileTree("rime/rime-lince") { exclude(".git") },
+        rootProject.fileTree("rime/android"), rootProject.file("rime/bundle-policy.json"),
+        rootProject.fileTree("tools/lince") { include("*.py") },
+        rootProject.file("native/rime-sdk.lock.json"))
+    inputs.file(linceProvenance)
+    outputs.dir(linceAssets)
+    commandLine(providers.gradleProperty("pythonExecutable").getOrElse("python3"),
+        "tools/lince/bundle.py", "generate", "--output",
+        linceAssets.get().dir("bundled/rime-lince").asFile.absolutePath)
+}
+tasks.matching { it.name.contains("Release") && it.name.startsWith("merge") }.configureEach {
+    dependsOn(tasks.named("validateLinceReleaseSource"))
+}
+tasks.register<Exec>("validateLinceReleaseSource") {
+    workingDir(rootProject.projectDir)
+    commandLine(providers.gradleProperty("pythonExecutable").getOrElse("python3"),
+        "tools/lince/check_source.py", "--release")
+}
+
 run {
     val directAssets = layout.buildDirectory.dir("generated/direct-assets")
     val prepareDirectRimeAssets = tasks.register<Sync>("prepareDirectRimeAssets") {
-        dependsOn(verifyAssistantAssets, rootProject.tasks.named("prepareRimeSdk"))
+        dependsOn(verifyAssistantAssets, prepareLinceBundle, rootProject.tasks.named("prepareRimeSdk"))
         into(directAssets)
-        from("src/main/assets") { exclude("usr/**", "descriptor.json") }
+        from(linceAssets)
+        from("src/main/assets") {
+            exclude("usr/**", "descriptor.json", "assistants/rime/**", "bundled/themes/**",
+                "bundled/icon_themes/**", "bundled/fonts/**", "bundled/skins/**", "bundled/icon_sources/**")
+            exclude("bundled/keyboard_layouts/TextKeyboardLayout.*")
+        }
         into("usr/share/rime-data") {
             from(rootProject.file("native/rime-data"))
             from(rootProject.file("native/rime-prelude")) { include("key_bindings.yaml", "punctuation.yaml", "symbols.yaml") }
@@ -176,6 +212,12 @@ run {
             into("bundled")
             rename { "rime-sdk-manifest.json" }
         }
+        into("bundled/rime-sdk-licenses") { from(rootProject.file("native/rime-sdk/licenses")) }
+        listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64").forEach { abi ->
+            into("bundled/rime-sdk-sources/$abi") {
+                from(rootProject.file("native/rime-sdk/librime/$abi/share/rime/source-manifest.json"))
+            }
+        }
     }
     android.sourceSets.getByName("main").assets.setSrcDirs(listOf(directAssets))
     tasks.named<DataDescriptorPlugin.DataDescriptorTask>("generateDataDescriptor") {
@@ -188,7 +230,7 @@ run {
 generateDataDescriptor {
     // rime-data ships its own copy of opencc data; link it to the shared one
     symlinks.put("usr/share/rime-data/opencc", "usr/share/opencc")
-    // 内置布局/主题/图标主题/符号面板数据只随 APK 分发、由 BundledPresets 在运行时解包到
+    // 内置布局/主题/符号面板数据只随 APK 分发、由 BundledPresets 在运行时解包到
     // 外部存储，不参与 dataDir 资源同步（避免占用 data 目录且保持清单驱动）。
     // 符号 catalog 由 SymbolCatalogs 直接从 assets 读取，不落盘到 data 目录。
     excludes.addAll(
@@ -271,7 +313,6 @@ dependencies {
     implementation("org.apache.commons:commons-compress:1.27.1")
     implementation("org.yaml:snakeyaml:2.7")
     implementation(libs.androidsvg)
-    implementation(libs.quickjs.kt)
     testImplementation(libs.junit)
     testImplementation("org.robolectric:robolectric:4.17")
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
@@ -288,17 +329,5 @@ configurations {
         // remove unwanted splitties libraries...
         exclude(group = "com.louiscad.splitties", module = "splitties-appctx")
         exclude(group = "com.louiscad.splitties", module = "splitties-systemservices")
-    }
-}
-
-// Android 变体的 QuickJS 只带 .so，桌面 JVM 单测加载不了它（见 JsVoiceBridgeContractTest）。
-// 只在**单元测试**的配置上换成带桌面原生库的 jvm 变体：APK 仍然打包 android 变体，
-// 生产依赖与打出来的包都不受影响。
-configurations.matching {
-    it.name.endsWith("UnitTestRuntimeClasspath") || it.name.endsWith("UnitTestCompileClasspath")
-}.configureEach {
-    resolutionStrategy.dependencySubstitution {
-        substitute(module("io.github.dokar3:quickjs-kt"))
-            .using(module("io.github.dokar3:quickjs-kt-jvm:" + libs.versions.quickjs.kt.get()))
     }
 }

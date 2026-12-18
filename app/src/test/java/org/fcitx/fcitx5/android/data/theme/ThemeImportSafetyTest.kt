@@ -98,28 +98,7 @@ class ThemeImportSafetyTest {
         }
     }
 
-    @Test fun iconDirectoryPayloadEntryCountAndAggregateAreBoundedAfterValidJson() {
-        fun archive(payload: Int, directories: Int): ByteArray = ByteArrayOutputStream().also { bytes ->
-            ZipOutputStream(bytes).use { out ->
-                out.putNextEntry(ZipEntry("theme.json"))
-                out.write("""{"name":"icon-directory-budget","icons":{}}""".toByteArray())
-                out.closeEntry()
-                repeat(directories) { index ->
-                    out.putNextEntry(ZipEntry("directory-$index/"))
-                    val chunk = ByteArray(8192)
-                    var remaining = payload
-                    while (remaining > 0) {
-                        val count = minOf(remaining, chunk.size)
-                        out.write(chunk, 0, count); remaining -= count
-                    }
-                    out.closeEntry()
-                }
-            }
-        }.toByteArray()
-        for ((payload, directories) in listOf(4 * 1024 * 1024 + 1 to 1, 0 to 257, 4 * 1024 * 1024 to 9)) {
-            assertTrue(IconThemeManager.importThemeFromZip(archive(payload, directories).inputStream()).isFailure)
-        }
-    }
+
 
     @Test fun normalImportRoundTripsInsideTheThemeDirectory() {
         val theme = ThemePreset.PixelLight.deriveCustomBackground("safe-import", "source.png", "cropped.png")

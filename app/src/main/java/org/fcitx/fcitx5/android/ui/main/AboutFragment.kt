@@ -43,24 +43,24 @@ class AboutFragment : PaddingPreferenceFragment() {
             addPreference(R.string.faq) {
                 open(Const.faqUrl)
             }
-            addPreference(R.string.direct_rime_about_builds, R.string.direct_rime_about_builds_summary) {
+            if (Const.appUpdatesEnabled) addPreference(R.string.direct_rime_about_builds, R.string.direct_rime_about_builds_summary) {
                 openUpdater()
             }
             addCategory(R.string.version) {
                 addPreference(Preference(context).apply {
                     key = "current_version"
-                    setup(getString(R.string.current_version), Const.versionName) { openUpdater() }
+                    setup(getString(R.string.current_version), Const.versionName) {}
                 })
                 addPreference(R.string.direct_rime_about_package, BuildConfig.APPLICATION_ID)
                 addPreference(R.string.build_git_hash, BuildConfig.BUILD_GIT_HASH) {
-                    open("${Const.githubRepo}/commit/${BuildConfig.BUILD_GIT_HASH.substringBefore('-')}")
+                    open(Const.upstreamRepo)
                 }
                 addPreference(R.string.build_time, formatDateTime(BuildConfig.BUILD_TIME))
             }
             addCategory(R.string.source_code) {
-                addPreference(R.string.source_code, R.string.github_repo) {
-                    open(Const.sourceUrl)
-                }
+                addPreference("猞猁拼音 / 雾凇拼音", "LIPiston/rime-lince · iDvel/rime-ice · GPL-3.0-only 与逐项数据许可") { open(Const.githubRepo) }
+                addPreference("Android 前端来源", "Fcitx5 for Android · fxliang · 中州鹅 · LGPL-2.1-or-later") { open(Const.upstreamRepo) }
+                addPreference("Android 修改源码", "本地 rime-lince-android；随构建提供展开子模块的对应来源归档")
                 addPreference(R.string.privacy_policy, R.string.direct_rime_about_privacy_summary) {
                     open(Const.privacyPolicyUrl)
                 }
@@ -77,6 +77,7 @@ class AboutFragment : PaddingPreferenceFragment() {
 
     override fun onResume() {
         super.onResume()
+        if (!Const.appUpdatesEnabled) return
         val versionPreference = findPreference<Preference>("current_version") ?: return
         val context = requireContext()
         viewLifecycleOwner.lifecycleScope.launch {

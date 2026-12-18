@@ -105,7 +105,7 @@ class ExpandedCandidateLayout(context: Context, theme: Theme) : ConstraintLayout
         isVerticalScrollBarEnabled = false
     }
 
-    val tabsContainer = constraintLayout()
+    val tabsContainer = constraintLayout { visibility = android.view.View.GONE }
     var strokeActionListener: ((org.fcitx.fcitx5.android.core.StrokeActionTarget) -> Unit)? = null
     val strokeBar = org.fcitx.fcitx5.android.input.keyboard.StrokeFilterBar(
         context, theme, true,

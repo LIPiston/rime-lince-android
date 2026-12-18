@@ -176,7 +176,7 @@ class DirectRimeStatusHintContractTest {
             backend.start()
 
             assertEquals(FcitxLifecycle.State.STARTING, backend.lifecycle.currentState)
-            assertEquals("正在准备中州韵…", backend.inputPanelCached.auxUp.toString())
+            assertEquals("正在准备／部署猞猁方案，请稍候…", backend.inputPanelCached.auxUp.toString())
             assertEquals(0L, backend.inputPanelCached.statusHintId)
             assertEquals(old, hint.id)
             assertEquals(text, hint.text)

@@ -29,7 +29,7 @@ import org.fcitx.fcitx5.android.data.prefs.AppPrefsMigration
 import org.fcitx.fcitx5.android.data.prefs.SettingsUiPreferences
 import org.fcitx.fcitx5.android.data.prefs.SmartDefaultInitializer
 import org.fcitx.fcitx5.android.data.prefs.SplitKeyboardStateManager
-import org.fcitx.fcitx5.android.data.theme.IconThemeManager
+import org.fcitx.fcitx5.android.data.theme.DefaultIcons
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.input.config.DirectBootLayoutSync
 import org.fcitx.fcitx5.android.input.config.UserConfigFiles
@@ -209,13 +209,12 @@ class FcitxApplication : Application(), androidx.work.Configuration.Provider {
         }
         ClipboardManager.init(ctx)
         val themeInitialization = ThemeManager.init(resources.configuration)
-        // 安装内置键盘布局/主题/图标主题（幂等，后台执行，开箱即用）
+        // 安装内置键盘布局/主题（幂等，后台执行，开箱即用）
         if (!isDirectBootMode) {
             UserConfigFiles.directBootTextKeyboardLayoutJson()?.let { destination ->
                 directBootLayoutSync = DirectBootLayoutSync(this, appPrefs.keyboard.textKeyboardLayoutProfile, destination)
             }
             BundledPresets.installAsync {
-                IconThemeManager.refreshAsync()
                 // 内置资源可能改名或退役主题文件；装完再扫一遍主题列表，
                 // 让改名迁移与当前主题重新对齐，避免本轮扫描跑在文件落盘之前。
                 FcitxApplication.getInstance().coroutineScope.launch {
@@ -226,7 +225,6 @@ class FcitxApplication : Application(), androidx.work.Configuration.Provider {
             // receiver restarts this process before loading them with normal preferences.
             // Preload off-main so the first keyboard can reuse the cached fonts and icons.
             FontProviders.preloadFontsAsync()
-            IconThemeManager.initAsync()
         }
         Locales.onLocaleChange(resources.configuration)
         registerReceiver(shutdownReceiver, IntentFilter(Intent.ACTION_SHUTDOWN))
@@ -280,7 +278,7 @@ class FcitxApplication : Application(), androidx.work.Configuration.Provider {
          * This permission is requested by com.android.shell, makes it possible to restart
          * fcitx instance from `adb shell am` command:
          * ```sh
-         * adb shell am broadcast -a io.github.sandyyur.zhongzhougoose.action.RESTART_FCITX_INSTANCE
+         * adb shell am broadcast -a io.github.lipiston.rimelince.action.RESTART_FCITX_INSTANCE
          * ```
          * https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-7.0.0_r1/packages/Shell/AndroidManifest.xml#67
          *

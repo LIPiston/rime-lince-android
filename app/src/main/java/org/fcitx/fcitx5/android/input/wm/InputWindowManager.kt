@@ -47,8 +47,10 @@ class InputWindowManager : UniqueViewComponent<InputWindowManager, FrameLayout>(
         remove: View,
         add: View
     ) {
-        if (disableAnimation)
+        if (disableAnimation || (exitAnimation == null && enterAnimation == null)) {
+            TransitionManager.endTransitions(view)
             return
+        }
         enterAnimation?.addTarget(add)
         exitAnimation?.addTarget(remove)
         TransitionManager.beginDelayedTransition(view, TransitionSet().apply {
@@ -158,8 +160,9 @@ class InputWindowManager : UniqueViewComponent<InputWindowManager, FrameLayout>(
         currentView = newView
         Timber.d("Attach $window")
         // notify the window it was attached
-        window.onAttached()
         currentWindow = window
+        window.onAttached()
+        if (currentWindow !== window) return
         onWindowChanged?.invoke(window)
         // broadcast the new window was added to layout
         broadcaster.onWindowAttached(window)

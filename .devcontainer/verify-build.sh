@@ -18,6 +18,7 @@ if [ "${#apks[@]}" -eq 0 ]; then
 fi
 
 python3 -B tools/verify-direct-rime-apk.py "${apks[@]}"
+python3 -B tools/lince/bundle.py audit "${apks[0]}"
 python3 -B tools/audit-direct-rime-link.py "${apks[@]}" \
   --build-root "${REPO_ROOT}/app/.cxx" --prebuilt "${REPO_ROOT}/native/rime-sdk"
 sha256sum "${apks[@]}"

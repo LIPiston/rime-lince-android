@@ -295,6 +295,58 @@ class InputViewFloatingTest {
         assertEquals(oldWidth, input.keyboardView.layoutParams.width)
     }
 
+    @Test fun oneHandResizeCancelRestoresWidthAndOnlyCompletedDragPersists() {
+        create(floating = false)
+        prefs.oneHandKeyboardWidthPortraitRatio.setValue(.8f)
+        input.toggleOneHandMode()
+        layout()
+        val handle = ReflectionHelpers.getField<View>(input, "oneHandHandle")
+        val initial = ReflectionHelpers.callInstanceMethod<Int>(input, "resolveOneHandWidth")
+        touch(handle, MotionEvent.ACTION_DOWN, 10f, 10f)
+        touch(handle, MotionEvent.ACTION_MOVE, 90f, 10f)
+        flush()
+        assertNotEquals(initial, ReflectionHelpers.getField<Int>(input, "oneHandWidthPx"))
+        touch(handle, MotionEvent.ACTION_CANCEL, 90f, 10f)
+        assertEquals(initial, ReflectionHelpers.getField<Int>(input, "oneHandWidthPx"))
+        assertEquals(.8f, prefs.oneHandKeyboardWidthPortraitRatio.getValue(), .0001f)
+
+        touch(handle, MotionEvent.ACTION_DOWN, 10f, 10f)
+        touch(handle, MotionEvent.ACTION_MOVE, 90f, 10f)
+        touch(handle, MotionEvent.ACTION_POINTER_DOWN, 90f, 10f)
+        touch(handle, MotionEvent.ACTION_UP, 90f, 10f)
+        assertEquals(initial, ReflectionHelpers.getField<Int>(input, "oneHandWidthPx"))
+        assertEquals(.8f, prefs.oneHandKeyboardWidthPortraitRatio.getValue(), .0001f)
+
+        touch(handle, MotionEvent.ACTION_DOWN, 10f, 10f)
+        touch(handle, MotionEvent.ACTION_MOVE, 90f, 10f)
+        touch(handle, MotionEvent.ACTION_UP, 90f, 10f)
+        val completed = ReflectionHelpers.getField<Int>(input, "oneHandWidthPx")
+        assertEquals(completed.toFloat() / input.width,
+            prefs.oneHandKeyboardWidthPortraitRatio.getValue(), .0001f)
+        val side = ReflectionHelpers.getField<Boolean>(input, "oneHandOnRight")
+        touch(handle, MotionEvent.ACTION_DOWN, 10f, 10f)
+        touch(handle, MotionEvent.ACTION_UP, 10f, 10f)
+        assertEquals(!side, ReflectionHelpers.getField<Boolean>(input, "oneHandOnRight"))
+        assertTrue(handle.performLongClick())
+        assertFalse(input.isOneHanded)
+        assertFalse(prefs.oneHandModeEnabled.getValue())
+    }
+
+    @Test fun oneHandWidthFollowsCurrentWindowWithoutOverwritingOrientationPreference() {
+        create(floating = false)
+        prefs.oneHandKeyboardWidthPortraitRatio.setValue(.8f)
+        prefs.oneHandKeyboardWidthLandscapeRatio.setValue(.65f)
+        input.toggleOneHandMode()
+        layout()
+        input.measure(View.MeasureSpec.makeMeasureSpec(500, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(input.height, View.MeasureSpec.EXACTLY))
+        input.layout(0, 0, 500, input.measuredHeight)
+        ReflectionHelpers.callInstanceMethod<Unit>(input, "updateKeyboardSize")
+        assertEquals(400, ReflectionHelpers.callInstanceMethod<Int>(input, "resolveOneHandWidth"))
+        assertEquals(.8f, prefs.oneHandKeyboardWidthPortraitRatio.getValue(), .0001f)
+        assertEquals(.65f, prefs.oneHandKeyboardWidthLandscapeRatio.getValue(), .0001f)
+    }
+
     private fun create(floating: Boolean = true) {
         SplitKeyboardStateManager.init(RuntimeEnvironment.getApplication())
         AppPrefs.getInstance().advanced.disableAnimation.setValue(true)

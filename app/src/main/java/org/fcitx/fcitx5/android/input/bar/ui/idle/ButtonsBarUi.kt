@@ -12,11 +12,10 @@ import android.view.ViewGroup.MarginLayoutParams
 import android.widget.FrameLayout
 import android.widget.ImageView
 import org.fcitx.fcitx5.android.R
-import org.fcitx.fcitx5.android.data.theme.IconThemeManager
+import org.fcitx.fcitx5.android.data.theme.DefaultIcons
 import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.input.FcitxInputMethodService
 import org.fcitx.fcitx5.android.input.action.ButtonAction
-import org.fcitx.fcitx5.android.input.action.JsAppButtonAction
 import org.fcitx.fcitx5.android.input.bar.KawaiiBarComponent
 import org.fcitx.fcitx5.android.input.bar.ToolbarMetrics
 import org.fcitx.fcitx5.android.input.bar.ui.ToolButton
@@ -271,12 +270,7 @@ internal fun ToolButton.bindFolderMemberIcon(
     asciiMode: Boolean = false
 ) {
     val label = member.label
-    if (action is JsAppButtonAction && action.defaultIcon == R.drawable.ic_baseline_code_24 &&
-        member.text.isNullOrEmpty() && member.icon.isNullOrEmpty() && !label.isNullOrBlank()
-    ) {
-        val count = minOf(2, label.codePointCount(0, label.length))
-        setText(label.substring(0, label.offsetByCodePoints(0, count)))
-    } else {
+    run {
         bindToolbarIcon(member, active, asciiMode, action)
     }
 }
@@ -288,11 +282,11 @@ internal fun ToolButton.bindToolbarIcon(
 ) {
     if (action != null) {
         for (slot in resolveButtonIconSlots(action, active, asciiMode)) {
-            IconThemeManager.resolveIconDrawableInfo(slot)?.let {
+            DefaultIcons.resolveIconDrawableInfo(slot)?.let {
                 setIconFromDrawable(it.drawable, tintWithTheme = it.tintWithTheme)
                 return
             }
-            IconThemeManager.resolveIconText(slot)?.let {
+            DefaultIcons.resolveIconText(slot)?.let {
                 setText(it)
                 return
             }

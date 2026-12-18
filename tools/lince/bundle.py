@@ -1,0 +1,298 @@
+#!/usr/bin/env python3
+"""Deterministic, stdlib-only Android Rime resource builder and verifier."""
+import argparse
+import fnmatch
+import hashlib
+import json
+import re
+import shutil
+import subprocess
+import tempfile
+import zipfile
+from pathlib import Path, PurePosixPath
+
+ROOT = Path(__file__).resolve().parents[2]
+INIT = 'git submodule update --init rime/rime-lince native/rime-prelude'
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def encoded(value):
+    return (json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(',', ':')) + '\n').encode()
+
+
+def git(*args, cwd=ROOT):
+    return subprocess.check_output(['git', '-C', str(cwd), *args], text=True).strip()
+
+
+def safe(path):
+    p = PurePosixPath(path)
+    return bool(path) and not p.is_absolute() and '\\' not in path and ':' not in path and all(
+        x not in ('', '.', '..') for x in path.split('/'))
+
+
+def resource(path):
+    return safe(path) and not any(x.startswith('.') or x in ('build', 'sync') or x.endswith('.userdb')
+                                  for x in path.split('/')) and not any(
+        fnmatch.fnmatch(path, pattern) for pattern in ('*.custom.yaml', '*.log', '*.userdb*', '*.gram',
+            '*.table.bin', '*.prism.bin', '*user.yaml', '*installation.yaml', '*t9.schema.yaml',
+            '*lince_14jian.schema.yaml', 'weasel*', 'squirrel*'))
+
+
+def active(text):
+    return '\n'.join(line for line in text.splitlines() if not line.lstrip().startswith('#'))
+
+
+def validate(data, policy, shared_opencc=None):
+    """Explicit closure checks for the pinned Rime dialect, not a general YAML interpreter."""
+    def require(path):
+        if path not in data:
+            raise ValueError('Missing resource dependency: ' + path)
+    if any(not resource(p) for p in data):
+        raise ValueError('Excluded or unsafe resource in bundle')
+    schemas = policy['schemas'] + policy['dependencies']
+    actual_schemas = sorted(p[:-12] for p in data if p.endswith('.schema.yaml'))
+    if actual_schemas != sorted(schemas):
+        raise ValueError('Unexpected schema inventory: ' + str(actual_schemas))
+    listed = re.findall(r'^\s*-\s*schema:\s*(\w+)', data['default.yaml'].decode(), re.M)
+    if listed != policy['schemas']:
+        raise ValueError('default.yaml schema_list differs from policy')
+    for path, content in data.items():
+        if path.endswith('.yaml'):
+            # Dictionaries contain large tab-separated bodies after the header.
+            text = active(content.decode('utf-8-sig').split('\n...')[0] if path.endswith('.dict.yaml')
+                          else content.decode('utf-8-sig'))
+            for value in re.findall(r'^\s*dictionary:\s*([^\s#]+)', text, re.M):
+                value = value.strip('"\'')
+                if value:
+                    require(value + '.dict.yaml')
+            for block in re.findall(r'^\s*(?:dependencies|import_tables):\s*\n((?:[ \t]+[^\n]*\n?)+)', text, re.M):
+                for value in re.findall(r'^\s*-\s*([\w/-]+)', block, re.M):
+                    require(value + ('.dict.yaml' if 'import_tables:' in text else '.schema.yaml'))
+            for value in re.findall(r'__include:\s*[\'\"]?([\w.-]+):/', text):
+                require(value if value.endswith('.yaml') else value + '.yaml')
+            for value in re.findall(r'lua_\w+@\*([\w.]+)', text):
+                require('lua/' + value.replace('.', '/') + '.lua')
+            for value in re.findall(r'opencc_config:\s*([\w.-]+)', text):
+                if 'opencc/' + value not in data:
+                    if shared_opencc is not None and value not in shared_opencc:
+                        raise ValueError('Missing SDK OpenCC config: ' + value)
+                    if value not in policy.get('sharedOpencc', []):
+                        raise ValueError('Undeclared shared OpenCC config: ' + value)
+            for value in re.findall(r'^\s*user_dict:\s*([\w/]+)', text, re.M):
+                if value != 'custom_phrase_double':
+                    require(value + '.txt')
+        elif path.endswith('.lua'):
+            text = content.decode('utf-8-sig')
+            for value in re.findall(r'require\s*\(?\s*[\'\"]([\w./]+)[\'\"]', text):
+                require('lua/' + value.replace('.', '/') + '.lua')
+        elif path.startswith('opencc/') and path.endswith('.json'):
+            for value in re.findall(r'"file"\s*:\s*"([^"]+)"', content.decode()):
+                require('opencc/' + value)
+    require('lua/lunar.db')
+
+
+def validate_shared_opencc(read, names, configs):
+    names = set(names)
+    for config in configs:
+        if config not in names:
+            raise ValueError('Missing SDK OpenCC config: ' + config)
+        text = read(config).decode()
+        for path in re.findall(r'"file"\s*:\s*"([^"]+)"', text):
+            if not safe(path) or path not in names:
+                raise ValueError('Missing SDK OpenCC dictionary: ' + path)
+
+
+def provenance(release):
+    source = ROOT / 'rime/rime-lince'
+    if not (source / 'LICENSE').is_file():
+        raise ValueError('Missing submodule. Run: ' + INIT)
+    if not (ROOT / '.git').exists() and (ROOT / 'SOURCE_ARCHIVE.json').is_file():
+        archive = json.loads((ROOT / 'SOURCE_ARCHIVE.json').read_bytes())
+        record = archive['submodules']['rime/rime-lince']
+        actual = {p.relative_to(source).as_posix(): sha(p.read_bytes())
+                  for p in source.rglob('*') if p.is_file() and not p.is_symlink()}
+        if actual != record['files'] or any(p.is_symlink() for p in source.rglob('*')):
+            raise ValueError('Expanded source archive submodule differs from fixed inventory')
+        return source, record['commit'], False
+    entry = git('ls-files', '--stage', 'rime/rime-lince').split()
+    if len(entry) < 2 or entry[0] != '160000':
+        raise ValueError('Resource Gitlink missing. Run: ' + INIT)
+    head = git('rev-parse', 'HEAD', cwd=source)
+    if head != entry[1]:
+        raise ValueError('Resource HEAD does not match Gitlink. Run: ' + INIT)
+    dirty = bool(git('status', '--porcelain', '--untracked-files=all', cwd=source))
+    if release and dirty:
+        raise ValueError('Release refuses a dirty rime-lince submodule')
+    return source, head, dirty
+
+
+def statistics_privacy(content):
+    # Android sets these existing Rime flags before admitting sensitive input.
+    # Patch only the generated copy, and fail if the pinned source stops matching.
+    text = content.decode('utf-8')
+    guard = """    -- Android overlay: private/password input never enters uvv aggregates.
+    if context:get_option("_no_learning") or context:get_option("private_mode") then
+        reset_samples(env)
+        env.last_input, env.committing = "", false
+        return
+    end
+"""
+    for signature in ('local function observe(context, env)\n',
+                      'local function record(context, env, text)\n'):
+        if text.count(signature) != 1:
+            raise ValueError('Cannot locate input statistics privacy overlay target')
+        text = text.replace(signature, signature + guard)
+    helper = (ROOT / 'rime/android/input_statistics_snapshot.lua.inc').read_text()
+    signature = 'local function read_stats(env, day)\n'
+    request = '    env.direct_connection = context.property_update_notifier:connect(function(ctx, property)\n'
+    if text.count(signature) != 1 or text.count(request) != 1:
+        raise ValueError('Cannot locate uvv snapshot overlay target')
+    text = text.replace(signature, helper + '\n' + signature)
+    text = text.replace(request, request + '''        if property == "lince_uvv_request" then
+            if ctx:get_property(property) == "1" then android_statistics_snapshot(ctx, env) end
+            return
+        end
+''')
+    return text.encode('utf-8')
+
+
+def generate(destination, release=False):
+    source, head, dirty = provenance(release)
+    policy = json.loads((ROOT / 'rime/bundle-policy.json').read_text())
+    overlay = (ROOT / 'rime/android/overrides.json').read_bytes()
+    overlay_policy = json.loads(overlay)
+    if overlay_policy['defaultSchema'] != policy['schemas'][0]:
+        raise ValueError('Android overlay default differs from schema policy')
+    paths = list(policy['rootFiles']) + [s + '.schema.yaml' for s in policy['schemas'] + policy['dependencies']]
+    for directory in policy['directories']:
+        paths += [p.relative_to(source).as_posix() for p in (source / directory).rglob('*') if p.is_file()]
+    data = {}
+    for path in sorted(set(paths)):
+        file = source / path
+        if not resource(path) or file.is_symlink() or not file.is_file():
+            raise ValueError('Missing/unsafe required file: ' + path)
+        data[path] = file.read_bytes()
+    default = data['default.yaml'].decode()
+    default, count = re.subn(r'(?m)^schema_list:\n(?:[ \t]+[^\n]*\n|\n)*',
+        'schema_list:\n' + ''.join('  - schema: ' + s + '\n' for s in policy['schemas']) + '\n', default, count=1)
+    if count != 1:
+        raise ValueError('Cannot locate schema_list overlay target')
+    data['default.yaml'] = default.encode()
+    data['lua/input_statistics.lua'] = statistics_privacy(data['lua/input_statistics.lua'])
+    validate(data, policy)
+    records = []
+    for path, content in sorted(data.items()):
+        records.append(dict(path=path, sha256=sha(content), size=len(content), source=path,
+            install='seed' if path in policy['seedOnly'] else 'managed',
+            licenses=[r['id'] for r in policy['licenses'] if any(fnmatch.fnmatch(path, p) for p in r['patterns'])]))
+    notices = {'COPYING.lince': (source / 'LICENSE').read_bytes(),
+               'Credits.md': (source / 'others/docs/Credits.md').read_bytes()}
+    for p in (source / 'others/docs/licenses').glob('*'):
+        if p.is_file():
+            notices[p.name] = p.read_bytes()
+    manifest = dict(formatVersion=1, policyVersion=policy['policyVersion'], resourceEpoch=policy['resourceEpoch'],
+        repository=policy['repository'], commit=head, dirty=dirty,
+        releaseId=head + ('-dirty' if dirty else ''), androidUpstreamCommit=policy['androidUpstreamCommit'],
+        policySha256=sha(encoded(policy)), overlaySha256=sha(overlay),
+        sdkLockSha256=sha((ROOT / 'native/rime-sdk.lock.json').read_bytes()),
+        schemas=policy['schemas'], dependencies=policy['dependencies'], defaultSchema='lince',
+        sharedOpencc=policy['sharedOpencc'], files=records, licenses=policy['licenses'],
+        notices=[dict(path=p, sha256=sha(c), size=len(c)) for p, c in sorted(notices.items())])
+    manifest['contentSha256'] = sha(encoded(manifest))
+    destination = destination.resolve()
+    if destination == ROOT or ROOT in destination.parents and 'build' not in destination.relative_to(ROOT).parts:
+        raise ValueError('Output must be under build/ or outside the repository')
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    stage = Path(tempfile.mkdtemp(prefix='.lince-', dir=destination.parent))
+    try:
+        for prefix, contents in [('data', data), ('licenses', notices)]:
+            for path, content in contents.items():
+                target = stage / prefix / path
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(content)
+        (stage / 'manifest.json').write_bytes(encoded(manifest))
+        if destination.exists():
+            shutil.rmtree(destination)
+        stage.rename(destination)
+    finally:
+        if stage.exists():
+            shutil.rmtree(stage)
+    print(f'Generated {len(records)} files, {sum(r["size"] for r in records)} bytes; {manifest["contentSha256"]}')
+    return manifest
+
+
+def audit(read, names, distribution=False):
+    manifest = json.loads(read('manifest.json'))
+    digest = manifest.pop('contentSha256')
+    if sha(encoded(manifest)) != digest:
+        raise ValueError('Manifest digest mismatch')
+    expected = {'manifest.json'}
+    data = {}
+    for prefix, entries in [('data', manifest['files']), ('licenses', manifest['notices'])]:
+        for entry in entries:
+            if not safe(entry['path']):
+                raise ValueError('Unsafe manifest path')
+            path = prefix + '/' + entry['path']
+            if path in expected:
+                raise ValueError('Duplicate manifest path')
+            expected.add(path)
+            content = read(path)
+            if len(content) != entry['size'] or sha(content) != entry['sha256']:
+                raise ValueError('Resource digest mismatch: ' + path)
+            if prefix == 'data':
+                data[entry['path']] = content
+    if set(names) != expected:
+        raise ValueError('Bundle inventory mismatch: ' + str(set(names) ^ expected))
+    validate(data, manifest)
+    if distribution:
+        blockers = [r['id'] + ': ' + r['license'] for r in manifest['licenses'] if r['status'] != 'reviewed']
+        if manifest['dirty']:
+            blockers.append('dirty submodule')
+        if blockers:
+            raise ValueError('Distribution blocked:\n' + '\n'.join(blockers))
+    print(f'Verified bundle {digest}: {len(data)} resources')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest='command', required=True)
+    build = sub.add_parser('generate')
+    build.add_argument('--output', type=Path, default=ROOT / 'app/build/generated/lince-assets/bundled/rime-lince')
+    build.add_argument('--release', action='store_true')
+    check = sub.add_parser('audit')
+    check.add_argument('target', type=Path)
+    check.add_argument('--distribution', action='store_true')
+    args = parser.parse_args()
+    if args.command == 'generate':
+        generate(args.output, args.release)
+    elif args.target.suffix == '.apk':
+        with zipfile.ZipFile(args.target) as apk:
+            if any('assistants/rime/' in p for p in apk.namelist()):
+                raise ValueError('Excluded Rime assistant material in APK')
+            for path in apk.namelist():
+                if any(path.startswith('assets/bundled/' + directory + '/') for directory in
+                       ('themes', 'icon_themes', 'fonts', 'skins', 'icon_sources')) or path.startswith(
+                           'assets/bundled/keyboard_layouts/TextKeyboardLayout.'):
+                    raise ValueError('Unreviewed optional preset in APK: ' + path)
+            prefix = 'assets/bundled/rime-lince/'
+            if len(apk.namelist()) != len(set(apk.namelist())):
+                raise ValueError('Duplicate APK entries')
+            audit(lambda p: apk.read(prefix + p), [p[len(prefix):] for p in apk.namelist()
+                  if p.startswith(prefix) and not p.endswith('/')], args.distribution)
+            manifest = json.loads(apk.read(prefix + 'manifest.json'))
+            shared = 'assets/usr/share/opencc/'
+            validate_shared_opencc(lambda p: apk.read(shared + p),
+                [p[len(shared):] for p in apk.namelist() if p.startswith(shared)], manifest['sharedOpencc'])
+    else:
+        audit(lambda p: (args.target / p).read_bytes(),
+              [p.relative_to(args.target).as_posix() for p in args.target.rglob('*') if p.is_file()], args.distribution)
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except (ValueError, OSError, subprocess.CalledProcessError) as error:
+        raise SystemExit(str(error))

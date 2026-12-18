@@ -36,15 +36,17 @@ import org.robolectric.util.ReflectionHelpers
 class CandidateCharacterCommitTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
     private val gate = InputKeyGate().apply { running(); prepare(1L, true); resolve(1L, true) }
+    private val delivery = kotlinx.coroutines.flow.MutableStateFlow(0L)
     private var resets = 0
     private var releases = 0
     private var afterReset: () -> Unit = {}
     private val api = Proxy.newProxyInstance(FcitxAPI::class.java.classLoader,
         arrayOf(FcitxAPI::class.java)) { _, method, _ ->
-        check(method.name == "reset") { "Unexpected API call: " + method.name }
-        resets++
-        afterReset()
-        Unit
+        when (method.name) {
+            "reset" -> { resets++; afterReset(); Unit }
+            "enqueueInputEventBarrier" -> (delivery.value + 1).also { delivery.value = it }
+            else -> error("Unexpected API call: " + method.name)
+        }
     } as FcitxAPI
     private val connection = object : FcitxConnection {
         override val interactiveDispatcher = Dispatchers.Unconfined
@@ -62,6 +64,7 @@ class CandidateCharacterCommitTest {
             override fun releaseInputKey(ticket: InputKeyGate.Ticket) { gate.release(ticket); releases++ }
         })
         ReflectionHelpers.setField(it, "fcitx", connection)
+        ReflectionHelpers.setField(it, "inputEventBarriers", delivery)
         it.editorSession.start(editor, false)
     }
     private class Editor(service: FcitxInputMethodService) : BaseInputConnection(View(service), true) {
@@ -84,7 +87,7 @@ class CandidateCharacterCommitTest {
     @Test fun currentEditorResetsBeforeExactlyOneCommitAndReleasesItsTicket() {
         val service = service()
         val editor = Editor(service)
-        service.jsAppInputConnection = editor
+        service.panelInputConnection = editor
         afterReset = { assertTrue(editor.commits.isEmpty()) }
         runQueued(service, service.commitCandidateCharacter("字"))
         assertEquals(1, resets)
@@ -96,10 +99,10 @@ class CandidateCharacterCommitTest {
         val service = service()
         val old = Editor(service)
         val replacement = Editor(service)
-        service.jsAppInputConnection = old
+        service.panelInputConnection = old
         val job = service.commitCandidateCharacter("旧")
         service.editorSession.start(editor.copy(fieldId = 2), false)
-        service.jsAppInputConnection = replacement
+        service.panelInputConnection = replacement
         runQueued(service, job)
         assertEquals(0, resets)
         assertTrue(old.commits.isEmpty())
@@ -112,11 +115,11 @@ class CandidateCharacterCommitTest {
             val service = service()
             val old = Editor(service)
             val replacement = Editor(service)
-            service.jsAppInputConnection = old
+            service.panelInputConnection = old
             afterReset = {
                 when (invalidation) {
                     "token" -> service.editorSession.end()
-                    "connection" -> service.jsAppInputConnection = replacement
+                    "connection" -> service.panelInputConnection = replacement
                     "ticket" -> gate.invalidate(2L)
                 }
             }
@@ -131,7 +134,7 @@ class CandidateCharacterCommitTest {
     @Test fun maintenanceBeforeQueueDeliveryDropsTheCharacter() {
         val service = service()
         val editor = Editor(service)
-        service.jsAppInputConnection = editor
+        service.panelInputConnection = editor
         val job = service.commitCandidateCharacter("旧")
         gate.block()
         runQueued(service, job)

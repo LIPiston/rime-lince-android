@@ -16,8 +16,6 @@ import org.fcitx.fcitx5.android.ui.main.settings.behavior.FontsetEditorActivity
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.KeyboardGroupFragment
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.PopupEditorActivity
 import org.fcitx.fcitx5.android.ui.main.settings.group.SettingsGroupSpecs
-import org.fcitx.fcitx5.android.ui.main.settings.icon.IconThemeListActivity
-import org.fcitx.fcitx5.android.ui.main.settings.voice.JsVoicePluginsActivity
 
 /**
  * 一条可被搜索到的设置项。
@@ -39,7 +37,7 @@ data class SettingsSearchEntry(
     val keywords: List<String> = emptyList(),
     /** 跳转目标之一：导航图内的路由。 */
     val route: SettingsRoute? = null,
-    /** 跳转目标之二：独立 Activity（如图标主题列表）。 */
+    /** 跳转目标之二：独立 Activity（如字体设定）。 */
     val activityClass: Class<out Activity>? = null,
     /**
      * 目标页内要滚动定位到的偏好键。
@@ -108,12 +106,12 @@ object SettingsSearchIndex {
         listOf(R.string.settings_search_group_android, R.string.settings_group_appearance)
     private val P_CONVENIENCE =
         listOf(R.string.settings_search_group_android, R.string.settings_group_convenience)
-    /** 「输入与候选」：只剩候选栏、候选窗口与语音输入（中州韵设置已移到首页「中州韵引擎」分栏）。 */
+    /** 「输入与候选」：候选栏、候选窗口与语音输入。 */
     private val P_INPUT =
         listOf(R.string.settings_search_group_android, R.string.settings_group_input)
-    /** 「中州韵引擎」：首页的引擎设置与方案更新入口。 */
+    /** 「中州韵引擎」：高级设置中的引擎设置与方案更新入口。 */
     private val P_RIME =
-        listOf(R.string.settings_search_group_android, R.string.settings_home_category_rime_engine)
+        P_ADVANCED
     private val P_ENGINE = P_RIME + R.string.rime_settings
     private val P_SCHEME = P_RIME + R.string.wanxiang_group
     private val P_CANDIDATES =
@@ -242,12 +240,8 @@ object SettingsSearchIndex {
         /* 表情和符号 */
         R.string.hide_unsupported_emojis to "hide_unsupported_emojis",
         R.string.default_emoji_skin_tone to "default_emoji_skin_tone",
-        R.string.symbol_panel_style to "symbol_panel_style",
 
         /* 文本编辑 */
-        R.string.text_editing_style to "text_editing_style",
-        R.string.text_editing_cursor_step to "text_editing_cursor_step_dp",
-        R.string.text_editing_cursor_long_press_delay to "text_editing_cursor_long_press_delay",
 
         /* 高级 */
         R.string.ignore_sys_cursor to "ignore_system_cursor",
@@ -267,7 +261,6 @@ object SettingsSearchIndex {
         R.string.key_border to "key_border",
         R.string.key_border_stroke to "key_border_stroke",
         R.string.key_ripple_mode to "key_ripple_mode",
-        R.string.wide_key_face_icons to "wide_key_face_icons",
         R.string.move_main_text_for_alt_label to "move_main_text_for_alt_label",
         R.string.show_key_alt_labels to "show_key_alt_labels",
         R.string.alt_label_on_side to "alt_label_on_side",
@@ -303,11 +296,7 @@ object SettingsSearchIndex {
         }
 
     private fun buildEntries(context: Context): List<SettingsSearchEntry> = listOf(
-        SettingsSearchEntry(
-            R.string.stats_title, P_CONVENIENCE,
-            listOf("统计", "字词云", "词云", "字云", "热力", "速度", "statistics", "word cloud"),
-            activityClass = org.fcitx.fcitx5.android.ui.main.stats.InputStatsActivity::class.java
-        ),
+
 
         // The single Rime engine settings entry.
         SettingsSearchEntry(
@@ -347,11 +336,6 @@ object SettingsSearchIndex {
             activityClass = org.fcitx.fcitx5.android.ui.main.settings.im.RimeEngineManagerActivity::class.java
         ),
         SettingsSearchEntry(
-            R.string.rime_assistant_title, P_ENGINE,
-            listOf("rime ai", "ai assistant", "rime助手", "配置助手", "方案诊断", "yaml", "custom"),
-            activityClass = org.fcitx.fcitx5.android.ui.main.settings.assistant.rime.RimeAssistantActivity::class.java
-        ),
-        SettingsSearchEntry(
             R.string.rime_input_types, P_RIME,
             listOf("input types", "输入类型", "双拼", "自然码", "小鹤", "输入方案", "prisms"),
             route = SettingsRoute.MultiSelect(
@@ -384,24 +368,16 @@ object SettingsSearchIndex {
         ),
         SettingsSearchEntry(
             R.string.text_editing, P_CONVENIENCE,
-            listOf("text editing", "文本编辑", "编辑器", "foxy", "滑动", "触控板"),
+            listOf("text editing", "文本编辑", "编辑器", "滑动", "触控板"),
             route = SettingsRoute.TextEditing
         ),
         SettingsSearchEntry(
-            R.string.text_editing_style, P_CONVENIENCE,
-            listOf("text editing style", "编辑风格", "默认风格", "Foxy滑动风格"),
-            route = SettingsRoute.TextEditing
+            R.string.stats_title, P_CONVENIENCE,
+            listOf("uvv", "输入统计", "字数", "输入速度", "统计"),
+            activityClass = org.fcitx.fcitx5.android.ui.main.stats.InputStatsActivity::class.java
         ),
-        SettingsSearchEntry(
-            R.string.text_editing_cursor_step, P_CONVENIENCE,
-            listOf("cursor step", "光标步长", "触控板步长", "dp"),
-            route = SettingsRoute.TextEditing
-        ),
-        SettingsSearchEntry(
-            R.string.text_editing_cursor_long_press_delay, P_CONVENIENCE,
-            listOf("long press delay", "长按延迟", "选取延迟", "ms"),
-            route = SettingsRoute.TextEditing
-        ),
+
+
         SettingsSearchEntry(
             R.string.keyboard_modes_title, P_KEYBOARD,
             listOf("floating", "one hand", "split", "浮动", "单手", "分体", "fudong", "danshou", "fenti", "拖动"),
@@ -508,11 +484,7 @@ object SettingsSearchIndex {
             listOf("predictive back", "gesture", "返回手势"),
             route = SettingsRoute.SettingsUiMotion
         ),
-        SettingsSearchEntry(
-            R.string.icon_theme, P_ANDROID,
-            listOf("icon", "tubiao", "图标", "图标包"),
-            activityClass = IconThemeListActivity::class.java
-        ),
+
         SettingsSearchEntry(
             R.string.key_radius, P_THEME,
             listOf("radius", "圆角", "yuanjiao", "corner"),
@@ -657,11 +629,6 @@ object SettingsSearchIndex {
         SettingsSearchEntry(
             R.string.landed_allow_symbol, P_THEME, listOf("落字", "上屏特效"),
             route = SettingsRoute.Theme, preferenceKey = "landed_allow_symbol",
-        ),
-        SettingsSearchEntry(
-            R.string.wide_key_face_icons, P_THEME,
-            listOf("wide key icons", "svg", "iconSlot", "宽图标", "键面图标", "双字母"),
-            route = SettingsRoute.Theme
         ),
         SettingsSearchEntry(
             R.string.move_main_text_for_alt_label, P_THEME,
@@ -979,16 +946,7 @@ object SettingsSearchIndex {
             listOf("voice input", "首选语音", "语音服务"),
             route = keyboard(VOICE)
         ),
-        SettingsSearchEntry(
-            R.string.js_voice_plugins_title, P_CONVENIENCE,
-            listOf(
-                "js voice", "voice plugin", "api key", "import", "custom plugin",
-                "JS 插件设置", "AI 助手", "LLM", "大模型", "端点", "润色", "翻译",
-                "语音插件", "语音密钥", "导入插件", "自定义插件", "语音",
-                "yuyin chajian", "daoru chajian", "qwen", "doubao", "通义", "千问", "豆包", "asr"
-            ),
-            activityClass = JsVoicePluginsActivity::class.java
-        ),
+
         SettingsSearchEntry(
             R.string.edit_buttons, P_KEYBOARD,
             listOf("buttons", "编辑按钮", "按钮", "anniu", "排序"),
@@ -1205,14 +1163,7 @@ object SettingsSearchIndex {
             listOf("skin tone", "肤色", "fuse", "表情肤色"),
             route = SettingsRoute.Symbol
         ),
-        SettingsSearchEntry(
-            R.string.symbol_panel_style, P_ANDROID,
-            listOf(
-                "panel style", "layout", "gboard", "foxy", "sidebar", "bottom bar",
-                "面板风格", "风格", "布局", "左侧分组栏", "底部栏", "底栏"
-            ),
-            route = SettingsRoute.Symbol
-        ),
+
         SettingsSearchEntry(
             R.string.symbol_catalog_symbols_title, P_ANDROID,
             listOf("catalog", "数据源", "符号库", "自定义符号"),
@@ -1260,16 +1211,6 @@ object SettingsSearchIndex {
             R.string.scheme_update_title, P_SCHEME,
             listOf("rime", "Rime方案更新", "自定义更新", "本地方案", "批量更新", "zip", "custom update"),
             activityClass = org.fcitx.fcitx5.android.ui.main.rimeupdate.RimeSchemeUpdateActivity::class.java
-        ),
-        SettingsSearchEntry(
-            R.string.wanxiang_update, P_SCHEME,
-            listOf("wanxiang", "万象", "Rime方案更新", "方案更新", "词库更新", "模型下载"),
-            route = SettingsRoute.RimeSchemeUpdates
-        ),
-        SettingsSearchEntry(
-            R.string.wanxiang_advanced, P_SCHEME,
-            listOf("wanxiang settings", "万象高级设置", "拼写方案", "辅助码", "模糊音", "万象补丁"),
-            activityClass = org.fcitx.fcitx5.android.ui.main.wanxiang.WanxiangAdvancedActivity::class.java
         ),
 
         /* ===== Android：高级 ===== */

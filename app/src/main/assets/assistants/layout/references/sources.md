@@ -4,7 +4,6 @@
 
 长按菜单、文件夹及布局助手查询依据 `PopupProfiles`、`PopupCandidate`、`PopupComponent`、`TextKeyboard`、`LayoutJsonUtils`、`LayoutMenuCapabilities` 与 `LayoutAssistantPatch`。字段与回退顺序见 [弹出菜单配置](<special-layouts.md#popup-presets>)，自动化覆盖 `PopupProfilesTest`、`LayoutMenuCapabilitiesTest` 和 `LayoutAssistantPatchTest`。
 
-2026-12-15 增量核对了 `LayoutJsonUtils.normalizeGestureKey`、`parseMacroStep`、`JsAppCommand.resolve`、`JsAppButtonBinding`、`CustomActionExecutor`、`LayoutAssistantPatch.validateAction` 与布局助手宿主协议。手机导入兼容写法和 AI 提案允许的标准动作分别见 [JS 手势](<actions.md#js-gestures>)。
 
 2026-12-16 增量核对布局与 T9 辅助栏实现和助手可见上下文，并在 PR #119 合并后复核主线 `Zhongzhou-Goose`，代码固定在 `d024eac8c86a571bcc755ed42c1330c662329f86`。没有核对安装包、设备或网页视觉行为。
 

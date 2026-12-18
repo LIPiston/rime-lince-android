@@ -119,9 +119,8 @@ def dependencies(data):
 
 
 def verify(path):
-    # libquickjs.so 是 JS 语音插件的 QuickJS 运行时，只依赖系统库
     # （liblog/libm/libdl/libc），不含 Fcitx 组件。
-    allowed = {"libdirect-rime.so", "libc++_shared.so", "libquickjs.so"}
+    allowed = {"libdirect-rime.so", "libc++_shared.so"}
     system = {"libc.so", "libm.so", "libdl.so", "liblog.so", "libandroid.so"}
     with zipfile.ZipFile(path) as apk:
         # aapt2 writes UTF-8 names without consistently setting ZIP's UTF-8 flag.
@@ -162,6 +161,21 @@ def verify(path):
         assert not unused_frontend, f"Retired frontend classes remain: {unused_frontend}"
         unused_picker = sorted(name for name in classes if name.startswith("Lcom/luck/picture/"))
         assert not unused_picker, f"Unused PictureSelector components remain: {unused_picker}"
+        retired_features = (
+            "Lorg/fcitx/fcitx5/android/input/voice/js/",
+            "Lorg/fcitx/fcitx5/android/data/stats/InputStats",
+            "Lorg/fcitx/fcitx5/android/data/stats/StatsDatabase",
+            "Lorg/fcitx/fcitx5/android/ui/main/settings/icon/",
+            "Lorg/fcitx/fcitx5/android/ui/main/settings/assistant/rime/",
+            "Lorg/fcitx/fcitx5/android/data/theme/IconTheme",
+            "Lorg/fcitx/fcitx5/android/input/editing/Foxy",
+            "Lorg/fcitx/fcitx5/android/input/picker/SymbolPanel",
+        )
+        removed_features = sorted(name for name in classes if name.startswith(retired_features))
+        assert not removed_features, f"Removed Lince feature classes remain: {removed_features}"
+        retired_assets = ("assets/bundled/js-apps/", "assets/bundled/js-voice/",
+                          "assets/bundled/icon_themes/", "assets/assistants/rime/")
+        assert not any(name.startswith(retired_assets) for name in names), "Removed feature assets remain"
         libs = sorted(n for n in names if n.startswith("lib/") and n.endswith(".so"))
         assert libs, "APK has no native engine"
         assert not any(n.endswith(".so") and not n.startswith("lib/") for n in names), "Native libraries must not be hidden in assets"
@@ -196,6 +210,7 @@ def verify(path):
                       "apk_sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
                       "native_dependencies": native_dependencies, "obsolete_picker_classes": unused_picker,
                       "native_compression": native_compression, "retired_frontend_classes": unused_frontend,
+                      "removed_feature_classes": removed_features,
                       "legacy_backend_classes": legacy, "dex_files_checked": len(dex_files),
                       "clearurls": clipboard_rules, "stroke_data": stroke_data,
                       "page_size": max(alignments.values()), "required_alignment_by_abi": alignments}))

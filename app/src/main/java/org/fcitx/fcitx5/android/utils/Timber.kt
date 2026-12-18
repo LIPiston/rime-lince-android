@@ -13,7 +13,7 @@ import timber.log.Timber
  * logcat tag 必须是纯业务 tag（例如 RimeLifecycle）。
  *
  * logcat 的 `-s RimeLifecycle:I` 是精确 tag 匹配，任何前缀（曾经的 `[thread] RimeLifecycle`）
- * 都会失配；而 tools/foxy-perf 正是靠这个过滤，再用 `RimeLifecycle: bind ... ready=true`
+ * 都会失配；而 输入性能采样工具 正是靠这个过滤，再用 `RimeLifecycle: bind ... ready=true`
  * 正则定位事件。线程身份由 threadtime 的 TID 列承载，不需要塞进 tag。
  */
 private fun businessTagOrThreadName(tag: String?): String =

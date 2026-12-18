@@ -12,7 +12,7 @@ import org.fcitx.fcitx5.android.core.KeyState
 import org.fcitx.fcitx5.android.core.KeyStates
 import org.fcitx.fcitx5.android.core.KeySym
 import org.fcitx.fcitx5.android.data.InputFeedbacks
-import org.fcitx.fcitx5.android.data.theme.IconTheme
+import org.fcitx.fcitx5.android.data.theme.IconSlots
 import org.fcitx.fcitx5.android.input.keyboard.KeyDef.Appearance.Border
 import org.fcitx.fcitx5.android.input.keyboard.KeyDef.Appearance.Variant
 import org.fcitx.fcitx5.android.input.picker.PickerWindow
@@ -30,8 +30,8 @@ private const val DEFAULT_PERIOD_KEY = "."
 private fun String?.orKeyLabel(label: String): String = this?.takeIf { it.isNotEmpty() } ?: label
 
 private fun matchingLetterIconSlot(visibleText: String, code: String): String? {
-    val slot = IconTheme.letterSlotOf(visibleText) ?: return null
-    return slot.takeIf { it == IconTheme.letterSlotOf(code) }
+    val slot = IconSlots.letterSlotOf(visibleText) ?: return null
+    return slot.takeIf { it == IconSlots.letterSlotOf(code) }
 }
 
 private val sharedLetterLabel = Regex("[A-Za-z](?: ?[A-Za-z]){1,3}")
@@ -42,7 +42,7 @@ private fun matchingLetterIconSlots(visibleText: String?, code: String?): List<S
     val letters = visibleText.replace(" ", "").lowercase()
     val nineKeyGroup = code.singleOrNull()?.let { nineKeyLetters.getOrNull(it - '2') }
     if (letters != nineKeyGroup && matchingLetterIconSlot(letters.first().toString(), code) == null) return null
-    return letters.map { IconTheme.LETTER_SLOTS[it - 'a'] }
+    return letters.map { IconSlots.LETTER_SLOTS[it - 'a'] }
 }
 
 class SymbolKey(

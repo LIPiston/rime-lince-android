@@ -13,15 +13,13 @@ import org.fcitx.fcitx5.android.ui.main.wanxiang.WanxiangUpdateActivity
 import org.fcitx.fcitx5.android.utils.addPreference
 
 /**
- * 「中州韵方案更新」：万象更新与自定义更新两个入口，从「数据与备份」页搬出来放到设置首页。
+ * 高级设置下的「中州韵方案更新」；首版只显示通用自定义更新入口。
  */
 class RimeSchemeUpdatesFragment : PaddingPreferenceFragment() {
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         val context = requireContext()
         preferenceScreen = preferenceManager.createPreferenceScreen(context).apply {
-            addPreference(R.string.wanxiang_update, R.string.wanxiang_update_summary) {
-                startActivity(Intent(context, WanxiangUpdateActivity::class.java))
-            }
+
             addPreference(R.string.scheme_update_title, R.string.scheme_update_summary) {
                 startActivity(Intent(context, RimeSchemeUpdateActivity::class.java))
             }

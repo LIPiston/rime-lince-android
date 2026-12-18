@@ -437,7 +437,7 @@ class ReviewSessionFixesDeviceTest {
             assertEquals("A😀B", fixture.editor.text.toString())
             assertTrue(fixture.editor.hasFocus())
             assertTrue(fixture.imm.isActive(fixture.editor))
-            assertNull("Use the ordinary application InputConnection", fixture.service.jsAppInputConnection)
+            assertNull("Use the ordinary application InputConnection", fixture.service.panelInputConnection)
             assertNotNull(fixture.service.applicationInputConnection)
             assertEquals(fixture.editor.id, fixture.service.currentInputEditorInfo.fieldId)
         }
@@ -514,7 +514,7 @@ class ReviewSessionFixesDeviceTest {
                     val next = checkNotNull(replacement)
                     next.hasFocus() && fixture.imm.isActive(next) && !originalToken.isCurrent() &&
                         fixture.service.currentInputEditorInfo?.fieldId == next.id &&
-                        fixture.service.applicationInputConnection != null && fixture.service.jsAppInputConnection == null
+                        fixture.service.applicationInputConnection != null && fixture.service.panelInputConnection == null
                 }
             } finally {
                 release.complete(Unit)
@@ -550,7 +550,7 @@ class ReviewSessionFixesDeviceTest {
                 assertEquals("你", fixture.editor.text.toString())
                 assertTrue(fixture.editor.hasFocus())
                 assertTrue(fixture.imm.isActive(fixture.editor))
-                assertNull("Use the ordinary application InputConnection", fixture.service.jsAppInputConnection)
+                assertNull("Use the ordinary application InputConnection", fixture.service.panelInputConnection)
                 assertNotNull(fixture.service.applicationInputConnection)
                 assertEquals(fixture.editor.id, fixture.service.currentInputEditorInfo.fieldId)
             }
@@ -649,7 +649,7 @@ class ReviewSessionFixesDeviceTest {
                 val current = inputView()?.service
                 val ready = current != null && editor.hasFocus() && imm.isActive(editor) &&
                     current.currentInputEditorInfo?.fieldId == editor.id &&
-                    current.applicationInputConnection != null && current.jsAppInputConnection == null &&
+                    current.applicationInputConnection != null && current.panelInputConnection == null &&
                     current.editorSession.capture() != null
                 if (ready) service = current
                 ready

@@ -18,6 +18,11 @@ import org.junit.Test
 import java.lang.reflect.Proxy
 
 class SubModeSchemaLabelsTest {
+    @Test fun editorLayerRemainsSelectableWithoutBaseRows() {
+        val entries = mapOf("rime:__layer__:editor" to listOf(listOf(mapOf<String, Any?>("type" to "BackspaceKey"))))
+        val manager = SubModeManager(immediateConnection(InputMethodEntry("rime"), emptyArray()), emptyArray(), entries)
+        assertEquals(listOf("__layer__:editor"), manager.extractSubModeLabelsFromLayout("rime"))
+    }
     @Test fun currentSubModeLookupUsesOnlyPublishedImmediateState() {
         val ime = InputMethodEntry("rime").copy(
             uniqueName = "rime",

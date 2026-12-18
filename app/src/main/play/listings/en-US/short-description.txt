@@ -1,1 +1,1 @@
-A customizable Android keyboard powered by the Rime input engine
+Offline Rime input method with full Pinyin and seven double-Pinyin layouts

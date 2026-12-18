@@ -19,7 +19,7 @@ import org.fcitx.fcitx5.android.core.CandidateAction
 import org.fcitx.fcitx5.android.core.CandidateTabActionTarget
 import org.fcitx.fcitx5.android.core.FcitxEvent
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
-import org.fcitx.fcitx5.android.data.theme.IconThemeManager
+import org.fcitx.fcitx5.android.data.theme.DefaultIcons
 import org.fcitx.fcitx5.android.input.bar.ExpandButtonStateMachine.BooleanKey.ExpandedCandidatesEmpty
 import org.fcitx.fcitx5.android.input.bar.ExpandButtonStateMachine.TransitionEvent.ExpandedCandidatesAttached
 import org.fcitx.fcitx5.android.input.bar.ExpandButtonStateMachine.TransitionEvent.ExpandedCandidatesDetached
@@ -79,10 +79,10 @@ abstract class BaseExpandedCandidateWindow<T : BaseExpandedCandidateWindow<T>>(t
             sourceKeyboard.candidateFilterSource.mode, panel.stroke, hasPreedit = !preeditState.isEmpty
         )
 
-    private val iconThemeListener = IconThemeManager.OnIconThemeChangeListener {
-        returnKeyDrawable.onIconThemeChanged()
-        candidateLayout.embeddedKeyboard.refreshIconTheme()
-    }
+
+
+    override fun enterAnimation(lastWindow: org.fcitx.fcitx5.android.input.wm.InputWindow): androidx.transition.Transition? = null
+    override fun exitAnimation(nextWindow: org.fcitx.fcitx5.android.input.wm.InputWindow): androidx.transition.Transition? = null
 
     protected val dividerDrawable by lazy {
         ShapeDrawable(RectShape()).apply {
@@ -199,12 +199,12 @@ abstract class BaseExpandedCandidateWindow<T : BaseExpandedCandidateWindow<T>>(t
     override fun onAttached() {
         if (attached) return
         attached = true
-        IconThemeManager.addOnChangedListener(iconThemeListener)
         bar.expandButtonStateMachine.push(ExpandedCandidatesAttached)
         candidateLayout.embeddedKeyboard.also {
             it.onReturnDrawableUpdate(returnKeyDrawable.resourceId)
             it.onReturnDrawableOverride(returnKeyDrawable.iconThemeDrawable)
             it.keyActionListener = keyActionListener
+            it.onAttach()
         }
         panel = fcitx.runImmediately { inputPanelCached }
         sourceKeyboard.addCandidateFilterSourceListener(sourceChanged)
@@ -236,7 +236,10 @@ abstract class BaseExpandedCandidateWindow<T : BaseExpandedCandidateWindow<T>>(t
         val request = pendingOffsetRequest ?: return
         pendingOffsetRequest = null
         if (!attached) return
-        if (request.offset <= 0 && !keepsStrokePanel()) {
+        // A zero offset is valid while the horizontal row has not laid out yet.
+        // It must not immediately close the window that was just expanded.
+        if (!horizontalCandidate.isCurrentExpandedRequest(request)) return
+        if (horizontalCandidate.adapter.candidates.isEmpty() && !keepsStrokePanel()) {
             windowManager.attachWindow(KeyboardWindow)
         } else {
             runOffsetRefresh(request)
@@ -324,7 +327,6 @@ abstract class BaseExpandedCandidateWindow<T : BaseExpandedCandidateWindow<T>>(t
         attached = false
         sourceKeyboard.removeCandidateFilterSourceListener(sourceChanged)
         candidateLayout.strokeActionListener = null
-        IconThemeManager.removeOnChangedListener(iconThemeListener)
         bar.expandButtonStateMachine.push(
             ExpandedCandidatesDetached,
             ExpandedCandidatesEmpty to (horizontalCandidate.adapter.total == adapter.offset)
@@ -334,6 +336,7 @@ abstract class BaseExpandedCandidateWindow<T : BaseExpandedCandidateWindow<T>>(t
         // 面板重建时 replay 会补发最新请求，排队中的旧请求（对应旧面板）作废。
         pendingOffsetRequest = null
         offsetRefreshScheduled = false
+        candidateLayout.embeddedKeyboard.onDetach()
         candidateLayout.embeddedKeyboard.keyActionListener = null
     }
 

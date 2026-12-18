@@ -2,7 +2,6 @@
 package org.fcitx.fcitx5.android.ui.main.settings.assistant
 
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -12,9 +11,16 @@ import kotlinx.serialization.json.*
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
-import org.fcitx.fcitx5.android.input.voice.js.JsAppHttp
-import org.fcitx.fcitx5.android.input.voice.js.JsAppStreams
-import org.fcitx.fcitx5.android.input.voice.js.StreamEvent
+
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.withContext
+import okhttp3.Request
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.IOException
 
 internal data class AssistantMessage(val role: String, val text: String)
 
@@ -36,7 +42,8 @@ internal class AssistantFailure(
 
 /** Protocol-only adapter; no mutation and no inherited JS capability or host grant. */
 internal class AssistantClient(
-    private val client: OkHttpClient = JsAppHttp.CLIENT,
+    private val client: OkHttpClient = okhttp3.OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
+        .callTimeout(60, java.util.concurrent.TimeUnit.SECONDS).readTimeout(45, java.util.concurrent.TimeUnit.SECONDS).build(),
     private val secret: (AssistantConnection) -> String? = AssistantConfigStore::secret,
     private val authorized: (AssistantConnection) -> Boolean = AssistantConfigStore::authorized,
 ) {
@@ -45,7 +52,6 @@ internal class AssistantClient(
         withTimeout(180_000) {
             coroutineScope {
                 val destination = AssistantProtocol.endpoint(connection)
-                val result = CompletableDeferred<JsonObject>()
                 val decoder = AssistantStreamDecoder(connection.protocol)
                 var lastPreview: String? = null
                 var lastPreviewTime: Long? = null
@@ -59,64 +65,83 @@ internal class AssistantClient(
                     lastPreview = preview
                     lastPreviewTime = now
                 }
-                val streams = JsAppStreams(
-                    scope = this,
-                    checkUrl = { raw ->
-                        val url = raw.toHttpUrl()
-                        check(url == destination && authorized(connection)) { "Connection not authorized" }
-                        url
-                    },
-                    secret = { secret(connection)?.takeIf(String::isNotBlank) ?: throw AssistantFailure("key") },
-                    approve = { authorized(connection) },
-                    authorizeSend = { check(it == destination && authorized(connection)) { "Connection not authorized" } },
-                    client = client,
-                    maxStreams = 1,
-                    dispatch = { event, active ->
-                        try {
-                            currentCoroutineContext().ensureActive()
-                            if (active() && !result.isCompleted) when (event) {
-                                is StreamEvent.Chunk -> {
-                                    if (!authorized(connection)) throw AssistantFailure("connection_changed")
-                                    decoder.accept(event.event, event.data)
-                                    publishPreview(force = decoder.completed)
-                                    if (!authorized(connection)) throw AssistantFailure("connection_changed")
-                                    if (decoder.completed) result.complete(AssistantProtocol.reply(decoder.text))
-                                }
-                                is StreamEvent.End -> {
-                                    if (!authorized(connection)) throw AssistantFailure("connection_changed")
-                                    result.complete(AssistantProtocol.reply(decoder.finish()))
-                                }
-                                is StreamEvent.Failed -> {
-                                    val code = Regex("^HTTP ([0-9]{3})$").matchEntire(event.message)
-                                        ?.groupValues?.get(1)?.toIntOrNull()
-                                    throw AssistantFailure(if (code != null) "http" else "network", code)
+                if (!authorized(connection)) throw AssistantFailure("connection_changed")
+                val apiKey = secret(connection)?.takeIf(String::isNotBlank) ?: throw AssistantFailure("key")
+                if (!authorized(connection)) throw AssistantFailure("connection_changed")
+                val request = Request.Builder().url(destination)
+                    .post(AssistantProtocol.request(connection, system, messages).toString()
+                        .toRequestBody("application/json".toMediaType()))
+                    .header("Accept", "text/event-stream")
+                    .apply {
+                        if (connection.protocol == "anthropic") {
+                            header("x-api-key", apiKey)
+                            header("anthropic-version", "2023-06-01")
+                        } else header("Authorization", "Bearer " + apiKey)
+                    }.build()
+                val call = client.newBuilder().followRedirects(false).followSslRedirects(false)
+                    .callTimeout(0, java.util.concurrent.TimeUnit.MILLISECONDS)
+                    .readTimeout(0, java.util.concurrent.TimeUnit.MILLISECONDS).build().newCall(request)
+                // Cancellation must close a blocking read immediately, including a stalled server.
+                val cancellation = launch(Dispatchers.Unconfined) {
+                    try { awaitCancellation() } finally { call.cancel() }
+                }
+                suspend fun accept(event: String, data: String) {
+                    currentCoroutineContext().ensureActive()
+                    if (!authorized(connection)) throw AssistantFailure("connection_changed")
+                    decoder.accept(event, data)
+                    publishPreview(force = decoder.completed)
+                    if (!authorized(connection)) throw AssistantFailure("connection_changed")
+                }
+                try {
+                    withContext(Dispatchers.IO) {
+                        currentCoroutineContext().ensureActive()
+                        if (!authorized(connection)) throw AssistantFailure("connection_changed")
+                        call.execute().use { response ->
+                            if (!response.isSuccessful) throw AssistantFailure("http", response.code)
+                            val source = response.body?.source() ?: throw AssistantFailure("response_incomplete")
+                            val lines = SseLineReader(source)
+                            val sse = response.header("Content-Type")?.contains("text/event-stream", true) == true
+                            var event = ""
+                            val data = StringBuilder()
+                            var hasData = false
+                            while (!decoder.completed) {
+                                currentCoroutineContext().ensureActive()
+                                if (!authorized(connection)) throw AssistantFailure("connection_changed")
+                                val line = lines.readLine() ?: break
+                                if (!sse) { accept("line", line); continue }
+                                if (line.isEmpty()) {
+                                    if (hasData) accept(event.ifEmpty { "message" }, data.toString())
+                                    event = ""; data.clear(); hasData = false
+                                } else if (!line.startsWith(":")) {
+                                    val colon = line.indexOf(':')
+                                    val field = if (colon < 0) line else line.substring(0, colon)
+                                    val value = if (colon < 0) "" else line.substring(colon + 1).removePrefix(" ")
+                                    when (field) {
+                                        "event" -> event = value
+                                        "data" -> {
+                                            if (hasData) data.append('\n')
+                                            data.append(value); hasData = true
+                                        }
+                                    }
+                                    if (event.length + data.length > AssistantProtocol.MAX_RESPONSE)
+                                        throw AssistantFailure("response_limit")
                                 }
                             }
-                        } catch (cancel: CancellationException) {
-                            result.cancel(cancel)
-                            throw cancel
-                        } catch (error: Throwable) {
-                            result.completeExceptionally(if (error is AssistantFailure) error else AssistantFailure("response"))
+                            if (sse && hasData && !decoder.completed) accept(event.ifEmpty { "message" }, data.toString())
+                            if (!authorized(connection)) throw AssistantFailure("connection_changed")
+                            publishPreview(force = true)
+                            AssistantProtocol.reply(decoder.finish())
                         }
-                    },
-                )
-                try {
-                    streams.start(buildJsonObject {
-                        put("url", destination.toString()); put("method", "POST"); put("credential", "apiKey")
-                        put("authHeader", if (connection.protocol == "anthropic") "x-api-key" else "Authorization")
-                        put("authPrefix", if (connection.protocol == "anthropic") "" else "Bearer ")
-                        put("headers", buildJsonObject {
-                            put("Accept", "text/event-stream"); put("Content-Type", "application/json")
-                            if (connection.protocol == "anthropic") put("anthropic-version", "2023-06-01")
-                        })
-                        put("body", AssistantProtocol.request(connection, system, messages).toString())
-                    })
-                    result.await()
+                    }
+                } catch (error: IOException) {
+                    currentCoroutineContext().ensureActive()
+                    if (authorized(connection)) publishPreview(force = true)
+                    throw AssistantFailure("network")
                 } catch (failure: AssistantFailure) {
                     if (failure.reason in setOf("network", "response_incomplete", "response_format", "response_limit", "response_token_limit") &&
                         authorized(connection)) publishPreview(force = true)
                     throw failure
-                } finally { streams.closeAll() }
+                } finally { call.cancel(); cancellation.cancel() }
             }
         }
     } catch (timeout: TimeoutCancellationException) { throw AssistantFailure("timeout") }
@@ -287,7 +312,7 @@ internal object AssistantProtocol {
     }
 }
 
-/** Shared SSE framing comes from JsAppStreams; this class only decodes provider events. */
+/** Decode provider events after bounded native SSE framing. */
 internal class AssistantStreamDecoder(private val protocol: String) {
     private val output = StringBuilder()
     private val body = StringBuilder()

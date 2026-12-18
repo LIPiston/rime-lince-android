@@ -1,3 +1,6 @@
 [submodule "native/rime-prelude"]
 	path = native/rime-prelude
 	url = https://github.com/rime/rime-prelude.git
+[submodule "rime/rime-lince"]
+	path = rime/rime-lince
+	url = https://github.com/LIPiston/rime-lince.git

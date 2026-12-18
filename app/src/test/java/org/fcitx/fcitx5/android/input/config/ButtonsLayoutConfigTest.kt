@@ -18,7 +18,7 @@ class ButtonsLayoutConfigTest {
 
     @Test fun folderRetainsBindingAndNeverRedirectsAHiddenFirstAction() {
         val voice = ConfigurableButton("voice_input")
-        val app = ConfigurableButton("js_app:js:example/tool", icon = "file:tool.png")
+        val app = ConfigurableButton("clipboard", icon = "file:tool.png")
         val folder = ConfigurableButton("group_1", members = listOf(voice, app), tapFirst = true)
         val saved = ButtonsLayoutConfig(listOf(folder), emptyList(), kawaiiBarPosition = 27)
         val restored = Json.decodeFromString<ButtonsLayoutConfig>(Json.encodeToString(saved))
@@ -66,4 +66,15 @@ class ButtonsLayoutConfigTest {
         assertEquals(configured, config.displayedKawaiiBarButtons())
         assertTrue(config.copy(kawaiiBarButtons = emptyList()).displayedKawaiiBarButtons().isEmpty())
     }
+    @Test fun retiredButtonsDisappearWithoutRedirectingFolderTapOrRewritingSavedData() {
+        val old = ConfigurableButton("js_app:js:example/tool")
+        val native = ConfigurableButton("clipboard")
+        val folder = ConfigurableButton("group_1", members = listOf(old, native), tapFirst = true)
+        val saved = ButtonsLayoutConfig(listOf(folder), emptyList())
+        val visible = saved.displayedKawaiiBarButtons().single()
+        assertEquals(listOf(native), visible.members)
+        assertFalse(visible.tapFirst)
+        assertEquals(listOf(old, native), saved.kawaiiBarButtons.single().members)
+    }
+
 }

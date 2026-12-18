@@ -32,12 +32,6 @@ import androidx.fragment.app.DialogFragment
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import org.fcitx.fcitx5.android.input.action.TextProcessingAction
-import org.fcitx.fcitx5.android.input.voice.js.JsServiceModeBinding
-import org.fcitx.fcitx5.android.input.voice.js.JsAppButtonBinding
-import org.fcitx.fcitx5.android.input.voice.js.JsVoiceProviders
-import org.fcitx.fcitx5.android.input.action.JsToolsAction
-import org.fcitx.fcitx5.android.ui.main.settings.behavior.selectJsApp
 import org.fcitx.fcitx5.android.utils.Locales
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -284,15 +278,11 @@ class MacroEditorDialogFragment : DialogFragment() {
             "theme",
             "theme_toggle",
             "random_theme",
-            "icon_theme",
             "virtual_keyboard",
             "more",
             "browse_user_data_dir",
             "clipboard",
             "voice_input",
-            "ai_assistant",
-            "text_processing",
-            "js_tools",
             "cursor_move",
             "floating_toggle",
             "split_keyboard",
@@ -308,8 +298,6 @@ class MacroEditorDialogFragment : DialogFragment() {
             "settings_candidates_window",
             "settings_clipboard",
             "settings_symbol",
-            "settings_input_stats",
-            "settings_js_plugins",
             "settings_scheme_updates",
             "settings_data_backup",
             "settings_advanced",
@@ -1476,58 +1464,17 @@ class MacroEditorDialogFragment : DialogFragment() {
                 .setTitle(R.string.macro_editor_app_picker_title)
                 .setItems(actionLabels) { _, which ->
                     val actionId = APP_ACTION_IDS[which]
-                    if (actionId == JsToolsAction.id) {
-                        requireContext().selectJsApp { onSelect(it.id) }
-                    } else if (actionId == TextProcessingAction.id) {
-                        showTextProcessingActionPicker(onSelect)
-                    } else {
-                        onSelect(actionId)
-                    }
+                    onSelect(actionId)
                 }
                 .setNegativeButton(R.string.macro_editor_picker_cancel, null)
                 .show()
         }
 
-        private fun showTextProcessingActionPicker(onSelect: (String) -> Unit) {
-            lifecycleScope.launch {
-                val choices = try {
-                    JsServiceModeBinding.available(Locales.uiLanguageTag)
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    emptyList()
-                }
-                if (!isAdded || dialog?.isShowing != true) return@launch
-                val labels = listOf(getString(R.string.js_text_service_default)) + choices.map { it.label + "\n" + it.detail }
-                MaterialAlertDialogBuilder(requireContext())
-                    .setTitle(R.string.js_text_service_choose)
-                    .setItems(labels.toTypedArray()) { _, index ->
-                        if (index == 0) {
-                            onSelect(TextProcessingAction.id)
-                        } else {
-                            val choice = choices[index - 1]
-                            onSelect(requireNotNull(JsServiceModeBinding.encode(
-                                choice.target.pluginId, choice.target.serviceId, choice.target.modeId,
-                            )))
-                        }
-                    }
-                    .setNegativeButton(R.string.macro_editor_picker_cancel, null)
-                    .show()
-            }
-        }
+
 
         private fun getAppActionLabel(actionId: String): String {
-            if (actionId == JsToolsAction.id) return getString(R.string.js_tools)
-            JsAppButtonBinding.decode(actionId)?.let { target ->
-                val app = JsVoiceProviders.specOf(target.pluginId)?.apps?.find { it.id == target.appId }
-                return "${app?.label ?: target.appId} · ${target.pluginId}/${target.appId}"
-            }
-            JsServiceModeBinding.decode(actionId)?.let { target ->
-                return getString(R.string.js_text_service) + " · " + target.modeId + " · " + target.pluginId
-            }
             return when (actionId) {
                 "theme" -> getString(R.string.theme)
-                "icon_theme" -> getString(R.string.icon_theme)
                 "virtual_keyboard" -> getString(R.string.virtual_keyboard)
                 "more" -> getString(R.string.macro_editor_app_action_more)
                 "browse_user_data_dir" -> getString(R.string.browse_user_data_dir)
@@ -1548,7 +1495,6 @@ class MacroEditorDialogFragment : DialogFragment() {
                 "settings_candidates_window" -> getString(R.string.candidates_window)
                 "settings_clipboard" -> getString(R.string.clipboard)
                 "settings_symbol" -> getString(R.string.emoji_and_symbols)
-                "settings_input_stats" -> getString(R.string.stats_title)
                 "settings_advanced" -> getString(R.string.advanced)
                 "settings_developer" -> getString(R.string.developer)
                 "settings_about" -> getString(R.string.about)

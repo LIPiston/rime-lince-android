@@ -76,6 +76,7 @@ struct Fake {
     int logLevel = -1;
     int statusReads = 0, freedStatus = 0, statusFailures = 0;
     int contextNotifications = 0, tabsNotifications = 0, statusNotifications = 0;
+    int tabSource = 0;
     size_t selectedSpan = 0, selectedGlobal = 999, deletedGlobal = 999, caret = 999, tabSpan = 3;
     int freedIterator = 0, cleared = 0, clearedTabs = 0;
     std::string commit, selectedLabel, preedit, clientApp, distribution, version, tabLabel = "ni";
@@ -522,6 +523,7 @@ RimeApi api() {
     a.get_input_tabs = [](RimeSessionId, size_t, char*** labels, size_t** spans, int** sources, size_t* count) -> Bool {
         notifyOptionIfRequested(f.tabsNotifications);
         static char* l[3]; static size_t p[3]; static int src[] = {0, 0, 1};
+        src[2] = f.tabSource;
         l[0] = const_cast<char*>(""); l[1] = const_cast<char*>("\x81"); l[2] = f.tabLabel.data();
         p[0] = 1; p[1] = 2; p[2] = f.tabSpan;
         *labels = l; *spans = p; *sources = src; *count = f.preedit.empty() ? 0 : 3; return true;
@@ -556,8 +558,29 @@ void testInputContract() {
     CHECK(unchangedTabs.tabsRevision == candidateSelected.tabsRevision);
     f.tabSpan = 4;
     auto changedTabs = engine.key(1, 'x', 0, true);
-    CHECK(changedTabs.tabs[0] == "ni" && changedTabs.tabsRevision > unchangedTabs.tabsRevision);
+    CHECK(changedTabs.tabs.size() == 1 && changedTabs.tabs[0] == "ni" &&
+        changedTabs.tabsRevision > unchangedTabs.tabsRevision);
     engine.action(1, changedTabs.revision, 4, 0, ""); CHECK(f.selectedSpan == 4);
+    // Third-party table schemas retain their tabs.
+    f.tabSource = 1;
+    auto thirdPartyTabs = engine.key(1, 'x', 0, true);
+    CHECK(thirdPartyTabs.tabs.size() == 1);
+    // Only the product pinyin schemas hide the unrelated radical table codes.
+    engine.action(1, thirdPartyTabs.revision, 3, 0, "lince");
+    // A vanished display index cannot select a syllable.
+    f.tabSource = 1;
+    auto tableTabs = engine.key(1, 'x', 0, true);
+    CHECK(tableTabs.tabs.empty() && tableTabs.tabsRevision > changedTabs.tabsRevision);
+    engine.action(1, tableTabs.revision, 4, 0, ""); CHECK(f.selectedSpan == 4);
+    f.rawInput = "uUnihao";
+    auto radicalTabs = engine.key(1, 'x', 0, true);
+    CHECK(radicalTabs.tabs.size() == 1);
+    f.rawInput.clear();
+    f.tabSource = 0;
+    f.tabSpan = 5;
+    auto syllableTabs = engine.key(1, 'x', 0, true);
+    CHECK(syllableTabs.tabs.size() == 1 && syllableTabs.tabs[0] == "ni");
+    engine.action(1, syllableTabs.revision, 4, 0, ""); CHECK(f.selectedSpan == 5);
     const int processedKeys = f.keys;
     engine.begin(2, "editor.two"); CHECK(f.destroyed == 1);
     f.commit = "must not drain";
@@ -614,21 +637,61 @@ void testEngineLogLevel() {
     logged.stop(); CHECK(!handler && !context);
 #endif
 }
+void testUvvStatisticsIsReadOnly() {
+    f = {}; auto a = api(); Engine engine(&a);
+    std::map<std::string, std::string> properties;
+    std::string response = "lince-uvv-v1\nlince\t20261218\t12\t3\t10\t20000\t80\t22000";
+    static std::map<std::string, std::string>* props;
+    static std::string* reply;
+    props = &properties; reply = &response;
+    a.set_property = [](RimeSessionId, const char* key, const char* value) {
+        (*props)[key] = value;
+        if (std::string(key) == "lince_uvv_request" && std::string(value) == "1")
+            (*props)["lince_uvv_snapshot"] = *reply;
+    };
+    a.get_property = [](RimeSessionId, const char* key, char* value, size_t size) -> Bool {
+        const auto found = props->find(key);
+        if (found == props->end()) return false;
+        std::strncpy(value, found->second.c_str(), size);
+        return true;
+    };
+    CHECK(engine.uvvStatistics().empty() && f.created == 0);
+    engine.start("shared", "user");
+    CHECK(engine.uvvStatistics() == response);
+    CHECK(f.created == 1 && f.destroyed == 1 && f.keys == 0);
+    auto before = engine.begin(71, "editor");
+    f.preedit = "nihao"; f.commit = "undelivered";
+    CHECK(engine.uvvStatistics() == response);
+    CHECK(f.preedit == "nihao" && f.commit == "undelivered");
+    CHECK(f.created == 2 && f.destroyed == 1 && f.freedCommit == 0);
+    CHECK(properties["lince_uvv_snapshot"].empty() && properties["lince_uvv_request"].empty());
+    auto after = engine.action(71, before.revision, 13, 0, "");
+    CHECK(after.gate == Ready && after.commit == "undelivered");
+    response = std::string(262146, 'x');
+    CHECK(engine.uvvStatistics().empty());
+    response = "wrong-format";
+    CHECK(engine.uvvStatistics().empty());
+    f.maintenance = true;
+    CHECK(engine.uvvStatistics().empty() && f.created == 2);
+    f.maintenance = false;
+    engine.stop();
+}
 void testMaintenanceAndAbi() {
     f = {}; auto a = api();
     // A shorter historical API has none of the custom ABI. Never dereference beyond it.
     a.data_size = offsetof(RimeApi, get_input_tabs) - sizeof(a.data_size);
     Engine engine(&a); engine.start("shared", "user", "1.2.3-test");
-    CHECK(f.distribution == "中州鹅" && f.version == "1.2.3-test");
+    CHECK(f.distribution == "rime-lince-android" && f.version == "1.2.3-test");
     auto result = engine.begin(1, "editor"); CHECK(result.tabs.empty() && f.freedTabs == 0);
-    f.failDeploy = true; CHECK(!engine.deploy());
+    CHECK(engine.deploymentSucceeded());
+    f.failDeploy = true; CHECK(!engine.deploy()); CHECK(!engine.deploymentSucceeded());
     CHECK(engine.begin(2, "editor").gate == DeployFailed);
     CHECK(engine.key(2, 'a', 0, false).handled && f.keys == 0);
-    f.failDeploy = false; CHECK(engine.deploy());
-    CHECK(f.distribution == "中州鹅" && f.version == "1.2.3-test");
+    f.failDeploy = false; CHECK(engine.deploy()); CHECK(engine.deploymentSucceeded());
+    CHECK(f.distribution == "rime-lince-android" && f.version == "1.2.3-test");
     CHECK(engine.begin(3, "editor").gate == Ready);
     CHECK(f.setups == 1 && f.initialized == 3 && f.finalized == 2);
-    f.failLaunch = true; CHECK(!engine.deploy());
+    f.failLaunch = true; CHECK(!engine.deploy()); CHECK(!engine.deploymentSucceeded());
     CHECK(engine.begin(4, "editor").gate == DeployFailed);
     f.failLaunch = false; CHECK(engine.deploy());
     CHECK(engine.begin(5, "editor").gate == Ready);
@@ -1898,7 +1961,7 @@ int main(int argc, char** argv) {
         if (argc != 1) { std::cerr << "usage: engine-test [--statistics|--stroke]\n"; return 2; }
         testSchemaPrivacySurvivesOrdinaryEditors(); testStartInChineseResetsRestoredAscii();
         testStrokeContract();
-        testInputContract(); testEngineLogLevel(); testMaintenanceAndAbi(); testFrontendExtensions(); testCandidateSequenceKeys(); testCandidateSequence(); testCandidateDeleteKeys(); testReadOnlyRefresh(); testOptionalInputStatistics(); testInputStatisticsUnicodeAndPresentationReuse(); testSyncCompletion(); testSyncDirectoryIsReadFromRime(); testPresentationReuse(); testUnicode(); testOptionInvalidation(); testStatusCache(); testCandidateIteratorFailureDoesNotReclosePartialApiState(); testFrontendWritesOnlySaveableOptions(); testAsciiToggleSharesSavedOptionRule(); testSavedOptionsFlushUserYamlAtomically(); testSavedOptionsFlushFailsClosedForUnaddressableKeys(); testSavedOptionsFlushRetriesAfterWriteFailure(); testDirtyPrimeStillFlushesPendingSaveOption(); testDirtyPrimeFlushFailureKeepsBaselineUnknown(); testInternalSwitcherSaveOptionFlushesUserYaml(); testSessionReuseAndEditorIsolation(); testCrossApplicationSessionReuse(); testLearningPolicyChangesReplaceNativeSession(); testGeneratedConfigInvalidation(); testUsableDeploymentWarning(); testEvoPrismResolution(); testInputTypeSelection(); testCurrentSchemaPreference(); std::cout << "engine contract: passed\n";
+        testInputContract(); testUvvStatisticsIsReadOnly(); testEngineLogLevel(); testMaintenanceAndAbi(); testFrontendExtensions(); testCandidateSequenceKeys(); testCandidateSequence(); testCandidateDeleteKeys(); testReadOnlyRefresh(); testOptionalInputStatistics(); testInputStatisticsUnicodeAndPresentationReuse(); testSyncCompletion(); testSyncDirectoryIsReadFromRime(); testPresentationReuse(); testUnicode(); testOptionInvalidation(); testStatusCache(); testCandidateIteratorFailureDoesNotReclosePartialApiState(); testFrontendWritesOnlySaveableOptions(); testAsciiToggleSharesSavedOptionRule(); testSavedOptionsFlushUserYamlAtomically(); testSavedOptionsFlushFailsClosedForUnaddressableKeys(); testSavedOptionsFlushRetriesAfterWriteFailure(); testDirtyPrimeStillFlushesPendingSaveOption(); testDirtyPrimeFlushFailureKeepsBaselineUnknown(); testInternalSwitcherSaveOptionFlushesUserYaml(); testSessionReuseAndEditorIsolation(); testCrossApplicationSessionReuse(); testLearningPolicyChangesReplaceNativeSession(); testGeneratedConfigInvalidation(); testUsableDeploymentWarning(); testEvoPrismResolution(); testInputTypeSelection(); testCurrentSchemaPreference(); std::cout << "engine contract: passed\n";
     }
     catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
 }

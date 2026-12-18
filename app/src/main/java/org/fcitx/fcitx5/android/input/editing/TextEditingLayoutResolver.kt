@@ -14,7 +14,7 @@ import org.fcitx.fcitx5.android.ui.main.settings.behavior.utils.LayoutJsonUtils
  *
  * 有效显式偏好优先；空值或失效值自动发现，仍无匹配时使用内置常规面板。
  * 自动发现支持独立编辑布局条目和基线下的编辑层。保留名 [TEXT_EDITOR_LAYOUT]
- * 是 Foxy 滑动风格独立底栏，不参与自动发现；用户仍可显式选择它。
+ * 是旧版独立底栏，不参与自动发现；用户仍可显式选择它。
  *
  * 运行时加载器、设置摘要与选择对话框、键盘预览共用此匹配规则。
  */
@@ -23,7 +23,7 @@ internal object TextEditingLayoutResolver {
     /** 偏好里表示「使用内置常规完整面板」的哨兵值；空串表示自动。 */
     const val BUILTIN = "@builtin"
 
-    /** Foxy 滑动风格独立底栏的布局键，保留兼容且不参与自动发现。 */
+    /** 旧版独立底栏的布局键，保留兼容且不参与自动发现。 */
     const val TEXT_EDITOR_LAYOUT = "text_editor"
 
     /**

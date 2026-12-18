@@ -4,30 +4,39 @@
  */
 package org.fcitx.fcitx5.android.input.picker
 
-/**
- * 三个面板的组装点。
- *
- * 符号和表情默认使用六列，颜文字默认使用单列。天鹅风格按可用宽度调整表情和颜文字，
- * 并在底栏提供三个面板的切换入口。布局按键或宏也可通过 [PickerWindow.Key.layerTargetNames] 直达。
- */
+import org.fcitx.fcitx5.android.R
+import org.fcitx.fcitx5.android.input.keyboard.ImageLayoutSwitchKey
+import org.fcitx.fcitx5.android.input.keyboard.NumberKeyboard
+import org.fcitx.fcitx5.android.input.keyboard.LayoutSwitchKey
+
 fun symbolPicker(): PickerWindow = PickerWindow(
     key = PickerWindow.Key.Symbol,
-    catalogType = SymbolCatalogType.Symbols,
-    columns = 6,
-    textSize = 18f
+    data = { pickerData(SymbolCatalogType.Symbols, PickerData.Symbol) },
+    density = PickerPageUi.Density.High,
+    switchKey = ImageLayoutSwitchKey(R.drawable.ic_number_pad, NumberKeyboard.Name, iconSlot = "keys.numpad")
 )
 
 fun emojiPicker(): PickerWindow = PickerWindow(
     key = PickerWindow.Key.Emoji,
-    catalogType = SymbolCatalogType.Emoji,
-    columns = 6,
-    textSize = 22f,
+    data = { pickerData(SymbolCatalogType.Emoji, PickerData.Emoji) },
+    density = PickerPageUi.Density.Medium,
+    switchKey = LayoutSwitchKey(":-)", PickerWindow.Key.Kaomoji.name),
+    popupPreview = false,
+    followKeyBorder = false,
     policy = EmojiPickerPolicy()
 )
 
 fun kaomojiPicker(): PickerWindow = PickerWindow(
     key = PickerWindow.Key.Kaomoji,
-    catalogType = SymbolCatalogType.Kaomoji,
-    columns = 1,
-    textSize = 15f
+    data = { pickerData(SymbolCatalogType.Kaomoji, PickerData.Kaomoji) },
+    density = PickerPageUi.Density.Low,
+    switchKey = ImageLayoutSwitchKey(R.drawable.ic_baseline_tag_faces_24, PickerWindow.Key.Emoji.name, iconSlot = "keys.emoji"),
+    popupPreview = false,
+    followKeyBorder = false
 )
+
+private fun pickerData(type: SymbolCatalogType, builtin: List<Pair<PickerData.Category, Array<String>>>) =
+    if (SymbolCatalogs.selectedName(type) == org.fcitx.fcitx5.android.input.config.UserConfigFiles.SYMBOL_CATALOG_BUILTIN) builtin
+    else SymbolCatalogs.get(type).groups.filter { it.symbols.isNotEmpty() }.map {
+        PickerData.Category(label = it.name) to it.symbols.toTypedArray()
+    }.ifEmpty { builtin }

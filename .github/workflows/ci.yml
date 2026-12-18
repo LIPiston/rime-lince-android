@@ -1,223 +1,69 @@
-name: Commit CI
-
+name: Lince Android CI
 on:
-  workflow_dispatch:
-    inputs:
-      publish_release:
-        description: '校验通过后发布 Nightly 预发布版（仅限默认分支）'
-        type: boolean
-        default: false
   push:
-    branches:
-      - Zhongzhou-Goose
-    paths:
-      - '**/**'
-      - '!*.md'
-      - '!.gitignore'
-      - '!docs/**'
-
+  pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
-
 concurrency:
-  group: commit-ci-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: false
-
+  group: lince-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
-  build_commit:
-    name: Build signed ${{ matrix.abi }} Release
-    runs-on: ubuntu-22.04
-    strategy:
-      # 四个 ABI 必须同时成功才发布；任何一路失败都取消其余构建并跳过 Release。
-      fail-fast: true
-      matrix:
-        abi:
-          - arm64-v8a
-          - armeabi-v7a
-          - x86
-          - x86_64
-    env:
-      BUILD_ABI: ${{ matrix.abi }}
-      SIGN_KEY_BASE64: ${{ secrets.SIGNING_KEY }}
-      SIGN_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-      SIGN_KEY_PWD: ${{ secrets.KEY_PASSWORD }}
-    steps:
-      - name: Fetch source code
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          submodules: recursive
-
-      - name: Remove non-semver local tags to avoid confusion
-        shell: bash
-        run: |
-          # keep tags like 0.1.2 or v0.1.2 but delete others (nightly/latest/short-sha)
-          git for-each-ref --format='%(refname:strip=2)' refs/tags | while read tag; do
-              # allow v1.2 or v1.2.3.4 etc: one or more dot-separated numeric segments
-              # use POSIX-compatible groups for bash (no (?: ) non-capturing groups)
-              if [[ ! "$tag" =~ ^v?[0-9]+(\.[0-9]+)+(-.*)?$ ]]; then
-              git tag -d "$tag" || true
-            fi
-          done
-
-      - name: Setup Java
-        uses: actions/setup-java@v5
-        with:
-          distribution: "temurin"
-          java-version: "17"
-
-      - name: Setup Android environment
-        # 2026-09-15 起 Google 不再提供 `tools` 包，setup-android 默认安装
-        # `tools platform-tools` 会以 exit 1 失败（android-actions/setup-android#537）；
-        # SDK/NDK 与 CMake 由 Gradle 按固定版本安装。
-        uses: android-actions/setup-android@v4
-        with:
-          packages: 'platform-tools'
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v6
-
-      - name: Prepare pinned NDK before configuring the app
-        run: python3 tools/prepare-ci-ndk.py
-
-      - name: Prepare personal build sources
-        run: |
-          ./prepare_personal_build.sh
-
-      - name: Build signed ${{ matrix.abi }} Release and verify native dependencies and ART profile
-        env:
-          REQUIRE_RELEASE_SIGNING: 'true'
-        run: |
-          set -o pipefail
-          bash tools/foxy-perf/build-release.sh "$RUNNER_TEMP/release-product" 2>&1 | tee build-output.log
-
-      - name: Emit compile errors as annotations
-        if: failure()
-        shell: bash
-        run: |
-          if [ -f build-output.log ]; then
-            grep -aE '^e: |error: |FAILURE: Build failed|> Task .*FAILED' build-output.log | head -10 | while IFS= read -r line; do
-              echo "::error::${line:0:500}"
-            done
-          fi
-
-      - name: Upload APK
-        uses: actions/upload-artifact@v7
-        with:
-          name: direct-rime-frontend-${{ matrix.abi }}-release
-          path: ${{ runner.temp }}/release-product/
-
-  unit_test:
-    runs-on: ubuntu-22.04
+  verify:
+    runs-on: ubuntu-24.04
     env:
       BUILD_ABI: arm64-v8a
     steps:
-      - name: Fetch source code
-        uses: actions/checkout@v7
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
-
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - name: Setup Java
-        uses: actions/setup-java@v5
+      - uses: android-actions/setup-android@v4
         with:
-          distribution: "temurin"
-          java-version: "17"
-
-      - name: Check tools and pinned assets
-        run: |
-          python3 -B -m unittest discover -s tools -p 'test_*.py' -v
-          python3 -B -m unittest discover -s tools/input-perf -p 'test_*.py' -v
-          python3 -B tools/stroke-data/generate.py --check
-          python3 -B -m unittest discover -s tools/stroke-data -p 'test_*.py' -v
-
-      - uses: ./.github/actions/jvm-checks
-
-  nightly_release:
-    needs: [build_commit, unit_test]
-    if: github.event_name == 'workflow_dispatch' && inputs.publish_release && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-    runs-on: ubuntu-22.04
-    permissions:
-      contents: write
-    steps:
-      - name: Fetch source code
-        uses: actions/checkout@v7
+          packages: platform-tools
+      - name: Install host Lua for generated statistics contracts
+        run: sudo apt-get update && sudo apt-get install -y lua5.4
+      - uses: gradle/actions/setup-gradle@v6
+      - uses: actions/cache@v5
         with:
-          fetch-depth: 0
-
-      - name: Save previous release tag
-        id: prev_tag
-        shell: bash
+          path: ~/.gradle/caches/rime-sdk
+          key: lince-sdk-${{ runner.os }}-${{ hashFiles('native/rime-sdk.lock.json', 'gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties', 'rime/bundle-policy.json', 'rime/android/**', '.gitmodules') }}-${{ github.sha }}
+          restore-keys: |
+            lince-sdk-${{ runner.os }}-${{ hashFiles('native/rime-sdk.lock.json', 'gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties', 'rime/bundle-policy.json', 'rime/android/**', '.gitmodules') }}-
+      - name: Verify fixed sources and bundle contracts
         run: |
-          tag=$(git describe --tags --abbrev=0 --exclude='v0-archive-*' 2>/dev/null || echo '')
-          sha=''
-          if [ -n "$tag" ]; then
-            sha=$(git rev-parse "${tag}^{commit}" 2>/dev/null || echo '')
-          fi
-          echo "value=$sha" >> "$GITHUB_OUTPUT"
-
-      - name: Remove non-semver local tags
-        shell: bash
+          python3 -B -m unittest discover -s tools/lince -p 'test_*.py' -v
+          python3 tools/prepare-ci-ndk.py
+          ./prepare_personal_build.sh
+      - name: Test installer, lifecycle and affected settings
         run: |
-          git for-each-ref --format='%(refname:strip=2)' refs/tags | while read tag; do
-            if [[ ! "$tag" =~ ^v?[0-9]+(\.[0-9]+)+(-.*)?$ ]]; then
-              git tag -d "$tag" || true
-            fi
-          done
-
-      - name: Download build artifacts
-        uses: actions/download-artifact@v7
+          ./gradlew :app:testFxDebugUnitTest --tests '*LinceBundleInstallerTest' --tests '*DirectRimeEngineOperationsTest' --tests '*DirectRimeConfigTest' --tests '*DirectRimeStatusHintContractTest' --tests '*BundledPresetsUpgradeTest' --tests '*LegacyThemeFilenameTest' --tests '*ThemeBundleArchiveTest' --tests '*SettingsEntryNavigationTest' --tests '*CandidateBroadcastTest' --tests '*CandidateRenderingStateTest' --tests '*PickerPagesTest' --tests '*RetiredMacroTest' --tests '*InputViewFloatingTest' --tests '*OneHandGeometryTest' --tests '*InputWindowManagerTest' --tests '*AssistantClientTest' --tests '*UvvStatisticsTest' --tests '*InputStatsActivityTest' --tests '*LinceKeyboardRegressionTest' --tests '*SubModeSchemaLabelsTest'
+          python3 tools/check-junit-results.py
+      - name: Native contracts
+        run: |
+          cmake -S direct-rime/src/main/cpp -B build/native-contract -DPREBUILT="$PWD/native/rime-sdk" -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_FLAGS='-pthread -fsanitize=address,undefined'
+          cmake --build build/native-contract --parallel 2
+          ctest --test-dir build/native-contract --output-on-failure
+      - name: Build and audit ARM64 Debug
+        run: |
+          ./gradlew :app:assembleFxDebug
+          python3 tools/lince/bundle.py audit app/build/outputs/apk/fx/debug/*.apk
+          python3 tools/verify-direct-rime-apk.py app/build/outputs/apk/fx/debug/*.apk
+          python3 tools/audit-direct-rime-link.py app/build/outputs/apk/fx/debug/*.apk --build-root app/.cxx --prebuilt native/rime-sdk
+      # APK/source uploads remain behind the distribution gate in the manual workflow.
+      - name: Preserve test reports
+        if: always()
+        uses: actions/upload-artifact@v7
         with:
-          pattern: direct-rime-frontend-*-release
-          path: release-artifacts
-
-      - name: Prepare release assets
-        id: assets
-        shell: bash
-        run: |
-          python3 tools/foxy-perf/prepare-release-assets.py \
-            --artifacts release-artifacts \
-            --output final-release \
-            --expected-abis arm64-v8a,armeabi-v7a,x86,x86_64 \
-            --expected-commit "$GITHUB_SHA"
-          version="$(cat final-release/version.txt)"
-          test -n "$version"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-
-      - name: Generate nightly tag
-        id: tag
-        shell: bash
-        run: echo "value=nightly-${{ steps.assets.outputs.version }}-$(date -u +'%Y%m%d-%H%M%S')" >> "$GITHUB_OUTPUT"
-
-      - name: Generate release notes
-        shell: bash
-        run: |
-          last_tag="${{ steps.prev_tag.outputs.value }}"
-          {
-            echo "[文档站](https://sandyyur.github.io/Zhongzhou-Goose/) · [用户手册](https://sandyyur.github.io/Zhongzhou-Goose/manual/DIRECT_RIME_USER_GUIDE_zh-CN) · [键盘布局编辑器](https://sandyyur.github.io/ZzG-see-me/)"
-            echo ""
-            echo "## 更新记录"
-            echo ""
-            if [ -n "$last_tag" ]; then
-              range="${last_tag}..HEAD"
-            else
-              range="-30"
-            fi
-            git log "$range" --no-merges --pretty=format:'- %s (%h)' | head -n 50 || true
-            echo ""
-          } > release_notes.md
-          cat release_notes.md
-
-      - name: Create Nightly release
-        uses: softprops/action-gh-release@v3
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          tag_name: ${{ steps.tag.outputs.value }}
-          target_commitish: ${{ github.sha }}
-          name: "中州鹅 ${{ steps.tag.outputs.value }}"
-          body_path: release_notes.md
-          prerelease: true
-          files: final-release/*.apk
-
+          name: lince-test-reports
+          path: |
+            app/build/test-results/testFxDebugUnitTest/
+            app/build/reports/tests/testFxDebugUnitTest/
+          if-no-files-found: ignore

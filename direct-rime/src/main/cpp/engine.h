@@ -64,6 +64,9 @@ public:
     bool deploy();
     // True when the last forced deployment reported failures but left a usable workspace.
     bool deploymentDegraded() const;
+    // Strict result for committing a bundled resource transaction; does not create a session.
+    bool deploymentSucceeded() const;
+    std::string uvvStatistics();
     std::vector<std::string> schemas();
     std::vector<std::string> schemaEntries();
     std::vector<std::string> options();

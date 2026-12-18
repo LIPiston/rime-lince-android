@@ -19,7 +19,7 @@ import java.io.File
 import java.util.zip.ZipInputStream
 
 /**
- * 内置资源（键盘布局 / 主题 / 图标主题 / 弹出定义）安装器。
+ * 内置资源（键盘布局 / 主题 / 弹出定义）安装器。
  *
  * 这些资源随 APK 打包在 `assets/bundled/` 下，首次启动时解包到应用外部
  * 文件目录的对应位置，实现"开箱即用"：
@@ -27,7 +27,6 @@ import java.util.zip.ZipInputStream
  * - `bundled/keyboard_layouts/TextKeyboardLayout.<名称>.json` → `config/`，并注册对应 profile
  * - `bundled/keyboard_layouts/PopupPreset.json`               → 不落盘，作为运行时默认弹出定义
  * - `bundled/themes/<主题名>.json`                            → `theme/`（自定义主题目录）
- * - `bundled/icon_themes/<主题名>.json`                       → `icon_themes/`
  * - `bundled/fonts/<字体文件名>`                              → `fonts/`（「字体设定」读取的目录）
  *
  * 安装幂等且不覆盖用户修改：每个资源以"asset 路径 + 字节数"为版本标记记录在
@@ -39,6 +38,7 @@ import java.util.zip.ZipInputStream
  */
 object BundledPresets {
 
+    private const val OPTIONAL_PRESETS_ENABLED = false
     private const val PREF_NAME = "bundled_presets"
     private const val KEY_INSTALLED = "installed"
 
@@ -93,14 +93,11 @@ object BundledPresets {
         "bundled/keyboard_layouts/TextKeyboardLayout.QM-朝花.json" to setOf(75300),
         "bundled/keyboard_layouts/TextKeyboardLayout.大同-9+18+26keys.json" to setOf(13777),
         "bundled/keyboard_layouts/TextKeyboardLayout.Sandy-数字行26+万象九键.json" to setOf(36265),
-        "bundled/icon_themes/谷歌.json" to setOf(68073),
         // 成套主题：保留既有登记、HEAD 资源及本轮已安装旧包的字节数。
-        "bundled/icon_themes/水彩.json" to setOf(183743, 188289, 262232, 264678, 269247, 266801, 272667, 272801, 273016, 272705, 272839, 289976, 290112),
         "bundled/keyboard_layouts/TextKeyboardLayout.水彩.json" to setOf(30782, 29432, 34547, 35444),
-        "bundled/themes/水彩.json" to setOf(838, 817, 844),
-        "bundled/icon_themes/普蓝.json" to setOf(62181, 83553, 105328),
+        "bundled/themes/水彩.json" to setOf(876, 838, 817, 844),
         "bundled/keyboard_layouts/TextKeyboardLayout.普蓝.json" to setOf(9436, 9902, 13424),
-        "bundled/themes/普蓝.json" to setOf(701),
+        "bundled/themes/普蓝.json" to setOf(865, 701),
         "bundled/fonts/字体图标.otf" to setOf(9020)
     )
 
@@ -128,33 +125,18 @@ object BundledPresets {
             "4010e4b2d25f7015c5aa74ddd3c3e34e36eed90144ee91ee7bdfa86290ec80c5",
             "c825dcf1c754256da3541142970b1d4d61c66299c33aef6f65dde839f3e97018"
         ),
-        "bundled/themes/水彩.json" to setOf("be8b517d41aa102aa208b0e3bf584f4ed57031b1bb3e786286f3593194b25e61", "96c8650919c640a6e772a1eb1ee82f4964903a7ac82b1c907abcd453e7ef2117"),
+        "bundled/themes/水彩.json" to setOf("361bcb54342239fce2f1f54e96bd8f96cd6ee739f4afb720db4eb13c209962bc", "be8b517d41aa102aa208b0e3bf584f4ed57031b1bb3e786286f3593194b25e61", "96c8650919c640a6e772a1eb1ee82f4964903a7ac82b1c907abcd453e7ef2117"),
         "bundled/keyboard_layouts/TextKeyboardLayout.QM-朝花.json" to setOf("8f2cad4cd902de675a70f972481d7b612cb7bdeeadfc1e1180132ad29ca1f2c8"),
-        "bundled/themes/普蓝.json" to setOf("cf9d28619794404226afa5e8439cca27b34c7040a62533eb00ab6762bc9a13db"),
+        "bundled/themes/普蓝.json" to setOf("bddf62b161294dc396158ff4be10553ad2863ea40511e3ca8e98194462cf1a77", "cf9d28619794404226afa5e8439cca27b34c7040a62533eb00ab6762bc9a13db"),
         "bundled/fonts/字体图标.otf" to setOf("613c6c34aeb93b6d2ab2ff9f35fec27a6a94d8cca05908de9b253c6eeb99776b"),
-        "bundled/icon_themes/普蓝.json" to setOf("b60f8c2d757abc4c46acff75b69cc35dc962c7d04d6b2556250ed1588e66af8b"),
-        "bundled/icon_themes/水彩.json" to setOf(
-            "deb78e0e0df46e6198352d0fa3fbf316e37dbda7d7423d56191d64ab2f121733",
-            "dfcf4977d931834089aff9c2de2fc6e9704bf1b060cf4cfa482bb4dfb1af6ab9",
-            "f1a5fa4a9590ede3f30d2ebac94bf3c1f8c72d42da1b567b4d59447d244822b7",
-            "32a511919f3a81e399a3c93befdcc2b1f48ace469bb5ed4d8df5d4b3f00b19e4",
-            // Previous watercolor.tgskin icon entry (LF) and its checked-out JSON (CRLF).
-            "ee97107157face6e5defc8ca4219d856c9cf1fca2f4abf0cc47e573795b950ca",
-            "c4e00e99c41f34f91db38213d7b2cdc791df33cc8c87dfcd42d6a4086497b0dd",
-            // Previous watercolor.tgskin entry before Today (LF), and its checked-out JSON (CRLF).
-            "340d9e5bf65dbceb4105535c7b56611856f9e9a3c0b23bd3d7549c59cb09c41c",
-            "7efa23aa5eb00f7cac93fdeaf1dde721e928ce8a80555fd15b94d9a42035bc32",
-        ),
         "bundled/keyboard_layouts/TextKeyboardLayout.普蓝.json" to setOf("d0ca164a1f9e797026b0fb11b7bc90c2189be50ccde05d8853373778c6f69a48"),
         "bundled/keyboard_layouts/TextKeyboardLayout.水彩.json" to setOf("f3133c7393aee97e4febdfee6bb9f9d86734c74b4708e17e320c26f619fdcd97"),
-        "bundled/icon_themes/谷歌.json" to setOf("1428a57ea4d63793f0331ead33ca36a48346333321e1a4dc07616b838e671cb6"),
         "bundled/keyboard_layouts/TextKeyboardLayout.大同-9+18+26keys.json" to setOf("af642b985a0acbe54de58af7c5a280c5572a5faaf31422af4bb5e139e54b8c39"),
         "bundled/keyboard_layouts/TextKeyboardLayout.Sandy-数字行26+万象九键.json" to setOf("5dec5c1571763dacf49bb0b5096cde4550ec1efe1c898e2c284da9377f38290b")
     )
 
     private val retiredAssets = mapOf(
         "theme/水彩（浅色）.json" to 850L,
-        "icon_themes/蓝狐狸.json" to 56240L,
         "config/TextKeyboardLayout.蓝狐狸.json" to 19729L,
         "theme/蓝狐狸.json" to 709L
     )
@@ -168,10 +150,7 @@ object BundledPresets {
         "sage-journey.json"
     )
 
-    private val iconThemeAssets = listOf(
-        "谷歌.json",
-        "长日将烬.json"
-    )
+
 
     /**
      * 内置字体：安装到 `fonts/`，即「字体设定」列出可选字体的目录。
@@ -188,7 +167,6 @@ object BundledPresets {
     // Only shipped entries map to these fixed destinations. The same archives can be shared
     // through the regular importer, which allocates new names for user imports.
     private fun kitEntries(name: String) = mapOf(
-        "icons/icon_theme.json" to "icon_themes/$name.json",
         "fonts/files/字体图标.otf" to "fonts/theme-fontsets/$name/字体图标.otf",
         "fonts/fontset.json" to "fonts/theme-fontsets/$name/fontset.json",
         "theme/theme.json" to "theme/$name.json",
@@ -233,6 +211,9 @@ object BundledPresets {
     }
 
     private fun install() {
+        // Independent product: optional upstream presets await a complete license review.
+        // Use the built-in 26-key layout; user imports remain available.
+        if (!OPTIONAL_PRESETS_ENABLED) return
         val extDir = appContext.getExternalFilesDir(null) ?: return
         var installedCount = 0
 
@@ -276,11 +257,7 @@ object BundledPresets {
             installedCount += installSkinBundle(extDir, archive, targets)
         }
 
-        // 图标主题：安装到 icon_themes/
-        val iconThemeDir = File(extDir, "icon_themes").apply { mkdirs() }
-        iconThemeAssets.forEach { name ->
-            installAsset("bundled/icon_themes/$name", File(iconThemeDir, name)).let { installedCount += it }
-        }
+
 
         // 字体：安装到 fonts/（「字体设定」与成套主题的按键副字体都从这里取）
         val fontDir = UserConfigFiles.fontsDir() ?: File(extDir, "fonts").apply { mkdirs() }

@@ -1,11 +1,11 @@
 ---
 name: zhongzhou-goose-layout
-description: Use when creating, editing, validating, configuring, or troubleshooting 中州鹅 (Zhongzhou Goose) keyboard layout JSON, profiles, Rime schema sublayouts, layers, split arrangements, key gestures, macros, or the ZzG-see-me web editor. Read the linked grammar before writing a layout.
+description: Use when creating, editing, validating, configuring, or troubleshooting 猞猁拼音 (Lince) keyboard layout JSON, profiles, Rime schema sublayouts, layers, split arrangements, key gestures, macros, or the ZzG-see-me web editor. Read the linked grammar before writing a layout.
 ---
 
-# 中州鹅键盘布局
+# 猞猁拼音键盘布局
 
-本 skill 帮助 AI 撰写、修改、配置和排查中州鹅布局。以手机端当前解析器与运行代码为行为依据，分别说明网页编辑器的校验与保存行为。源码基线、证据索引和覆盖表见[来源与核对记录](<references/sources.md>)。后续源码若有变化，先复核相关符号再更新规则。
+本 skill 帮助 AI 撰写、修改、配置和排查猞猁拼音布局。以手机端当前解析器与运行代码为行为依据，分别说明网页编辑器的校验与保存行为。源码基线、证据索引和覆盖表见[来源与核对记录](<references/sources.md>)。后续源码若有变化，先复核相关符号再更新规则。
 
 ## 开始工作
 
@@ -20,7 +20,6 @@ description: Use when creating, editing, validating, configuring, or troubleshoo
 | 改显示、颜色、宽高、合成态 | [显示与尺寸](<references/keys.md#appearance>)、[合成态](<references/keys.md#compose>) | [键型与手势示例](<examples/03-key-features.json>) |
 | 改辅助栏、T9 符号与功能键 | [Android 辅助栏契约](<references/format.md#aux-bar>)、[网页预览差异](<references/configuration.md#aux-preview-differences>)、[助手范围](<references/configuration.md#assistant-scope>) | 网页合成预览仍固定普通末键，不能用来验收 Android T9 |
 | 改点击、上下滑、长按、快捷键 | [动作语法与支持范围](<references/actions.md>) | 同上；先检查键型是否消费该槽 |
-| 让手势调用计算器等 JS 工具 | [JS App 调用](<references/actions.md#js-gestures>) | 从当前插件清单确定完整绑定，再改动作和方向标签 |
 | 让长按菜单混排字符、短语、动作或工具图标 | [菜单引用](<references/actions.md#popup-keys>) | [弹出配置和工具栏文件夹](<references/special-layouts.md#popup-presets>)，先核实当前配置与目标 ID |
 | 导入、导出、保存与启用 | [配置与编辑器](<references/configuration.md>) | 先区分草稿、文件、活动 profile |
 | 编辑面板、旧触控板底栏、工具栏 | [特殊布局及关联文件](<references/special-layouts.md>) | [编辑网格示例](<examples/04-editing-grid.json>) |
@@ -68,4 +67,4 @@ description: Use when creating, editing, validating, configuring, or troubleshoo
 
 ## 避免跨格式误用
 
-中州鹅的布局根对象直接包含 `default`、`rime` 等布局条目。Foxy 的 `foxy.keyboard-layout`、`layouts/sections/keys/actions/macros/ref` 不是这里的根结构。中州鹅的 `ButtonsLayout` 使用另一种宏格式，详见[关联文件](<references/special-layouts.md#buttons>)。本 skill 同时用于外部 AI 与应用内布局助手。应用内助手随包加载本文件、结构、按键及动作参考；其他参考按需读取。语法规则仍以本 skill 为准；应用内受限变更协议由宿主的 `assistants/layout/system.md` 单独声明，不把它当作磁盘布局 JSON。外部 AI 没有应用会话时继续输出标准布局文件，不伪造宿主操作结果。应用内助手只提交宿主已有操作；辅助栏及 T9 配置须在原生辅助栏设置中修改，具体上下文与操作范围见[助手范围](<references/configuration.md#assistant-scope>)。
+猞猁拼音的布局根对象直接包含 `default`、`rime` 等布局条目。猞猁拼音的 `ButtonsLayout` 使用另一种宏格式，详见[关联文件](<references/special-layouts.md#buttons>)。本 skill 同时用于外部 AI 与应用内布局助手。应用内助手随包加载本文件、结构、按键及动作参考；其他参考按需读取。语法规则仍以本 skill 为准；应用内受限变更协议由宿主的 `assistants/layout/system.md` 单独声明，不把它当作磁盘布局 JSON。外部 AI 没有应用会话时继续输出标准布局文件，不伪造宿主操作结果。应用内助手只提交宿主已有操作；辅助栏及 T9 配置须在原生辅助栏设置中修改，具体上下文与操作范围见[助手范围](<references/configuration.md#assistant-scope>)。

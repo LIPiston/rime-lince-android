@@ -4,9 +4,8 @@ import android.content.res.ColorStateList
 import android.text.TextUtils
 import android.view.View
 import android.widget.ImageView
-import org.fcitx.fcitx5.android.data.theme.IconTheme
-import org.fcitx.fcitx5.android.data.theme.IconThemeManager
-import org.fcitx.fcitx5.android.data.theme.ThemeManager
+import org.fcitx.fcitx5.android.data.theme.IconSlots
+import org.fcitx.fcitx5.android.data.theme.DefaultIcons
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -18,7 +17,7 @@ internal class KeyFaceIconLayer(private val key: TextKeyView, private val image:
     private var lastIconRevision = -1
     private var sharedLetterSizePx: Int? = null
 
-    val isLetterIcon = key.themedLetterIconSlots != null || key.themedIconSlot in IconTheme.LETTER_SLOTS
+    val isLetterIcon = key.themedLetterIconSlots != null || key.themedIconSlot in IconSlots.LETTER_SLOTS
     val preferredVisibleLetterSizePx: Int?
         get() = sizePx.takeIf { image.visibility == View.VISIBLE }
     var shrinkToFitSizePx: Int? = null
@@ -49,8 +48,8 @@ internal class KeyFaceIconLayer(private val key: TextKeyView, private val image:
 
     private fun bind(size: Int, availableWidth: Int, force: Boolean = false): Boolean {
         val ink = key.resolveKeyFaceIconColor()
-        val revision = IconThemeManager.iconRevision
-        val allowWide = key.canWidenIconSlot && ThemeManager.prefs.wideKeyFaceIcons.getValue()
+        val revision = DefaultIcons.iconRevision
+        val allowWide = false
         val widthChanged = availableWidth != availableWidthPx && (allowWide || key.themedLetterIconSlots != null)
         availableWidthPx = availableWidth
         if (!force && size == sizePx && !widthChanged &&
@@ -63,7 +62,7 @@ internal class KeyFaceIconLayer(private val key: TextKeyView, private val image:
         lastInk = ink
         lastAllowWide = allowWide
         lastIconRevision = revision
-        val info = IconThemeManager.resolveKeyFaceIcon(
+        val info = DefaultIcons.resolveKeyFaceIcon(
             key.themedIconSlot, key.themedLetterIconSlots, size, availableWidth, ink, allowWide, sharedLetterSizePx
         )
         shrinkToFitSizePx = info?.fittingLetterSizePx?.takeIf { it < size }

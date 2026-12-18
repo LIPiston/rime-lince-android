@@ -33,7 +33,6 @@ import org.fcitx.fcitx5.android.data.theme.ThemePrefs
 import org.fcitx.fcitx5.android.input.keyboard.AuxBarConfig
 import org.fcitx.fcitx5.android.input.keyboard.LayoutVariant
 import org.fcitx.fcitx5.android.input.editing.ConfiguredTextEditingUi
-import org.fcitx.fcitx5.android.input.editing.FoxyTextEditingUi
 import org.fcitx.fcitx5.android.input.editing.TextEditingLayoutLoader
 import org.fcitx.fcitx5.android.input.editing.TextEditingLayoutResolver
 import org.fcitx.fcitx5.android.input.keyboard.TextKeyboard
@@ -206,7 +205,7 @@ class KeyboardPreviewManager(
 
         try {
             if (layoutName == TEXT_EDITOR_LAYOUT_NAME) {
-                createTextEditorPreview(rows, theme, dimensions.keyboardHeightPx)
+                createConfiguredTextEditorPreview(rows, theme, dimensions.keyboardHeightPx)
             } else if (configuredTextEditingPreview) {
                 createConfiguredTextEditorPreview(rows, theme, dimensions.keyboardHeightPx)
             } else {
@@ -226,44 +225,7 @@ class KeyboardPreviewManager(
         }
     }
 
-    private fun createTextEditorPreview(
-        rows: List<List<Map<String, Any?>>>,
-        theme: org.fcitx.fcitx5.android.data.theme.Theme,
-        keyboardHeight: Int
-    ) {
-        val layout = TextEditingLayoutLoader.fromRows(rows)
-        val prefs = AppPrefs.getInstance()
-        val textEditing = prefs.textEditing
-        val ui = FoxyTextEditingUi(
-            context,
-            theme,
-            ThemeManager.prefs.keyRippleMode.getValue() != ThemePrefs.KeyRippleMode.None,
-            ThemeManager.prefs.keyBorder.getValue(),
-            context.dp(ThemeManager.prefs.textEditingButtonRadius.getValue().toFloat()),
-            textEditing.cursorStepDp.getValue(),
-            textEditing.cursorLongPressDelay.getValue().toLong(),
-            textEditing.cursorPromptMove.getValue(),
-            textEditing.cursorPromptLongPress.getValue(),
-            textEditing.cursorPromptSelecting.getValue(),
-            textEditing.cursorPromptReleaseSelection.getValue(),
-            layout,
-            null
-        )
-        previewTextEditingView = ui.root
-        val bottomBar = (ui.root as? ViewGroup)?.children?.lastOrNull() as? ViewGroup
-        val renderedRows = bottomBar?.children?.mapNotNull { it as? ViewGroup }?.toList().orEmpty()
-        textEditorKeys = if (renderedRows.map { it.childCount } == rows.map { it.size }) {
-            renderedRows.flatMapIndexed { row, view ->
-                view.children.mapIndexed { index, key -> BaseKeyboard.EditorKeyView(row, index, key) }.toList()
-            }
-        } else emptyList()
-        previewContainer.addView(
-            ui.root,
-            ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, keyboardHeight)
-        )
-        ui.root.requestLayout()
-        ui.root.invalidate()
-    }
+
 
     private fun createConfiguredTextEditorPreview(
         rows: List<List<Map<String, Any?>>>,

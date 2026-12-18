@@ -81,7 +81,7 @@ class LogAdapter(private val context: Context) : RecyclerView.Adapter<LogAdapter
         holder.levelIcon.setImageResource(style.iconRes)
         ImageViewCompat.setImageTintList(holder.levelIcon, ColorStateList.valueOf(color))
 
-        // 明暗交替背景（类似 Foxy）
+        // 明暗交替背景
         holder.itemView.setBackgroundColor(if (position % 2 == 0) Color.TRANSPARENT else stripeColor)
 
         holder.textView.setTextColor(color)

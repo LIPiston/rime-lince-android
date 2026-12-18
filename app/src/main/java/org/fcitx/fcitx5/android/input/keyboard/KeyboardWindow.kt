@@ -27,7 +27,7 @@ import org.fcitx.fcitx5.android.input.bar.KawaiiBarComponent
 import org.fcitx.fcitx5.android.input.broadcast.InputBroadcastReceiver
 import org.fcitx.fcitx5.android.input.broadcast.PreeditEmptyStateComponent
 import org.fcitx.fcitx5.android.input.broadcast.ReturnKeyDrawableComponent
-import org.fcitx.fcitx5.android.data.theme.IconThemeManager
+import org.fcitx.fcitx5.android.data.theme.DefaultIcons
 import org.fcitx.fcitx5.android.input.dependency.fcitx
 import org.fcitx.fcitx5.android.input.dependency.inputMethodService
 import org.fcitx.fcitx5.android.input.dependency.theme
@@ -65,17 +65,7 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(KeyboardWin
         InputViewTaskDispatcher(ownerService, owningInputView) { ownerService.inputView }
     }
 
-    private val iconThemeListener = IconThemeManager.OnIconThemeChangeListener {
-        returnKeyDrawable.onIconThemeChanged()
-        refreshCurrentKeyboard()
-        // refreshCurrentKeyboard() 会复用未变的行，行里的 KeyView 仍带着上一套图标的位图；
-        // 尺寸没变时 applyLayout() 会提前返回，所以这里显式让复用行重新解析一次槽位。
-        // 刷新全部实例：ASCII/中文的行缓存在同一个 TextKeyboard 里，隐藏的数字键盘也是独立实例。
-        keyboards.values.forEach { it.refreshIconTheme() }
-        // refreshIconTheme() 又会把回车键按构造时的默认槽位重画，覆盖掉上面刚装好的
-        // 搜索／发送／完成等动作图标；最后再交还一次当前动作的覆盖图。
-        reapplyReturnKeyDrawable()
-    }
+
 
     init {
         TextKeyboard.setNumericLayoutFallbackTarget(this)
@@ -98,13 +88,13 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(KeyboardWin
         slideEdge = Gravity.BOTTOM
     }.takeIf {
         // disable animation switching between picker
-        lastWindow !is PickerWindow
+        lastWindow !is PickerWindow && lastWindow !is org.fcitx.fcitx5.android.input.candidates.expanded.window.BaseExpandedCandidateWindow<*>
     }
 
     override fun exitAnimation(nextWindow: InputWindow) =
         super.exitAnimation(nextWindow).takeIf {
             // disable animation switching between picker
-            nextWindow !is PickerWindow
+            nextWindow !is PickerWindow && nextWindow !is org.fcitx.fcitx5.android.input.candidates.expanded.window.BaseExpandedCandidateWindow<*>
         }
 
     private lateinit var keyboardView: FrameLayout
@@ -223,16 +213,7 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(KeyboardWin
     private fun numericLayoutShowing(): Boolean =
         currentKeyboardName == NumberKeyboard.Name || TextKeyboard.isNumericLayoutShowing()
 
-    internal fun preparePickerSearchInput(ready: () -> Unit) {
-        if (currentKeyboardName.isEmpty() ||
-            (currentKeyboardName == TextKeyboard.Name && !numericLayoutShowing())
-        ) {
-            ready()
-            return
-        }
-        switchLayout(TextKeyboard.Name, remember = false, fromUserKey = true)
-        viewTasks.post { ready() }
-    }
+
 
     private fun clearCompanionKeyboardHeightOverride() {
         companionHeightPercentOverride = null
@@ -947,7 +928,6 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(KeyboardWin
         keyboardAttached = true
         refreshT9Tracking()
         preeditEmpty = preeditState.isEmpty
-        IconThemeManager.addOnChangedListener(iconThemeListener)
         currentKeyboard?.let {
             it.keyActionListener = keyActionListener
             it.popupActionListener = popupActionListener
@@ -984,7 +964,6 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(KeyboardWin
     override fun onDetached() {
         keyboardAttached = false
         trackT9Symbols(false)
-        IconThemeManager.removeOnChangedListener(iconThemeListener)
         currentKeyboard?.let {
             it.onDetach()
             it.keyActionListener = null

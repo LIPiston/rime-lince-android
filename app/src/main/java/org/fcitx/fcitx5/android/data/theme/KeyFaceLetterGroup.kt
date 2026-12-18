@@ -6,7 +6,7 @@ import android.graphics.ColorFilter
 import android.graphics.PixelFormat
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
-import org.fcitx.fcitx5.android.data.theme.IconThemeManager.KeyFaceIconInfo
+import org.fcitx.fcitx5.android.data.theme.DefaultIcons.KeyFaceIconInfo
 import java.util.WeakHashMap
 
 private val inkColumns = WeakHashMap<Bitmap, IntRange>()

@@ -125,6 +125,7 @@ class DirectRimeEngineOperationsTest {
             override fun getExternalFilesDir(type: String?) = external
         }
         config = DirectRimeConfig(context).apply { load(); saveDirectories(); create("first", ""); create("second", "") }
+        File(config.user, "third-party.schema.yaml").writeText("existing profile")
         repositoryRoot = temporary.newFolder("engines")
         repository = RimeEngineRepository(repositoryRoot)
         // Previously admitted imported payloads. Admission/ELF/probe validation belongs to the

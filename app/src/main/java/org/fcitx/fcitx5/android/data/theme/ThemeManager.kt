@@ -390,7 +390,6 @@ object ThemeManager {
         }
 
     private fun syncBoundResources(theme: Theme) {
-        IconThemeManager.syncThemeBinding(theme)
         val boundFontSet = (theme as? Theme.Custom)?.boundFontSet
         ConfigProviders.setThemeFontsetName(boundFontSet)
         FontSets.initialize(appContext)
@@ -666,7 +665,6 @@ object ThemeManager {
             clipboardEntryColor = base.clipboardEntryColor,
             genericActiveBackgroundColor = source.genericActiveBackgroundColor,
             genericActiveForegroundColor = source.genericActiveForegroundColor,
-            boundIconTheme = source.boundIconTheme,
             boundFontSet = source.boundFontSet,
             boundSoundSet = source.boundSoundSet,
             boundKeyboardLayout = source.boundKeyboardLayout,

@@ -6,7 +6,6 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import androidx.appcompat.view.menu.MenuBuilder
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.editor.EditorApplicationShadow
-import org.fcitx.fcitx5.android.ui.main.settings.icon.IconThemeEditorActivity
 import org.fcitx.fcitx5.android.ui.main.settings.theme.CustomThemeActivity
 import org.fcitx.fcitx5.android.utils.compatibleZipInputStream
 import org.junit.Assert.*
@@ -38,16 +37,7 @@ class LegacyApiCompatibilityTest {
             compatibleZipInputStream(bytes.inputStream(), Charset.forName("GBK"))
         }.isFailure)
     }
-    @Test fun iconMenuTintingWorksWithoutPlatformApi26Methods() {
-        val activity = Robolectric.buildActivity(IconThemeEditorActivity::class.java).get()
-        activity.setTheme(R.style.Theme_FcitxSettings_Base_Light)
-        ReflectionHelpers.setField(activity, "isEditingExisting", true)
-        val menu = MenuBuilder(activity)
-        assertTrue(activity.onCreateOptionsMenu(menu))
-        assertEquals(3, menu.size())
-        assertNotNull(menu.getItem(0).icon)
-        assertEquals(activity.getString(R.string.save), menu.getItem(2).title)
-    }
+
     @Test fun colorPreviewUsesItsThemeFallbackOnApi23() {
         val activity = Robolectric.buildActivity(CustomThemeActivity::class.java).get()
         val drawable = GradientDrawable().apply { setColor(Color.RED) }

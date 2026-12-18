@@ -3,7 +3,6 @@ package org.fcitx.fcitx5.android.input.voice
 
 import android.content.Context
 import org.fcitx.fcitx5.android.R
-import org.fcitx.fcitx5.android.input.voice.js.JsVoiceProviders
 import org.fcitx.fcitx5.android.utils.InputMethodUtil
 
 /** The settings list and toolbar picker must offer the same provider IDs. */
@@ -16,7 +15,7 @@ internal object VoiceInputChoices {
         }
         val plugins = VoiceInputProviderManager.listProviders(context).map {
             Entry(it.id, it.label.toString(), context.getString(
-                if (JsVoiceProviders.specOf(it.id) != null) R.string.voice_engine_javascript else R.string.voice_engine_plugin,
+                R.string.voice_engine_plugin,
             ))
         }
         return listOf(Entry("", context.getString(R.string.system_default), context.getString(R.string.voice_engine_system))) +

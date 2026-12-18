@@ -23,9 +23,9 @@ import org.fcitx.fcitx5.android.data.clipboard.db.ClipboardEntry
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.input.FcitxInputMethodService
 import org.fcitx.fcitx5.android.input.voice.VoiceInputProviderManager
-import org.fcitx.fcitx5.android.input.voice.js.JsAppDialog
-import org.fcitx.fcitx5.android.input.voice.js.JsAppEditText
-import org.fcitx.fcitx5.android.input.voice.js.JsAppInputConnection
+import org.fcitx.fcitx5.android.input.panel.NativePanelDialog
+import org.fcitx.fcitx5.android.input.panel.PanelEditText
+import org.fcitx.fcitx5.android.input.panel.PanelInputConnection
 import org.fcitx.fcitx5.android.utils.settingsColor
 import splitties.views.dsl.core.withTheme
 import org.fcitx.fcitx5.android.utils.toast
@@ -40,7 +40,7 @@ internal object ClipboardSearchController {
              returnToKeyboard: () -> Unit, splitText: (String) -> Unit) {
         if (service.editorSession.capture()?.isCurrent() != true || service.applicationInputConnection == null) return
         if (VoiceInputProviderManager.isActive()) VoiceInputProviderManager.stop(service)
-        service.jsAppDismiss?.invoke()
+        service.panelDismiss?.invoke()
         var created: Session? = null
         try {
             created = Session(service, category, returnToKeyboard, splitText,
@@ -61,21 +61,21 @@ internal object ClipboardSearchController {
         private val returnToKeyboard: () -> Unit = {},
         private val splitText: (String) -> Unit = {},
         keyboardView: () -> View? = { service.inputView?.keyboardView },
-        private val present: (JsAppDialog) -> Unit = { service.showDialog(it) },
+        private val present: (NativePanelDialog) -> Unit = { service.showDialog(it) },
         private val onClosed: (Session) -> Unit = {},
     ) {
         private val token = service.editorSession.capture()
         private val connection = service.applicationInputConnection
         private var closed = false
         private var contentStarted = false
-        internal val dialog = JsAppDialog(service, { _, _ -> }, ::close, keyboardView)
+        internal val dialog = NativePanelDialog(service, { _, _ -> }, ::close, keyboardView)
         private val dismissPanel: () -> Unit = { dialog.dismiss() }
         private val context = dialog.panelContext.withTheme(R.style.ThemeOverlay_FcitxSettings_ClipboardMenu)
         private val textColor = context.settingsColor(com.google.android.material.R.attr.colorOnSurface)
         private val mutedColor = context.settingsColor(com.google.android.material.R.attr.colorOnSurfaceVariant)
         private val colors = ClipboardColors.panel(context)
 
-        internal val query: EditText = JsAppEditText(context).apply {
+        internal val query: EditText = PanelEditText(context).apply {
             tag = "clipboard_query"
             textSize = 16f
             setTextColor(textColor); setHintTextColor(mutedColor)
@@ -107,15 +107,15 @@ internal object ClipboardSearchController {
         fun start() {
             if (!isCurrent() || connection == null) { dialog.dismiss(); return }
             service.finishComposing()
-            service.resetJsAppEditorState()
-            service.jsAppInputConnection = JsAppInputConnection.blocked(service)
-            service.jsAppDismiss = dismissPanel
+            service.resetPanelEditorState()
+            service.panelInputConnection = PanelInputConnection.blocked(service)
+            service.panelDismiss = dismissPanel
             val inputBox = dialog.nativeInputBox(query).apply {
                 endIconMode = TextInputLayout.END_ICON_CLEAR_TEXT
                 setEndIconTintList(ColorStateList.valueOf(mutedColor))
                 endIconMinSize = context.dp(48)
                 setEndIconOnClickListener {
-                    service.resetJsAppEditorState()
+                    service.resetPanelEditorState()
                     query.setText("")
                     query.requestFocus()
                 }
@@ -174,7 +174,7 @@ internal object ClipboardSearchController {
             service.lifecycleScope.launch {
                 // A file can suspend while staging. The service rechecks this connection after IO.
                 if (token?.isCurrent() != true || service.applicationInputConnection !== connection ||
-                    service.jsAppInputConnection != null) return@launch
+                    service.panelInputConnection != null) return@launch
                 if (service.commitClipboardEntry(entry.text)) ClipboardManager.markUsed(entry.id)
             }
         }
@@ -183,10 +183,10 @@ internal object ClipboardSearchController {
             if (closed) return
             closed = true
             if (contentStarted) content.onDetached()
-            if (service.jsAppDismiss === dismissPanel) {
-                service.jsAppInputConnection = null
-                service.jsAppDismiss = null
-                service.resetJsAppEditorState()
+            if (service.panelDismiss === dismissPanel) {
+                service.panelInputConnection = null
+                service.panelDismiss = null
+                service.resetPanelEditorState()
             }
             onClosed(this)
         }

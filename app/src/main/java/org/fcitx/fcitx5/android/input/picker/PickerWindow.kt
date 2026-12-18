@@ -6,13 +6,19 @@ package org.fcitx.fcitx5.android.input.picker
 
 import androidx.core.content.ContextCompat
 import androidx.transition.Transition
-import org.fcitx.fcitx5.android.input.dependency.context
-import org.fcitx.fcitx5.android.input.dependency.inputMethodService
+import androidx.recyclerview.widget.RecyclerView
+import androidx.viewpager2.widget.ViewPager2
+import org.fcitx.fcitx5.android.data.theme.ThemeManager
+import org.fcitx.fcitx5.android.data.theme.DefaultIcons
+import org.fcitx.fcitx5.android.input.broadcast.ReturnKeyDrawableComponent
 import org.fcitx.fcitx5.android.input.dependency.theme
+import org.fcitx.fcitx5.android.input.font.FontProviders
 import org.fcitx.fcitx5.android.input.keyboard.CommonKeyActionListener
 import org.fcitx.fcitx5.android.input.keyboard.KeyAction
 import org.fcitx.fcitx5.android.input.keyboard.KeyActionListener
+import org.fcitx.fcitx5.android.input.keyboard.KeyDef
 import org.fcitx.fcitx5.android.input.keyboard.KeyboardWindow
+import org.fcitx.fcitx5.android.input.popup.PopupAction
 import org.fcitx.fcitx5.android.input.popup.PopupActionListener
 import org.fcitx.fcitx5.android.input.popup.PopupComponent
 import org.fcitx.fcitx5.android.input.wm.EssentialWindow
@@ -20,30 +26,15 @@ import org.fcitx.fcitx5.android.input.wm.InputWindow
 import org.fcitx.fcitx5.android.input.wm.InputWindowManager
 import org.mechdancer.dependency.manager.must
 
-/**
- * 符号 / 表情 / 颜文字面板窗口。
- *
- * 面板独占键盘区域，左侧、底部和顶部分组由 [SymbolPanelStyle] 决定，
- * 见 `AppPrefs.symbols.symbolPanelStyle`。
- *
- * ### 为什么是 [InputWindow.SimpleInputWindow] 而不是 `ExtendedInputWindow`
- *
- * 本项目里 `ExtendedInputWindow` 会让工具栏（Kawaii Bar）整体切换到「标题栏」形态
- * （`KawaiiBarStateMachine.State.Title`），把主键盘那套按钮整片换掉。这不是想要的效果：
- * 用户要求**工具栏保持主键盘原样**，只把最左侧按钮换成返回箭头。
- *
- * 因此这里用普通窗口：窗口切换时工具栏不做任何形态切换，仍显示 `IdleUi`（主键盘工具栏），
- * 再由 `KawaiiBarComponent` 通过 `IdleUi.setBackToKeyboardMode` 只替换最左图标。
- *
- * 布局按键、宏以及天鹅风格的表情底栏都沿用同一面板切换入口。
- */
 class PickerWindow(
     override val key: Key,
-    private val catalogType: SymbolCatalogType,
-    private val columns: Int,
-    private val textSize: Float,
+    private val data: () -> List<Pair<PickerData.Category, Array<String>>>,
+    private val density: PickerPageUi.Density,
+    private val switchKey: KeyDef,
+    private val popupPreview: Boolean = true,
+    private val followKeyBorder: Boolean = true,
     private val policy: PickerPolicy = DefaultPickerPolicy()
-) : InputWindow.SimpleInputWindow<PickerWindow>(PickerWindow::class), EssentialWindow {
+) : InputWindow.ExtendedInputWindow<PickerWindow>(PickerWindow::class), EssentialWindow {
 
     enum class Key : EssentialWindow.Key {
         Symbol,
@@ -88,12 +79,25 @@ class PickerWindow(
     }
 
     private val theme by manager.theme()
-    private val service by manager.inputMethodService()
     private val windowManager: InputWindowManager by manager.must()
     private val commonKeyActionListener: CommonKeyActionListener by manager.must()
     private val popup: PopupComponent by manager.must()
+    private val returnKeyDrawable: ReturnKeyDrawableComponent by manager.must()
+
+    private val keyBorder by ThemeManager.prefs.keyBorder
 
     private lateinit var pickerLayout: PickerLayout
+    private lateinit var pickerPagesAdapter: PickerPagesAdapter
+
+
+
+    private fun refreshIconTheme() {
+        if (!::pickerLayout.isInitialized || !::pickerPagesAdapter.isInitialized) return
+        pickerLayout.embeddedKeyboard.refreshIconTheme()
+        (pickerLayout.pager.getChildAt(0) as? RecyclerView)?.let {
+            pickerPagesAdapter.refreshIconTheme(it)
+        }
+    }
 
     override fun enterAnimation(lastWindow: InputWindow): Transition? = null
 
@@ -102,21 +106,17 @@ class PickerWindow(
     private val keyActionListener = KeyActionListener { it, source ->
         when (it) {
             is KeyAction.LayoutSwitchAction -> {
-                // Switch to NumberKeyboard before attaching KeyboardWindow
-                (windowManager.getEssentialWindow(KeyboardWindow) as KeyboardWindow)
-                    .switchLayout(it.act, fromUserKey = true)
-                // The real switchLayout (detachCurrentLayout and attachLayout) in KeyboardWindow is postponed,
-                // so we have to postpone attachWindow as well
-                ContextCompat.getMainExecutor(context).execute {
-                    windowManager.attachWindow(KeyboardWindow)
+                val pickerKey = Key.ofName(it.act)
+                if (pickerKey != null) {
+                    windowManager.attachWindow(pickerKey)
+                } else {
+                    // Text/number switching is posted by KeyboardWindow; attach after it.
+                    (windowManager.getEssentialWindow(KeyboardWindow) as KeyboardWindow)
+                        .switchLayout(it.act, fromUserKey = true)
+                    ContextCompat.getMainExecutor(context).execute {
+                        windowManager.attachWindow(KeyboardWindow)
+                    }
                 }
-            }
-
-            is KeyAction.PickerSwitchAction -> {
-                // 交给 CommonKeyActionListener：它还会调用
-                // KeyboardWindow.prepareCompanionKeyboardHeightPercentOverride()，
-                // 保证面板沿用主键盘的高度；自己 attach 会漏掉这一步导致高度跳变。
-                commonKeyActionListener.listener.onKeyAction(it, source)
             }
 
             is KeyAction.FcitxKeyAction -> {
@@ -126,66 +126,113 @@ class PickerWindow(
             }
 
             else -> {
+                if (it is KeyAction.CommitAction) {
+                    pickerPagesAdapter.insertRecent(it.text)
+                }
                 commonKeyActionListener.listener.onKeyAction(it, source)
             }
         }
     }
 
     private val popupActionListener: PopupActionListener by lazy {
-        PopupActionListener { popup.listener.onPopupAction(it) }
+        PopupActionListener {
+            when (it) {
+                is PopupAction.PreviewAction -> {
+                    if (!popupPreview) return@PopupActionListener
+                }
+                is PopupAction.ShowKeyboardAction -> {
+                    // prevent ViewPager from consuming swipe gesture when popup keyboard shown
+                    pickerLayout.pager.isUserInputEnabled = false
+                }
+                is PopupAction.DismissAction -> {
+                    // restore ViewPager scrolling
+                    pickerLayout.pager.isUserInputEnabled = true
+                }
+                else -> {}
+            }
+            popup.listener.onPopupAction(it)
+        }
     }
 
-    override fun onCreateView() = PickerLayout(
-        context,
-        theme,
-        catalogType,
-        columns,
-        textSize,
-        policy,
-        keyActionListener,
-        popupActionListener,
-        ::openSearch
-    ).apply {
+    override fun onCreateView() = PickerLayout(context, theme, switchKey).apply {
         pickerLayout = this
+        val bordered = followKeyBorder && keyBorder
+        pickerPagesAdapter = PickerPagesAdapter(
+            theme, keyActionListener, popupActionListener, data(),
+            density, if (key == Key.Kaomoji) "Emoticon" else key.name, bordered, policy
+        )
+        tabsUi.apply {
+            setTabs(pickerPagesAdapter.getCategoryList())
+            setOnTabClickListener { i ->
+                pager.setCurrentItem(pickerPagesAdapter.getRangeOfCategoryIndex(i).first, false)
+            }
+        }
+        pager.apply {
+            // Lay out the adjacent page before the first drag needs its key views.
+            offscreenPageLimit = 1
+            adapter = pickerPagesAdapter
+            // show first symbol category by default, rather than recently used
+            val firstCategory = if (pickerPagesAdapter.getCategoryList().size > 1) 1 else 0
+            val range = pickerPagesAdapter.getRangeOfCategoryIndex(firstCategory)
+            setCurrentItem(range.first, false)
+            // update initial tab and page manually to avoid
+            // "Adding or removing callbacks during dispatch to callbacks"
+            tabsUi.activateTab(firstCategory)
+            paginationUi.updatePageCount(range.run { last - first + 1 })
+            registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
+                override fun onPageScrolled(
+                    position: Int,
+                    positionOffset: Float,
+                    positionOffsetPixels: Int
+                ) {
+                    val range = pickerPagesAdapter.getCategoryRangeOfPage(position)
+                    paginationUi.updatePageCount(range.run { last - first + 1 })
+                    paginationUi.updateScrollProgress(position - range.first, positionOffset)
+                }
+
+                override fun onPageSelected(position: Int) {
+                    tabsUi.activateTab(pickerPagesAdapter.getCategoryIndexOfPage(position))
+                    popup.dismissAll()
+                }
+            })
+        }
     }
+
+    override fun onCreateBarExtension() = pickerLayout.tabsUi.root
 
     override fun onAttached() {
-        pickerLayout.symbolPanel.apply {
-            // 重建同时会按当前字体配置重新绑定可见项
-            attach()
-            refresh()
-            scrollToTop()
+        pickerLayout.embeddedKeyboard.also {
+            if (pickerPagesAdapter.refreshIfNeeded(data())) {
+                val current = pickerLayout.pager.currentItem.coerceIn(0, pickerPagesAdapter.itemCount - 1)
+                pickerLayout.tabsUi.setTabs(pickerPagesAdapter.getCategoryList())
+                pickerLayout.pager.setCurrentItem(current, false)
+                pickerLayout.tabsUi.activateTab(pickerPagesAdapter.getCategoryIndexOfPage(current))
+                val range = pickerPagesAdapter.getCategoryRangeOfPage(current)
+                pickerLayout.paginationUi.updatePageCount(range.last - range.first + 1)
+            }
+            pickerPagesAdapter.refreshRecents()
+            refreshIconTheme()
+            it.onReturnDrawableUpdate(returnKeyDrawable.resourceId)
+            it.onReturnDrawableOverride(returnKeyDrawable.iconThemeDrawable)
+            it.keyActionListener = keyActionListener
+            it.onAttach()
+            it.reapplyTextScale()
+            it.requestLayout()
+            it.invalidate()
+        }
+        if (FontProviders.checkAndClearRefreshFlag()) {
+            pickerLayout.embeddedKeyboard.refreshStyle()
+            pickerPagesAdapter.notifyDataSetChanged()
         }
     }
 
     override fun onDetached() {
-        pickerLayout.symbolPanel.detach()
         popup.dismissAll()
-    }
-
-    private fun openSearch(panel: SymbolPanelUi) {
-        val editor = service.editorSession.capture() ?: return
-        val connection = service.applicationInputConnection ?: return
-        val inputView = service.inputView ?: return
-        if (!editor.isCurrent() || !windowManager.isAttached(this)) return
-        val keyboard = windowManager.getEssentialWindow(KeyboardWindow) as KeyboardWindow
-        keyboard.preparePickerSearchInput {
-            if (!editor.isCurrent() || service.applicationInputConnection !== connection ||
-                service.inputView !== inputView || !windowManager.isAttached(this)
-            ) return@preparePickerSearchInput
-            windowManager.attachWindow(KeyboardWindow)
-            PickerSearch(service, catalogType, panel) {
-                // Dismissal can happen during onStartInput, before the new editor generation is installed.
-                ContextCompat.getMainExecutor(context).execute {
-                    if (editor.isCurrent() && service.applicationInputConnection === connection &&
-                        service.inputView === inputView && service.isInputViewShown &&
-                        service.jsAppInputConnection == null && windowManager.isAttached(keyboard)
-                    ) {
-                        keyboard.prepareCompanionKeyboardHeightPercentOverride()
-                        windowManager.attachWindow(key)
-                    }
-                }
-            }.show()
+        pickerLayout.embeddedKeyboard.also {
+            it.onDetach()
+            it.keyActionListener = null
         }
     }
+
+    override val showTitle = false
 }

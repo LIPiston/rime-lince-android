@@ -254,7 +254,7 @@ class CommonKeyActionListener :
                                 preeditState.isEmpty &&
                                 // Predictions can remain after a panel edit was committed. They
                                 // must not prevent selecting/deleting the local editor's text.
-                                (service.jsAppInputConnection != null || horizontalCandidate.adapter.total <= 0)
+                                (service.panelInputConnection != null || horizontalCandidate.adapter.total <= 0)
                             ) {
                                 service.applySelectionOffset(action.start, action.end)
                                 Selection

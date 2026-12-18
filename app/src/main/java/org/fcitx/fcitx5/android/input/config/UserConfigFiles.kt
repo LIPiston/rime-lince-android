@@ -14,7 +14,6 @@ object UserConfigFiles {
 
     /**
      * 「符号 / 表情 / 颜文字」使用内置 catalog 的哨兵值。
-     * 与 Foxy 的 `__builtin__` 语义一致（`mv0.c` 的默认值）。
      */
     const val SYMBOL_CATALOG_BUILTIN = "__builtin__"
     private const val TEXT_KEYBOARD_LAYOUT_DEFAULT_FILE_NAME = "TextKeyboardLayout.json"
@@ -24,7 +23,6 @@ object UserConfigFiles {
 
     /**
      * 用户自备符号 catalog 的根目录（下分 `symbols/`、`emoji/`、`kaomoji/` 三个子目录）。
-     * 对应 Foxy 的 `frontend/{symbols,emoji,kaomoji}/`。
      */
     private const val SYMBOL_CATALOG_DIR_NAME = "symbol_catalogs"
 
@@ -32,7 +30,7 @@ object UserConfigFiles {
     private val SAFE_DIR_NAME = Regex("^(symbols|emoji|kaomoji)$")
 
     /**
-     * 用户自备 catalog 的文件名规则，与 Foxy 的 `mv0.a` 等价：
+     * 用户自备 catalog 的文件名规则：
      * 以 `.json` 结尾、总长 > 5、且不含任何路径分隔符与 Windows 保留字符。
      *
      * 不含分隔符即可保证解析结果落在 catalog 目录内（`..` 单独出现不构成穿越，
@@ -161,7 +159,7 @@ object UserConfigFiles {
 
     /**
      * 用户自备符号 catalog 的目录，按 [subDir] 区分三类
-     * （`symbols` / `emoji` / `kaomoji`，与 Foxy 的 `frontend/<kind>/` 对应）。
+     * （`symbols` / `emoji` / `kaomoji`）。
      */
     fun symbolCatalogDir(subDir: String): File? {
         if (!SAFE_DIR_NAME.matches(subDir)) return null
@@ -171,7 +169,7 @@ object UserConfigFiles {
     /**
      * 校验 catalog 文件名是否符合规则（纯函数，不触碰文件系统，便于单测）。
      *
-     * 规则与 Foxy 的 `mv0.a` 等价：以 `.json` 结尾、总长 > 5、且不含任何路径分隔符
+     * 规则：以 `.json` 结尾、总长 > 5、且不含任何路径分隔符
      * 或 Windows 保留字符。不含分隔符即可保证拼接结果落在 catalog 目录内。
      */
     fun isValidCatalogName(name: String): Boolean = SAFE_CATALOG_NAME.matches(name)

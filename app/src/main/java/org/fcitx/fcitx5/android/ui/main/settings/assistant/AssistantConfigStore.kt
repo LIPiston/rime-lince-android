@@ -5,7 +5,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl
 import org.fcitx.fcitx5.android.daemon.FcitxDaemon
-import org.fcitx.fcitx5.android.input.voice.js.JsVoiceSettingsStore
+import org.fcitx.fcitx5.android.ui.main.settings.assistant.AssistantSettingsStore
 import java.util.UUID
 
 /** A request/pending proposal binds to one revision, never to a mutable list position. */
@@ -31,13 +31,13 @@ internal data class AssistantProfile(
 internal object AssistantConfigStore {
     private const val OWNER = "configuration-assistants"
     private const val PROFILES = "profiles"
-    private fun value(name: String) = JsVoiceSettingsStore.value(OWNER, name).orEmpty()
+    private fun value(name: String) = AssistantSettingsStore.value(OWNER, name).orEmpty()
     private var cachedProfiles: Pair<String, List<AssistantProfile>>? = null
 
     /** Most recent first. Legacy installs keep their original key and approval until an edit. */
     @Synchronized fun profiles(): List<AssistantProfile> {
         FcitxDaemon.requireUserDataAvailable()
-        JsVoiceSettingsStore.value(OWNER, PROFILES)?.let { raw ->
+        AssistantSettingsStore.value(OWNER, PROFILES)?.let { raw ->
             // Streaming rechecks authorization for every event. Cache metadata only, keyed by the
             // actual preference so a restore or another editor's write immediately replaces it.
             cachedProfiles?.let { if (it.first == raw) return it.second }
@@ -69,7 +69,7 @@ internal object AssistantConfigStore {
     private fun publish(profiles: List<AssistantProfile>, secretField: String? = null, replacement: String? = null): Boolean {
         val changes = revisionChange() + mapOf(PROFILES to Json.encodeToString(profiles),
             "endpoint" to null, "protocol" to null, "model" to null)
-        return JsVoiceSettingsStore.update(OWNER, changes, secretField, replacement)
+        return AssistantSettingsStore.update(OWNER, changes, secretField, replacement)
     }
 
     /** An empty replacement keeps only this profile's own encrypted key. */
@@ -82,7 +82,7 @@ internal object AssistantConfigStore {
         require(provider == null || provider.length <= 96)
         val existing = profiles()
         val previous = existing.firstOrNull()?.takeUnless { create }
-        val id = previous?.id ?: if (existing.isEmpty() && JsVoiceSettingsStore.value(OWNER, PROFILES) == null)
+        val id = previous?.id ?: if (existing.isEmpty() && AssistantSettingsStore.value(OWNER, PROFILES) == null)
             "default" else UUID.randomUUID().toString()
         val profile = AssistantProfile(id, provider?.trim() ?: previous?.provider.orEmpty(),
             connection.endpoint.trim(), connection.model.trim(), connection.protocol)
@@ -90,10 +90,10 @@ internal object AssistantConfigStore {
         val newKey = replacement?.takeIf { it.isNotBlank() }
         if (previous != null && newKey == null &&
             runCatching { origin(AssistantProtocol.endpoint(expected)) }.getOrNull() != origin(destination) &&
-            JsVoiceSettingsStore.secretState(OWNER, previous.secretField) != JsVoiceSettingsStore.SecretState.MISSING) {
+            AssistantSettingsStore.secretState(OWNER, previous.secretField) != AssistantSettingsStore.SecretState.MISSING) {
             throw AssistantFailure("changed_origin")
         }
-        if (newKey != null) JsVoiceSettingsStore.update(OWNER, revisionChange())
+        if (newKey != null) AssistantSettingsStore.update(OWNER, revisionChange())
         return publish(listOf(profile) + existing.filterNot { it.id == id }, newKey?.let { profile.secretField }, newKey)
     }
 
@@ -116,12 +116,12 @@ internal object AssistantConfigStore {
     }
 
     @Synchronized fun hasKey(): Boolean = profiles().firstOrNull()?.let {
-        JsVoiceSettingsStore.hasSecret(OWNER, it.secretField)
+        AssistantSettingsStore.hasSecret(OWNER, it.secretField)
     } == true
 
     @Synchronized fun secret(expected: AssistantConnection = load()): String? {
         if (load() != expected) return null
-        return profiles().firstOrNull()?.let { JsVoiceSettingsStore.secret(OWNER, it.secretField) }
+        return profiles().firstOrNull()?.let { AssistantSettingsStore.secret(OWNER, it.secretField) }
     }
 
     private fun approval(connection: AssistantConnection): String =
@@ -132,7 +132,7 @@ internal object AssistantConfigStore {
 
     @Synchronized fun approve(connection: AssistantConnection) {
         check(load() == connection) { "Connection changed" }
-        JsVoiceSettingsStore.setValue(OWNER, "approved", approval(connection))
+        AssistantSettingsStore.setValue(OWNER, "approved", approval(connection))
     }
 
     @Synchronized fun authorized(connection: AssistantConnection): Boolean =

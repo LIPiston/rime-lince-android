@@ -5,7 +5,7 @@ import android.content.Context
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.fcitx.fcitx5.android.clipboardsync.network.SyncTransportPolicy
-import org.fcitx.fcitx5.android.input.voice.js.JsVoiceSecretCrypto
+import org.fcitx.fcitx5.android.utils.SecretCrypto
 import org.fcitx.fcitx5.android.ui.main.update.UpdateRepository
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -17,7 +17,7 @@ internal object WanxiangGithub {
     private fun preferences(context: Context) = context.getSharedPreferences("wanxiang-github-secrets", Context.MODE_PRIVATE)
     fun configured(context: Context) = preferences(context).contains("token")
     fun token(context: Context): String = preferences(context).getString("token", null)?.let {
-        JsVoiceSecretCrypto.decrypt(it) ?: error("GitHub Token 无法解密，请重新配置")
+        SecretCrypto.decrypt(it) ?: error("GitHub Token 无法解密，请重新配置")
     }.orEmpty()
     fun normalize(value: String): String {
         val clean = value.trim().removeSurrounding("`").trim().replace(Regex("(?i)^(?:authorization:\\s*)?(?:bearer|token)\\s+"), "")
@@ -29,7 +29,7 @@ internal object WanxiangGithub {
         val prefs = preferences(context)
         if (clean.isEmpty()) prefs.edit().remove("token").apply()
         else {
-            val encrypted = JsVoiceSecretCrypto.encrypt(clean) ?: error("无法安全保存 GitHub Token，请检查设备密钥存储")
+            val encrypted = SecretCrypto.encrypt(clean) ?: error("无法安全保存 GitHub Token，请检查设备密钥存储")
             check(prefs.edit().putString("token", encrypted).commit()) { "无法保存 GitHub Token" }
         }
     }

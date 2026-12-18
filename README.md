@@ -1,65 +1,56 @@
-# 中州鹅
+# 猞猁拼音 Android
 
-<img src="artwork/zhongzhou-goose.svg" alt="中州鹅：展翅伸颈、咬住㞢的白鹅" width="96" height="96">
+<img src="branding/lynx.svg" alt="猞猁拼音" width="96" height="96">
 
-中州鹅是一款直接调用 [Rime 中州韵](https://github.com/rime) 引擎的 Android 输入法。**Rime 方案**决定怎么打字、打出什么，**键盘布局**决定屏幕上有哪些键和手势，两者分开设置。
+基于[中州鹅](https://github.com/SandyYuR/Zhongzhou-Goose)的独立 Android 输入法，保留 Fcitx5 Android 前端，直接调用内置 librime。固定的 [LIPiston/rime-lince](https://github.com/LIPiston/rime-lince) 子模块随构建纳入 APK，首次解锁后为新的默认 profile 离线安装、部署；日常中文输入无需下载方案。
 
-[下载安装](https://github.com/SandyYuR/Zhongzhou-Goose/releases) · [用户手册](https://sandyyur.github.io/Zhongzhou-Goose/manual/DIRECT_RIME_USER_GUIDE_zh-CN) · [功能说明](https://sandyyur.github.io/Zhongzhou-Goose/features/overview) · [网页布局编辑器](https://sandyyur.github.io/ZzG-see-me/) · [反馈问题](https://github.com/SandyYuR/Zhongzhou-Goose/issues)
+首版菜单为全拼 `lince`（默认）及自然码、智能 ABC、微软、搜狗、小鹤、紫光、拼音加加七种双拼。英文混输与部件拆字作为依赖。排除 CyIME 九键和 14 键方案。八方案的真实设备输入仍待验收，当前本地结果见 [IMPLEMENTATION_STATUS.zh-CN.md](IMPLEMENTATION_STATUS.zh-CN.md)。
 
-## 三步开始使用
+目前只有本地实施仓库，尚无正式下载或 Android 发行仓库。**完整资源包的公开分发许可尚未解决。** 详见[发行检查单](RELEASE_CHECKLIST.zh-CN.md)，请勿把本地验证包当成已获发行许可的版本。
 
-1. **安装**：在 [Releases](https://github.com/SandyYuR/Zhongzhou-Goose/releases) 下载与设备 ABI 一致的 `zhongzhoue-<版本>-<abi>.apk`，多数手机选 `arm64-v8a`。安装后在系统设置中启用并切换到「中州鹅」。
-2. **导入方案**：安装包**不含**中文方案和词典。打开「中州鹅 → 中州韵引擎 → 中州韵引擎设置」，导入完整的 Rime 方案（或指向已有的用户目录）并部署；万象方案用户也可以在「中州韵引擎 → 中州韵方案更新 → 万象更新」里下载和更新。跳过这一步只能打英文。
-3. **开始打字**：短按语言键切换中英文，长按打开方案选单。布局、主题和字体在「键盘」「外观」里调整，设置页可以按名称或拼音搜索。
+## 本地构建
 
-详细步骤见[第一次中文输入](https://sandyyur.github.io/Zhongzhou-Goose/guide/quick-start)。
-
-## 主要功能
-
-| | |
-| --- | --- |
-| [键盘](https://sandyyur.github.io/Zhongzhou-Goose/features/overview) | 分体、浮动、单手键盘；滑动与长按手势；[布局编辑器](https://sandyyur.github.io/Zhongzhou-Goose/features/editor/layout-editor)可在手机上编辑，也可用[电脑或局域网网页](https://sandyyur.github.io/Zhongzhou-Goose/features/online-editor)编辑 |
-| [候选](https://sandyyur.github.io/Zhongzhou-Goose/features/candidate-window) | 工具栏候选栏、展开面板与浮动候选窗（可跟随光标）；万象方案可手动调整候选顺序 |
-| [外观](https://sandyyur.github.io/Zhongzhou-Goose/features/theme/theme-editor) | 自定义、图片、随机与 Monet 主题，[图标主题](https://sandyyur.github.io/Zhongzhou-Goose/features/theme/icon-themes)，「水彩」「普蓝」成套主题，按键、候选、注释字体分别设置 |
-| [语音与 AI](https://sandyyur.github.io/Zhongzhou-Goose/features/voice-input-js) | 外部语音应用与 JS 语音插件（内置通义千问、豆包、腾讯云）；[AI 文本助手](https://sandyyur.github.io/Zhongzhou-Goose/features/ai-assistant)；有道、哔哩哔哩翻译工具。云服务账号与密钥需自备 |
-| [剪贴板](https://sandyyur.github.io/Zhongzhou-Goose/features/clipboard-sync) | 分组历史、搜索与编辑，可选远端同步 |
-| [数据](https://sandyyur.github.io/Zhongzhou-Goose/features/backup-restore) | 完整备份与恢复（默认加密）；[Rime 方案更新](https://sandyyur.github.io/Zhongzhou-Goose/features/rime-enhancements#万象方案更新与高级设置)；可选的[输入统计](https://sandyyur.github.io/Zhongzhou-Goose/features/input-statistics)（默认关闭） |
-
-## 安装须知
-
-- 正式版包名为 `io.github.sandyyur.zhongzhougoose`；Debug 版带 `.debug` 后缀，可与正式版共存，数据互相独立。
-- 如果装过旧包 `org.fcitx.fcitx5.android.fx.rime`，新包会独立安装，不会覆盖旧包或自动迁移数据。请先在旧版[导出备份](https://sandyyur.github.io/Zhongzhou-Goose/features/backup-restore)并保存到应用目录之外，再在新版手动恢复。重新启用并选中新输入法，确认方案和数据正常后再决定是否卸载旧版。
-- Rime 引擎已内置，不需要另装插件 APK；需要时可在「中州韵引擎 → 中州韵引擎设置 → 引擎变体」接入外部引擎。
-- 与其他 Rime 输入法同时使用时，各自用独立的工作目录，通过同步目录交换词典。
-- 隐私：输入统计默认关闭，密码、PIN 等敏感输入不计入；语音和 AI 的密钥加密保存，联网按插件逐个授权。
-
-本项目沿用 [Fcitx5 for Android](https://github.com/fcitx5-android/fcitx5-android) 的键盘与设置界面，但引擎直连 Rime、不含 Fcitx 后端。包名、安装包、文档和反馈渠道都与上游不同，上游的发行版和群组不适用。
-
-## 参与开发
-
-代码默认分支为 `Zhongzhou-Goose`。开发前先读 [AGENTS.md](AGENTS.md)，改界面再读 [DESIGN.md](DESIGN.md)。手册、协议与验证记录在 `docs` 分支，入口是[维护手册](https://sandyyur.github.io/Zhongzhou-Goose/maintainer/DIRECT_RIME_MAINTAINER_GUIDE_zh-CN)。
-
-代码 PR 和堆叠 PR 由 **PR CI** 按改动选择检查。应用 JVM 测试改动运行单测，界面改动增加 ARM64 Debug、lint 和前端设备回归，共享引擎或构建输入改动运行全套。`Select checks and test tools` 的日志列出本轮选择。提交 PR 前可在 Actions 手动运行 **PR CI**，引擎专项可在 **Direct Rime CI** 选择 `all` 或 `engine-smoke`。具体路径见[检查选择规则](tools/ci_pr_checks.py)。
-
-默认分支的 Commit CI 验证代码并保留构建产物，不创建标签或 Release。维护者要发布时，在 [Actions → Commit CI](https://github.com/SandyYuR/Zhongzhou-Goose/actions/workflows/ci.yml) 选择 **Run workflow**，选默认分支并勾选 `publish_release`；四个 ABI 的签名构建和 JVM 测试全部通过后才创建 Nightly 预发布版。
-
-工具链为 Java 17、Android SDK 36、NDK `28.0.13004108`、CMake `3.31.6`，以 [Versions.kt](build-logic/convention/src/main/kotlin/Versions.kt) 为准。在仓库根目录构建 ARM64 Debug：
+Java 17、SDK 36、NDK `28.0.13004108`、CMake `3.31.6`。Gradle、AGP、Kotlin、KSP 和 SDK 都按仓库固定版本，首次准备需要网络，随后可使用已验证缓存。
 
 ```sh
+git submodule update --init native/rime-prelude rime/rime-lince
 ./prepare_personal_build.sh
 ./gradlew -PbuildABI=arm64-v8a :app:assembleFxDebug
+python3 tools/lince/bundle.py audit app/build/outputs/apk/fx/debug/*.apk
 python3 tools/verify-direct-rime-apk.py app/build/outputs/apk/fx/debug/*.apk
-python3 tools/audit-direct-rime-link.py app/build/outputs/apk/fx/debug/*.apk
+python3 tools/audit-direct-rime-link.py app/build/outputs/apk/fx/debug/*.apk --build-root app/.cxx --prebuilt native/rime-sdk
 ```
 
-- JVM 测试：`:app:testFxDebugUnitTest`。非空的 `BUILD_ABI` 环境变量优先于 `-PbuildABI`，可用逗号分隔多个 ABI。
-- Windows：用 `gradlew.bat`；没有 Bash 时先执行 `git submodule update --init --depth 1 native/rime-prelude` 和 `gradlew.bat prepareRimeSdk`。
-- 在线开发：GitHub **Code → Codespaces**（建议 4 核 8 GB），首次启动会装好工具链并下载锁定的 Rime SDK；构建和测试分别对应 `bash .devcontainer/verify-build.sh` 与 `bash .devcontainer/test.sh`。
-- 内置引擎来自 [SandyYuR/librime 的 zhongzhou 分支](https://github.com/SandyYuR/librime/tree/zhongzhou)，版本由 [native/rime-sdk.lock.json](native/rime-sdk.lock.json) 固定，详见[原生依赖说明](native/README.md)。
-- 维护者选项：`-PinputDiagnostics=true` 生成逐键性能诊断包，`-PdirectRimePrototype=true` 额外构建 `.lab` 引擎诊断包（`io.github.sandyyur.zhongzhougoose.lab`）；日常构建不需要。
+Windows 使用 `gradlew.bat` 和 Python 3；无 Bash 时初始化两个子模块后运行 `gradlew.bat prepareRimeSdk`。非空 `BUILD_ABI` 环境变量优先于 `-PbuildABI`。输出在 `app/build/outputs/apk/fx/`。Release 未提供自己的签名密钥时为 unsigned。
 
-## 致谢与许可
+applicationId 为 `io.github.lipiston.rimelince`，Debug 为 `io.github.lipiston.rimelince.debug`，与中州鹅数据独立。启用并选中“猞猁拼音”后，首次部署显示准备提示，失败原因保留在面板／日志，可经通用引擎设置重新部署。请先用专用测试设备验证，保留已有输入法及备份。
 
-项目继承 [Fcitx5 for Android](https://github.com/fcitx5-android/fcitx5-android) 与 [fxliang 的 fx 分支](https://github.com/fxliang/fcitx5-android) 的前端成果。旧的 Fcitx 版本固定在标签 `v0-archive-fcitx-before-direct-20261019`，资料保留在[历史文档](https://sandyyur.github.io/Zhongzhou-Goose/legacy/)。
+## 资源和个人数据
 
-感谢 Fcitx5 for Android、fxliang、Rime、OpenCC 与所有贡献者。许可证见 [LICENSE](LICENSE)，第三方库清单见应用内说明。
+`rime/rime-lince` 的 Gitlink 是唯一资源版本依据，构建不追踪远端最新分支。Android 覆盖只写入 `app/build/generated/lince-assets/`。资源选择、许可分类在 `rime/bundle-policy.json`，逐文件 SHA-256、字节数、来源及策略记录于 APK 的 `assets/bundled/rime-lince/manifest.json`。
+
+安装与升级由现有引擎 owner 串行执行，停止 native 后才改 profile。仅空的内部默认 profile 自动补种；已有第三方、外部目录和 Direct Boot 临时 profile 不混入资源。管理状态按真实目录绑定，放在 Rime 扫描目录之外。升级比较旧 hash，保留个人修改、删除状态、短语、userdb、模型、统计和 sync；冲突发行副本放在配置元数据下。资源内容改变时维护者必须递增 `resourceEpoch`，旧 APK 拒绝自动降级资源。
+
+事务保存受影响旧资源、部署缓存与 native 标识；部署可用性检查通过才提交版本。失败先关闭引擎再恢复，已有版本可回退；无法关闭时保留日志供下次启动恢复。目录改名／迁移后的非空 profile 采取保守策略，不重新自动接管，见发行检查单。
+
+保留通用导入、备份、恢复、配色主题编辑和重新部署。“中州韵引擎设置”“中州韵方案更新”位于高级设置。JS 插件、QuickJS、图标主题和 Foxy 专用功能已删除；图标统一使用内置默认资源。原生布局助手与外部 Android 语音服务保留，联网功能仍需各自授权及账号。首版禁用万象专用管理，排除待核许可的额外皮肤、字体与布局。应用自动更新入口在独立 Android 发行仓库建立前关闭。
+
+符号／表情／颜文字恢复 Fcitx5 Android 的顶部分组、横向分页和底部按键。单手手柄点按换边、拖动调宽、长按恢复全宽，取消或多指中断不保存未完成尺寸；宽度按当前窗口计算，保留横竖屏偏好。输入统计页与猞猁 `uvv` 共用最近30天数据，支持方案和今日／近三天／近30天筛选；没有 Android 独立采集器。生成副本提供按需只读接口和敏感输入保护，资源序号为 `resourceEpoch=3`，不修改子模块。外观分组可继续自定义键盘配色、字体与按键样式。退格键只保留点击／长按连删及横向滑删，移除长按后上滑清空手势。手测步骤见 [MANUAL_TEST.zh-CN.md](rime/android/MANUAL_TEST.zh-CN.md)。
+
+## 验证与维护
+
+```sh
+python3 -m unittest discover -s tools/lince -p 'test_*.py' -v
+./gradlew -PbuildABI=arm64-v8a :app:testFxDebugUnitTest --tests '*LinceBundleInstallerTest' --tests '*DirectRimeEngineOperationsTest' --tests '*DirectRimeConfigTest'
+python3 tools/check-junit-results.py
+```
+
+CI 初始化固定子模块，运行资源／JVM／native 契约、ARM64 Debug 和 APK／链接门禁。普通 CI 不注入签名密钥、不上传 APK。手动 `Prepare Lince release` 先执行许可门禁，之后才构建签名包并归档供审查；当前许可门禁会明确失败，不创建 Release。尚未授权或实际触发远端 CI。
+
+开发前读 [AGENTS.md](AGENTS.md)、[任务书](IMPLEMENTATION_PLAN.zh-CN.md)，UI 改动再读 [DESIGN.md](DESIGN.md)。上游[维护手册](https://sandyyur.github.io/Zhongzhou-Goose/maintainer/DIRECT_RIME_MAINTAINER_GUIDE_zh-CN)仅作架构参考，本项目的功能与验证记录以当前源码和状态文件为准。
+
+## 来源与许可
+
+保留中州鹅、[Fcitx5 Android](https://github.com/fcitx5-android/fcitx5-android)、[fxliang](https://github.com/fxliang/fcitx5-android)、librime、OpenCC、猞猁和雾凇的来源及版权。Android 前端见 [LICENSE](LICENSE)；猞猁主体 GPL-3.0-only，词库、Lua 数据及组件分别遵循自己的声明。SDK 的 octagram 实际锁定版本为 BSD-3-Clause，已按附带 LICENSE 修正元数据。图标源与 CC0 声明见 [branding/NOTICE.md](branding/NOTICE.md)。
+
+萌娘、Minecraft、香港天文台数据有明确限制，Google 英文语料与搜狗热词再分发范围待核实。免费不能自动解决这些条件。完整本地资源未静默裁词，发行门禁据实际包清单阻止外部分发。源码归档、签名与设备验收步骤见[发行检查单](RELEASE_CHECKLIST.zh-CN.md)。

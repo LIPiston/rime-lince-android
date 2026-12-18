@@ -92,10 +92,6 @@
             android:exported="false"
             android:label="@string/rime_engine_variants_title" />
         <activity
-            android:name=".ui.main.settings.assistant.rime.RimeAssistantActivity"
-            android:exported="false"
-            android:label="@string/rime_assistant_title" />
-        <activity
             android:name=".ui.main.settings.behavior.webdav.WebDavSyncActivity"
             android:exported="false"
             android:label="@string/webdav_sync_title" />
@@ -103,12 +99,9 @@
             android:name=".ui.main.settings.behavior.webdav.WebDavScheduleActivity"
             android:exported="false"
             android:label="@string/webdav_sync_schedule_open" />
-        <activity
-            android:name=".ui.main.stats.InputStatsActivity"
-            android:exported="false"
-            android:label="@string/stats_title" />
-        <activity
+<activity
             android:name=".ui.main.wanxiang.WanxiangUpdateActivity"
+            android:enabled="false"
             android:exported="false"
             android:label="@string/wanxiang_update" />
         <activity
@@ -117,6 +110,7 @@
             android:label="@string/scheme_update_title" />
         <activity
             android:name=".ui.main.wanxiang.WanxiangAdvancedActivity"
+            android:enabled="false"
             android:exported="false"
             android:label="@string/wanxiang_advanced" />
         <activity
@@ -136,26 +130,6 @@
             android:exported="false"
             android:label="@string/edit_color" />
         <activity
-            android:name=".ui.main.settings.voice.JsVoicePluginSettingsActivity"
-            android:configChanges="orientation|screenSize"
-            android:exported="false"
-            android:label="@string/js_voice_settings_title" />
-        <activity
-            android:name=".ui.main.settings.voice.JsVoicePluginsActivity"
-            android:configChanges="orientation|screenSize"
-            android:exported="false"
-            android:label="@string/js_voice_plugins_title" />
-        <activity
-            android:name=".ui.main.settings.icon.IconThemeListActivity"
-            android:configChanges="orientation|screenSize"
-            android:exported="false"
-            android:label="@string/icon_theme" />
-        <activity
-            android:name=".ui.main.settings.icon.IconThemeEditorActivity"
-            android:configChanges="orientation|screenSize"
-            android:exported="false"
-            android:label="@string/edit_icon_theme" />
-        <activity
             android:name=".ui.main.settings.theme.MonetThemeEditorActivity"
             android:configChanges="orientation|screenSize"
             android:exported="false"
@@ -170,6 +144,10 @@
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout"
             android:exported="false"
             android:label="@string/edit_popup_preset" />
+        <activity
+            android:name=".ui.main.stats.InputStatsActivity"
+            android:exported="false"
+            android:label="@string/stats_title" />
         <activity
             android:name=".ui.main.settings.behavior.TextKeyboardLayoutEditorActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout"

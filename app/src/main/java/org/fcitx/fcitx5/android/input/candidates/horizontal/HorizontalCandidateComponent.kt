@@ -243,6 +243,10 @@ class HorizontalCandidateComponent :
 
     val expandedCandidateRefresh = _expandedCandidateRefresh.asSharedFlow()
 
+    fun isCurrentExpandedRequest(request: ExpandedCandidateRefreshRequest): Boolean =
+        request.generation == candidateGeneration.value
+
+
     private fun refreshExpanded(childCount: Int) {
         val expandedOffset = (adapter.indexOffset + childCount).coerceAtLeast(0)
         val request = ExpandedCandidateRefreshRequest(

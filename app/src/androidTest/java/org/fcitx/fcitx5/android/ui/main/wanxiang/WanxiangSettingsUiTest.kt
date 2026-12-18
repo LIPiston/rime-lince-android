@@ -275,7 +275,7 @@ class WanxiangSettingsUiTest {
                         var key: KeyView? = null
                         await("Missing actual key $label") {
                             key = WindowInspector.getGlobalWindowViews().flatMap(::descendants).filterIsInstance<KeyView>()
-                                .firstOrNull { it.isShown && it.statisticsKeyLabel.equals(label, ignoreCase = true) }
+                                .firstOrNull { it.isShown && (if (label.equals("Space", true)) it.id == R.id.button_space else descendants(it).filterIsInstance<TextView>().any { text -> text.text.toString().equals(label, true) }) }
                             key != null
                         }
                         tap(checkNotNull(key))

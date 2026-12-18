@@ -260,7 +260,7 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
         registry = registry,
         onStarting = {
             keyGate.starting()
-            showUnavailable("正在准备中州韵…")
+            showUnavailable("正在准备／部署猞猁方案，请稍候…")
         },
         initialize = {
             // EngineLifecycleController may start this Backend more than once. Never attribute an
@@ -272,9 +272,7 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
                 startupStage("engine-selection") { engineOperations.configureSelectedEngine() }
                 startupStage("native") {
                     Native.engineLogSink = DirectRimeEngineLog::persist
-                    Native.start(shared.absolutePath, config.user.absolutePath, BuildConfig.VERSION_NAME,
-                        fullCheck = engineOperations.newActivation || WanxiangAdvancedFiles.needsDeploymentRepair(config.user),
-                        minLogLevel = DirectRimeEngineLog.minLevel())
+                    engineOperations.startInitial()
                 }
                 started = true
                 startupError = ""
@@ -466,36 +464,17 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
         events.offer(batch)
         Logx.i(LogTag.RimeLifecycle, "binding_inactive generation=$generation native_create=false")
     }
-    private fun act(action: Int, index: Int = 0, value: String = "", forceCandidates: Boolean = false,
-                    statisticsSource: InputStatisticsSource? = null): Snapshot? {
+    private fun act(action: Int, index: Int = 0, value: String = "", forceCandidates: Boolean = false): Snapshot? {
         val previous = snapshot ?: return null
         if (!started || maintenance || previous.generation != inputSession) return null
-        val collectStatistics = shouldCollectStatistics(statisticsSource, previous)
-        val wallTime = if (collectStatistics) System.currentTimeMillis() else 0L
-        val monotonicTime = if (collectStatistics) SystemClock.elapsedRealtime() else 0L
         return interactivePriority.run {
-            Native.action(previous.generation, previous.revision, action, index, value, collectStatistics).also {
-                val statistics = if (collectStatistics) statisticsFromResult(statisticsSource!!, previous, it, wallTime, monotonicTime) else null
-                publish(it, forceCandidates = forceCandidates, statistics = statistics)
+            Native.action(previous.generation, previous.revision, action, index, value).also {
+                publish(it, forceCandidates = forceCandidates)
             }
         }
     }
 
-    private fun shouldCollectStatistics(source: InputStatisticsSource?, previous: Snapshot?): Boolean {
-        if (source == null || previous == null || !previous.ready || directBootMode || forwardsKeysDirectly() ||
-            source.generation != inputSession || previous.generation != inputSession ||
-            flags.flags and CapabilityFlag.PasswordOrSensitive.flag != 0UL) return false
-        return try { source.stillEnabled() } catch (_: Exception) { false }
-    }
-
-    private fun statisticsFromResult(source: InputStatisticsSource, previous: Snapshot, result: Snapshot,
-                                     wallTime: Long, monotonicTime: Long): InputOperationStatistics? {
-        if (result.rawInputLength < 0) return null
-        return InputOperationStatistics(source.epoch, previous.schema, previous.schemaName,
-            result.rawInputLength + 1, result.inputWasCommand, result.preedit.isNotEmpty(), wallTime, monotonicTime)
-    }
-    private fun publish(value: Snapshot, release: Boolean = false, forceCandidates: Boolean = false,
-                        statistics: InputOperationStatistics? = null, statisticsKey: Int? = null) {
+    private fun publish(value: Snapshot, release: Boolean = false, forceCandidates: Boolean = false) {
         if (value.generation != inputSession || value.gate == 3) return
         val previous = snapshot
         snapshot = value
@@ -536,7 +515,7 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
         )
         val batch = publicationState.buildBatch(
             value, previous, client, panel, entry(value), pagingMode, optionsChanged,
-            forceCandidates, statistics, statisticsKey,
+            forceCandidates,
         )
         if (batch.isNotEmpty()) events.offer(batch)
         if (previous == null || previous.ready != value.ready || previous.schema != value.schema || previous.ascii != value.ascii) {
@@ -582,9 +561,6 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
     override suspend fun sendKey(sym: Int, states: UInt, code: Int, up: Boolean, timestamp: Int) {
         assetPrewarmer.inputStarted()
         val expected = inputSession
-        // Rime can commit on a release too (for example a schema's release binding).
-        // Only DOWN produces a key counter, but either half may carry commit metadata.
-        val statisticsSource = currentCoroutineContext()[InputStatisticsSource]
         val diagnosticTask = if (BuildConfig.INPUT_DIAGNOSTICS)
             currentCoroutineContext()[InputDiagnostics.ServiceTask] else null
         if (maintenance) return
@@ -597,14 +573,10 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
             val bypass = bypassesRime()
             if (!up) statusHints.clear()
             val previous = snapshot
-            val collectStatistics = !bypass && shouldCollectStatistics(statisticsSource, previous)
-            val wallTime = if (collectStatistics) System.currentTimeMillis() else 0L
-            val monotonicTime = if (collectStatistics) SystemClock.elapsedRealtime() else 0L
-            val result = if (bypass) null else interactivePriority.run { Native.key(expected, sym, states.toInt(), up, collectStatistics) }
+            val result = if (bypass) null else interactivePriority.run { Native.key(expected, sym, states.toInt(), up) }
             val nativeAt = if (BuildConfig.INPUT_DIAGNOSTICS) SystemClock.elapsedRealtimeNanos() else 0L
             if (result != null) {
-                val statistics = if (collectStatistics) statisticsFromResult(statisticsSource!!, previous!!, result, wallTime, monotonicTime) else null
-                publish(result, release = up, statistics = statistics, statisticsKey = if (up) null else sym)
+                publish(result, release = up)
             }
             if (!up && result?.ready == true) {
                 bindingKeys++
@@ -641,7 +613,6 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
         value: (() -> String?)? = null,
     ): Snapshot? {
         val expected = snapshot ?: return null
-        val statisticsSource = if (action == 1 || action == 11) currentCoroutineContext()[InputStatisticsSource] else null
         val diagnosticTask = if (BuildConfig.INPUT_DIAGNOSTICS)
             currentCoroutineContext()[InputDiagnostics.ServiceTask] else null
         if (!interactionTargets.admitsAction(expected, candidateContext, tabContext)) return null
@@ -656,7 +627,7 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
             } else {
                 val argument = if (value == null) "" else value() ?: return@onOwner null
                 val ownerAt = if (BuildConfig.INPUT_DIAGNOSTICS) SystemClock.elapsedRealtimeNanos() else 0L
-                val result = act(action, index, argument, statisticsSource = statisticsSource)
+                val result = act(action, index, argument)
                 if (action == 1 || action == 11) {
                     bindingSelections++
                     if (BuildConfig.INPUT_DIAGNOSTICS && (bindingSelections <= 2 || SystemClock.elapsedRealtimeNanos() - ownerAt >= 100_000_000L))
@@ -967,6 +938,12 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
     )
     override suspend fun setAddonState(name: Array<String>, state: BooleanArray) { require(state.all { it }) { "Rime 引擎不可关闭" } }
     override suspend fun getAddonSubConfig(addon: String, path: String): RawConfig {
+        if (addon == "rime" && path == "lince-statistics") return onOwner {
+            org.fcitx.fcitx5.android.daemon.FcitxDaemon.requireUserDataAvailable()
+            check(started && !directBootMode) { "Rime engine is unavailable" }
+            RawConfig(arrayOf(RawConfig("Snapshot", Native.uvvStatistics()),
+                RawConfig("Profile", config.current)))
+        }
         if (path.startsWith("input-types/")) return onOwner { inputTypeOperations.read(path.removePrefix("input-types/")) }
         if (path.startsWith("wanxiang-settings/")) {
             val file = path.removePrefix("wanxiang-settings/")

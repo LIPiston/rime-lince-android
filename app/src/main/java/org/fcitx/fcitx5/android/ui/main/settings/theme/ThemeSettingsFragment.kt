@@ -74,7 +74,7 @@ class ThemeSettingsFragment : ManagedPreferenceFragment(ThemeManager.prefs) {
             addCategory(
                 R.string.theme_style_key_labels,
                 showKeyAltLabels, punctuationPosition, moveMainTextForAltLabel,
-                altLabelOnSide, altLabelSide, wideKeyFaceIcons,
+                altLabelOnSide, altLabelSide,
             )
             addCategory(
                 R.string.theme_style_candidate_area,

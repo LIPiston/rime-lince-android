@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Shared by settings pages, layout editors and the floating JS App panel. -->
+    <!-- Shared by settings pages, layout editors and the native IME panel. -->
     <style name="Widget.FcitxSettings.TextField" parent="Widget.Material3.TextInputLayout.OutlinedBox">
         <item name="boxCornerRadiusTopStart">12dp</item>
         <item name="boxCornerRadiusTopEnd">12dp</item>

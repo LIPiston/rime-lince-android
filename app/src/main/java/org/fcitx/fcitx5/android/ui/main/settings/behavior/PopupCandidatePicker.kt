@@ -35,7 +35,7 @@ internal class PopupCandidatePicker(private val activity: PopupEditorActivity) {
     }
 
     fun choose(save: (JsonElement) -> Unit) {
-        val choices = listOf(R.string.popup_text, R.string.popup_app, R.string.popup_plugin,
+        val choices = listOf(R.string.popup_text, R.string.popup_app,
             R.string.popup_toolbar, R.string.popup_macro)
         MaterialAlertDialogBuilder(activity).setTitle(R.string.popup_editor_add_candidate)
             .setItems(choices.map { activity.getString(it) }.toTypedArray()) { _, index ->
@@ -47,7 +47,6 @@ internal class PopupCandidatePicker(private val activity: PopupEditorActivity) {
                         MaterialAlertDialogBuilder(activity).setTitle(R.string.popup_app)
                             .setItems(labels.toTypedArray()) { _, which -> save(app(actions[which].id)) }.show()
                     }
-                    R.string.popup_plugin -> activity.selectJsApp { save(app(it.id)) }
                     R.string.popup_toolbar -> chooseToolbar(save)
                     R.string.popup_macro -> editMacro(null, save)
                 }

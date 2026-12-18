@@ -17,7 +17,7 @@ import org.fcitx.fcitx5.android.core.SubtypeManager
 import org.fcitx.fcitx5.android.daemon.FcitxConnection
 import org.fcitx.fcitx5.android.daemon.launchOnReady
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
-import org.fcitx.fcitx5.android.data.theme.IconThemeManager
+import org.fcitx.fcitx5.android.data.theme.DefaultIcons
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.input.FcitxInputMethodService
 import org.fcitx.fcitx5.android.input.action.ButtonAction
@@ -80,10 +80,7 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(Statu
         renderEntries(currentActions)
     }
 
-    private val iconThemeChangeListener = IconThemeManager.OnIconThemeChangeListener {
-        renderEntries(fcitx.runImmediately { statusAreaActionsCached })
-        refreshBarExtensionIcons()
-    }
+
 
     private fun entryFor(button: ConfigurableButton): StatusAreaEntry? {
         if (button.isFolder) {
@@ -376,7 +373,6 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(Statu
         // Load config when attached
         currentButtonsConfig = loadButtonsConfig()
         ConfigProviders.addButtonsLayoutListener(buttonsChanged)
-        IconThemeManager.addOnChangedListener(iconThemeChangeListener)
         fcitx.launchOnReady {
             val data = it.statusArea()
             service.lifecycleScope.launch {
@@ -388,7 +384,6 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(Statu
     override fun onDetached() {
         service.toolbarFolderPopup.dismiss()
         ConfigProviders.removeButtonsLayoutListener(buttonsChanged)
-        IconThemeManager.removeOnChangedListener(iconThemeChangeListener)
         popupMenu?.dismiss()
         popupMenu = null
     }

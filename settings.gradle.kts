@@ -16,7 +16,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Zhongzhou-Goose"
+rootProject.name = "rime-lince-android"
 
 include(":lib:common")
 include(":codegen")

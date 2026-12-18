@@ -1,6 +1,10 @@
-# AGENTS.md — 中州鹅
+# AGENTS.md — 猞猁拼音 Android
 
 供本仓库及 fork 的 AI 编程助手使用。路径相对仓库根；遵循当前授权与目录指令。事实以代码、构建和 CI 为先，历史报告不代表当前验证。
+
+本项目为中州鹅衍生的独立猞猁拼音 Android 应用；保留上游历史和组件许可。
+`rime/rime-lince` 为固定 Gitlink 的资源子模块，覆盖只写生成副本。资源任务及验收见根任务书和状态记录。
+没有 `origin` 时不要向 `zhongzhou-goose` 上游推送。
 
 ## 项目与入口
 
@@ -11,7 +15,7 @@
 | `app/src/main/` | 输入、键盘／候选、设置、布局／主题、语音／AI、数据与更新 |
 | `app/src/main/java/org/fcitx/fcitx5/android/core/engine/` | 运行时引擎来源、授权、探测与配置绑定 |
 | `direct-rime/src/engine/java/`、`direct-rime/src/main/cpp/` | 引擎接口、快照和 JNI，主应用与诊断模块共用 |
-| `native/rime-sdk.lock.json`、`native/rime-prelude` | 固定引擎 SDK 来源及唯一的共享预设子模块 |
+| `native/rime-sdk.lock.json`、`native/rime-prelude` | 固定引擎 SDK 来源及共享预设子模块 |
 
 直连后端位于 `app/src/main/java/org/fcitx/fcitx5/android/core/`。`DirectRimeBackend` 保留唯一 native owner、实时 Binding／Snapshot／started、输入 epoch、keyGate 与事件交付；展示缓存及发布版本由 `DirectRimePublicationState` 持有。
 
@@ -39,7 +43,7 @@
 | --- | --- |
 | 输入、候选、生命周期、Direct Boot、配置、同步、统计与方案更新 | [正确性契约][contracts] |
 | 设置、布局、主题、辅助面板 | [DESIGN.md](DESIGN.md)、[设计与共用组件][design] |
-| JS 语音、AI 或工具宿主、网络授权与回填 | [JS 宿主协议][voice] |
+| 外部语音服务、原生布局 AI、网络授权与回填 | 上游[授权与回填契约][voice]中仍适用的边界；JS 宿主已移除 |
 | SDK、引擎、插件与依赖 | [native/README.md](native/README.md)、[引擎更新流程][engine] |
 | 备份与恢复 | [恢复事务][restore]及其中的备份格式链接 |
 | 文档站、导航、搜索及历史记录 | [文档维护约定][docs] |
@@ -51,8 +55,8 @@
 - 普通候选绑定不拆分字形簇，上滑选字时才解析。字体引用变化须清理测量／绘制变换缓存并重新布局，保留正文、注释样式及选择目标。
 - 区分 UTF-16、Unicode、UTF-8 位置与 X11 keysym；刷新不重放提交，缓存不恢复旧输入状态。
 - Direct Boot 不访问受保护数据。备份／更新先停写并走事务，保留回滚和取消边界；不删数据库／`LOCK` 绕过问题。资源更新保护用户文件，`BundledPresets.assetSizes` 登记上一版字节数。
-- 密钥由宿主保存与注入；语音、AI 与 JS 工具遵循各自授权，失效编辑器拒写。工具按钮按稳定插件／App ID 解析当前来源；源码切换须失效旧会话及旧 App／主机授权。AI 预览后明确确认上屏；布局兼容、草稿和保存时序按契约维护。
-- 统计与字词记录分别启用，排除敏感输入并校验 epoch。方案更新使用不可变任务／目标，整批暂存后应用，不混淆暂停、无变更与成功。
+- 密钥由宿主保存与注入；外部语音与原生布局 AI 遵循各自授权，失效编辑器拒写。AI 预览后明确确认应用；布局兼容、草稿和保存时序按契约维护。JS 宿主、插件管理、QuickJS 和图标主题已移除；旧插件宏整条拒绝，默认图标仍支持既有布局槽名。
+- 用户统计页仅按需读取猞猁 `uvv` 的已有汇总，由同一 native owner 向现有 Lua 会话请求属性快照；Android 不再独立采集，也不直接打开运行中的 LevelDB。生成副本为 Lua 统计添加 `_no_learning`／`private_mode` 保护；资源升级按旧 hash 保护个人文件。方案更新使用不可变任务／目标，整批暂存后应用，不混淆暂停、无变更与成功。
 
 ## 构建与验证
 
@@ -77,7 +81,7 @@ SDK 按锁校验生成 `native/rime-sdk/`，首次准备后才离线，不改生
 | Kotlin | 相关 JVM 测试 |
 | UI／IME／协程／输入行为 | 目标测试 + Debug；行为或视觉变化加设备验证 |
 | 候选分发／字体排版 | `CandidateBroadcastTest`、`CandidateRenderingStateTest`；前端设备门禁 `tools/test-direct-rime-frontend.sh` |
-| JS 宿主 API | 相关 JVM 测试 + Debug + 真实 bundled 脚本契约测试 |
+| 语音／原生布局助手 | 相关 JVM 测试 + Debug；真实授权及回填由设备验收 |
 | 性能采样工具 | `python3 -m unittest discover -s tools/input-perf -p 'test_*.py' -v`；触摸探针改动另编译 AndroidTest |
 | JNI／native | 原生契约测试、出包、APK 白名单与链接审计 |
 | Gradle／AGP／Kotlin／KSP／构建约定升级 | 全量 `./gradlew --no-daemon -p build-logic :convention:test`，并用 `python3 tools/check-junit-results.py build-logic/convention/build/test-results/test/` 核对；应用 JVM、Debug、四 ABI Release、签名与 APK 门禁；有授权时补设备与远端 CI |

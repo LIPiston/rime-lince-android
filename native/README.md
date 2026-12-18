@@ -2,7 +2,7 @@
 
 `rime-sdk.lock.json` pins a release of [SandyYuR/librime](https://github.com/SandyYuR/librime/tree/zhongzhou): an exact tag, source commit and SDK SHA-256. The root Gradle task `prepareRimeSdk` downloads, verifies and extracts that version to the ignored `native/rime-sdk/` directory. Native configuration and OpenCC asset preparation depend on this task automatically, including JVM builds that prepare app assets.
 
-The only remaining submodule, `rime-prelude`, supplies punctuation and key-binding presets. `rime-data/default.yaml` supplies shared defaults without bundling a Chinese scheme.
+`rime-prelude` supplies shared punctuation and key-binding presets. The second fixed submodule, `rime/rime-lince`, supplies the eight Chinese schemes and their dictionaries/Lua/OpenCC through the generated Android bundle. See the root README and `rime/bundle-policy.json`.
 
 ```sh
 git submodule update --init --depth 1 native/rime-prelude

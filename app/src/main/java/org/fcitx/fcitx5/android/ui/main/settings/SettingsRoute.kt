@@ -83,8 +83,6 @@ sealed class SettingsRoute : Parcelable {
     @Serializable
     data object SettingsUiMotion : SettingsRoute()
 
-    @Serializable
-    data object IconTheme : SettingsRoute()
 
     @Serializable
     data object VirtualKeyboard : SettingsRoute()
@@ -112,7 +110,7 @@ sealed class SettingsRoute : Parcelable {
     @Serializable
     data object DataBackup : SettingsRoute()
 
-    /** 中州韵方案更新：原先挂在「数据与备份」里的两个入口，现由设置首页直接进入。 */
+    /** 高级设置中的中州韵方案更新入口。 */
     @Serializable
     data object RimeSchemeUpdates : SettingsRoute()
 

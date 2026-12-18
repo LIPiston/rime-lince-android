@@ -8,7 +8,6 @@ import android.util.Log
 import kotlinx.serialization.json.*
 import org.fcitx.fcitx5.android.input.keyboard.*
 import org.fcitx.fcitx5.android.input.keyboard.AuxBarConfig
-import org.fcitx.fcitx5.android.input.voice.js.JsAppCommand
 import org.fcitx.fcitx5.android.input.action.ButtonAction
 import org.fcitx.fcitx5.android.input.popup.FOLDER_PREFIX
 import org.fcitx.fcitx5.android.core.FcitxKeyMapping
@@ -478,15 +477,10 @@ object LayoutJsonUtils {
 
     private val gestureSlots = listOf("tap", "longPress", "swipe", "swipeUp", "swipeDown")
 
-    // Import the gesture portion of a Foxy key into the same slots the layout editor saves.
+    // Normalize legacy direction labels into the standard gesture slots.
     private fun normalizeGestureKey(key: JsonObject, allowCompose: Boolean = true): JsonObject {
         if ("ref" !in key && "composeOverride" !in key && gestureSlots.none { it in key }) return key
         val fields = key.toMutableMap()
-        if ("type" !in key && (key["ref"] as? JsonPrimitive)?.contentOrNull == "rime.KP_Enter") {
-            fields["type"] = JsonPrimitive("ReturnKey")
-            (fields.remove("override") as? JsonObject)?.forEach { (name, value) -> fields.putIfAbsent(name, value) }
-            fields.remove("ref")
-        }
         val swipe = fields["swipe"] as? JsonObject
         if (swipe != null && ("up" in swipe || "down" in swipe)) {
             fields.remove("swipe")
@@ -647,7 +641,6 @@ object LayoutJsonUtils {
                         }
                     }
                     command != null && ButtonAction.fromId(command) != null -> MacroStep.AppAction(command)
-                    command != null && JsAppCommand.parse(command) != null -> MacroStep.AppAction(command)
                     else -> throw IllegalArgumentException("Missing or unsupported app command")
                 }
             }

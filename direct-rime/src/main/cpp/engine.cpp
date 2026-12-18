@@ -705,8 +705,8 @@ void Engine::initialize(bool fullCheck) {
     }
     RimeTraits traits{}; RIME_STRUCT_INIT(RimeTraits, traits);
     traits.shared_data_dir = shared_.c_str(); traits.user_data_dir = user_.c_str();
-    traits.app_name = "rime.direct-android"; traits.distribution_name = "中州鹅";
-    traits.distribution_code_name = "中州鹅"; traits.distribution_version = version_.c_str();
+    traits.app_name = "rime.direct-android"; traits.distribution_name = "猞猁拼音";
+    traits.distribution_code_name = "rime-lince-android"; traits.distribution_version = version_.c_str();
     // librime applies min_log_level in setup(), which runs once per process; a later start
     // cannot change it, so the developer switch takes effect after the app restarts.
     traits.log_dir = ""; traits.min_log_level = minLogLevel_;
@@ -1174,7 +1174,7 @@ Snapshot Engine::snapshot(int64_t generation, bool handled, int64_t inputStatist
             s.comments.push_back(safe(context.menu.candidates[i].comment));
         }
       } }
-    std::vector<Tab> nextTabs;
+    std::vector<std::pair<Tab, int>> collectedTabs;
     { TimedTrace tabsTrace("rime.direct.read_input_tabs", timing_[4]);
       if (RIME_API_AVAILABLE(api_, get_input_tabs) && RIME_API_AVAILABLE(api_, free_input_tabs)) {
           char** labels = nullptr; size_t* spans = nullptr; int* sources = nullptr; size_t count = 0;
@@ -1184,16 +1184,37 @@ Snapshot Engine::snapshot(int64_t generation, bool handled, int64_t inputStatist
               for (size_t i = 0; i < count; ++i) {
                   auto label = safe(labels[i]);
                   if (label.empty() || !utf16(label, decoded)) continue;
-                  nextTabs.push_back({label, spans[i]}); s.tabs.push_back(label);
+                  collectedTabs.push_back({{label, spans[i]}, sources ? sources[i] : -1});
               }
             }
       } }
+    { TimedTrace statusTrace("rime.direct.read_status", timing_[3]); readStatus(s); }
+    // The SDK tab collector bypasses translator tags. Lince's prefix-only radical
+    // table can therefore leak codes (e.g. ni'hao) into ordinary pinyin tabs.
+    const bool lincePinyin = s.schema == "lince" || s.schema == "double_pinyin" ||
+        s.schema == "double_pinyin_abc" || s.schema == "double_pinyin_mspy" ||
+        s.schema == "double_pinyin_sogou" || s.schema == "double_pinyin_flypy" ||
+        s.schema == "double_pinyin_ziguang" || s.schema == "double_pinyin_jiajia";
+    std::vector<Tab> nextTabs;
+    std::optional<bool> radicalInput;
+    for (const auto& [tab, source] : collectedTabs) {
+        if (lincePinyin && source == 1) { // RimeTranslator::kTableCode
+            // Only inspect raw input if the SDK actually returned a table tab.
+            // Keep the prefix-triggered radical lookup's own code selection.
+            if (!radicalInput) {
+                const auto* raw = api_->get_input ? api_->get_input(session_) : nullptr;
+                radicalInput = raw && std::strncmp(raw, "uU", 2) == 0;
+            }
+            if (!*radicalInput) continue;
+        }
+        nextTabs.push_back(tab);
+        s.tabs.push_back(tab.label);
+    }
     if (nextTabs != tabs_) {
         tabs_ = std::move(nextTabs);
         ++tabsRevision_;
     }
     s.tabsRevision = tabsRevision_;
-    { TimedTrace statusTrace("rime.direct.read_status", timing_[3]); readStatus(s); }
     s.optionsRevision = optionsRevision_.load();
     const bool strokeCapable = strokeDictionary_.available() &&
         RIME_API_AVAILABLE(api_, candidate_list_from_index) && RIME_API_AVAILABLE(api_, candidate_list_next) &&
@@ -1345,6 +1366,36 @@ void Engine::acceptUsableDeployment() {
     // plan unusable. The warning state is queryable by the frontend for its UI.
     deployFailed_.store(false);
     deployDegraded_.store(true);
+}
+bool Engine::deploymentSucceeded() const {
+    owner();
+    return started_ && !api_->is_maintenance_mode() && !deployFailed_.load() && !deployDegraded_.load();
+}
+std::string Engine::uvvStatistics() {
+    owner();
+    if (!started_ || api_->is_maintenance_mode() || deployFailed_.load() ||
+        !api_->set_property || !api_->get_property) return "";
+    // Reuse the owner session; a settings-only launch must not begin an input epoch.
+    auto session = session_;
+    const bool temporary = !session || !api_->find_session(session);
+    if (temporary) session = api_->create_session();
+    if (!session) return "";
+    ScopeExit cleanup([&] {
+        api_->set_property(session, "lince_uvv_request", "");
+        api_->set_property(session, "lince_uvv_snapshot", "");
+        if (temporary) api_->destroy_session(session);
+    });
+    api_->set_property(session, "lince_uvv_snapshot", "");
+    api_->set_property(session, "lince_uvv_request", "");
+    api_->set_property(session, "lince_uvv_request", "1");
+    // get_property uses strncpy and may leave a full buffer unterminated.
+    std::vector<char> buffer(262145, '\xff');
+    if (!api_->get_property(session, "lince_uvv_snapshot", buffer.data(), buffer.size())) return "";
+    const auto end = std::find(buffer.begin(), buffer.end(), '\0');
+    if (end == buffer.end()) return "";
+    std::string value(buffer.begin(), end);
+    if (value != "lince-uvv-v1" && value.rfind("lince-uvv-v1\n", 0) != 0) return "";
+    return value;
 }
 std::vector<std::string> Engine::schemas() {
     owner();

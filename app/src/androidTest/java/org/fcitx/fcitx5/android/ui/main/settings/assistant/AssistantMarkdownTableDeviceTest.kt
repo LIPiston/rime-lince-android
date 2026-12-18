@@ -19,7 +19,7 @@ import androidx.core.graphics.ColorUtils
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.android.material.R as MaterialR
 import org.fcitx.fcitx5.android.data.prefs.SettingsUiPreferences
-import org.fcitx.fcitx5.android.ui.main.settings.assistant.rime.RimeAssistantActivity
+import org.fcitx.fcitx5.android.ui.main.MainActivity
 import org.fcitx.fcitx5.android.utils.settingsColor
 import org.junit.Assert.*
 import org.junit.Test
@@ -44,7 +44,7 @@ class AssistantMarkdownTableDeviceTest {
         val evidence = File(requireNotNull(context.getExternalFilesDir(null)),
             "test-evidence/configuration-assistants/assistant-table-" + UUID.randomUUID())
         check(evidence.mkdirs())
-        val intent = Intent(context, RimeAssistantActivity::class.java).addFlags(
+        val intent = Intent(context, MainActivity::class.java).addFlags(
             Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS)
         val activity = instrumentation.startActivitySync(intent) as Activity
         try {

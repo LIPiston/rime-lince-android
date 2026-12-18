@@ -39,7 +39,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.input.config.UserConfigFiles
-import org.fcitx.fcitx5.android.input.voice.js.JsVoiceSettingsStore
+import org.fcitx.fcitx5.android.ui.main.settings.assistant.AssistantSettingsStore
 import org.fcitx.fcitx5.android.ui.main.settings.assistant.layout.LayoutAssistantWorkspace
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.TextKeyboardLayoutEditorActivity
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.data.LayoutDataManager
@@ -47,7 +47,6 @@ import org.fcitx.fcitx5.android.ui.main.settings.behavior.editor.EditorKeyPositi
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.editor.KeyboardCanvasOverlay
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.editor.KeyboardKeyInspector
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.preview.KeyboardPreviewManager
-import org.fcitx.fcitx5.android.ui.main.settings.assistant.rime.RimeAssistantActivity
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.File
@@ -92,7 +91,7 @@ class ConfigurationAssistantsDeviceTest {
     private fun isolateAssistantConnection(): () -> Unit {
         val owner = "configuration-assistants"
         val names = listOf("endpoint", "model", "protocol", "revision", "approved", "profiles")
-        val original = names.associateWith { JsVoiceSettingsStore.value(owner, it) }
+        val original = names.associateWith { AssistantSettingsStore.value(owner, it) }
         val pendingDirectory = File(context.noBackupFilesDir, "assistant_pending")
         val pendingFiles = pendingDirectory.listFiles().orEmpty().associate { file ->
             check(file.isFile && file.canonicalFile.parentFile == pendingDirectory.canonicalFile)
@@ -104,12 +103,12 @@ class ConfigurationAssistantsDeviceTest {
             val preferences = context.getSharedPreferences("js_voice_plugins", android.content.Context.MODE_PRIVATE)
             val editor = preferences.edit()
             names.forEach { name ->
-                val key = JsVoiceSettingsStore.valueKey(owner, name)
+                val key = AssistantSettingsStore.valueKey(owner, name)
                 val value = original[name]
                 if (value == null) editor.remove(key) else editor.putString(key, value)
             }
             check(editor.commit()) { "Cannot persist restored assistant connection metadata" }
-            check(names.all { JsVoiceSettingsStore.value(owner, it) == original[it] }) {
+            check(names.all { AssistantSettingsStore.value(owner, it) == original[it] }) {
                 "Assistant connection metadata did not restore"
             }
             pendingDirectory.listFiles().orEmpty().forEach { check(it.isFile && it.delete()) }
@@ -125,11 +124,11 @@ class ConfigurationAssistantsDeviceTest {
         try {
             pendingDirectory.listFiles().orEmpty().forEach { check(it.isFile && it.delete()) }
             check(history.edit().remove(AssistantHistoryCodec.key("layout")).remove(AssistantHistoryCodec.key("rime")).commit())
-            JsVoiceSettingsStore.setValue(owner, "profiles", null)
-            JsVoiceSettingsStore.setValue(owner, "endpoint", "https://offline.invalid/v1")
-            JsVoiceSettingsStore.setValue(owner, "model", "offline-device-fixture")
-            JsVoiceSettingsStore.setValue(owner, "protocol", "chat")
-            JsVoiceSettingsStore.setValue(owner, "revision", UUID.randomUUID().toString())
+            AssistantSettingsStore.setValue(owner, "profiles", null)
+            AssistantSettingsStore.setValue(owner, "endpoint", "https://offline.invalid/v1")
+            AssistantSettingsStore.setValue(owner, "model", "offline-device-fixture")
+            AssistantSettingsStore.setValue(owner, "protocol", "chat")
+            AssistantSettingsStore.setValue(owner, "revision", UUID.randomUUID().toString())
             AssistantConfigStore.approve(AssistantConfigStore.load())
         } catch (failure: Throwable) {
             restore()
@@ -694,7 +693,7 @@ class ConfigurationAssistantsDeviceTest {
             val request = "A local send-state check; no model request is allowed."
             await("Undo did not finish") { main { !field<Boolean>(panel, "busy") } }
             main {
-                JsVoiceSettingsStore.setValue("configuration-assistants", "model", "")
+                AssistantSettingsStore.setValue("configuration-assistants", "model", "")
                 field<TextInputEditText>(panel, "input").setText(request)
                 // A change from another panel must first refresh the displayed endpoint and retain the draft.
                 assertTrue(field<MaterialButton>(panel, "send").performClick())
@@ -717,278 +716,9 @@ class ConfigurationAssistantsDeviceTest {
         }
     }
 
-    @Test fun rimeConversationCanStopPartwayAcrossAProposalDiff() {
-        val restoreConnection = isolateAssistantConnection()
-        var page: RimeAssistantActivity? = null
-        try {
-            val request = "请检查当前配置的标点设置，并说明建议修改哪些项目。"
-            val reply = "我会先核对当前配置，再列出建议修改和差异。"
-            AssistantHistory(context, "rime").append(request, reply)
-            val opened = instrumentation.startActivitySync(Intent(context, RimeAssistantActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK or
-                    Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS)) as RimeAssistantActivity
-            page = opened
-            await("The Rime assistant did not open") {
-                main { opened.hasWindowFocus() && field<AssistantPanel?>(opened, "panel") != null }
-            }
-            val panel = main { requireNotNull(field<AssistantPanel?>(opened, "panel")) }
-            val viewport = opened.findViewById<NestedScrollView>(R.id.assistant_conversation_scroll)
-            val header = opened.findViewById<AppBarLayout>(R.id.assistant_app_bar)
-            val messages = main { views(panel).filterIsInstance<TextView>() }
-            val bubble = messages.single { it.text.toString() == request }
-            val answer = messages.single { it.text.toString() == reply }
-            await("The saved conversation did not finish layout") { main { bubble.width > 0 && answer.width > 0 } }
-            main {
-                val bubbleBounds = screenRect(bubble)
-                val answerBounds = screenRect(answer)
-                assertEquals(answerBounds.right, bubbleBounds.right)
-                assertTrue("The user bubble must be inset from the start of the reply", bubbleBounds.left > answerBounds.left)
-                viewport.scrollTo(0, viewport.scrollY + bubbleBounds.top - screenRect(viewport).top - viewport.height / 4)
-                assertTrue(actuallyVisible(bubble) && actuallyVisible(answer))
-            }
-            saveScreenEvidence("rime-chat-device-" + UUID.randomUUID(), "outgoing-message")
 
-            val explanation = "Review these settings before applying the changes.\n\n".repeat(12)
-            val source = buildString {
-                appendLine("--- assistant-scroll.yaml")
-                appendLine("+++ assistant-scroll.yaml")
-                appendLine("@@ -1,96 +1,96 @@")
-                repeat(96) { appendLine("+setting_$it: \"${"wide diff line ".repeat(7)}\"") }
-            }.trimEnd()
-            showOfflineProposal(panel, AssistantSnapshot("scroll-fixture", "fixture-source", buildJsonObject {}),
-                AssistantProposal(explanation, source) { error("The scrolling fixture must not be applied") })
-            val diff = main { views(panel).filterIsInstance<TextView>().single { it.text.toString() == source } }
-            val horizontal = diff.parent as HorizontalScrollView
-            val proposal = field<LinearLayout>(panel, "proposalView")
-            val summary = main { proposal.getChildAt(0) }
-            val block = main { views(proposal).filterIsInstance<AssistantDiffBlock>().single() }
-            val toggle = main { views(block).filterIsInstance<TextView>().single {
-                it.text.toString() == opened.getString(R.string.assistant_expand_diff)
-            } }
-            awaitDraw(block)
-            val collapsed = main { block.height }
-            val evidence = "assistant-diff-" + UUID.randomUUID()
-            main {
-                assertTrue(collapsed in 1..(opened.resources.displayMetrics.heightPixels / 2 + 2))
-                viewport.scrollBy(0, screenRect(block).top - screenRect(viewport).top)
-            }
-            awaitDraw(block)
-            await("The start of the collapsed diff should be visible") {
-                main { actuallyVisible(toggle) }
-            }
-            saveScreenEvidence(evidence, "collapsed")
-            main { toggle.performClick() }
-            await("The entire proposal must be accessible after expansion") {
-                main { diff.height > viewport.height && block.height >= diff.height }
-            }
-            main { viewport.scrollBy(0, viewport.height) }
-            await("The collapse button must follow the diff") {
-                main { toggle.translationY > 0 && actuallyVisible(toggle) }
-            }
-            saveScreenEvidence(evidence, "expanded")
-            val buttonArea = main { screenRect(toggle) }
-            shell("input tap ${buttonArea.centerX()} ${buttonArea.centerY()}")
-            await("Collapsing should return to this diff") {
-                main { block.height == collapsed && actuallyVisible(toggle) }
-            }
-            main { toggle.performClick() }
-            awaitDraw(block)
-            fun mixedContentPosition(): Int = main {
-                val top = screenRect(diff).top - screenRect(viewport).top
-                assertTrue("The explanation and diff must both be visible at scrollY=${viewport.scrollY}",
-                    top in 1 until viewport.height && actuallyVisible(summary) && actuallyVisible(diff))
-                top
-            }
-            fun visibleDiff(): Rect = main { Rect().also { assertTrue(horizontal.getGlobalVisibleRect(it)) } }
-            fun drag(upward: Boolean) {
-                val area = main { screenRect(viewport) }
-                val x = area.centerX()
-                val y = visibleDiff().centerY()
-                val distance = main { header.totalScrollRange } + ViewConfiguration.get(context).scaledTouchSlop + area.height() / 10
-                swipe(x, y, x, if (upward) y - distance else y + distance)
-            }
-            main {
-                viewport.scrollTo(0, viewport.scrollY + screenRect(diff).top - screenRect(viewport).top - viewport.height / 2)
-            }
-            val initialPosition = mixedContentPosition()
-            val beforeTap = main { viewport.scrollY }
-            val touch = visibleDiff()
-            shell("input tap ${touch.centerX()} ${touch.centerY()}")
-            instrumentation.waitForIdleSync()
-            main {
-                assertTrue("Tapping the diff must still focus its selectable text", diff.hasFocus())
-                assertEquals("Focusing a partly visible diff must preserve the vertical position", beforeTap, viewport.scrollY)
-            }
 
-            // At the same coordinates a second DOWN inside Android's double-tap window selects a word.
-            SystemClock.sleep(ViewConfiguration.getDoubleTapTimeout().toLong() + 1)
-            drag(upward = true)
-            await("The conversation drag did not collapse its title") {
-                main { header.top == -header.totalScrollRange }
-            }
-            val upwardPosition = mixedContentPosition()
-            assertTrue("The diff did not move up with the drag", upwardPosition < initialPosition)
-            drag(upward = false)
-            await("The reverse drag did not reveal the title") { main { header.top == 0 } }
-            assertTrue("The diff did not move down with the reverse drag", mixedContentPosition() > upwardPosition)
 
-            val wide = visibleDiff()
-            val beforeHorizontal = main { viewport.scrollY }
-            swipe(wide.right - wide.width() / 4, wide.centerY(), wide.left + wide.width() / 4, wide.centerY())
-            await("The long diff line did not scroll horizontally") { main { horizontal.scrollX > 0 } }
-            main {
-                assertEquals("Horizontal movement must preserve the conversation position", beforeHorizontal, viewport.scrollY)
-                horizontal.scrollTo(0, 0)
-            }
-            shell("input swipe ${wide.centerX()} ${wide.centerY()} ${wide.centerX()} ${wide.centerY()} 800")
-            await("A long press did not select diff text for copying") { main { diff.hasSelection() } }
-            mixedContentPosition()
-        } finally {
-            try {
-                page?.let { opened ->
-                    main { if (!opened.isFinishing && !opened.isDestroyed) opened.finish() }
-                    instrumentation.waitForIdleSync()
-                }
-            } finally { restoreConnection() }
-        }
-    }
 
-    @Test fun savedModelPickerCreatesSwitchesAndRemovesOnlyTheSelectedConnection() {
-        val restoreConnection = isolateAssistantConnection()
-        val evidence = "assistant-models-" + UUID.randomUUID()
-        var page: RimeAssistantActivity? = null
-        try {
-            val opened = instrumentation.startActivitySync(Intent(context, RimeAssistantActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK or
-                    Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS)) as RimeAssistantActivity
-            page = opened
-            await("Missing Rime panel") { main { field<AssistantPanel?>(opened, "panel") != null } }
-            val panel = field<AssistantPanel>(opened, "panel")
-            val summary = field<View>(panel, "summary")
-            val input = field<TextInputEditText>(panel, "input")
-            fun dialog() = field<androidx.appcompat.app.AlertDialog>(panel, "confirmation")
-            fun pick(index: Int) {
-                main {
-                    val list = dialog().listView
-                    assertTrue(list.performItemClick(list.getChildAt(index), index, list.adapter.getItemId(index)))
-                }
-                instrumentation.waitForIdleSync()
-            }
-            await("Model picker unavailable") { main { summary.isEnabled && actuallyVisible(summary) } }
-            main {
-                input.setText("保留草稿")
-                summary.performClick()
-            }
-            instrumentation.waitForIdleSync()
-            main { dialog().getButton(android.content.DialogInterface.BUTTON_NEUTRAL).performClick() }
-            instrumentation.waitForIdleSync()
-            main {
-                field<TextInputEditText>(panel, "provider").setText("备用服务")
-                field<TextInputEditText>(panel, "model").setText("layout-model-extended-context")
-                field<TextInputEditText>(panel, "endpoint").setText("https://second.invalid/v1")
-                assertTrue(field<TextInputEditText>(panel, "key").text.isNullOrEmpty())
-            }
-            awaitDraw(panel)
-            instrumentation.uiAutomation.waitForIdle(500, 5000)
-            saveScreenEvidence(evidence, "edit")
-            main { field<List<View>>(panel, "configActions").first().performClick() }
-            assertEquals("layout-model-extended-context", AssistantConfigStore.load().model)
-            assertFalse(AssistantConfigStore.hasKey())
-            main { summary.performClick() }
-            instrumentation.waitForIdleSync()
-            awaitDraw(dialog().listView)
-            instrumentation.uiAutomation.waitForIdle(500, 5000)
-            main {
-                val row = dialog().listView.getChildAt(0) as android.widget.CheckedTextView
-                assertTrue(row.lineCount >= 2)
-                assertEquals(row.text.length, row.layout.getLineEnd(row.lineCount - 1))
-                assertEquals(0, row.layout.getEllipsisCount(row.lineCount - 1))
-                assertTrue(row.height >= row.layout.height + row.compoundPaddingTop + row.compoundPaddingBottom)
-            }
-            saveScreenEvidence(evidence, "picker")
-            pick(1)
-            assertEquals("offline-device-fixture", AssistantConfigStore.load().model)
-            assertFalse(AssistantConfigStore.authorized(AssistantConfigStore.load()))
-            main { summary.performClick() }
-            instrumentation.waitForIdleSync()
-            pick(1)
-            main {
-                field<View>(panel, "configure").performClick()
-                field<View>(panel, "deleteProfile").performClick()
-            }
-            instrumentation.waitForIdleSync()
-            main { dialog().getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick() }
-            instrumentation.waitForIdleSync()
-            assertEquals("offline-device-fixture", AssistantConfigStore.profiles().single().model)
-            assertEquals("保留草稿", main { input.text.toString() })
-        } finally {
-            try {
-                page?.let { main { it.finish() } }
-                instrumentation.waitForIdleSync()
-            } finally { restoreConnection() }
-        }
-    }
 
-    @Test fun rimeAssistantLoadsCurrentTargetAndConnectionFoldReturnsWithoutNetwork() {
-        val intent = Intent(context, RimeAssistantActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK or
-                Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS)
-        var page: RimeAssistantActivity? = null
-        val restoreConnection = isolateAssistantConnection()
-        try {
-            val opened = instrumentation.startActivitySync(intent) as RimeAssistantActivity
-            page = opened
-            val target = field<com.google.android.material.textview.MaterialTextView>(opened, "targetLabel")
-            await("Rime assistant did not finish its read-only current-target load") {
-                main { field<AssistantPanel?>(opened, "panel") != null && actuallyVisible(target) }
-            }
-            val panel = requireNotNull(field<AssistantPanel?>(opened, "panel"))
-            val configure = field<MaterialButton>(panel, "configure")
-            val configuration = field<LinearLayout>(panel, "configuration")
-            val key = field<TextInputEditText>(panel, "key")
-            val cancel = field<MaterialButton>(panel, "cancel")
-
-            assertTrue("Rime assistant panel is not displayed", main { actuallyVisible(panel) })
-            assertTrue("The current-directory target label is not displayed", main { actuallyVisible(target) })
-            main { assertTrue(configure.performClick()) }
-            await("Connection fields did not open in the Rime assistant") {
-                main { configuration.visibility == View.VISIBLE && configuration.width > 0 && configuration.height > 0 }
-            }
-            main { configuration.requestRectangleOnScreen(Rect(0, 0, configuration.width, configuration.height), true) }
-            await("Connection fields are not actually visible on screen") { main { actuallyVisible(configuration) } }
-            main { key.requestRectangleOnScreen(Rect(0, 0, key.width, key.height), true) }
-            await("The credential input is not on screen") { main { actuallyVisible(key) } }
-            main {
-                assertTrue("A saved key must never be read back into the UI", key.text.isNullOrEmpty())
-                assertFalse("The idle assistant unexpectedly enabled cancel", cancel.isEnabled)
-                assertTrue(configure.performClick())
-            }
-            await("Connection fields did not fold closed") { main { configuration.visibility == View.GONE } }
-            assertComposerWithIme(opened, panel)
-            val yamlDiff = """
-                --- assistant-demo.yaml
-                +++ assistant-demo.yaml
-                @@ -1,7 +1,7 @@
-                 # 独立显示示例，不写入用户配置
-                 assistant_demo:
-                   title: "差异示例"
-                -  enabled: false
-                +  enabled: true
-                -  limit: 5 # 示例数量
-                +  limit: 9 # 示例数量
-                   styles: ["light", "dark"]
-                   expression: 'a # b'
-            """.trimIndent()
-            saveDiffThemeEvidence(yamlDiff, "yaml", "assistant-colors-device-" + UUID.randomUUID())
-            main { opened.onBackPressedDispatcher.onBackPressed() }
-            await("Back did not close the Rime assistant page") { main { opened.isFinishing || opened.isDestroyed } }
-        } finally {
-            try {
-                page?.let { opened ->
-                    main { if (!opened.isFinishing && !opened.isDestroyed) opened.finish() }
-                    instrumentation.waitForIdleSync()
-                }
-            } finally { restoreConnection() }
-        }
-    }
 }

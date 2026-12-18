@@ -19,8 +19,6 @@ import org.fcitx.fcitx5.android.input.keyboard.AuxBarConfig
 import org.fcitx.fcitx5.android.input.keyboard.AuxBarPosition
 import org.fcitx.fcitx5.android.input.keyboard.AuxBarT9Config
 import org.fcitx.fcitx5.android.input.keyboard.CandidateFilterMode
-import org.fcitx.fcitx5.android.input.voice.js.JsPluginApp
-import org.fcitx.fcitx5.android.input.voice.js.JsVoiceProviders
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.data.*
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.editor.EditorKeyPosition
 import org.junit.Assert.*
@@ -76,13 +74,7 @@ class LayoutAssistantWorkspaceTest {
         currentState: () -> LayoutAssistantState?,
         renderPreview: (LayoutAssistantState, LayoutDocument) -> View,
         applyDocument: (LayoutAssistantState, LayoutDocument) -> Unit,
-        currentJsApps: () -> LayoutAssistantJsAppCatalog = { LayoutAssistantJsAppCatalog(emptyList()) { true } },
-    ) = LayoutAssistantWorkspace(context, finishEditing, currentState, renderPreview, applyDocument, currentJsApps)
-
-    private fun appSpec() = JsVoiceProviders.Spec("js:formatter", "Text tools", "1", emptySet(), 16000,
-        JsVoiceProviders.Source.Asset("formatter.js"), true, "formatter.js", hasVoice = false,
-        apps = listOf(JsPluginApp("format", "Format text", emptySet())))
-    private fun appResponse() = Json.parseToJsonElement("""{"message":"open App","operations":[{"type":"update_key","row":0,"column":0,"set":{"tap":{"macro":[{"type":"app","id":"js_app:js:formatter/format"}]}}}]}""").jsonObject
+) = LayoutAssistantWorkspace(context, finishEditing, currentState, renderPreview, applyDocument)
 
     private fun response() = Json.parseToJsonElement("""{"message":"update action","operations":[{"type":"update_key","row":0,"column":0,"set":{"tap":{"macro":[{"type":"text","text":"new action"}]}}}]}""").jsonObject
 
@@ -448,142 +440,15 @@ class LayoutAssistantWorkspaceTest {
         assertTrue(runCatching { absent.capture() }.isFailure)
     }
 
-    @Test fun currentAppActionsExposeOnlyStableIdsLabelsAndSourceHashesAndLoadOffMain() = runWorkspaceTest {
-        val original = appSpec()
-        val baseline = initial()
-        var current = baseline
-        var applied = 0
-        var reads = 0
-        val secretScript = "private script body that must never enter model context"
-        val workspace = newWorkspace(context, { true }, { current }, { _, _ -> View(context) }, { source, document ->
-            applied++
-            current = source.copy(document = document)
-        }, currentJsApps = {
-            assertNotEquals(Looper.getMainLooper(), Looper.myLooper())
-            LayoutAssistantJsAppCatalog.capture({ listOf(original) }, {
-                assertNotEquals(Looper.getMainLooper(), Looper.myLooper())
-                reads++
-                secretScript
-            })
-        })
-        val snapshot = workspace.capture()
-        val app = snapshot.context.getValue("jsAppActions").jsonArray.single().jsonObject
-        assertEquals(setOf("id", "pluginId", "appId", "label", "pluginLabel", "sourceFingerprint"), app.keys)
-        assertEquals("js_app:js:formatter/format", app.getValue("id").jsonPrimitive.content)
-        assertEquals("js:formatter", app.getValue("pluginId").jsonPrimitive.content)
-        assertEquals("format", app.getValue("appId").jsonPrimitive.content)
-        assertEquals("Format text", app.getValue("label").jsonPrimitive.content)
-        assertEquals("Text tools", app.getValue("pluginLabel").jsonPrimitive.content)
-        assertTrue(Regex("[a-f0-9]{64}").matches(app.getValue("sourceFingerprint").jsonPrimitive.content))
-        assertFalse(snapshot.context.toString().contains(secretScript))
-        assertFalse(snapshot.context.toString().contains("formatter.js"))
-        val proposal = workspace.propose(appResponse(), snapshot)!!
-        assertTrue(proposal.canReapply!!.invoke())
-        proposal.apply()
-        assertEquals(1, applied)
-        assertTrue(reads >= 4)
-        assertFalse(proposal.canReapply!!.invoke())
-        current = baseline
-        assertTrue(proposal.canReapply!!.invoke())
-    }
 
-    @Test fun removalAppRemovalSourceSwitchAndSameIdScriptOrMetadataChangesRejectReviewedApplyPermanently() = runWorkspaceTest {
-        val original = appSpec()
-        val originalScript = "original script"
-        val changes = listOf(
-            null to originalScript,
-            original.copy(apps = emptyList()) to originalScript,
-            original.copy(source = JsVoiceProviders.Source.Imported(File("replacement.js")), builtIn = false) to originalScript,
-            original to "changed script without changing stable IDs",
-            original.copy(label = "New plugin label") to originalScript,
-            original.copy(apps = listOf(original.apps.single().copy(permissions = setOf("editor.commit")))) to originalScript,
-        )
-        changes.forEach { (replacement, changedScript) ->
-            var specs = listOf(original)
-            var script = originalScript
-            val baseline = initial()
-            var applied = 0
-            val workspace = newWorkspace(context, { true }, { baseline }, { _, _ -> View(context) }, { _, _ -> applied++ },
-                currentJsApps = { LayoutAssistantJsAppCatalog.capture({ specs }, { script }) })
-            val snapshot = workspace.capture()
-            val proposal = workspace.propose(appResponse(), snapshot)!!
-            specs = replacement?.let { listOf(it) }.orEmpty()
-            script = changedScript
-            assertTrue(runCatching { proposal.apply() }.isFailure)
-            assertEquals(0, applied)
-            assertFalse(workspace.hasCurrentTarget())
-            specs = listOf(original)
-            script = originalScript
-            assertFalse(workspace.isCurrent(snapshot))
-            assertFalse(proposal.canReapply!!.invoke())
-            assertTrue(runCatching { proposal.apply() }.isFailure)
-            assertEquals(0, applied)
-            assertEquals(baseline.document, initial().document)
-        }
-    }
 
-    @Test fun appCatalogChangesRejectContextReadsAndNewProposalsBeforeRendering() = runWorkspaceTest {
-        val original = appSpec()
-        listOf(false, true).forEach { read ->
-            var specs = listOf(original)
-            var renders = 0
-            val workspace = newWorkspace(context, { true }, { initial() }, { _, _ -> renders++; View(context) }, { _, _ -> fail("No apply") },
-                currentJsApps = { LayoutAssistantJsAppCatalog.capture({ specs }, { "script" }) })
-            val snapshot = workspace.capture()
-            specs = emptyList()
-            if (read) {
-                assertTrue(runCatching { workspace.read(Json.parseToJsonElement("""[{"type":"context"}]""").jsonArray, snapshot) }.isFailure)
-            } else {
-                assertTrue(runCatching { workspace.propose(appResponse(), snapshot) }.isFailure)
-            }
-            assertEquals(0, renders)
-            specs = listOf(original)
-            assertFalse(workspace.isCurrent(snapshot))
-        }
-    }
 
-    @Test fun earlierSlowCatalogCaptureCannotReplaceANewerSnapshot() = runWorkspaceTest {
-        val started = CompletableDeferred<Unit>()
-        val release = CountDownLatch(1)
-        val captures = AtomicInteger()
-        val workspace = newWorkspace(context, { true }, { initial() }, { _, _ -> View(context) }, { _, _ -> fail("No apply") },
-            currentJsApps = {
-                if (captures.incrementAndGet() == 1) {
-                    started.complete(Unit)
-                    check(release.await(5, TimeUnit.SECONDS)) { "Catalog capture was not released" }
-                }
-                LayoutAssistantJsAppCatalog(emptyList()) { true }
-            })
-        val earlier = async(start = CoroutineStart.UNDISPATCHED) { runCatching { workspace.capture() } }
-        try {
-            started.await()
-            val latest = workspace.capture()
-            release.countDown()
-            assertTrue(earlier.await().isFailure)
-            assertTrue(workspace.isCurrent(latest))
-        } finally {
-            release.countDown()
-        }
-    }
 
-    @Test fun sourceSwitchDuringTheFinalEditorFlushCannotApplyOrReviveTheCandidate() = runWorkspaceTest {
-        val original = appSpec()
-        var specs = listOf(original)
-        var finishes = 0
-        var applied = 0
-        val workspace = newWorkspace(context, {
-            finishes++
-            if (finishes == 2) specs = listOf(original.copy(source = JsVoiceProviders.Source.Imported(File("new.js"))))
-            true
-        }, { initial() }, { _, _ -> View(context) }, { _, _ -> applied++ },
-            currentJsApps = { LayoutAssistantJsAppCatalog.capture({ specs }, { "script" }) })
-        val proposal = workspace.propose(appResponse(), workspace.capture())!!
-        assertTrue(runCatching { proposal.apply() }.isFailure)
-        assertEquals(0, applied)
-        specs = listOf(original)
-        assertFalse(proposal.canReapply!!.invoke())
-        assertTrue(runCatching { proposal.apply() }.isFailure)
-    }
+
+
+
+
+
 
     @Test fun bundledGrammarAlwaysIncludesTheSkillAndReadRequestsCannotTraverseTheFilesystem() = runWorkspaceTest {
         val workspace = newWorkspace(context, { true }, { initial() }, { _, _ -> View(context) }, { _, _ -> fail("No apply") })

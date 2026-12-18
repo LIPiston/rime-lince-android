@@ -6,7 +6,7 @@ package org.fcitx.fcitx5.android.input.broadcast
 
 import android.graphics.drawable.Drawable
 import android.view.inputmethod.EditorInfo
-import org.fcitx.fcitx5.android.data.theme.IconThemeManager
+import org.fcitx.fcitx5.android.data.theme.DefaultIcons
 import androidx.annotation.DrawableRes
 import org.fcitx.fcitx5.android.R
 import org.mechdancer.dependency.Dependent
@@ -65,7 +65,7 @@ class ReturnKeyDrawableComponent :
 
     private fun resolveIconThemeDrawable(slot: String?): Drawable? {
         val candidates = listOfNotNull(slot, "keys.return.default").distinct()
-        return candidates.firstNotNullOfOrNull { IconThemeManager.resolveIconDrawable(it) }
+        return candidates.firstNotNullOfOrNull { DefaultIcons.resolveIconDrawable(it) }
     }
 
     @DrawableRes
@@ -99,7 +99,4 @@ class ReturnKeyDrawableComponent :
         broadcaster.onReturnKeyDrawableUpdate(resourceId)
     }
 
-    fun onIconThemeChanged() {
-        broadcaster.onReturnKeyDrawableUpdate(resourceId)
-    }
 }

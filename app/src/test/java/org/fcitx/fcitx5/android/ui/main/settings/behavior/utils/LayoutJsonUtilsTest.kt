@@ -1193,20 +1193,9 @@ class LayoutJsonUtilsTest {
         }
     }
 
-    @Test fun foxySwipeCommandsRoundTripThroughEditorAndInvalidChainsDropTogether() {
-        val keys = row("""[{"ref":"rime.KP_Enter","override":{"swipe":{
-            "up":{"label":"计算","actions":[{"type":"app","command":"select_all"},
-                {"type":"app","command":"js.xingzhi_calculator","popup":false}]},
-            "down":{"actions":[{"type":"app","command":"select_all"},{"type":"app","command":"unknown"}]}
-        }}}]""")
-        val key = LayoutJsonUtils.parseKeyJsonArray(keys).single()
-        assertEquals("ReturnKey", key.type)
-        assertEquals("计算", key.swipeUpLabel)
-        assertEquals(listOf(MacroStep.Edit("selectAll"), MacroStep.AppAction("js.xingzhi_calculator")), key.swipeUp!!.steps)
-        assertTrue(key.swipeDown!!.steps.isEmpty())
-        val editor = LayoutJsonUtils.parseLayoutRows(JsonArray(listOf(keys))).single().single()
-        val macro = (editor["swipeUp"] as Map<*, *>)["macro"] as List<*>
-        assertEquals("js.xingzhi_calculator", (macro.last() as Map<*, *>)["id"])
-        assertEquals("计算", editor["swipeUpLabel"])
+
+    @Test fun unsupportedForeignKeyReferenceIsNotInterpretedAsAReturnKey() {
+        val keys = row("""[{"ref":"rime.KP_Enter","override":{"swipe":{}}}]""")
+        assertTrue(LayoutJsonUtils.parseKeyJsonArray(keys).isEmpty())
     }
 }

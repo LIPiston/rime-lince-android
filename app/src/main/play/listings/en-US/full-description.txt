@@ -1,3 +1,1 @@
-Zhongzhou Goose uses the Rime input engine directly on Android. Import and deploy a Rime schema to choose how you type; Chinese schemas are not bundled.
-
-Customize keyboard layouts and themes on your phone or use the web editor. The keyboard includes an expandable candidate list, clipboard history, and symbol and emoji pickers.
+Lince Pinyin is an Android Rime input method with the Lince scheme and dictionaries bundled for offline deployment. It supports full Pinyin and seven double-Pinyin layouts. Voice and AI integrations require their own authorization. Dictionary and data licenses have separate terms; check the project release notes before redistribution.

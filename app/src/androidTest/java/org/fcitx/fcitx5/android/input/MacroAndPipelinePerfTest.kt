@@ -30,7 +30,6 @@ import org.fcitx.fcitx5.android.core.*
 import org.fcitx.directrime.Native
 import org.fcitx.fcitx5.android.daemon.FcitxDaemon
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
-import org.fcitx.fcitx5.android.data.stats.InputStats
 import org.fcitx.fcitx5.android.data.theme.ThemePreset
 import org.fcitx.fcitx5.android.input.candidates.CandidateItemUi
 import org.fcitx.fcitx5.android.input.candidates.floating.FloatingCandidatesMode
@@ -195,10 +194,8 @@ class MacroAndPipelinePerfTest {
         val oldPopup = prefs.keyboard.popupOnKeyPress.getValue()
         val oldShow = shell("settings get secure show_ime_with_hard_keyboard")
         require(oldShow == "null" || oldShow.toIntOrNull() != null)
-        val stats = InputStats.get(context)
-        val oldStats = withTimeout(30_000) { stats.settings.first { it.loaded } }.enabled
         result.put("original_settings", JSONObject().put("candidate_mode", oldMode.toString())
-            .put("popup", oldPopup).put("statistics", oldStats).put("hardware_keyboard_ime", oldShow))
+            .put("popup", oldPopup).put("hardware_keyboard_ime", oldShow))
         val connection = FcitxDaemon.connect(javaClass.name)
         val profile = "macro-perf-${System.currentTimeMillis()}"
         var previousProfile: String? = null
@@ -216,7 +213,6 @@ class MacroAndPipelinePerfTest {
                 "${context.packageName}/${FcitxInputMethodService::class.java.name}") {
                 "Select the installed debug IME before running this dedicated probe"
             }
-            stats.setEnabled(false)
             connection.runOnReady {
                 val state = getAddonSubConfig("rime", "profile-manager")
                 previousProfile = state["Current"].value
@@ -431,7 +427,6 @@ class MacroAndPipelinePerfTest {
                 if (created) setAddonSubConfig("rime", "profile-manager", RawConfig(arrayOf(RawConfig("Action", "delete"), RawConfig("Name", profile))))
                 if (parkingCreated) setAddonSubConfig("rime", "profile-manager", RawConfig(arrayOf(RawConfig("Action", "delete"), RawConfig("Name", parkingProfile))))
             } }
-            restore { stats.setEnabled(oldStats) }
             restore {
                 if (oldShow == "null") shell("settings delete secure show_ime_with_hard_keyboard")
                 else shell("settings put secure show_ime_with_hard_keyboard $oldShow")

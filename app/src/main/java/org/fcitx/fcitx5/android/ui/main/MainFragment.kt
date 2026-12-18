@@ -139,7 +139,6 @@ class MainFragment : PaddingPreferenceFragment() {
     }
 
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
-        val rimeSettingsTitle = getString(R.string.rime_settings)
         searchEntries = SettingsSearchIndex.entries(requireContext())
 
         preferenceScreen = preferenceManager.createPreferenceScreen(requireContext()).apply {
@@ -148,23 +147,6 @@ class MainFragment : PaddingPreferenceFragment() {
                 onQueryChanged = ::onSearchQueryChanged
             }
             addPreference(searchPreference)
-
-            // 中州韵引擎整块前置：引擎/方案/输入类型的切换是配置输入法的第一步，
-            // 放在「日常调整」之后容易被当成日常项。
-            addCategory(getString(R.string.settings_home_category_rime_engine)) {
-                addDestinationPreference(
-                    R.string.rime_settings,
-                    R.drawable.ic_status_rime,
-                    SettingsRoute.InputMethodConfig(rimeSettingsTitle, "rime"),
-                    R.string.settings_home_rime_engine_summary
-                )
-                addDestinationPreference(
-                    R.string.wanxiang_group,
-                    R.drawable.ic_baseline_sync_24,
-                    SettingsRoute.RimeSchemeUpdates,
-                    R.string.settings_home_rime_scheme_updates_summary
-                )
-            }
 
             addCategory(getString(R.string.settings_home_category_daily)) {
                 addDestinationPreference(
@@ -303,7 +285,7 @@ class MainFragment : PaddingPreferenceFragment() {
      *
      * 若条目带 [SettingsSearchEntry.preferenceKey]，先把键交给 [MainViewModel]，
      * 目标页建好列表后会自行滚到该项（见 `PreferenceScrollHelper`）。
-     * **只对路由型目标这样做**：Activity 型目标（图标主题、字体设定等）不是
+     * **只对路由型目标这样做**：Activity 型目标（字体设定等）不是
      * PreferenceFragment，没人会消费这个键，记下来只会污染下一次跳转。
      */
     private fun launchEntry(entry: SettingsSearchEntry) {

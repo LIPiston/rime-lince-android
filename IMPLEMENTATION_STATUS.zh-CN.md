@@ -1,0 +1,144 @@
+# 猞猁拼音 Android 实施状态
+
+2026-12-18～19。本轮按第二轮反馈恢复外观和 uvv 统计页面、修复候选侧栏与文本编辑入口、减少切换布局的重复工作，并删除长按退格后上滑全选清空手势。当前版本 **0.1.2-dev／132（ARM64）**。设备验收交由用户执行；本轮没有连接设备、安装、操作或清理数据。
+
+全部修改未提交；未创建发行远端、推送、PR、公开上传或发布。唯一远端为 `zhongzhou-goose`，无 `origin`。两个固定子模块和同级原配置仓库只读。完整词库继续用于本地验证，五项发行许可阻塞见下。
+
+## 本轮修复与原因
+
+| 反馈 | 当前实现 |
+| --- | --- |
+| 长按退格上滑误触全选删除 | 从 `BaseKeyboard` 删除清空弹窗、定位／命中检测、全选覆写、重复手势回调与相关生命周期状态；删除提示文案和旧功能测试。普通点击、长按连删、横向滑删和原退格边界保护保留。 |
+| 键盘外观自定义入口消失 | 外观分组恢复原 `Theme` 入口，使用原主题编辑器；按键形状、圆角、间距、配色和字体仍可编辑。独立图标主题功能继续删除，默认图标保留。 |
+| 原统计页面消失 | 恢复设置／搜索／工具栏入口与 Material 数值卡片、方案筛选、今日／3天／30天和每日字数趋势；六个源字段均来自猞猁 uvv。Android 不独立采集，不恢复无数据来源的击键、纠错、词云或热力图。均速按 Lua 的15秒门槛及四舍五入规则，峰速取区间最大值。 |
+| `nihao` 展开出现可选 `ni’hao` | 截图定位为左侧词典编码 tab。锁定 SDK 的 `CollectTableTabs` 未过滤 translator tag；拆字词典 `radical_pinyin.dict.yaml:16087` 的 `𱙜 ni'hao 1` 被误收。Android native 按八个猞猁 schema 与来源标识过滤普通拼音时的 table-code tab，保留 `uU` 拆字反查和第三方方案；不按候选正文删除或重排普通候选。正常预编辑音节分隔保留。 |
+| 首次符号滑页停顿 | ViewPager2 提前布局相邻页，字体仅在 `fontGeneration` 变化时更新，移除重复字体绑定。实际帧时长与体验待用户手测。 |
+| 中英文切换停顿 | 修正内置键盘没有自定义布局时仍被判断为依赖子模式的问题，避免每次切换重新建键；含中英文专用布局的自定义文件仍按原规则刷新。实际性能待手测。 |
+| 文本编辑入口跳到普通键盘、编辑层不可选 | 入口定位显式或自动识别的真实编辑条目；使用内置面板时仅在内存创建完整4行5列草稿，明确保存后写入并选中。补上只有命名层、无主布局行的列表解析；手动切换布局文件时移除原入口目标，避免把原文件的草稿植入另一文件。放弃不改磁盘／选择。 |
+| 下滑副符号是否被 Foxy 清理改变 | 没有更改该手势链路。`swipeSymbolDirection=Auto`、副符号默认 `Bottom` 对应下滑；上方对应上滑。用户已保存的方向／位置不重置。 |
+
+统计读取使用现有唯一 native owner，向原 Lua 会话按需请求属性快照；没有会话时临时创建并销毁，不开始输入 epoch、不消费 commit 或修改 composition，不在 Android 另开运行中的 LevelDB。只读取已有近30个自然日记录，兼容5／6字段旧格式，限制大小／条目数并拒绝坏日期、重复记录或溢出；读取失败清空快照，页面刷新失败移除旧数值。
+
+前轮已经实施的 JS／QuickJS 完整删除、Foxy 专用素材与入口删除、中州韵两个入口移高级、Fcitx5 Android 分页符号面板、单手几何与触摸修正继续保留。原生布局助手沿用历史偏好名与 KeyStore alias 读取旧凭据，不含 JS 执行能力。用户磁盘上的旧数据库／图标包不主动删除。
+
+展开候选右侧闪现的前轮修复包括零偏移请求、过期请求、窗口重入、嵌入键盘生命周期与过渡动画；固定上翻／下翻／退格／回车仍是面板的一部分，实际视觉效果待设备确认。
+
+## 固定输入与阶段
+
+M0 身份、M1 资源管线、M2 离线补种／部署、M3 hash 升级保护及 M4 主机实现已完成；初版有用户整体可用反馈，逐项设备验收不能据此视为完成。M5 检查单、归档工具、签名说明与人工发行工作流已准备；正式发行仍受许可与设备验收限制。
+
+| 输入 | 值 |
+| --- | --- |
+| Android 基线 HEAD | `8c724066c963fcf5399062450066ae16a4d46f5b`，本次为其上未提交工作树；实际来源以逐文件归档清单为准 |
+| 猞猁子模块 | `https://github.com/LIPiston/rime-lince.git`，`168e44e1459f8a357e8c1b0739c4725c9b29039b` |
+| rime-prelude | `082425ea0684bca36474415d4a0e8db9b016487e` |
+| SDK | `android-sdk-20261211-1`，librime `a0d695cce223efb8ee21b8f14cf08fbbb507bcbe` |
+| SDK 归档 SHA-256 | `c42cdc2276715a50526de926d2259c84de714800221c8da6562d045d500c4da3` |
+| SDK 锁 SHA-256 | `0ccb7e4d957daf622037e1d14bdc210c09ccf8f28a146acfe6df5e0a1ad99dd0` |
+| 工具链 | Java17、Gradle9.9.3、AGP9.5.3、Kotlin2.4.21、KSP2.3.14、SDK36、NDK28.0.13004108、CMake3.31.6；未升级 |
+| 应用 | Release `io.github.lipiston.rimelince`；Debug `io.github.lipiston.rimelince.debug`；0.1.2-dev，ARM64版本码132 |
+
+本机默认 Java25，构建显式使用 `JAVA_HOME=/tmp/lince-toolchain/jdk-17.0.21.1+2` 和 `ANDROID_HOME=/home/lipiston/Android/Sdk`。SDK 与 Wrapper 仍按原锁校验。
+
+## 资源和升级边界
+
+内置八个方案：默认全拼 `lince`，以及自然码、智能ABC、微软、搜狗、小鹤、紫光、拼音加加；`melt_eng` 和 `radical_pinyin` 随依赖提供。排除九键、14键、桌面／CyIME 配置、用户库及部署缓存。所有覆盖只写生成副本，子模块不改。
+
+本轮 `resourceEpoch`／`overrides.version` 为 **3**。保留前轮 `_no_learning`／`private_mode` 统计保护，新增按需只读统计接口。资源共 **72文件、67,031,799字节**，内容摘要：
+
+```text
+9ab67cb5f1bb45cccb16c312de0b67fe8ceeff2ab6a8f92be511d42bf77daa5b
+```
+
+沿用单一 owner、关闭／维护事务、暂存校验／回滚与部署成功后提交版本。初次仅接管空的内部默认 profile；Direct Boot、外部目录和未追踪的非空 profile 不自动混入资源。升级按旧 hash 保护个人 custom、短语、删除状态、userdb、uvv、模型、sync 与方案选择；若用户修改统计 Lua，则保护它并留下新版冲突副本，用户合并后重新部署前统计页应提示接口不可用。元数据通常在 `config/lince-bundles/<路径摘要>/`，含 `installed.json`、`conflicts/<版本>/` 和 `last-error.txt`；不删除数据库或LOCK绕过问题。
+
+## 本轮验证证据
+
+本轮证据位于 `build/lince-ui-restoration/evidence/`。前轮证据保留在 `build/lince-refinement/`，初版为 `build/lince-review/`，旧结果不替代本轮验证。
+
+| 检查 | 结果 |
+| --- | --- |
+| 目标 JVM | 13份报告、122项，失败／错误／跳过均为0；覆盖 uvv模型／页面、键盘实例保持、退格、设置路由、命名编辑层、主题、手势、候选、符号页与安装器。`regressions-junit-summary.json`、`regressions-junit-reports.zip` |
+| Python／Lua 资源契约 | 14/14通过，含确定性、闭包、Gitlink、篡改、路径、许可门禁、敏感输入保护、只读快照按需与旧格式；`bundle-tests-final.log` |
+| Native 主机契约 | ASAN／UBSAN，engine、input-statistics、stroke-filter 3/3通过；含表码过滤／过期tab／第三方与uU保留、统计临时／运行会话只读与超长拒绝。`native-tests-final.log` |
+| 全量 JVM | 399份报告、3481项；12个失败集中于两个主题类，原因见下。未标为全量通过；`full-isolated-junit.json`／`.zip` |
+| 最终隔离重跑 | 9份报告、100项，失败／错误／跳过均为0；覆盖前述两个主题类与本轮修复。`final-junit.json`／`.zip` |
+| Debug／AndroidTest | 最终Java17串行构建成功，5分40秒，131任务；AndroidTest仅编译出包，未在设备执行。`debug-final.log` |
+| Release | Java17串行构建成功，6分17秒，109任务；含 R8、资源压缩和 lintVital。`release-final.log` |
+| Debug／Release APK审计 | 两包资源、DEX／native白名单、16KiB对齐和链接审计均通过；Debug签名通过，Release按预期未签名。发行门禁均准确报告下述五项许可阻塞。`debug-audits.json`、`release-audits.json`及各项日志 |
+| 来源归档 | 1928文件独立解包逐项校验通过，无Git重建得到相同资源摘要；`source-roundtrip.log`。最后核对归档与当前来源文件一致，报告单独交付 |
+
+已保留失败样本：第一次同时编译 Debug／Release 导致 Kotlin `OutOfMemoryError: Java heap space`，见 `build-and-tests.log`。改为单worker、Java17、4GiB、Kotlin in-process 串行构建，不改依赖。首次全量测试3482项有96个失败记录：包括已删除清空提示的旧断言，以及 Robolectric native 图形加载时 `FileSystemAlreadyExistsException`、后续 ColorSpace／RenderNode／Paint 初始化连锁失败；完整XML在 `full-first-reports.zip`。旧断言已删除；上述图形类在新进程的目标回归通过。随后每64个测试类重启 JVM 的完整回归执行了399份报告、3481项，12个失败集中于 NinePatchThemeTest（11）和 ThemeBundleArchiveTest（1），仍由同一处原生图形加载失败引起；完整XML见 `full-isolated-junit.zip`。最终将上述两类与本轮目标测试逐类放进独立进程重跑，不跳过SDK或图形检查；结果见表。未将单进程全量标为通过。隔离脚本初稿曾误对included build查找 `:app`，配置阶段即失败，已修正为遍历现有project；`debug-final-init-error.log`保留，此次没有执行测试或改动构建输入。
+
+## 本轮产物
+
+可覆盖安装的ARM64 Debug：
+
+```text
+app/build/outputs/apk/fx/debug/io.github.lipiston.rimelince-0.1.2-dev-fx-arm64-v8a-debug.apk
+52,116,809字节
+SHA-256 196eb7a3391a961339bd7cbcd2e5f677ed96718d2448ed89d1f758bd7a716f78
+```
+
+APK资源、DEX／native白名单、16KiB对齐和链接审计均通过；v1／v2签名验证通过，证书与初版一致。`output-metadata.json`核对包名 `io.github.lipiston.rimelince.debug`、0.1.2-dev、132；可直接覆盖同签名的旧Debug包，保留数据。
+
+ARM64 Release审查包：
+
+```text
+app/build/outputs/apk/fx/release/io.github.lipiston.rimelince-0.1.2-dev-fx-arm64-v8a-release-unsigned.apk
+32,987,389字节
+SHA-256 211d71ed631a64603bb3620a4b5c6fd2bb39048459c0cb2b468ef6de5e1f2b32
+```
+
+Release元数据核对包名 `io.github.lipiston.rimelince`、0.1.2-dev、132；未签名，`apksigner`按预期报缺少签名，不能直接安装。两包仅含 `libdirect-rime.so` 和 `libc++_shared.so`，无QuickJS、Foxy专用素材、独立图标包管理或旧Android统计采集器。
+
+仅编译、未执行的AndroidTest包：`app/build/outputs/apk/androidTest/fx/debug/io.github.lipiston.rimelince-0.1.2-dev-fx-debug-androidTest.apk`，1,252,927字节，SHA-256 `a15131e18b2d167dfb742ba42aeedb4f5b87f352cba6fc8956b24f8a38f9d738`。这是测试包，不是供日常输入安装的主应用。
+
+对应Android来源归档 `build/lince-ui-restoration/android-sources.tar.gz`：1928个来源文件，29,290,200字节，SHA-256 `4b7defef2fc9d1e70ee1a620bea045f01094a1c3b7b675803de1ebc358622894`。独立解包逐文件校验、无Git重新生成资源摘要均通过，见 `source-roundtrip.log`。
+
+Debug证书SHA-256已验证为 `9f3ddb3ab5104cded877b71c189a51f02c27b432199f4dd8d450ebbc2f41fc6f`。Release无正式签名配置，仅生成未签名审查包。
+
+来源归档展开两个固定子模块，记录 dirty 状态、逐文件hash和模式；不含 Git、SDK二进制、缓存、签名或凭据。状态文件另交付以避免归档hash自引用。锁定SDK对应源码沿用 `build/lince-review/native-sources/`：固定librime、10项依赖及补丁／构建材料，共125,009,098字节，索引摘要 `7f2ee6f90c1c5e49e5f77513978626a591dcf13fd99861ee85039f89af6b055e`。SDK未改；Maven传递依赖的完整材料与组合条款仍待核查。
+
+本机构建和复核入口如下；Debug与Release分别执行，避免并发编译的内存峰值：
+
+```sh
+export JAVA_HOME=/tmp/lince-toolchain/jdk-17.0.21.1+2
+export ANDROID_HOME=/home/lipiston/Android/Sdk
+./gradlew --no-daemon --no-parallel --max-workers=1 \
+  '-Dorg.gradle.jvmargs=-Xmx4096m -Dfile.encoding=UTF-8 -XX:+UseParallelGC' \
+  -Pkotlin.compiler.execution.strategy=in-process -PbuildABI=arm64-v8a :app:assembleFxDebug
+./gradlew --no-daemon --no-parallel --max-workers=1 \
+  '-Dorg.gradle.jvmargs=-Xmx4096m -Dfile.encoding=UTF-8 -XX:+UseParallelGC' \
+  -Pkotlin.compiler.execution.strategy=in-process -PbuildABI=arm64-v8a :app:assembleFxRelease
+python3 tools/check-junit-results.py app/build/test-results/testFxDebugUnitTest/
+python3 build/lince-ui-restoration/evidence/audit-apk.py debug
+python3 build/lince-ui-restoration/evidence/audit-apk.py release
+```
+
+最后的100项测试使用 `evidence/test-final-targets.init.gradle` 逐类启动独立测试进程；具体九类可由 `final-junit.zip` 的报告名定位，未跳过失败断言。所有交付文件摘要另见 `build/lince-ui-restoration/SHA256SUMS`。最终 `git diff --check` 通过，两个子模块及同级原配置仓库均干净；暂存仍仅为原有 `.gitmodules` 和固定资源gitlink，未提交。
+
+## 许可与发行阻塞
+
+实际锁定 octagram `57d18b9f58e5284bd891d559f6bdd16cf60341e9` 为BSD-3-Clause，旧GPL元数据已修正。Foxy知识只声称对Foxy APK的授权，相关素材和入口已删除。完整猞猁词库保留，本轮未静默裁词。
+
+| 数据ID | 待核实 |
+| --- | --- |
+| `moegirl` | CC-BY-NC-SA-4.0的发行场景与条件 |
+| `minecraft` | CC-BY-NC-SA-3.0；构建代码Unlicense不替代数据许可 |
+| `hko` | 香港天文台非商业和指定声明条件 |
+| `english-corpus` | Google Web Trillion Word Corpus子集公开再分发依据 |
+| `sogou-hotwords` | 来源网站使用／再分发条件 |
+
+CPD的CC-BY-SA-4.0和其他来源声明随策略及notices保留。免费不表示发行条件自动满足；发行门禁继续阻塞上述五项。另需正式签名、完整对应来源、设备验收及发行授权。
+
+## 未验证范围与手测
+
+本轮未连接设备或模拟器、未安装或清理用户数据。用户按 `rime/android/MANUAL_TEST.zh-CN.md` 覆盖安装验收：外观编辑、uvv页面对照、首次符号翻页与中英文切换、下滑符号、nihao侧栏／uU、文本编辑保存／放弃／旋转／切换文件、退格误触和右侧固定键。性能优化没有实机帧时长或触摸采样，不能宣称卡顿完全消失。
+
+八方案、Lua／OpenCC、Direct Boot、多profile、备份恢复、中断／空间不足／回滚仍缺本轮逐项设备证据。仅构建ARM64，其他ABI、Android6／7实机、远端CI、空缓存全新机器和完整Gradle离线重建未验证。无专用可视化冲突解决页；不承诺APK逐位可复现。
+
+## 历史记录
+
+前轮0.1.1-dev／122完整报告留在 `build/lince-ui-restoration/evidence/previous-0.1.1-status.md`，其APK、3465项全量JVM和资源epoch2均仅供历史对照。
+初版0.1.0-dev／112证据在 `build/lince-review/`，包含后来移除的QuickJS，不能替代本轮审计。初版Debug摘要 `798bdc761c4db7bb86976f7a7ab6ab906c468e4571f31df460eeebc9e00f8a1a`。

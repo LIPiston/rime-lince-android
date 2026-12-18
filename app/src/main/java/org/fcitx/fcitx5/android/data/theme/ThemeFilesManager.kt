@@ -25,13 +25,13 @@ import java.util.zip.ZipOutputStream
 object ThemeFilesManager {
 
     /**
-     * 主题 ZIP 的限额，做法与常量风格对齐 [IconThemeManager] 的 A6 修复（不另造一套）。
+     * 主题 ZIP 的限额，做法与常量风格对齐 [DefaultIcons] 的 A6 修复（不另造一套）。
      *
      * 主题包就是一个 JSON 加两张图片，这些上限对正常包非常宽松，目的是把压缩炸弹/超大包
      * 变成可处理的失败，而不是让 [InputStream.readBytes] 把整个归档读进堆（OOM 是 Error，
      * `runCatching` 和上层的 `catch (Exception)` 都拦不住），或让逐条目解压把 cache 目录写满。
      *
-     * 单条目上限取 16MB 而不是 IconThemeManager 的 4MB：图标主题的图片是按钮小图，
+     * 单条目上限取 16MB 而不是 DefaultIcons 的 4MB：图标主题的图片是按钮小图，
      * 主题包的背景图是整屏壁纸（导出时原图与裁切图一起打包），4MB 会误伤正常主题。
      */
     private const val MAX_IMPORT_ARCHIVE_BYTES = 16 * 1024 * 1024
@@ -547,14 +547,13 @@ object ThemeFilesManager {
 
     internal fun decodeDefinition(raw: String): Pair<Theme.Custom, Boolean> {
         val root = Json.parseToJsonElement(raw).jsonObject
-        FoxyThemeImport.decode(root)?.let { return it to false }
         return Json.decodeFromString(CustomThemeSerializer.WithMigrationStatus, raw)
     }
 
     /**
      * 有界读取 [limit] 字节；超限时调用 [reject] 抛出对应的本地化错误。
      *
-     * 与 [IconThemeManager] 的 `readAtMost` 同一套做法，只是错误文案由调用方决定，
+     * 与 [DefaultIcons] 的 `readAtMost` 同一套做法，只是错误文案由调用方决定，
      * 保证用户看到的是翻译过的文案而不是裸英文异常。
      */
     private inline fun InputStream.readAtMost(limit: Int, reject: () -> Nothing): ByteArray {

@@ -29,9 +29,6 @@ import org.fcitx.fcitx5.android.common.ipc.IVoiceInputProvider
 import org.fcitx.fcitx5.android.common.ipc.VoiceInputIpc
 import org.fcitx.fcitx5.android.input.FcitxInputMethodService
 import org.fcitx.fcitx5.android.input.EditorSessionTracker
-import org.fcitx.fcitx5.android.input.voice.js.JsVoiceProviders
-import org.fcitx.fcitx5.android.input.voice.js.JsVoiceHostPermissions
-import org.fcitx.fcitx5.android.ui.main.settings.voice.JsVoiceHostPermissionDialog
 import org.fcitx.fcitx5.android.utils.appContext
 import org.fcitx.fcitx5.android.utils.LogTag
 import org.fcitx.fcitx5.android.utils.Logx
@@ -368,22 +365,12 @@ object VoiceInputProviderManager {
             finish(service)
             return false
         }
-        val spec = JsVoiceProviders.specOf(id)
-        if (spec != null && !JsVoiceHostPermissions.isApproved(id, spec.hosts)) {
-            // Consent never starts recording. A hold key may already have been released
-            // while the dialog was open; the next explicit press starts the session.
-            service.showDialog(JsVoiceHostPermissionDialog.build(service, spec) {
-                android.widget.Toast.makeText(service, org.fcitx.fcitx5.android.R.string.js_voice_network_approved_hint,
-                    android.widget.Toast.LENGTH_SHORT).show()
-            })
-            return false
-        }
+
         start(service, id, onReady, onPartialResult, onError, onLevel, onFinished, onStatus)
         return true
     }
 
     fun listProviders(context: Context = appContext): List<VoiceInputProviderInfo> {
-        JsVoiceProviders.install()
         val registered = VoiceInputProviderRegistry.all().map {
             VoiceInputProviderInfo(
                 id = it.id,
@@ -443,7 +430,6 @@ object VoiceInputProviderManager {
         // 进程内插件（JS 宿主）只有 install 之后才出现在注册表里。这里先装再认：
         // 冷启动时语音按钮的可见性判断会先于任何 listProviders 调用执行，
         // 少了这一步，用户选了 JS 引擎却看不到麦克风按钮。
-        JsVoiceProviders.install()
         return VoiceInputProviderRegistry.get(id) != null
     }
 
@@ -572,7 +558,6 @@ object VoiceInputProviderManager {
         onStatus: (String) -> Unit = {},
     ) {
         logI("start requested id=$id")
-        JsVoiceProviders.install()
         onStatus(appContext.getString(org.fcitx.fcitx5.android.R.string.voice_status_connecting))
         tlogI("Starting voice input provider: $id")
 
@@ -1481,12 +1466,7 @@ object VoiceInputProviderManager {
             logW("no IME service context: finish watchdog not armed")
             return
         }
-        // 进程内 JS 插件自带更长的收尾预算（flash 模式要把音频 POST 到云端）；IPC 插件仍用 3s。
-        val budget = if (activeProvider is org.fcitx.fcitx5.android.input.voice.js.JsVoiceInputProvider) {
-            org.fcitx.fcitx5.android.input.voice.js.JsVoiceInputProvider.FINISH_WATCHDOG_MS
-        } else {
-            FINISH_WATCHDOG_MS
-        }
+        val budget = FINISH_WATCHDOG_MS
         finishWatchdogJob?.cancel()
         finishWatchdogJob = service.lifecycleScope.launch {
             delay(budget)

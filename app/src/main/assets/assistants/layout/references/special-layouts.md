@@ -21,7 +21,7 @@
 
 ## text_editor 旧触控板底部栏
 
-根键 `text_editor` 用于 Foxy 触控板模式的专用底栏；这里的 Foxy 是中州鹅 UI 内的模式名，不是另一套 JSON 文法。栏高固定 50dp，读取默认普通排列，不按 schema/split 选择，也不套普通行高/合成态逻辑。空配置时显示的参考六键不是自动写回的数据。它被编辑布局自动检测排除，但仍可显式选择。不要把它当普通编辑网格的同义名字。([P11](<sources.md#p11>)、[E1](<sources.md#e1>))
+根键 `text_editor` 保留为历史布局标识，不参与自动发现；当前文本编辑面板使用设置中选中的普通网格布局。
 
 <a id="buttons"></a>
 ## ButtonsLayout 工具栏和状态区
@@ -63,11 +63,10 @@
 
 应用内通过「长按弹出菜单」选择配置、方案和普通或 Shift 状态，可搜索键名、短语和动作。编辑时点候选名称或图标更换内容，拖动或用上下按钮排序。图标只帮助识别候选，引用仍使用实际键名和稳定 ID。应用内布局助手可以查询已有菜单并提议绑定按键。创建菜单、修改候选和排序需在菜单编辑页保存。
 
-`config/PopupPreset.json` 兼容 `{"g":["G","/"],"G":["g"]}`。也可按方案和 Shift 配置。下例需要当前工具栏存在 `common` 文件夹、已注册相应计算器 App。修改现有文件时保留其他键、方案和定义。
+`config/PopupPreset.json` 兼容 `{"g":["G","/"],"G":["g"]}`。也可按方案和 Shift 配置。下例需要当前工具栏存在 `common` 文件夹。修改现有文件时保留其他键、方案和定义。
 
 ```json
 {
-  "type":"foxy.popup-profile",
   "schemas":{
     "default":{"tools":{"normal":[
       "G",
@@ -75,7 +74,6 @@
       {"type":"app","command":"theme"},
       {"type":"app","command":"expand_toolbar"},
       {"type":"app","command":"expand_toolbar","container":"common"},
-      {"type":"app","id":"js_app:js:xingzhi-calculator/xingzhi_calculator"},
       {"label":"复制","macro":[{"type":"edit","action":"selectAll"},{"type":"edit","action":"copy"}]}
     ],"shifted":["!","?"]}},
     "pinyin":{"tools":{"shifted":null}}
@@ -84,6 +82,6 @@
 ```
 
 - 查找顺序为当前方案对应状态、default 同状态。Shift 仍缺失时再找普通状态。显式 `null` 或 `[]` 清空该状态。旧大写键名单独保留。多套配置外包 `{"selected":"工作","profiles":{"工作":{"g":["G"]},"default":{"g":["/"]}}}`。
-- 字符串沿用原有单字符按键和多字符上屏路径。`type:text` 直接提交，`label` 只影响显示。应用和 JS 动作用已核实的 ID。省略标签时可沿用工具栏图标。`expand_toolbar` 无参数展开状态区，指定 `container` 指向文件夹。`actions` 也可写组合步骤，插件授权规则见 [JS 手势](<actions.md#js-gestures>)。
+- 字符串沿用原有单字符按键和多字符上屏路径。`type:text` 直接提交，`label` 只影响显示。应用动作用已核实的原生 ID。省略标签时可沿用工具栏图标。`expand_toolbar` 无参数展开状态区，指定 `container` 指向文件夹。`actions` 也可写组合步骤。
 - 带 `schemas` 的配置可定义 `keys`、`actions`、`macros`、`icons`。候选 `{"ref":"键名"}` 读取键的 `tap`，`{"action":"动作名"}` 引用单个动作，`{"macro":"宏名"}` 引用步骤数组。宏内允许动作名和直接步骤，禁止嵌套宏。菜单定义与布局定义各自解析。
 - 布局助手按需查询 `popupProfiles`、`popupKeys`、`popupDefinitions`（如 `actions:copy`）、`toolbarProfiles`、`toolbarContainers`、`keyboardSettings`。设置项为 `gestures`、`theme`、`keyboardSize`、`fonts`、`voice`。布局提案仅绑定已存在的菜单或文件夹，详见[菜单引用](<actions.md#popup-keys>)。

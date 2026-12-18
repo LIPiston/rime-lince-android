@@ -1640,6 +1640,16 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
         // 使用 dataManager 加载数据（IO 线程）
         dataManager.loadFromFileAsync(file)
 
+        if (intent.getBooleanExtra(EXTRA_EDIT_TEXT_PANEL, false)) {
+            val requested = intent.getStringExtra(EXTRA_INITIAL_LAYOUT)
+                ?.takeIf { it.isNotBlank() }
+            val target = requested ?: org.fcitx.fcitx5.android.input.editing.TextEditingDefaults.NAME
+            if (target !in entries) {
+                entries[target] = dataManager.copyLayout(
+                    org.fcitx.fcitx5.android.input.editing.TextEditingDefaults.rows())
+            }
+            intent.putExtra(EXTRA_INITIAL_LAYOUT, target)
+        }
         val initialEntry = intent.getStringExtra(EXTRA_INITIAL_LAYOUT)
             ?.takeIf { entries.containsKey(it) }
             ?.let(LayoutJsonUtils::parseEntryKey)
@@ -1685,7 +1695,7 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
         if (initialEntry != null) {
             previewSubModeLabel = initialEntry.subLayout
             editingSplit = initialEntry.isSplit
-            intent.removeExtra(EXTRA_INITIAL_LAYOUT)
+            if (!intent.getBooleanExtra(EXTRA_EDIT_TEXT_PANEL, false)) intent.removeExtra(EXTRA_INITIAL_LAYOUT)
         }
 
         // 初始化 lastEditingTarget
@@ -3188,6 +3198,7 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
             return false
         }
         if (!hasChanges() && file.exists() && file.length() > 0) {
+            selectSavedTextPanel()
             return true
         }
         // The file exists but could not be parsed, so what is in memory is the built-in
@@ -3225,6 +3236,7 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
             saving = false
         }
         if (saved) {
+            selectSavedTextPanel()
             // The saved file is now the source of truth; a draft of it is dead weight.
             if (!dataManager.hasChanges()) discardPendingDraft()
             showToast(getString(R.string.text_keyboard_layout_file_saved, file.name))
@@ -3701,8 +3713,18 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
         dialog.show()
     }
 
+    private fun selectSavedTextPanel() {
+        if (intent.getBooleanExtra(EXTRA_EDIT_TEXT_PANEL, false)) {
+            currentEditingLayoutKey()?.takeIf { it in entries && isTextEditingLayoutKey(it) }?.let {
+                AppPrefs.getInstance().textEditing.layoutOverride.setValue(it)
+            }
+        }
+    }
+
     private fun isTextEditingLayoutKey(entryKey: String?): Boolean {
         if (entryKey == null) return false
+        if (intent.getBooleanExtra(EXTRA_EDIT_TEXT_PANEL, false) &&
+            entryKey == intent.getStringExtra(EXTRA_INITIAL_LAYOUT)) return true
         if (entryKey == TextEditingLayoutResolver.TEXT_EDITOR_LAYOUT) return true
         val layer = entryKey.substringBefore(":__variant__:").substringAfter(":", entryKey).substringAfterLast(":")
         if (TextEditingLayoutResolver.isEditorLayerLabel(layer)) return true
@@ -3882,6 +3904,12 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
         if (activate) {
             AppPrefs.getInstance().keyboard.textKeyboardLayoutProfile.setValue(normalized)
             ConfigProviders.refreshConfigTargets()
+        }
+        if (normalized != currentLayoutProfile) {
+            // The settings shortcut targets the original file only. A manual profile
+            // switch must not insert that file's missing panel into another profile.
+            intent.removeExtra(EXTRA_EDIT_TEXT_PANEL)
+            intent.removeExtra(EXTRA_INITIAL_LAYOUT)
         }
         currentLayoutProfile = normalized
         layoutFile = UserConfigFiles.textKeyboardLayoutJson(normalized)
@@ -4850,6 +4878,7 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
         const val ACTION_IMPORT_PROFILE = "import_profile"
         const val ACTION_SHARE_PROFILE = "share_profile"
         const val EXTRA_INITIAL_LAYOUT = "text_keyboard_layout_initial_layout"
+        const val EXTRA_EDIT_TEXT_PANEL = "edit_text_panel"
         private const val TEXT_EDITOR_LAYOUT_NAME = "text_editor"
         private const val MENU_ADD_ROW_ID = 3012
         private const val MENU_DELETE_ARRANGEMENT_ID = 3011

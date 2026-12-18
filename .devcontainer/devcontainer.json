@@ -1,5 +1,5 @@
 {
-  "name": "中州鹅 Android",
+  "name": "猞猁拼音 Android",
   "build": {
     "dockerfile": "Dockerfile",
     "context": ".."
@@ -14,7 +14,7 @@
     "GRADLE_USER_HOME": "/home/vscode/.gradle"
   },
   "mounts": [
-    "source=zhongzhou-goose-gradle-cache,target=/home/vscode/.gradle,type=volume"
+    "source=rime-lince-android-gradle-cache,target=/home/vscode/.gradle,type=volume"
   ],
   "postCreateCommand": "bash .devcontainer/post-create.sh",
   "customizations": {

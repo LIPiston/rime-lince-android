@@ -85,7 +85,7 @@ private val fixedButtonIds = setOf("toolbar_toggle", "hide_keyboard", "more", "i
 /** Keep old flat layouts intact. Never expose a nested folder or a fixed control as an action. */
 internal fun List<ConfigurableButton>.visibleButtons(password: Boolean = false): List<ConfigurableButton> {
     val seen = mutableSetOf<String>()
-    fun allowed(id: String) = id !in fixedButtonIds && !(password && id == "voice_input")
+    fun allowed(id: String) = id !in fixedButtonIds && !isRetiredButtonId(id) && !(password && id == "voice_input")
     return mapNotNull { button ->
         if (!allowed(button.id) || !seen.add(button.id)) return@mapNotNull null
         if (!button.isFolder) return@mapNotNull button
@@ -155,7 +155,6 @@ data class ButtonsLayoutConfig(
             // Note: input_method_options is always added automatically at the end of Status Area
             statusAreaButtons = listOf(
                 ConfigurableButton("theme"),
-                ConfigurableButton("icon_theme"),
                 ConfigurableButton("reload_config"),
                 ConfigurableButton("virtual_keyboard"),
                 ConfigurableButton("one_handed_keyboard")
@@ -243,3 +242,8 @@ data class StatusAreaButtonsConfig(
         )
     }
 }
+
+/** Removed built-ins and script targets cannot reactivate through an old toolbar backup. */
+internal fun isRetiredButtonId(id: String): Boolean = id in setOf(
+    "icon_theme", "ai_assistant", "js_tools", "text_processing", "settings_js_plugins"
+) || id.startsWith("js.") || id.startsWith("js_app:") || id.startsWith("js_service:") || id.startsWith("js_service_mode:")

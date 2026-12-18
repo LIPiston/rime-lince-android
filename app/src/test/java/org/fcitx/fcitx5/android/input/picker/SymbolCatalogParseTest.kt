@@ -68,40 +68,9 @@ class SymbolCatalogParseTest {
         }
     }
 
-    @Test fun emojiSearchIndexCoversEveryBundledKeyIncludingSequencesAndComponents() {
-        val catalog = bundledCatalog(SymbolCatalogType.Emoji)
-        val keys = catalog.groups.flatMap { it.symbols }
-        val file = File("src/main/assets/bundled/symbols/emoji-search.json")
-        val annotations = Json.decodeFromString<Map<String, List<String>>>(file.readText())
-        Assert.assertEquals(keys.size, keys.distinct().size)
-        Assert.assertEquals(keys.toSet(), annotations.keys)
-        Assert.assertTrue(annotations.values.all { words -> words.any { it.isNotBlank() } })
-        Assert.assertTrue(keys.containsAll(listOf("❤️‍🔥", "🧑‍🤝‍🧑", "🏴‍☠️")))
-        for ((term, emoji) in mapOf(
-            "陨石" to "🪋", "Meteor" to "🪋", "中等肤色" to "🏽", "空心心形" to "♡",
-            "家庭" to "👨‍👧", "情侣" to "👩‍❤️‍👨", "面向右边" to "🚶‍➡️",
-            "女行人" to "🚶‍♀️‍➡️", "男生跑步" to "🏃‍♂️‍➡️", "跪下的女人" to "🧎‍♀️‍➡️",
-            "坐电动轮椅的女人" to "👩‍🦼‍➡️"
-        )) {
-            Assert.assertTrue(term, emoji in searchCatalog(catalog, term, annotations))
-        }
-        Assert.assertEquals(setOf("👱", "👱‍♀️", "👱‍♂️"), searchCatalog(catalog, "金发", annotations).toSet())
-        Assert.assertTrue(searchCatalog(catalog, "摇黑棋", annotations).isEmpty())
-        Assert.assertEquals(listOf("🏴"), searchCatalog(catalog, "摇黑旗", annotations))
-        Assert.assertFalse("🚶‍➡️" in searchCatalog(catalog, "向右箭头", annotations))
-    }
 
-    @Test fun kaomojiKeepIntentionalSpacingAndCanAppearInMultipleGroups() {
-        val catalog = bundledCatalog(SymbolCatalogType.Kaomoji)
-        val keys = catalog.groups.flatMap { it.symbols }
-        Assert.assertTrue(keys.none { it != it.trim() || '\u200B' in it })
-        Assert.assertTrue("( ˙꒳˙ )♡" in searchCatalog(catalog, "爱心"))
-        Assert.assertTrue("(ﾟДﾟ≡ﾟдﾟ)!?" in searchCatalog(catalog, "其他"))
-        val shared = "(=^▽^=)"
-        Assert.assertTrue(shared in searchCatalog(catalog, "开心"))
-        Assert.assertTrue(shared in searchCatalog(catalog, "小猫"))
-        Assert.assertEquals(1, searchCatalog(catalog, shared).count { it == shared })
-    }
+
+
 
     @Test
     fun testParseGroupsAndSymbols() {
@@ -176,30 +145,7 @@ class SymbolCatalogParseTest {
         Assert.assertNull(SymbolCatalogs.resolveName(emptyMap(), "zh-Hans"))
     }
 
-    @Test fun searchUsesGroupNamesCatalogKeywordsAndAnnotationsWithoutAddingOtherSymbols() {
-        val text = """{
-            "groups": [
-                {"names": {"zh": "笑脸", "en": "Faces"}, "symbols": ["😀", "😺"]},
-                {"names": {"zh": "动物"}, "symbols": ["😺", "🐈"]}
-            ],
-            "keywords": {"😺": ["小猫"], "🐈": ["小猫"], "❌": ["小猫"]}
-        }"""
-        val catalog = SymbolCatalogs.parse(text)
-        val annotations = mapOf("😀" to listOf("happy"), "😺" to listOf("happy"), "❌" to listOf("happy"))
-        Assert.assertEquals(listOf("😀", "😺"), searchCatalog(catalog, " FACES ", annotations))
-        Assert.assertEquals(listOf("😺", "🐈"), searchCatalog(catalog, "小猫", annotations))
-        Assert.assertEquals(listOf("😀", "😺"), searchCatalog(catalog, "Happy", annotations))
-        Assert.assertEquals(listOf("😺"), searchCatalog(catalog, "😺", annotations))
-        Assert.assertTrue(searchCatalog(catalog, "no such symbol", annotations).isEmpty())
-    }
 
-    @Test fun invalidSearchMetadataDoesNotDiscardTheCustomCatalog() {
-        val text = """{
-            "groups": [{"names": {"zh": "自定义"}, "symbols": ["☺", "☹"]}],
-            "keywords": {"☺": "old format", "☹": [13, null, "难过"]}
-        }"""
-        val catalog = SymbolCatalogs.parse(text)
-        Assert.assertEquals(listOf("☺", "☹"), catalog.groups.single().symbols)
-        Assert.assertEquals(listOf("☹"), searchCatalog(catalog, "难过"))
-    }
+
+
 }

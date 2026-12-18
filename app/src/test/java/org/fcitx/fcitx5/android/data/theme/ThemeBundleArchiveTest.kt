@@ -66,23 +66,18 @@ class ThemeBundleArchiveTest {
         assertEquals(active, ThemeManager.activeTheme)
     }
 
-    @Test fun distributableKitsImportTheirOwnIconsAndUsableAltFontAndRestoreThePreviousSelection() {
+    @Test fun sourceFixtureKitsImportUsableAltFontWithDefaultIconsAndRestoreThePreviousSelection() {
         val previous = ThemeManager.activeTheme
-        val previousIcons = IconThemeManager.activeTheme.name
         val previousFonts = ConfigProviders.fontsetFile()
         try {
             for ((file, name) in listOf("watercolor.tgskin" to "水彩", "prussian-blue.tgskin" to "普蓝")) {
-                val bytes = appContext.assets.open("bundled/skins/$file").use { it.readBytes() }
+                val bytes = File("src/main/assets/bundled/skins/$file").readBytes()
                 val imported = ThemeBundleArchive.importBundle(bytes).getOrThrow()
                 val theme = imported.themes.single()
                 assertEquals(name, theme.name)
-                assertEquals(imported.iconThemeName, theme.boundIconTheme)
                 assertEquals(imported.fontSetName, theme.boundFontSet)
                 ThemeManager.refreshThemes(ThemeFilesManager.listThemes())
                 ThemeManager.selectThemeFamily(ThemeManager.getAllThemeFamilies().single { it.containsName(name) })
-                val expectedIcons = Json { ignoreUnknownKeys = true }.decodeFromString<IconTheme>(
-                    File("src/main/assets/bundled/icon_themes/$name.json").readText())
-                assertEquals(expectedIcons.icons, IconThemeManager.activeTheme.icons)
                 val fontConfig = requireNotNull(UserConfigFiles.themeFontsetJson(requireNotNull(imported.fontSetName)))
                 assertEquals(fontConfig, ConfigProviders.fontsetFile())
                 assertEquals(listOf("字体图标.otf"), ConfigProviders.readFontsetPathMapSnapshot().getOrThrow()!!.value["key_alt_font"])
@@ -91,13 +86,12 @@ class ThemeBundleArchiveTest {
         } finally {
             ThemeManager.setNormalModeTheme(previous)
         }
-        assertEquals(previousIcons, IconThemeManager.activeTheme.name)
         assertEquals(previousFonts, ConfigProviders.fontsetFile())
     }
 
     @Test fun bundledBraunWeChatAndCaramelArchivesImportAsDualModeFamilies() {
         for (archiveName in listOf("braun-minimal.tgskin", "wechat.tgskin", "caramel.tgskin")) {
-            val bytes = appContext.assets.open("bundled/skins/$archiveName").use { it.readBytes() }
+            val bytes = File("src/main/assets/bundled/skins/$archiveName").readBytes()
             val imported = ThemeBundleArchive.importBundle(bytes).getOrThrow()
 
             assertEquals(archiveName, 2, imported.themes.size)
@@ -130,9 +124,7 @@ class ThemeBundleArchiveTest {
             name = "file-icons", fontSet = ThemeBundleArchive.ComponentRef("file-icons", "fonts/fontset.json"),
             iconTheme = ThemeBundleArchive.ComponentRef("file-icons", "icons/icon_theme.json"),
         )).toByteArray()
-        values["icons/icon_theme.json"] = Json.encodeToString(IconTheme(
-            name = "file-icons", icons = mapOf("keys.space" to "file:button_icons/missing.png"),
-        )).toByteArray()
+        values["icons/icon_theme.json"] = """{"name":"file-icons","icons":{"keys.space":"file:button_icons/missing.png"}}""".toByteArray()
         assertTrue(ThemeBundleArchive.importBundle(archive(values)).isFailure)
         assertFalse(UserConfigFiles.themeFontsetJson("file-icons")!!.parentFile!!.exists())
     }

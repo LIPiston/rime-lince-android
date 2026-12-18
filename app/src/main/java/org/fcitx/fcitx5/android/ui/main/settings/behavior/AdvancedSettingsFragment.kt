@@ -15,6 +15,12 @@ import org.fcitx.fcitx5.android.utils.navigateWithAnim
 /** Android input/window compatibility preferences; Rime is configured from its own page. */
 class AdvancedSettingsFragment : ManagedPreferenceFragment(AppPrefs.getInstance().advanced) {
     override fun onPreferenceUiCreated(screen: PreferenceScreen) {
+        screen.addNavigationPreference(R.string.rime_settings, icon = R.drawable.ic_status_rime) {
+            navigateWithAnim(SettingsRoute.InputMethodConfig(getString(R.string.rime_settings), "rime"))
+        }
+        screen.addNavigationPreference(R.string.wanxiang_group, icon = R.drawable.ic_baseline_sync_24) {
+            navigateWithAnim(SettingsRoute.RimeSchemeUpdates)
+        }
         screen.addNavigationPreference(R.string.developer, icon = R.drawable.ic_baseline_code_24) {
             navigateWithAnim(SettingsRoute.Developer)
         }

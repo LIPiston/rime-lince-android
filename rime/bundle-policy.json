@@ -1,0 +1,120 @@
+{
+  "formatVersion": 1,
+  "policyVersion": 1,
+  "resourceEpoch": 3,
+  "repository": "https://github.com/LIPiston/rime-lince.git",
+  "androidUpstreamCommit": "8c724066c963fcf5399062450066ae16a4d46f5b",
+  "schemas": [
+    "lince",
+    "double_pinyin",
+    "double_pinyin_abc",
+    "double_pinyin_mspy",
+    "double_pinyin_sogou",
+    "double_pinyin_flypy",
+    "double_pinyin_ziguang",
+    "double_pinyin_jiajia"
+  ],
+  "dependencies": [
+    "melt_eng",
+    "radical_pinyin"
+  ],
+  "rootFiles": [
+    "default.yaml",
+    "lince.dict.yaml",
+    "melt_eng.dict.yaml",
+    "radical_pinyin.dict.yaml",
+    "symbols_v.yaml",
+    "symbols_caps_v.yaml",
+    "custom_phrase.txt"
+  ],
+  "directories": [
+    "cn_dicts",
+    "en_dicts",
+    "lua",
+    "opencc"
+  ],
+  "optionalUserFiles": [
+    "custom_phrase_double.txt"
+  ],
+  "seedOnly": [
+    "custom_phrase.txt",
+    "lua/cold_word_drop/drop_words.lua",
+    "lua/cold_word_drop/hide_words.lua",
+    "lua/cold_word_drop/reduce_freq_words.lua"
+  ],
+  "licenses": [
+    {
+      "id": "lince",
+      "status": "reviewed",
+      "license": "GPL-3.0-only AND third-party notices",
+      "source": "LIPiston/rime-lince; iDvel/rime-ice and contributors",
+      "evidence": "licenses/Credits.md",
+      "patterns": [
+        "*"
+      ]
+    },
+    {
+      "id": "cpd",
+      "status": "reviewed",
+      "license": "CC-BY-SA-4.0",
+      "source": "wuhgit/CustomPinyinDictionary; converted and deduplicated by rime-lince",
+      "evidence": "https://creativecommons.org/licenses/by-sa/4.0/",
+      "patterns": [
+        "cn_dicts/cpd.dict.yaml"
+      ]
+    },
+    {
+      "id": "moegirl",
+      "status": "restricted",
+      "license": "CC-BY-NC-SA-4.0",
+      "source": "萌娘百科及贡献者; outloudvi/mw2fcitx",
+      "evidence": "https://zh.moegirl.org.cn/萌娘百科:著作权信息",
+      "patterns": [
+        "cn_dicts/moegirl.dict.yaml"
+      ]
+    },
+    {
+      "id": "minecraft",
+      "status": "restricted",
+      "license": "CC-BY-NC-SA-3.0",
+      "source": "中文 Minecraft Wiki 贡献者; oldherl and LIPiston/fcitx5-pinyin-minecraft; converted to Rime",
+      "evidence": "https://zh.minecraft.wiki/w/Minecraft_Wiki:著作权",
+      "patterns": [
+        "cn_dicts/minecraft-cn.dict.yaml"
+      ]
+    },
+    {
+      "id": "hko",
+      "status": "restricted",
+      "license": "HKO non-commercial data conditions",
+      "source": "香港特别行政区政府 / 香港天文台; upstream corrections described in Credits",
+      "evidence": "licenses/HKO-Data.txt",
+      "patterns": [
+        "lua/lunar.db"
+      ]
+    },
+    {
+      "id": "english-corpus",
+      "status": "unconfirmed",
+      "license": "Google Web Trillion Word Corpus subset redistribution requires review",
+      "source": "first20hours/google-10000-english; Peter Norvig; rime-melt; rime-ice",
+      "evidence": "https://github.com/first20hours/google-10000-english/blob/master/LICENSE.md",
+      "patterns": [
+        "en_dicts/en.dict.yaml"
+      ]
+    },
+    {
+      "id": "sogou-hotwords",
+      "status": "unconfirmed",
+      "license": "Source website terms require review",
+      "source": "搜狗网络流行新词; converted by rime-lince",
+      "evidence": "https://pinyin.sogou.com/dict/detail/index/4",
+      "patterns": [
+        "cn_dicts/hotwords.dict.yaml"
+      ]
+    }
+  ],
+  "sharedOpencc": [
+    "s2t.json"
+  ]
+}

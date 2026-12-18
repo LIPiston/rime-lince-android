@@ -81,17 +81,16 @@ class DirectRimePublicationContractTest {
             tabsRevision = 9
         )
         val received = async(start = CoroutineStart.UNDISPATCHED) {
-            withTimeout(5_000) { backend.eventFlow.take(7).toList() }
+            withTimeout(5_000) { backend.eventFlow.take(6).toList() }
         }
 
-        withContext(InputStatisticsSource(generation, 7) { true }) {
+        run {
             backend.sendKey(' ', 0u, 0, false, 0)
         }
 
         val events = received.await()
         assertEquals(
             listOf(
-                FcitxEvent.EventType.StatisticsKey,
                 FcitxEvent.EventType.Commit,
                 FcitxEvent.EventType.ClientPreedit,
                 FcitxEvent.EventType.InputPanel,
@@ -103,19 +102,15 @@ class DirectRimePublicationContractTest {
         )
         assertTrue(events.all { it.inputSession == generation })
 
-        val statistics = events[0] as FcitxEvent.StatisticsKeyEvent
-        val commit = events[1] as FcitxEvent.CommitStringEvent
-        assertEquals(7L, statistics.statistics.epoch)
-        assertEquals(' '.code, statistics.sym)
+        val commit = events[0] as FcitxEvent.CommitStringEvent
         assertEquals("你", commit.data.text)
-        assertSame(statistics.statistics, commit.statistics)
 
-        val panel = events[3] as FcitxEvent.InputPanelEvent
+        val panel = events[2] as FcitxEvent.InputPanelEvent
         val tab = requireNotNull(panel.data.tabs.single().tabTarget)
         assertEquals(CandidateTabActionContext(generation, 9), tab.context)
         assertEquals(0, tab.id)
 
-        val candidates = events[4] as FcitxEvent.PagedCandidateEvent
+        val candidates = events[3] as FcitxEvent.PagedCandidateEvent
         assertEquals(backend.candidateActionContext, candidates.candidateActionContext)
         val target = requireNotNull(candidates.data.candidates.single().selectionTarget)
         assertEquals(backend.candidateActionContext, target.context)

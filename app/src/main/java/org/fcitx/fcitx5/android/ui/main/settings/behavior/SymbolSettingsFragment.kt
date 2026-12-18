@@ -48,7 +48,6 @@ import java.io.File
  * 「表情和符号」设置页。
  *
  * 在原有「隐藏不支持的 emoji / 默认肤色」之外，追加三项 catalog 数据源选择，
- * 对应 Foxy 输入法的「符号布局」设置（`foxy_symbol_catalogs`）：
  * 每类数据可以是 **APK 内置**，也可以是**用户自备的 JSON 文件**。
  *
  * 自备文件放在 `config/symbol_catalogs/<symbols|emoji|kaomoji>/<名>.json`。

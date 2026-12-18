@@ -14,8 +14,6 @@ import org.fcitx.fcitx5.android.ui.main.settings.SettingsRoute
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.FontsetEditorActivity
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.KeyboardGroupFragment
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.TextKeyboardLayoutProfileManagerActivity
-import org.fcitx.fcitx5.android.ui.main.settings.icon.IconThemeListActivity
-import org.fcitx.fcitx5.android.ui.main.settings.voice.JsVoicePluginsActivity
 
 /** 分组内一条目的跳转目标。 */
 sealed interface SettingsGroupAction {
@@ -130,12 +128,7 @@ object SettingsGroupSpecs {
                         SettingsRoute.Theme,
                         sectionTitle = R.string.settings_section_keyboard_appearance
                     ),
-                    SettingsGroupEntry.activity(
-                        R.string.icon_theme,
-                        R.drawable.ic_icon_theme_24,
-                        IconThemeListActivity::class.java,
-                        sectionTitle = R.string.settings_section_keyboard_appearance
-                    ),
+
                     // 原先藏在「增强选项」这个空容器里，现在放到外观下。
                     SettingsGroupEntry.activity(
                         R.string.edit_fontset,
@@ -181,16 +174,9 @@ object SettingsGroupSpecs {
                         SettingsRoute.Symbol
                     ),
                     SettingsGroupEntry.activity(
-                        R.string.js_voice_plugins_title,
-                        R.drawable.ic_baseline_extension_24,
-                        JsVoicePluginsActivity::class.java,
-                        R.string.js_voice_plugins_summary
-                    ),
-                    SettingsGroupEntry.activity(
                         R.string.stats_title,
                         R.drawable.ic_baseline_list_alt_24,
-                        org.fcitx.fcitx5.android.ui.main.stats.InputStatsActivity::class.java,
-                        R.string.stats_summary
+                        org.fcitx.fcitx5.android.ui.main.stats.InputStatsActivity::class.java
                     )
                 )
             }

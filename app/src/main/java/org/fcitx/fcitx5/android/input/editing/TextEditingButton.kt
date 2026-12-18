@@ -14,7 +14,7 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.graphics.drawable.StateListDrawable
 import androidx.annotation.DrawableRes
-import org.fcitx.fcitx5.android.data.theme.IconThemeManager
+import org.fcitx.fcitx5.android.data.theme.DefaultIcons
 import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.input.keyboard.CustomGestureView
 import org.fcitx.fcitx5.android.input.keyboard.shadowedKeyBackgroundDrawable
@@ -162,7 +162,7 @@ class TextEditingButton(
      */
     fun trySetThemedIcon(slot: String): Boolean {
         val sizePx = iconSizePx()
-        val iconInfo = IconThemeManager.resolveIconDrawableInfo(
+        val iconInfo = DefaultIcons.resolveIconDrawableInfo(
             slot, sizePx, iconTintColor
         ) ?: return false
         themedIconSlot = slot

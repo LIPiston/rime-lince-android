@@ -20,7 +20,7 @@ import timber.log.Timber
 /**
  * 符号 / 表情 / 颜文字面板的数据模型与加载器。
  *
- * 数据格式沿用 Foxy 输入法（`com.fxliang.foxy`）的 symbol catalog 约定：
+ * 自备数据采用 symbol catalog JSON 约定：
  *
  * ```json
  * {
@@ -34,11 +34,11 @@ import timber.log.Timber
  *
  * 两个要点：
  * - `names` 是**多语言字典**而非单个字符串，需要按当前 locale 走回退链（见 [SymbolCatalogs.resolveName]）。
- * - `multiLine` 保留 Foxy 的旧版兼容标记；当前列数由 [kaomojiPicker] 等组装点决定。
+ * - `multiLine` 保留旧版兼容标记；当前列数由 [kaomojiPicker] 等组装点决定。
  *   条目通过 AutoScaleTextView 单行等比缩小，不会因该标记自动换行。
  */
 
-/** catalog 原始文件结构（与 Foxy 的 `CatalogFile` 对应）。 */
+/** catalog 原始文件结构。 */
 @Serializable
 internal data class SymbolCatalogFile(
     val multiLine: Boolean = false,
@@ -46,7 +46,7 @@ internal data class SymbolCatalogFile(
     val keywords: JsonElement? = null
 )
 
-/** catalog 里的一个分组（与 Foxy 的 `SymbolGroupEntry` 对应）。 */
+/** catalog 里的一个分组。 */
 @Serializable
 internal data class SymbolGroupEntry(
     val names: Map<String, String> = emptyMap(),
@@ -74,7 +74,7 @@ data class SymbolCatalog(
  * [PickerWindow.Key.Emoji] → [Emoji]、[PickerWindow.Key.Kaomoji] → [Kaomoji]。
  *
  * - [assetPath]：APK 内置 catalog 路径。
- * - [subDir]：用户自备 catalog 的子目录名，对应 Foxy 的 `frontend/{symbols,emoji,kaomoji}/`。
+ * - [subDir]：用户自备 catalog 的子目录名。
  * - [recentKey]：是「最近使用」的存储键。**沿用历史键名，不要跟着枚举改名**：
  *   它既是 SharedPreferences 的键（`picker_recently_used`），也是旧版
  *   `filesDir/recently_used/` 迁移文件的文件名（见 [RecentlyUsed.migrate]），
@@ -94,12 +94,12 @@ enum class SymbolCatalogType(
 /**
  * catalog 的读取与缓存。
  *
- * 数据来源有两处，与 Foxy 的行为一致：
+ * 自备 catalog 的加载来源有两处：
  * 1. **APK 内置**（默认）。只要用户没有显式选择自备 catalog，就一直用内置数据。
  * 2. **用户自备**：`config/symbol_catalogs/<kind>/<名>.json`，在
  *    「表情和符号」设置里选中后生效。
  *
- * 选中的文件不存在或解析失败时**回退到内置**（Foxy 的 `lv0.c` 也是这个行为），
+ * 选中的文件不存在或解析失败时**回退到内置**，
  * 而不是让面板变空。
  */
 object SymbolCatalogs {
@@ -211,7 +211,7 @@ object SymbolCatalogs {
     }
 
     /**
-     * 组名回退链，与 Foxy 的 `lv0.d` 行为一致：
+     * 组名回退链：
      *
      * 1. 完整语言标签命中（如 `zh-Hans`）
      * 2. `zh-TW` / `zh-HK` / `zh-MO` 特判走 `zh-Hant`

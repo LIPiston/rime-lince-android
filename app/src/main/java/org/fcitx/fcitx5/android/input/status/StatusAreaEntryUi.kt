@@ -15,7 +15,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
 import org.fcitx.fcitx5.android.R
-import org.fcitx.fcitx5.android.data.theme.IconThemeManager
+import org.fcitx.fcitx5.android.data.theme.DefaultIcons
 import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.input.AutoScaleTextView
 import org.fcitx.fcitx5.android.input.keyboard.CustomGestureView
@@ -107,7 +107,7 @@ class StatusAreaEntryUi(override val ctx: Context, private val theme: Theme) : U
         } else if (!showConfiguredIcon(entry, contentColor)) {
             val cover = (entry as? StatusAreaEntry.Folder)?.cover ?: entry
             val slot = (cover as? StatusAreaEntry.ActionEntry)?.buttonAction?.iconSlot
-            val themed = slot?.let { IconThemeManager.resolveIconDrawableInfo(it) }
+            val themed = slot?.let { DefaultIcons.resolveIconDrawableInfo(it) }
             if (themed != null) {
                 icon.visibility = View.VISIBLE
                 textIcon.visibility = View.GONE
@@ -115,7 +115,7 @@ class StatusAreaEntryUi(override val ctx: Context, private val theme: Theme) : U
                     if (themed.tintWithTheme) setTint(contentColor)
                 }
             } else {
-                val text = slot?.let { IconThemeManager.resolveIconText(it) }
+                val text = slot?.let { DefaultIcons.resolveIconText(it) }
                 if (text != null) showTextIcon(text, contentColor) else showBuiltinIcon(entry, contentColor)
             }
         }

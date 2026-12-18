@@ -23,7 +23,7 @@ import java.net.URL
 import timber.log.Timber
 
 object UpdateRepository {
-    internal const val USER_AGENT = "Zhongzhou-Goose-update"
+    internal const val USER_AGENT = "rime-lince-android-update"
     private const val RELEASE_CACHE_TTL_MS = 2 * 60 * 1000L
 
     private val json = Json {
@@ -40,6 +40,7 @@ object UpdateRepository {
     }
 
     suspend fun fetchLatestRelease(context: Context, forceRefresh: Boolean = false): ReleaseInfo {
+        check(Const.appUpdatesEnabled) { "此本地版本尚未配置 Android 发行仓库，请通过维护者提供的同签名安装包升级" }
         if (!forceRefresh) {
             val cached = cachedReleaseInfo
             val age = System.currentTimeMillis() - cachedReleaseAt

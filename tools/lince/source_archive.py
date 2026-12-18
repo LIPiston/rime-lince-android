@@ -1,0 +1,150 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: LGPL-2.1-or-later
+"""Snapshot intended Android sources and expanded fixed submodules, without local secrets."""
+import argparse
+import gzip
+import io
+import json
+import os
+import subprocess
+import tarfile
+from pathlib import Path
+
+from bundle import ROOT, encoded, git, provenance, safe, sha
+
+MARKER = 'SOURCE_ARCHIVE.json'
+NEW_ROOTS = ('tools/lince/', 'rime/android/', 'branding/', 'app/src/main/java/org/fcitx/fcitx5/android/input/panel/')
+NEW_FILES = {'IMPLEMENTATION_PLAN.zh-CN.md',
+             'app/src/main/java/org/fcitx/fcitx5/android/data/stats/UvvStatistics.kt',
+             'app/src/main/java/org/fcitx/fcitx5/android/input/editing/TextEditingDefaults.kt',
+             'app/src/test/java/org/fcitx/fcitx5/android/data/stats/UvvStatisticsTest.kt',
+             'app/src/test/java/org/fcitx/fcitx5/android/input/keyboard/LinceKeyboardRegressionTest.kt',
+             'RELEASE_CHECKLIST.zh-CN.md', 'rime/bundle-policy.json',
+             'app/src/main/java/org/fcitx/fcitx5/android/data/LinceBundleInstaller.kt',
+             'app/src/test/java/org/fcitx/fcitx5/android/data/LinceBundleInstallerTest.kt',
+             '.github/workflows/release-prepare.yml',
+             'app/src/main/java/org/fcitx/fcitx5/android/input/OneHandGeometry.kt',
+             'app/src/main/res/values/one_hand.xml',
+             'app/src/test/java/org/fcitx/fcitx5/android/input/OneHandGeometryTest.kt',
+             'app/src/test/java/org/fcitx/fcitx5/android/input/action/RetiredMacroTest.kt',
+             'app/src/test/java/org/fcitx/fcitx5/android/input/picker/PickerPagesTest.kt',
+             'app/src/main/java/org/fcitx/fcitx5/android/data/LinceBundleInstaller.kt',
+             'app/src/main/java/org/fcitx/fcitx5/android/data/theme/DefaultIcons.kt',
+             'app/src/main/java/org/fcitx/fcitx5/android/data/theme/IconSlotDefaults.kt',
+             'app/src/main/java/org/fcitx/fcitx5/android/data/theme/IconSlots.kt',
+             'app/src/main/java/org/fcitx/fcitx5/android/input/panel/NativePanelDialog.kt',
+             'app/src/main/java/org/fcitx/fcitx5/android/input/panel/PanelActionRow.kt',
+             'app/src/main/java/org/fcitx/fcitx5/android/input/panel/PanelEditText.kt',
+             'app/src/main/java/org/fcitx/fcitx5/android/input/panel/PanelInputConnection.kt',
+             'app/src/main/java/org/fcitx/fcitx5/android/input/panel/PanelLayout.kt',
+             'app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerData.kt',
+             'app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerPageUi.kt',
+             'app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerPagesAdapter.kt',
+             'app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerPaginationUi.kt',
+             'app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerTabsUi.kt',
+             'app/src/main/java/org/fcitx/fcitx5/android/ui/main/settings/assistant/AssistantSettingsStore.kt',
+             'app/src/main/java/org/fcitx/fcitx5/android/ui/main/settings/assistant/SseLineReader.kt',
+             'app/src/main/java/org/fcitx/fcitx5/android/utils/SecretCrypto.kt',
+             'app/src/main/res/layout/panel_dropdown_item.xml',
+             'app/src/main/res/mipmap-anydpi/ic_launcher.xml',
+             'app/src/main/res/mipmap-anydpi/ic_launcher_debug.xml',
+             'app/src/main/res/mipmap-anydpi/ic_launcher_round.xml',
+             'app/src/main/res/mipmap-anydpi/ic_launcher_round_debug.xml',
+             'app/src/main/res/values/panel.xml',
+             'app/src/test/java/org/fcitx/fcitx5/android/data/LinceBundleInstallerTest.kt'}
+
+
+def paths(cwd, *args):
+    return subprocess.check_output(['git', '-C', str(cwd), 'ls-files', '-z', *args]).decode().split('\0')[:-1]
+
+
+def allowed(path):
+    p = Path(path)
+    return safe(path) and not any(x in ('.git', '.gradle', '.cxx', '__pycache__', 'build') for x in p.parts) and not (
+        p.name in ('local.properties', 'gradle.properties.local', '.env') or
+        p.suffix.lower() in ('.jks', '.keystore', '.ks', '.pem', '.key', '.apk', '.aar', '.log', '.pyc'))
+
+
+def create(output):
+    provenance(True)
+    contents = {}
+    submodules = {}
+    for entry in git('ls-files', '--stage').splitlines():
+        mode, commit, rest = entry.split(' ', 2)
+        path = rest.split('\t', 1)[1]
+        if mode != '160000':
+            continue
+        source = ROOT / path
+        if git('rev-parse', 'HEAD', cwd=source) != commit or git('status', '--porcelain', '--untracked-files=all', cwd=source):
+            raise ValueError('Source archive requires clean, fixed submodule: ' + path)
+        submodules[path] = dict(commit=commit, files={})
+        for relative in paths(source):
+            file = source / relative
+            if file.is_symlink() or not file.is_file():
+                raise ValueError('Unsupported submodule source: ' + str(file))
+            target = path + '/' + relative
+            contents[target] = file.read_bytes()
+            submodules[path]['files'][relative] = sha(contents[target])
+    candidates = set(paths(ROOT, '--cached'))
+    for path in git('diff', '--name-only').splitlines():
+        if path in NEW_FILES or path.startswith(NEW_ROOTS) or path.startswith('app/src/main/res/mipmap-anydpi/'):
+            candidates.add(path)
+    for path in paths(ROOT, '--others', '--exclude-standard'):
+        if path in NEW_FILES or path.startswith(NEW_ROOTS) or path.startswith('app/src/main/res/mipmap-anydpi/'):
+            candidates.add(path)
+    # The result report records this archive's hash and is delivered separately.
+    candidates.discard('IMPLEMENTATION_STATUS.zh-CN.md')
+    for path in sorted(candidates):
+        file = ROOT / path
+        if path in submodules or not file.exists():
+            continue
+        if not allowed(path):
+            raise ValueError('Refusing unexpected local/secret/generated source: ' + path)
+        if file.is_symlink() and (not file.resolve().is_relative_to(ROOT) or not allowed(file.resolve().relative_to(ROOT).as_posix())):
+            raise ValueError('Source symlink escapes reviewed repository inputs: ' + path)
+        # Existing wrapper/play aliases are materialized as regular files so the
+        # archive builds on platforms without symlink support.
+        contents[path] = file.read_bytes()
+    manifest = dict(formatVersion=1, androidHead=git('rev-parse', 'HEAD'),
+        androidDirty=bool(git('status', '--porcelain')), submodules=submodules,
+        scope='Android working tree plus expanded submodules; SDK and Maven sources are separate materials',
+        files={path: dict(sha256=sha(content), size=len(content),
+                         mode=0o755 if os.access(ROOT / path, os.X_OK) else 0o644)
+               for path, content in sorted(contents.items())})
+    contents[MARKER] = encoded(manifest)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    # No timestamps, host paths or uid/gid in the archive.
+    with output.open('wb') as raw, gzip.GzipFile(fileobj=raw, mode='wb', filename='', mtime=0) as compressed:
+        with tarfile.open(fileobj=compressed, mode='w|', format=tarfile.PAX_FORMAT) as archive:
+            for path, content in sorted(contents.items()):
+                info = tarfile.TarInfo('rime-lince-android/' + path)
+                info.size = len(content)
+                info.mode = manifest['files'].get(path, {}).get('mode', 0o644)
+                archive.addfile(info, io.BytesIO(content))
+    print(f'{output}: {output.stat().st_size} bytes; SHA-256 {sha(output.read_bytes())}')
+
+
+def verify(root):
+    manifest = json.loads((root / MARKER).read_bytes())
+    current = {p.relative_to(root).as_posix() for p in root.rglob('*') if p.is_file() and p.name != MARKER}
+    if current != set(manifest['files']):
+        raise ValueError('Source archive inventory mismatch')
+    for path, record in manifest['files'].items():
+        file = root / path
+        expanded = any(path.startswith(prefix + '/') and path[len(prefix) + 1:] in source['files']
+                       for prefix, source in manifest['submodules'].items())
+        if not safe(path) or not (allowed(path) or expanded) or file.is_symlink() or not file.is_file() or sha(file.read_bytes()) != record['sha256']:
+            raise ValueError('Source archive changed/missing: ' + path)
+    print(f'Verified {len(manifest["files"])} source files; Android base {manifest["androidHead"]}')
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest='command', required=True)
+    commands.add_parser('create').add_argument('output', type=Path)
+    commands.add_parser('verify').add_argument('root', type=Path, nargs='?', default=ROOT)
+    args = parser.parse_args()
+    if args.command == 'create':
+        create(args.output.resolve())
+    else:
+        verify(args.root.resolve())

@@ -7,73 +7,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
 import org.fcitx.fcitx5.android.R
-import org.fcitx.fcitx5.android.input.voice.js.JsAppButtonBinding
-import org.fcitx.fcitx5.android.input.voice.js.JsVoiceProviders
-import org.fcitx.fcitx5.android.input.voice.js.JsVoiceServices
 import org.fcitx.fcitx5.android.ui.main.settings.assistant.*
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.data.LayoutDocument
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.data.LayoutEditTarget
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.editor.EditorKeyPosition
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.utils.LayoutJsonUtils
 import java.security.MessageDigest
-
-internal data class LayoutAssistantJsAppAction(
-    val id: String,
-    val pluginId: String,
-    val appId: String,
-    val label: String,
-    val pluginLabel: String,
-    val sourceFingerprint: String,
-) {
-    fun json(): JsonObject = buildJsonObject {
-        put("id", id); put("pluginId", pluginId); put("appId", appId)
-        put("label", label); put("pluginLabel", pluginLabel); put("sourceFingerprint", sourceFingerprint)
-    }
-}
-
-/** Script reads and hashes run on IO. The catalog identity check never reads script contents. */
-internal class LayoutAssistantJsAppCatalog(
-    val actions: List<LayoutAssistantJsAppAction>,
-    val plugins: List<JsVoiceProviders.Spec> = emptyList(),
-    val isCurrent: () -> Boolean,
-) {
-    companion object {
-        fun capture(
-            providers: () -> List<JsVoiceProviders.Spec> = JsVoiceProviders::all,
-            readScript: (JsVoiceProviders.Spec) -> String = JsVoiceProviders::readScript,
-        ): LayoutAssistantJsAppCatalog {
-            val revision = JsVoiceServices.sourceRevision
-            val specs = providers().toList()
-            val actions = specs.flatMap { spec ->
-                val apps = spec.apps.mapNotNull { app -> JsAppButtonBinding.encode(spec.id, app.id)?.let { it to app } }
-                if (apps.isEmpty()) return@flatMap emptyList()
-                val script = runCatching { readScript(spec) }.getOrNull()?.takeIf { it.isNotBlank() }
-                    ?: return@flatMap emptyList()
-                val source = when (val value = spec.source) {
-                    is JsVoiceProviders.Source.Asset -> "asset:" + value.path
-                    is JsVoiceProviders.Source.Imported -> "imported:" + value.file.absolutePath
-                }
-                val fingerprint = sha256(buildJsonObject {
-                    put("source", source); put("script", sha256(script))
-                    put("id", spec.id); put("label", spec.label); put("version", spec.version)
-                    put("hosts", JsonArray(spec.hosts.sorted().map(::JsonPrimitive))); put("sampleRate", spec.sampleRate)
-                    put("builtIn", spec.builtIn); put("originName", spec.originName)
-                    put("hasVoice", spec.hasVoice); put("overridesBuiltIn", spec.overridesBuiltIn)
-                    put("apps", JsonArray(spec.apps.sortedBy { it.id }.map { it.json() }))
-                }.toString())
-                apps.map { (id, app) -> LayoutAssistantJsAppAction(id, spec.id, app.id, app.label, spec.label, fingerprint) }
-            }.sortedBy { it.id }
-            // An ambiguous catalog must never authorize a new binding.
-            val unique = actions.groupBy { it.id }.filterValues { it.size == 1 }.values.map { it.single() }
-            return LayoutAssistantJsAppCatalog(unique, specs) {
-                revision == JsVoiceServices.sourceRevision && specs == providers()
-            }
-        }
-
-        private fun sha256(value: String): String = MessageDigest.getInstance("SHA-256")
-            .digest(value.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it.toInt() and 255) }
-    }
-}
 
 internal data class LayoutAssistantState(
     val profile: String,
@@ -89,8 +28,7 @@ internal data class LayoutAssistantState(
 
     fun sameTarget(other: LayoutAssistantState?): Boolean = other != null && copy(document = other.document) == other
 
-    fun context(jsAppActions: List<LayoutAssistantJsAppAction> = emptyList()): JsonObject = buildJsonObject {
-        put("jsAppActions", JsonArray(jsAppActions.map { it.json() }))
+    fun context(): JsonObject = buildJsonObject {
         put("profile", profile); put("entryKey", entryKey)
         put("layout", target.layout); put("subMode", target.subMode)
         put("variant", if (target.split) "split" else "docked")
@@ -116,9 +54,9 @@ internal data class LayoutAssistantState(
     }
 
     /** SHA-256 of the whole editor document and the available App sources. */
-    fun fingerprint(jsAppActions: List<LayoutAssistantJsAppAction> = emptyList()): String {
+    fun fingerprint(): String {
         val full = buildJsonObject {
-            put("context", context(jsAppActions))
+            put("context", context())
             put("entries", LayoutAssistantPatch.toJson(document.entries))
             put("heights", LayoutAssistantPatch.toJson(document.heights))
             put("landscapeHeights", LayoutAssistantPatch.toJson(document.landscapeHeights))
@@ -154,10 +92,9 @@ internal class LayoutAssistantWorkspace(
     private val currentState: () -> LayoutAssistantState?,
     private val renderPreview: (LayoutAssistantState, LayoutDocument) -> View,
     private val applyDocument: (LayoutAssistantState, LayoutDocument) -> Unit,
-    private val currentJsApps: () -> LayoutAssistantJsAppCatalog = { LayoutAssistantJsAppCatalog.capture() },
 ) : AssistantWorkspace {
     override val kind = "layout"
-    private data class Bound(val snapshot: AssistantSnapshot, val state: LayoutAssistantState, val jsApps: LayoutAssistantJsAppCatalog, val epoch: Long) {
+    private data class Bound(val snapshot: AssistantSnapshot, val state: LayoutAssistantState, val epoch: Long) {
         val menus = lazy { LayoutMenuCapabilities() }
     }
     private var bound: Bound? = null
@@ -173,13 +110,12 @@ internal class LayoutAssistantWorkspace(
         val state = checkNotNull(currentState()) { context.getString(R.string.layout_assistant_unavailable) }
         revoke()
         val epoch = proposalEpoch
-        val jsApps = withContext(Dispatchers.IO) { currentJsApps() }
-        check(epoch == proposalEpoch && state.sameSource(currentState()) && jsApps.isCurrent()) { context.getString(R.string.layout_assistant_stale) }
-        val payload = state.context(jsApps.actions)
+        check(epoch == proposalEpoch && state.sameSource(currentState())) { context.getString(R.string.layout_assistant_stale) }
+        val payload = state.context()
         require(payload.toString().length <= 256 * 1024) { context.getString(R.string.layout_assistant_context_large) }
-        val snapshot = AssistantSnapshot(state.profile+" / "+state.entryKey, state.fingerprint(jsApps.actions), payload,
-            recoveryFingerprint = state.copy(selectedKey = null).fingerprint(jsApps.actions))
-        bound = Bound(snapshot, state, jsApps, epoch)
+        val snapshot = AssistantSnapshot(state.profile+" / "+state.entryKey, state.fingerprint(), payload,
+            recoveryFingerprint = state.copy(selectedKey = null).fingerprint())
+        bound = Bound(snapshot, state, epoch)
         appliedTarget = null
         snapshot
     }
@@ -193,20 +129,11 @@ internal class LayoutAssistantWorkspace(
         proposalEpoch++
     }
 
-    private fun catalogIsCurrent(value: Bound): Boolean {
-        if (bound !== value) return false
-        if (value.jsApps.isCurrent()) return true
-        revoke()
-        return false
-    }
+    private fun catalogIsCurrent(value: Bound): Boolean = bound === value
 
     private suspend fun appsAreCurrent(value: Bound): Boolean {
-        val (current, menusCurrent) = withContext(Dispatchers.IO) {
-            currentJsApps() to (!value.menus.isInitialized() || value.menus.value.isCurrent())
-        }
-        val matches = menusCurrent && catalogIsCurrent(value) && current.isCurrent() && value.jsApps.actions == current.actions
-        if (!matches && bound === value) revoke()
-        return matches
+        val menusCurrent = withContext(Dispatchers.IO) { !value.menus.isInitialized() || value.menus.value.isCurrent() }
+        return bound === value && menusCurrent
     }
 
     private suspend fun requireCurrent(snapshot: AssistantSnapshot): Bound {
@@ -227,7 +154,7 @@ internal class LayoutAssistantWorkspace(
         val current = currentState()
         // Only the synchronous editor history restore can acknowledge its own selection restoration.
         if (restoredHistory && value.state.sameSource(current)) appliedTarget = null
-        if (!value.jsApps.isCurrent() || !(appliedTarget ?: value.state).sameTarget(current)) {
+        if (!(appliedTarget ?: value.state).sameTarget(current)) {
             revoke()
             return true
         }
@@ -266,12 +193,11 @@ internal class LayoutAssistantWorkspace(
                 if (type == "context") {
                     require(req.keys == setOf("type")) { "context has no parameters" }
                     buildJsonObject { put("type", "context"); put("context", binding.snapshot.context) }
-                } else if (type in LayoutPluginCapabilities.types || type in LayoutMenuCapabilities.types) {
+                } else if (type in LayoutMenuCapabilities.types) {
                     val name = req["name"]?.let { value ->
                         (value as? JsonPrimitive)?.takeIf { it.isString }?.content ?: error("Invalid capability name")
                     }
-                    val result = if (type in LayoutMenuCapabilities.types) binding.menus.value.read(type, name)
-                        else LayoutPluginCapabilities.read(binding.jsApps, type, name)
+                    val result = binding.menus.value.read(type, name)
                     remaining -= result.toString().length
                     require(remaining >= 0) { "Capability metadata exceeds the read budget. Request fewer entries." }
                     result
@@ -313,7 +239,7 @@ internal class LayoutAssistantWorkspace(
         if (operations.isNullOrEmpty()) return null
         val result = withContext(Dispatchers.IO) {
             LayoutAssistantPatch.apply(source.document, source.entryKey, operations, isTextEditingLayout = source.textEditing,
-                jsAppActionIds = binding.jsApps.actions.mapTo(mutableSetOf()) { it.id }, menus = { binding.menus.value.targets })
+                menus = { binding.menus.value.targets })
         }
         check(result.document != source.document) { context.getString(R.string.layout_assistant_no_changes) }
         val reviewDiff = withContext(Dispatchers.Default) {

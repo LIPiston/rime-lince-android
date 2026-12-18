@@ -24,11 +24,11 @@ if [ ! -f "${REPO_ROOT}/local.properties" ]; then
   printf 'sdk.dir=%s\n' "${ANDROID_HOME}" > "${REPO_ROOT}/local.properties"
 fi
 
-# The repository entry point initializes only native/rime-prelude and verifies
+# The repository entry point initializes both pinned resource submodules and verifies
 # the SDK selected by native/rime-sdk.lock.json. Preparation failures propagate.
 bash "${REPO_ROOT}/prepare_personal_build.sh"
 
-echo "=== 中州鹅 Codespace ready ==="
+echo "=== 猞猁拼音 Codespace ready ==="
 echo ""
 echo "ARM64 Debug build and native audit: bash .devcontainer/verify-build.sh"
 echo "JVM tests and JUnit validation:    bash .devcontainer/test.sh"

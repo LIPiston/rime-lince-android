@@ -2,8 +2,8 @@
 package org.fcitx.fcitx5.android.ui.main.settings.assistant
 
 import org.fcitx.fcitx5.android.FcitxApplication
-import org.fcitx.fcitx5.android.input.voice.js.JsVoiceSecretCrypto
-import org.fcitx.fcitx5.android.input.voice.js.JsVoiceSettingsStore
+import org.fcitx.fcitx5.android.utils.SecretCrypto
+import org.fcitx.fcitx5.android.ui.main.settings.assistant.AssistantSettingsStore
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.editor.EditorApplicationShadow
 import org.fcitx.fcitx5.android.utils.appContext
 import org.junit.Before
@@ -17,7 +17,7 @@ import org.robolectric.annotation.Implements
 import java.util.Base64
 
 /** A deterministic test cipher only; storage/namespace/authorization use the production code. */
-@Implements(value = JsVoiceSecretCrypto::class, isInAndroidSdk = false)
+@Implements(value = SecretCrypto::class, isInAndroidSdk = false)
 class AssistantSecretCryptoShadow {
     @Implementation fun encrypt(plaintext: String): String? {
         beforeEncrypt?.invoke()
@@ -49,19 +49,19 @@ class AssistantConfigStoreTest {
     }
 
     @Test fun sharedNativeConnectionNeverLoadsOrChangesLegacyJsNamespace() {
-        JsVoiceSettingsStore.setValue(legacy, "endpoint", "https://legacy.example/v1")
-        JsVoiceSettingsStore.setValue(legacy, "model", "legacy-model")
-        assertTrue(JsVoiceSettingsStore.setSecret(legacy, "apiKey", "legacy-fixture-key"))
+        AssistantSettingsStore.setValue(legacy, "endpoint", "https://legacy.example/v1")
+        AssistantSettingsStore.setValue(legacy, "model", "legacy-model")
+        assertTrue(AssistantSettingsStore.setSecret(legacy, "apiKey", "legacy-fixture-key"))
         assertEquals("", AssistantConfigStore.load().endpoint)
         assertFalse(AssistantConfigStore.hasKey())
         assertTrue(AssistantConfigStore.save(connection(), "native-fixture-key"))
         assertEquals("native-fixture-key", AssistantConfigStore.secret())
-        assertEquals("legacy-fixture-key", JsVoiceSettingsStore.secret(legacy, "apiKey"))
-        assertEquals("https://legacy.example/v1", JsVoiceSettingsStore.value(legacy, "endpoint"))
-        assertEquals("legacy-model", JsVoiceSettingsStore.value(legacy, "model"))
-        assertFalse(JsVoiceSettingsStore.values(owner).containsKey("apiKey"))
+        assertEquals("legacy-fixture-key", AssistantSettingsStore.secret(legacy, "apiKey"))
+        assertEquals("https://legacy.example/v1", AssistantSettingsStore.value(legacy, "endpoint"))
+        assertEquals("legacy-model", AssistantSettingsStore.value(legacy, "model"))
+        assertFalse(AssistantSettingsStore.values(owner).containsKey("apiKey"))
         val stored = appContext.getSharedPreferences("js_voice_plugins", 0)
-            .getString(JsVoiceSettingsStore.secretKey(owner, "apiKey"), null)
+            .getString(AssistantSettingsStore.secretKey(owner, "apiKey"), null)
         assertNotNull(stored)
         assertFalse(stored!!.contains("native-fixture-key"))
     }
@@ -97,18 +97,18 @@ class AssistantConfigStoreTest {
 
     @Test fun corruptProfileListCannotAttachTheOldDefaultKeyToANewModel() {
         assertTrue(AssistantConfigStore.save(connection(), "first-key"))
-        JsVoiceSettingsStore.setValue(owner, "profiles", "[")
+        AssistantSettingsStore.setValue(owner, "profiles", "[")
         assertTrue(AssistantConfigStore.profiles().isEmpty())
         assertTrue(AssistantConfigStore.save(connection("new"), null, create = true))
         assertFalse(AssistantConfigStore.hasKey())
     }
 
     @Test fun migratedAndNewProfilesKeepIndependentSecretsAndRejectStaleRequests() {
-        JsVoiceSettingsStore.setValue(owner, "endpoint", "https://old.example/v1")
-        JsVoiceSettingsStore.setValue(owner, "model", "legacy")
-        JsVoiceSettingsStore.setValue(owner, "revision", "old")
-        JsVoiceSettingsStore.setValue(owner, "approved", "old|https://old.example")
-        assertTrue(JsVoiceSettingsStore.setSecret(owner, "apiKey", "first-key"))
+        AssistantSettingsStore.setValue(owner, "endpoint", "https://old.example/v1")
+        AssistantSettingsStore.setValue(owner, "model", "legacy")
+        AssistantSettingsStore.setValue(owner, "revision", "old")
+        AssistantSettingsStore.setValue(owner, "approved", "old|https://old.example")
+        assertTrue(AssistantSettingsStore.setSecret(owner, "apiKey", "first-key"))
         val legacy = AssistantConfigStore.load()
         assertTrue(AssistantConfigStore.authorized(legacy))
         val id = AssistantConfigStore.profiles().single().id
@@ -124,7 +124,7 @@ class AssistantConfigStoreTest {
         assertEquals("first-key", AssistantConfigStore.secret())
         AssistantConfigStore.deleteCurrent(AssistantConfigStore.load())
         assertEquals("second-key", AssistantConfigStore.secret())
-        assertFalse(JsVoiceSettingsStore.hasSecret(owner, "apiKey"))
+        assertFalse(AssistantSettingsStore.hasSecret(owner, "apiKey"))
         AssistantConfigStore.deleteCurrent(AssistantConfigStore.load())
         assertTrue(AssistantConfigStore.profiles().isEmpty())
         assertFalse(AssistantConfigStore.hasKey())
@@ -134,7 +134,7 @@ class AssistantConfigStoreTest {
         assertTrue(AssistantConfigStore.save(connection(), "first-key"))
         assertTrue(AssistantConfigStore.save(connection("new"), "", create = true))
         assertFalse(AssistantConfigStore.hasKey())
-        assertFalse(JsVoiceSettingsStore.values(owner).toString().contains("first-key"))
+        assertFalse(AssistantSettingsStore.values(owner).toString().contains("first-key"))
     }
 
     @Test fun replacementRevokesOldApprovalBeforeEncryptionAndFailurePreservesTheOldKey() {
@@ -157,7 +157,7 @@ class AssistantConfigStoreTest {
     }
 
     @Test fun clearKeyRevokesBothOldAndCurrentApprovalWithoutDeletingTheJsKey() {
-        assertTrue(JsVoiceSettingsStore.setSecret(legacy, "apiKey", "legacy-fixture-key"))
+        assertTrue(AssistantSettingsStore.setSecret(legacy, "apiKey", "legacy-fixture-key"))
         assertTrue(AssistantConfigStore.save(connection(), "native-fixture-key"))
         val previous = AssistantConfigStore.load()
         AssistantConfigStore.approve(previous)
@@ -168,7 +168,7 @@ class AssistantConfigStoreTest {
         assertNull(AssistantConfigStore.secret())
         assertFalse(AssistantConfigStore.authorized(previous))
         assertFalse(AssistantConfigStore.authorized(current))
-        assertEquals("legacy-fixture-key", JsVoiceSettingsStore.secret(legacy, "apiKey"))
+        assertEquals("legacy-fixture-key", AssistantSettingsStore.secret(legacy, "apiKey"))
     }
 
     @Test fun historyPersistsSeparatelyAcrossNewInstancesAndClearingOneKeepsTheOther() {

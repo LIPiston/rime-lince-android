@@ -4,12 +4,13 @@
  */
 package org.fcitx.fcitx5.android.input.editing
 
+import org.fcitx.fcitx5.android.input.action.hasRetiredAction
 import android.view.KeyEvent
 import android.view.View
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.InputFeedbacks
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
-import org.fcitx.fcitx5.android.data.theme.IconThemeManager
+import org.fcitx.fcitx5.android.data.theme.DefaultIcons
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.data.theme.ThemePrefs.KeyRippleMode
 import org.fcitx.fcitx5.android.input.FcitxInputMethodService
@@ -19,7 +20,6 @@ import org.fcitx.fcitx5.android.input.dependency.inputMethodService
 import org.fcitx.fcitx5.android.input.dependency.theme
 import org.fcitx.fcitx5.android.input.action.RimeSchemaMenuAction
 import org.fcitx.fcitx5.android.input.action.executeMacroSteps
-import org.fcitx.fcitx5.android.input.action.selectsForJsApp
 import org.fcitx.fcitx5.android.input.action.resolveKeyRefCode
 import org.fcitx.fcitx5.android.input.keyboard.CustomGestureView
 import org.fcitx.fcitx5.android.input.keyboard.KeyAction
@@ -109,13 +109,6 @@ class TextEditingWindow : InputWindow.ExtendedInputWindow<TextEditingWindow>(Tex
     private val theme by manager.theme()
 
     private val hapticOnRepeat by AppPrefs.getInstance().keyboard.hapticOnRepeat
-    private val textEditingStyle = AppPrefs.getInstance().textEditing.style
-    private val cursorStepDp by AppPrefs.getInstance().textEditing.cursorStepDp
-    private val cursorLongPressDelay by AppPrefs.getInstance().textEditing.cursorLongPressDelay
-    private val cursorPromptMove by AppPrefs.getInstance().textEditing.cursorPromptMove
-    private val cursorPromptLongPress by AppPrefs.getInstance().textEditing.cursorPromptLongPress
-    private val cursorPromptSelecting by AppPrefs.getInstance().textEditing.cursorPromptSelecting
-    private val cursorPromptReleaseSelection by AppPrefs.getInstance().textEditing.cursorPromptReleaseSelection
 
     private val buttonRipple get() = ThemeManager.prefs.keyRippleMode.getValue() != KeyRippleMode.None
     private val buttonBorder by ThemeManager.prefs.keyBorder
@@ -124,9 +117,7 @@ class TextEditingWindow : InputWindow.ExtendedInputWindow<TextEditingWindow>(Tex
     private var hasSelection = false
     private var userSelection = false
 
-    private val iconThemeListener = IconThemeManager.OnIconThemeChangeListener {
-        ui.refreshThemedIcons()
-    }
+
 
     private fun sendDirectionKey(
         keyEventCode: Int,
@@ -211,6 +202,7 @@ class TextEditingWindow : InputWindow.ExtendedInputWindow<TextEditingWindow>(Tex
     }
 
     private fun executeEditingMacro(steps: List<MacroStep>) {
+        if (steps.hasRetiredAction()) return
         val pending = mutableListOf<MacroStep>()
         val selectionLock = TextEditingMacroSelectionLock()
         fun flush() {
@@ -220,7 +212,7 @@ class TextEditingWindow : InputWindow.ExtendedInputWindow<TextEditingWindow>(Tex
             }
         }
         for ((index, step) in steps.withIndex()) {
-            if (step is MacroStep.Edit && !steps.selectsForJsApp(index)) {
+            if (step is MacroStep.Edit) {
                 flush()
                 when (step.action) {
                     "toggleSelection", "toggle_selection" -> toggleSelection()
@@ -284,40 +276,9 @@ class TextEditingWindow : InputWindow.ExtendedInputWindow<TextEditingWindow>(Tex
             else -> Unit
         }
     }
-    private fun bindFoxyActions(ui: FoxyTextEditingUi) {
-        ui.cursorPad.directionListener = TextEditingCursorPadKey.DirectionListener { keyCode, selecting ->
-            sendDirectionKey(
-                keyCode,
-                forceSelection = selecting,
-                preserveExistingSelection = false
-            )
-        }
-        ui.backToKeyboardButton.setOnClickListener {
-            windowManager.attachWindow(KeyboardWindow)
-        }
-    }
+
 
     private val ui: TextEditingUi by lazy {
-        if (textEditingStyle.getValue() == TextEditingStyle.FoxySwipe) {
-            FoxyTextEditingUi(
-                context,
-                theme,
-                buttonRipple,
-                buttonBorder,
-                context.dp(buttonRadius.toFloat()),
-                cursorStepDp,
-                cursorLongPressDelay.toLong(),
-                cursorPromptMove,
-                cursorPromptLongPress,
-                cursorPromptSelecting,
-                cursorPromptReleaseSelection,
-                TextEditingLayoutLoader.loadSwipeBar(),
-                ::executeTextEditingAction
-            ).also {
-                bindCommonActions(it)
-                bindFoxyActions(it)
-            }
-        } else {
             val ime = TextKeyboard.ime
             val bases = listOfNotNull(ime?.uniqueName, ime?.displayName, ime?.subMode?.name, "rime", "default")
                 .filter { it.isNotBlank() }.distinct()
@@ -335,19 +296,16 @@ class TextEditingWindow : InputWindow.ExtendedInputWindow<TextEditingWindow>(Tex
                 bindCommonActions(it)
                 bindDefaultActions(it)
             }
-        }
     }
 
     override fun onCreateView(): View = ui.root
 
     override fun onAttached() {
-        IconThemeManager.addOnChangedListener(iconThemeListener)
         val range = service.currentInputSelection
         onSelectionUpdate(range.start, range.end)
     }
 
     override fun onDetached() {
-        IconThemeManager.removeOnChangedListener(iconThemeListener)
     }
 
     override fun onSelectionUpdate(start: Int, end: Int) {

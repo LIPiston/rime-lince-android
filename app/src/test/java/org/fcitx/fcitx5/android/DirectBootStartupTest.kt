@@ -27,7 +27,6 @@ import org.fcitx.fcitx5.android.core.data.FileSource
 import org.fcitx.fcitx5.android.data.BundledPresets
 import org.fcitx.fcitx5.android.data.clipboard.ClipboardManager
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
-import org.fcitx.fcitx5.android.data.theme.IconThemeManager
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.input.config.UserConfigFiles
 import org.fcitx.fcitx5.android.input.config.DefaultConfigProvider
@@ -135,8 +134,7 @@ class DirectBootStartupTest {
 
     private fun finishStartupWork() {
         val scopes = listOfNotNull(application?.coroutineScope, ClipboardManager,
-            ReflectionHelpers.getField<CoroutineScope>(BundledPresets, "scope"),
-            ReflectionHelpers.getField<CoroutineScope>(IconThemeManager, "scope"))
+            ReflectionHelpers.getField<CoroutineScope>(BundledPresets, "scope"))
         val deadline = System.nanoTime() + 20_000_000_000L
         do {
             shadowOf(Looper.getMainLooper()).idle()

@@ -25,11 +25,9 @@ import org.fcitx.fcitx5.android.input.keyboard.SpaceLongPressBehavior
 import org.fcitx.fcitx5.android.input.keyboard.StrokeGestureSensitivity
 import org.fcitx.fcitx5.android.input.keyboard.StrokeGestureSensitivityLevel
 import org.fcitx.fcitx5.android.input.keyboard.SwipeSymbolDirection
-import org.fcitx.fcitx5.android.input.editing.TextEditingStyle
 import org.fcitx.fcitx5.android.input.config.UserConfigFiles
 import org.fcitx.fcitx5.android.input.picker.PickerWindow
 import org.fcitx.fcitx5.android.input.picker.SymbolCatalogType
-import org.fcitx.fcitx5.android.input.picker.SymbolPanelStyle
 import org.fcitx.fcitx5.android.input.popup.EmojiModifier
 import org.fcitx.fcitx5.android.utils.DeviceUtil
 import org.fcitx.fcitx5.android.utils.appContext
@@ -95,7 +93,6 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
         val lastShareReceiveDirectory = string("last_share_receive_directory", "")
         val lastShareReceiveDirectoryRemembered = bool("last_share_receive_directory_remembered", false)
         // A single provider/app pair keeps selection atomic and stays in the existing app backup.
-        val preferredJsApp = string("preferred_js_app", "")
     }
 
     inner class Advanced : ManagedPreferenceCategory(R.string.advanced, sharedPreferences) {
@@ -545,61 +542,13 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
 
     inner class TextEditing :
         ManagedPreferenceCategory(R.string.text_editing, sharedPreferences) {
-        private val foxyEnabled: () -> Boolean = {
-            style.getValue() == TextEditingStyle.FoxySwipe
-        }
-
-        val style = enumList(
-            R.string.text_editing_style,
-            "text_editing_style",
-            TextEditingStyle.Default
-        )
-        val cursorStepDp = int(
-            R.string.text_editing_cursor_step,
-            "text_editing_cursor_step_dp",
-            18,
-            4,
-            80,
-            "dp",
-            enableUiOn = foxyEnabled
-        )
-        val cursorLongPressDelay = int(
-            R.string.text_editing_cursor_long_press_delay,
-            "text_editing_cursor_long_press_delay",
-            300,
-            100,
-            1200,
-            "ms",
-            10,
-            enableUiOn = foxyEnabled
-        )
-
         val layoutOverride = ManagedPreference.PString(
             sharedPreferences,
             "text_editing_layout_override",
             ""
         ).apply { register() }
 
-        val cursorPromptMove = ManagedPreference.PString(
-            sharedPreferences,
-            "text_editing_cursor_prompt_move",
-            ""
-        ).apply { register() }
-        val cursorPromptLongPress = ManagedPreference.PString(
-            sharedPreferences,
-            "text_editing_cursor_prompt_long_press",
-            ""
-        ).apply { register() }
-        val cursorPromptSelecting = ManagedPreference.PString(
-            sharedPreferences,
-            "text_editing_cursor_prompt_selecting",
-            ""
-        ).apply { register() }
-        val cursorPromptReleaseSelection = ManagedPreference.PString(
-            sharedPreferences,
-            "text_editing_cursor_prompt_release_selection",
-            ""
-        ).apply { register() }
+
     }
 
     inner class Candidates : ManagedPreferenceCategory(R.string.candidates_window, sharedPreferences) {
@@ -832,21 +781,9 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
         )
 
         /**
-         * 符号 / 表情 / 颜文字面板的呈现风格，见 [SymbolPanelStyle]。
-         *
-         * 默认 [SymbolPanelStyle.Sidebar]（左侧分组栏），可在「便捷功能 → 表情和符号」切换。
-         */
-        val symbolPanelStyle = enumList(
-            R.string.symbol_panel_style,
-            "symbol_panel_style",
-            SymbolPanelStyle.Sidebar,
-        )
-
-        /**
          * 三份符号 catalog 当前选中的文件；[UserConfigFiles.SYMBOL_CATALOG_BUILTIN]
          * 表示使用 APK 内置数据，否则是用户自备 catalog 的文件名。
          *
-         * 对应 Foxy 的 `foxy_symbol_catalogs`（键为 SYMBOLS/EMOJI/KAOMOJI，默认 `__builtin__`）。
          * 这里不注册 UI：选项来自目录扫描，用 [ManagedPreference.PString] + 自定义入口。
          */
         val symbolCatalogSymbols = ManagedPreference.PString(

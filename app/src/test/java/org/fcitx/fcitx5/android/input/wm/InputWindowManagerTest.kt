@@ -20,6 +20,36 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = FcitxApplication::class, shadows = [EditorApplicationShadow::class])
 class InputWindowManagerTest {
+    @Test fun redirectDuringAttachKeepsTheFinalWindowAndPublishesItOnce() {
+        val context = ContextThemeWrapper(RuntimeEnvironment.getApplication(), 0)
+        val broadcaster = InputBroadcaster()
+        val manager = InputWindowManager()
+        val scope = DynamicScope().apply {
+            this += context.wrapToUniqueComponent()
+            this += broadcaster
+            this += manager
+        }
+        broadcaster.onScopeSetupFinished(scope)
+        val destination = EssentialTestWindow()
+        val published = mutableListOf<InputWindow>()
+        manager.onWindowChanged = { published += it }
+        try {
+            manager.addEssentialWindow(destination)
+            manager.attachWindow(RedirectWindow { manager.attachWindow(destination) })
+            assertSame(destination, manager.currentWindowOrNull())
+            assertEquals(listOf(destination), published)
+            assertEquals(1, manager.view.childCount)
+            assertEquals(1, destination.attaches)
+        } finally { scope.clear() }
+    }
+
+    private class RedirectWindow(private val redirect: () -> Unit) :
+        InputWindow.SimpleInputWindow<RedirectWindow>(RedirectWindow::class) {
+        override fun onCreateView(): View = View(RuntimeEnvironment.getApplication())
+        override fun onAttached() = redirect()
+        override fun onDetached() = Unit
+    }
+
     @Test fun attachingTheCurrentWindowDoesNotDetachOrReattachIt() {
         val application = RuntimeEnvironment.getApplication()
         val context = ContextThemeWrapper(application, 0)

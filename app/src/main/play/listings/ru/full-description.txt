@@ -1,3 +1,1 @@
-Zhongzhou Goose — клавиатура для Android, которая напрямую использует движок Rime. Импортируйте и разверните нужную схему ввода Rime. Схемы для китайского языка не входят в комплект.
-
-Раскладки и темы можно настроить на телефоне или в веб-редакторе. Клавиатура поддерживает разворачиваемый список вариантов ввода, историю буфера обмена, выбор символов и эмодзи.
+Lince Pinyin is an Android Rime input method with the Lince scheme and dictionaries bundled for offline deployment. It supports full Pinyin and seven double-Pinyin layouts. Voice and AI integrations require their own authorization. Dictionary and data licenses have separate terms; check the project release notes before redistribution.

@@ -222,7 +222,7 @@ class ClipboardSearchPanelTest {
         assertEquals("", session.query.text.toString())
         assertEquals("原应用", original.text.toString())
         session.dialog.dismiss()
-        assertNull(service.jsAppInputConnection)
+        assertNull(service.panelInputConnection)
         assertEquals(ClipboardCategory.Local.name, PreferenceManager.getDefaultSharedPreferences(appContext)
             .getString("clipboard_last_opened_category", null))
     }
@@ -269,8 +269,8 @@ class ClipboardSearchPanelTest {
         }
         await { original.text.toString() == "原应用Alpha本地" }
         assertFalse(session.dialog.isShowing)
-        assertNull(service.jsAppInputConnection)
-        assertNull(service.jsAppDismiss)
+        assertNull(service.panelInputConnection)
+        assertNull(service.panelDismiss)
     }
 
     @Test fun closingDuringAPressCancelsTheCardsPendingLongPress() {
@@ -290,9 +290,9 @@ class ClipboardSearchPanelTest {
     @Test fun expiredSessionsCannotPasteAndOldDismissalsCannotClearANewerPanel() {
         val old = open()
         val newer = open()
-        val localConnection = service.jsAppInputConnection
+        val localConnection = service.panelInputConnection
         old.dialog.dismiss()
-        assertSame(localConnection, service.jsAppInputConnection)
+        assertSame(localConnection, service.panelInputConnection)
         val entry = newer.content.adapter.snapshot().items.first()
         service.commitText("local")
         assertEquals("local", newer.query.text.toString())

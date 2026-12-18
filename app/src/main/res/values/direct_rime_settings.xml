@@ -6,10 +6,10 @@
     <string name="direct_rime_restart_engine_confirm">重新启动中州韵输入引擎？重启期间暂时无法输入。</string>
     <string name="direct_rime_engine_service">输入引擎服务</string>
     <string name="direct_rime_engine_restarting">正在重启中州韵…</string>
-    <string name="direct_rime_about_description">直接使用中州韵 Rime 引擎的 Android 输入法，支持自定义键盘布局、主题、候选栏和剪贴板工具。</string>
+    <string name="direct_rime_about_description">内置猞猁拼音全拼和七种双拼、使用 Rime 引擎的 Android 输入法，支持自定义键盘布局、主题、候选栏和剪贴板工具。</string>
     <string name="direct_rime_about_package">应用包名</string>
     <string name="direct_rime_about_guide">使用手册</string>
-    <string name="direct_rime_about_guide_summary">安装方案、配置万象、自定义键盘、备份与迁移</string>
+    <string name="direct_rime_about_guide_summary">内置猞猁方案、自定义键盘、备份与迁移</string>
     <string name="direct_rime_about_builds">版本与更新</string>
     <string name="direct_rime_about_builds_summary">检查更新并下载发布版本；覆盖安装需保持包名和签名一致</string>
     <string name="direct_rime_about_engine">输入引擎</string>

@@ -13,9 +13,6 @@ import org.fcitx.fcitx5.android.input.config.visibleButtons
 import org.fcitx.fcitx5.android.input.keyboard.KeyAction
 import org.fcitx.fcitx5.android.input.keyboard.MacroAction
 import org.fcitx.fcitx5.android.input.keyboard.MacroStep
-import org.fcitx.fcitx5.android.input.voice.js.JsAppButtonBinding
-import org.fcitx.fcitx5.android.input.voice.js.JsAppCommand
-import org.fcitx.fcitx5.android.input.voice.js.JsAppSelection
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.utils.LayoutJsonUtils
 
 internal const val FOLDER_PREFIX = "toolbar_folder:"
@@ -29,22 +26,12 @@ internal fun toolbarButtons(password: Boolean = false): List<ConfigurableButton>
 internal class PopupButtonCatalog {
     private val buttons by lazy { toolbarButtons() }
     private val members by lazy { buttons.includingMembers().associateBy { it.id } }
-    private val apps by lazy { JsAppSelection.available().map { (spec, app) -> spec.id to app } }
 
     fun lookup(id: String): ConfigurableButton? {
-        if (id.startsWith(FOLDER_PREFIX)) {
-            return buttons.singleOrNull { it.isFolder && it.id == id.removePrefix(FOLDER_PREFIX) }
-        }
-        val resolved = if (id.startsWith(JsAppCommand.PREFIX)) {
-            val target = JsAppCommand.resolve(id, apps) ?: return null
-            JsAppButtonBinding.encode(target.pluginId, target.appId) ?: return null
-        } else id
-        val member = members[resolved] ?: ConfigurableButton(resolved)
-        if (!member.label.isNullOrBlank()) return member
-        val target = JsAppButtonBinding.decode(resolved) ?: return member
-        val app = apps.firstOrNull { (plugin, app) -> plugin == target.pluginId && app.id == target.appId }
-        return member.copy(label = app?.second?.label ?: target.appId)
+        if (id.startsWith(FOLDER_PREFIX)) return buttons.singleOrNull { it.isFolder && it.id == id.removePrefix(FOLDER_PREFIX) }
+        return members[id] ?: ButtonAction.fromId(id)?.let { ConfigurableButton(id) }
     }
+
 }
 
 internal data class PopupCandidate(
@@ -124,7 +111,7 @@ private fun PopupProfiles.popupStep(step: JsonElement): MacroStep {
     val parsed = LayoutJsonUtils.parseMacroStep(obj)
     when (parsed) {
         is MacroStep.AppAction -> require(ButtonAction.fromId(parsed.id) != null ||
-            JsAppCommand.parse(parsed.id) != null || parsed.id in setOf("addon_list", "edit_buttons", "split_keyboard_calibration", "web_editor_bridge") ||
+            parsed.id in setOf("addon_list", "edit_buttons", "split_keyboard_calibration", "web_editor_bridge") ||
             (parsed.id.startsWith(FOLDER_PREFIX) && parsed.id.removePrefix(FOLDER_PREFIX).isNotBlank()))
         is MacroStep.Edit -> require(parsed.action in editLabels && ("action" in obj || "command" in obj))
         is MacroStep.Text -> require(!obj.popupString("text").isNullOrEmpty())

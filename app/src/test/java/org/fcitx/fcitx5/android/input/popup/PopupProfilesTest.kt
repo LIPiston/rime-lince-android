@@ -26,7 +26,7 @@ class PopupProfilesTest {
     }
 
     @Test fun schemaAndExplicitEmptyStatesSurviveCopyEditSwitchAndDelete() {
-        val original = parse("""{"type":"foxy.popup-profile","schemas":{
+        val original = parse("""{"schemas":{
             "default":{"g":{"normal":["a"],"shifted":["b"]},"k":["k"]},
             "pinyin":{"g":{"normal":null,"shifted":[]}}}}""")
         val copy = PopupProfiles.validate(original.select("工作", original.active))
@@ -47,8 +47,8 @@ class PopupProfilesTest {
         val profile = parse("""{"g":["G",{"type":"text","label":"词","text":"固定短语"},
             {"action":{"type":"app","command":"expand_toolbar"}},
             {"type":"app","command":"expand_toolbar","args":{"container":"common"}},
-            {"actions":[{"type":"app","command":"select_all"},{"type":"app","command":"js.calc"}]},
-            {"type":"app","id":"js_app:js:calc/calc"}]}""")
+            {"actions":[{"type":"app","command":"select_all"},{"type":"app","command":"copy"}]},
+            {"type":"app","id":"clipboard"}]}""")
         val items = profile.resolve("g", "", false)!!.map(profile::candidate)
         assertNull(items[0].action)
         assertEquals("词", items[1].label)
@@ -56,8 +56,8 @@ class PopupProfilesTest {
         fun steps(index: Int) = (items[index].action as MacroAction).steps
         assertEquals(listOf(MacroStep.AppAction("more")), steps(2))
         assertEquals(listOf(MacroStep.AppAction("toolbar_folder:common")), steps(3))
-        assertEquals(listOf(MacroStep.Edit("selectAll"), MacroStep.AppAction("js.calc")), steps(4))
-        assertEquals(listOf(MacroStep.AppAction("js_app:js:calc/calc")), steps(5))
+        assertEquals(listOf(MacroStep.Edit("selectAll"), MacroStep.Edit("copy")), steps(4))
+        assertEquals(listOf(MacroStep.AppAction("clipboard")), steps(5))
     }
 
     @Test fun popupDefinitionsHaveTheirOwnScopeAndLocalActionsWin() {
@@ -72,7 +72,7 @@ class PopupProfilesTest {
     }
 
     @Test fun invalidStepsAndMissingDefinitionsRejectTheWholeImport() {
-        for (bad in listOf("""{"type":"app","id":"made_up"}""", """{"type":"edit"}""",
+        for (bad in listOf("""{"type":"app","id":"js_app:js:calc/calc"}""", """{"type":"app","command":"js.calc"}""", """{"type":"app","id":"made_up"}""", """{"type":"edit"}""",
             """{"type":"app","command":"toggle_toolbar_container"}""", """{"ref":"missing"}""",
             """{"type":"app","id":"toolbar_folder:"}""", """{"type":"text","text":""}""")) {
             assertTrue(bad, runCatching { parse("""{"g":[{"macro":[{"type":"edit","action":"selectAll"},$bad]}]}""") }.isFailure)

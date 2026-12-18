@@ -30,12 +30,7 @@ import org.fcitx.fcitx5.android.ui.main.settings.behavior.FontsetEditorActivity
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.TextKeyboardLayoutEditorActivity
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.TextKeyboardLayoutProfileManagerActivity
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.dialog.TextKeyboardLayoutProfilePickerActivity
-import org.fcitx.fcitx5.android.ui.main.settings.icon.IconThemeListActivity
-import org.fcitx.fcitx5.android.ui.main.settings.voice.JsVoicePluginsActivity
 import org.fcitx.fcitx5.android.ui.main.rimeupdate.RimeSchemeUpdateActivity
-import org.fcitx.fcitx5.android.ui.main.stats.InputStatsActivity
-import org.fcitx.fcitx5.android.input.voice.js.JsAppButtonBinding
-import org.fcitx.fcitx5.android.input.voice.js.JsServiceModeBinding
 import org.fcitx.fcitx5.android.utils.AppUtil
 import org.fcitx.fcitx5.android.utils.InputMethodUtil
 import org.fcitx.fcitx5.android.utils.buildDocumentsProviderIntent
@@ -139,10 +134,7 @@ sealed class ButtonAction {
          * @param id The button ID
          * @return The corresponding ButtonAction, or null if not found
          */
-        fun fromId(id: String): ButtonAction? =
-            JsAppButtonBinding.decode(id)?.let { JsAppButtonAction(it.pluginId, it.appId) }
-                ?: JsServiceModeBinding.decode(id)?.let(::JsServiceModeButtonAction)
-                ?: allActions.find { it.id == id }
+        fun fromId(id: String): ButtonAction? = allActions.find { it.id == id }
 
         /**
          * All available button actions.
@@ -156,14 +148,12 @@ sealed class ButtonAction {
                 SplitKeyboardAction,
                 ClipboardAction,
                 VoiceInputAction,
-                AiAssistantAction,
-                TextProcessingAction,
-                JsToolsAction,
+
+
                 ThemeToggleAction,
                 RandomThemeAction,
                 LanguageSwitchAction,
                 ThemeAction,
-                IconThemeAction,
                 InputMethodOptionsAction,
                 ReloadConfigAction,
                 VirtualKeyboardAction,
@@ -175,7 +165,7 @@ sealed class ButtonAction {
                 SettingsClipboardSettingsAction,
                 SettingsSymbolSettingsAction,
                 SettingsInputStatsAction,
-                SettingsJsPluginsAction,
+
                 SettingsSchemeUpdatesAction,
                 SettingsDataBackupAction,
                 SettingsAdvancedAction,
@@ -204,9 +194,8 @@ sealed class ButtonAction {
                 SplitKeyboardAction,
                 ClipboardAction,
                 VoiceInputAction,
-                AiAssistantAction,
-                TextProcessingAction,
-                JsToolsAction,
+
+
                 ThemeToggleAction,
                 RandomThemeAction
             )
@@ -220,12 +209,10 @@ sealed class ButtonAction {
                 LanguageSwitchAction,
                 ThemeAction,
                 RandomThemeAction,
-                IconThemeAction,
                 InputMethodOptionsAction,
                 ReloadConfigAction,
                 VirtualKeyboardAction,
                 OneHandedKeyboardAction,
-                TextProcessingAction
             )
         }
 
@@ -337,8 +324,7 @@ data object FloatingToggleAction : ButtonAction() {
 /**
  * 分体键盘开关。
  *
- * foxy 的键盘工具栏有独立的「分体」按钮，本项目此前只有设置页里的开关；这个动作让
- * 工具栏也能一键切换 [AppPrefs.keyboard.splitKeyboardEnabled]。实际是否分体还受屏幕
+ * 工具栏可一键切换 [AppPrefs.keyboard.splitKeyboardEnabled]。实际是否分体还受屏幕
  * 宽度和阈值影响，按钮只负责切换开关。
  */
 data object SplitKeyboardAction : ButtonAction() {
@@ -556,25 +542,7 @@ data object ThemeAction : ButtonAction() {
     }
 }
 
-data object IconThemeAction : ButtonAction() {
-    override val id = "icon_theme"
-    override val defaultIcon = R.drawable.ic_icon_theme_24
-    override val defaultLabelRes = R.string.icon_theme
-    override val iconSlot = "toolbar.icon_theme"
 
-    override fun execute(
-        context: Context,
-        service: FcitxInputMethodService,
-        fcitx: FcitxConnection,
-        windowManager: InputWindowManager,
-        view: View?,
-        onActionComplete: (() -> Unit)?
-    ) {
-        context.startActivity(Intent(context, IconThemeListActivity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS)
-        })
-    }
-}
 
 data object InputMethodOptionsAction : ButtonAction() {
     override val id = "input_method_options"
@@ -826,39 +794,20 @@ data object SettingsSymbolSettingsAction : ButtonAction() {
     }
 }
 
+
+
+
+
 data object SettingsInputStatsAction : ButtonAction() {
     override val id = "settings_input_stats"
     override val defaultIcon = R.drawable.ic_baseline_list_alt_24
     override val defaultLabelRes = R.string.stats_title
 
-    override fun execute(
-        context: Context,
-        service: FcitxInputMethodService,
-        fcitx: FcitxConnection,
-        windowManager: InputWindowManager,
-        view: View?,
-        onActionComplete: (() -> Unit)?
-    ) {
-        context.startActivity(Intent(context, InputStatsActivity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        })
-    }
-}
-
-data object SettingsJsPluginsAction : ButtonAction() {
-    override val id = "settings_js_plugins"
-    override val defaultIcon = R.drawable.ic_baseline_extension_24
-    override val defaultLabelRes = R.string.js_voice_plugins_title
-
-    override fun execute(
-        context: Context,
-        service: FcitxInputMethodService,
-        fcitx: FcitxConnection,
-        windowManager: InputWindowManager,
-        view: View?,
-        onActionComplete: (() -> Unit)?
-    ) {
-        context.startActivity(JsVoicePluginsActivity.intent(context).apply {
+    override fun execute(context: Context, service: FcitxInputMethodService,
+        fcitx: FcitxConnection, windowManager: InputWindowManager,
+        view: View?, onActionComplete: (() -> Unit)?) {
+        context.startActivity(Intent(context,
+            org.fcitx.fcitx5.android.ui.main.stats.InputStatsActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         })
     }
@@ -1047,73 +996,9 @@ data object EditFontsetAction : ButtonAction() {
 }
 
 /** The same action is offered in both toolbar and status area configuration. */
-data object AiAssistantAction : ButtonAction() {
-    override val id = "ai_assistant"
-    override val defaultIcon = R.drawable.ic_auto_awesome_24
-    override val defaultLabelRes = R.string.ai_assistant
-    override val iconSlot = "toolbar.ai_assistant"
-    override val hasLongPress = true
 
-    override fun execute(context: Context, service: FcitxInputMethodService, fcitx: FcitxConnection,
-        windowManager: InputWindowManager, view: View?, onActionComplete: (() -> Unit)?) {
-        org.fcitx.fcitx5.android.input.voice.js.JsApps.toggle(service)
-    }
-
-    override fun onLongPress(context: Context, service: FcitxInputMethodService, fcitx: FcitxConnection,
-        windowManager: InputWindowManager, view: View) {
-        org.fcitx.fcitx5.android.input.voice.js.JsApps.configure(context)
-    }
-}
 
 /** One exact JS App shortcut encoded entirely in [id], so layout JSON needs no new schema. */
-internal data class JsAppButtonAction(
-    val pluginId: String,
-    val appId: String,
-) : ButtonAction() {
-    override val id = requireNotNull(JsAppButtonBinding.encode(pluginId, appId))
-    override val defaultIcon = JsAppButtonBinding.Target(pluginId, appId).icon
-    override val defaultLabelRes = R.string.js_tools
-    override val iconSlot = when (pluginId to appId) {
-        "js:youdao-free-translate" to "youdao_translate" -> "toolbar.js_app.youdao_translate"
-        "js:bilibili-translate" to "bilibili_translate" -> "toolbar.js_app.bilibili_translate"
-        "js:zdic-foxy" to "zdic_lookup" -> "toolbar.js_app.zdic_lookup"
-        "js:baidu-baike-foxy" to "baidu_baike" -> "toolbar.js_app.baidu_baike"
-        "js:today-foxy" to "today" -> "toolbar.js_app.today"
-        else -> "toolbar.js_tools"
-    }
-    override val hasLongPress = true
 
-    override fun execute(context: Context, service: FcitxInputMethodService, fcitx: FcitxConnection,
-        windowManager: InputWindowManager, view: View?, onActionComplete: (() -> Unit)?) {
-        org.fcitx.fcitx5.android.input.voice.js.JsApps.toggleExact(service, pluginId, appId)
-    }
-
-    override fun onLongPress(context: Context, service: FcitxInputMethodService, fcitx: FcitxConnection,
-        windowManager: InputWindowManager, view: View) {
-        org.fcitx.fcitx5.android.input.voice.js.JsApps.configure(context, pluginId)
-    }
-}
 
 /** Editor template and compatibility behavior for the unreleased generic JS picker button. */
-data object JsToolsAction : ButtonAction() {
-    override val id = "js_tools"
-    override val defaultIcon = R.drawable.ic_baseline_code_24
-    override val defaultLabelRes = R.string.js_tools
-    override val iconSlot = "toolbar.js_tools"
-    override val hasLongPress = true
-
-    override fun execute(context: Context, service: FcitxInputMethodService, fcitx: FcitxConnection,
-        windowManager: InputWindowManager, view: View?, onActionComplete: (() -> Unit)?) {
-        service.toast(R.string.js_tools_select_hint)
-        context.startActivity(Intent(context, ButtonsCustomizerActivity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        })
-    }
-
-    override fun onLongPress(context: Context, service: FcitxInputMethodService, fcitx: FcitxConnection,
-        windowManager: InputWindowManager, view: View) {
-        context.startActivity(Intent(context, ButtonsCustomizerActivity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        })
-    }
-}

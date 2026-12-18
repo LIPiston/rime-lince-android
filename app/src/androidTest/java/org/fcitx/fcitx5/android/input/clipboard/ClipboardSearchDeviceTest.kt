@@ -56,11 +56,8 @@ import org.fcitx.fcitx5.android.input.keyboard.KeyView
 import org.fcitx.fcitx5.android.input.keyboard.KeyboardWindow
 import org.fcitx.fcitx5.android.input.wm.InputWindowManager
 import org.fcitx.fcitx5.android.input.preedit.PreeditComponent
-import org.fcitx.fcitx5.android.input.voice.js.JsAppDialog
-import org.fcitx.fcitx5.android.input.voice.js.JsAppEditText
-import org.fcitx.fcitx5.android.input.voice.js.JsAppPermissions
-import org.fcitx.fcitx5.android.input.voice.js.JsApps
-import org.fcitx.fcitx5.android.input.voice.js.JsVoiceProviders
+import org.fcitx.fcitx5.android.input.panel.NativePanelDialog
+import org.fcitx.fcitx5.android.input.panel.PanelEditText
 import org.fcitx.fcitx5.android.ui.main.settings.im.RimeImportActivity
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.dialog.KeyEditorActivity
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.dialog.MacroEditorDialogFragment
@@ -274,7 +271,7 @@ class ClipboardSearchDeviceTest {
                     }
                     tap(onMainValue { results.getChildAt(0) })
                     await("Selecting a card must paste into the original app and close the local editor") {
-                        editor.text.toString() == "原应用Alpha 置顶记录" && ime.jsAppInputConnection == null
+                        editor.text.toString() == "原应用Alpha 置顶记录" && ime.panelInputConnection == null
                     }
                     tapKey("n"); tapKey("i"); tapKey("Space")
                     await("After closing the panel, real soft keys must resume typing into the app") {
@@ -315,7 +312,7 @@ class ClipboardSearchDeviceTest {
                         await("Undo must restore the deleted pinned record") { adapter.snapshot().items.map { it.id } == listOf(2) }
                     }
                     tap(windows().first { it.tag == "clipboard_search_close" && it.isShown })
-                    await("Close must release the local input connection") { ime.jsAppInputConnection == null }
+                    await("Close must release the local input connection") { ime.panelInputConnection == null }
                     assertEquals("原应用", onMainValue { editor.text.toString() })
                     if (suffix == "large") exerciseOtherEditors(ime, editor, suffix)
                 }
@@ -373,15 +370,15 @@ class ClipboardSearchDeviceTest {
     private fun inputWindows(view: InputView) = InputView::class.java.getDeclaredField("windowManager")
         .apply { isAccessible = true }.get(view) as InputWindowManager
 
-    private fun activeDialog(service: FcitxInputMethodService): JsAppDialog? =
+    private fun activeDialog(service: FcitxInputMethodService): NativePanelDialog? =
         FcitxInputMethodService::class.java.getDeclaredField("showingDialog").apply { isAccessible = true }
-            .get(service) as? JsAppDialog
+            .get(service) as? NativePanelDialog
 
-    private fun panelEditor(service: FcitxInputMethodService): JsAppEditText {
-        var editor: JsAppEditText? = null
+    private fun panelEditor(service: FcitxInputMethodService): PanelEditText {
+        var editor: PanelEditText? = null
         await("The floating editor must become ready with its own local input") {
             editor = activeDialog(service)?.let { dialog ->
-                descendants(dialog.findViewById(android.R.id.content)).filterIsInstance<JsAppEditText>()
+                descendants(dialog.findViewById(android.R.id.content)).filterIsInstance<PanelEditText>()
                     .firstOrNull { it.isShown && it.isEnabled && it.ownsLocalInput && it.keyListener != null }
             }
             editor != null && activeDialog(service)?.window?.attributes?.alpha == 1f
@@ -488,7 +485,7 @@ class ClipboardSearchDeviceTest {
 
     private fun assertClipboardToolbarSwitchKeepsPanelVisible(service: FcitxInputMethodService, local: EditText, suffix: String) {
         val dialog = onMainValue { checkNotNull(activeDialog(service)) }
-        val localInput = service.jsAppInputConnection
+        val localInput = service.panelInputConnection
         val application = service.applicationInputConnection
         val originalText = onMainValue { local.text.toString() }
         val alphaChanges = mutableListOf<Float>()
@@ -516,7 +513,7 @@ class ClipboardSearchDeviceTest {
                 assertEquals("A visible $suffix must not become transparent on a clipboard page switch: $alphaChanges",
                     1f, dialog.window!!.attributes.alpha, 0f)
                 assertTrue("No intermediate window update may hide the panel: $alphaChanges", alphaChanges.all { it == 1f })
-                assertSame(localInput, service.jsAppInputConnection)
+                assertSame(localInput, service.panelInputConnection)
                 assertSame(application, service.applicationInputConnection)
                 assertEquals(originalText, local.text.toString())
             }
@@ -538,81 +535,14 @@ class ClipboardSearchDeviceTest {
     }
 
     private fun exerciseOtherEditors(service: FcitxInputMethodService, application: EditText, suffix: String) {
-        val assistant = onMainValue { JsVoiceProviders.all().first { spec -> spec.apps.any { it.id == "llm_assistant" } } }
-        val permissionPreferences = context.getSharedPreferences("js_app_permissions", Context.MODE_PRIVATE)
-        val permissionKey = "${assistant.id}/llm_assistant"
-        val previousPermissions = permissionPreferences.getStringSet(permissionKey, null)?.toSet()
         try {
             onMain { ClipboardEditor.open(service, 2) }
             val clipboard = panelEditor(service)
             exerciseEncodingAndCursor(service, clipboard, application, "clipboard-editor-$suffix")
             capture("clipboard-editor-$suffix-cursor")
             tap(windows().first { it.isShown && it.tag == "cancel" })
-            await("Cancelling clipboard editing must release the local editor") { service.jsAppInputConnection == null }
-            onMain {
-                JsAppPermissions.grant(assistant.id, "llm_assistant", assistant.apps.single { it.id == "llm_assistant" }.permissions)
-                JsApps.openExact(service, assistant.id, "llm_assistant")
-            }
-            val assistantEditor = panelEditor(service)
-            if (suffix == "light") assertClipboardToolbarSwitchKeepsPanelVisible(service, assistantEditor, "ai-assistant")
-            exerciseEncodingAndCursor(service, assistantEditor, application, "ai-assistant-$suffix")
-            val purpose = onMainValue {
-                descendants(assistantEditor.rootView).filterIsInstance<MaterialAutoCompleteTextView>().single { view ->
-                    generateSequence(view.parent) { it.parent }.filterIsInstance<View>().any { it.tag == "purpose" }
-                }
-            }
-            tap(purpose)
-            var list: ListView? = null
-            await("The real assistant dropdown must be visible above the panel") {
-                list = WindowInspector.getGlobalWindowViews().firstOrNull {
-                    (it.layoutParams as? WindowManager.LayoutParams)?.type == 1004 && it.isShown
-                }?.let { descendants(it).filterIsInstance<ListView>().firstOrNull() }
-                list?.childCount?.let { it > 1 } == true
-            }
-            capture("ai-assistant-$suffix-dropdown-compact")
-            onMain {
-                val actual = checkNotNull(list)
-                val minimum = context.dp(36)
-                for (index in 0 until actual.childCount) {
-                    val row = actual.getChildAt(index).findViewById<TextView>(android.R.id.text1)
-                    assertTrue(row.height >= minimum)
-                    if (suffix == "light") assertEquals("Normal dropdown rows must be compact", minimum, row.height)
-                    assertEquals(context.dp(4), row.paddingTop)
-                    assertEquals(context.dp(4), row.paddingBottom)
-                }
-                if (suffix == "large") assertTrue("Long dropdown labels must wrap at enlarged font size: " +
-                    (0 until actual.childCount).joinToString { index ->
-                        val row = actual.getChildAt(index).findViewById<TextView>(android.R.id.text1)
-                        "${row.text}: lines=${row.lineCount}, maxLines=${row.maxLines}, width=${row.width}, height=${row.height}, " +
-                            "layoutWidth=${row.layout.width}, ellipsizedWidth=${row.layout.ellipsizedWidth}, " +
-                            "textSize=${row.textSize}, hscroll=${row.isHorizontallyScrollable}, paramsHeight=${row.layoutParams.height}"
-                    },
-                    (0 until actual.childCount).any { actual.getChildAt(it).findViewById<TextView>(android.R.id.text1).lineCount > 1 })
-            }
-            tap(onMainValue { checkNotNull(list).getChildAt(1) })
-            val refreshed = panelEditor(service)
-            assertCursorBlinks(refreshed, "ai-assistant-$suffix-after-selection")
-            if (suffix == "light") {
-                val assistantButton = onMainValue { descendants(service.inputView!!).first {
-                    it.isShown && it.contentDescription == context.getString(R.string.ai_assistant)
-                } }
-                tap(assistantButton)
-                await("Tapping the AI toolbar button again must close the existing session") {
-                    service.jsAppInputConnection == null && activeDialog(service) == null
-                }
-                tap(assistantButton)
-                val reopened = panelEditor(service)
-                assertNotSame(refreshed, reopened)
-                assertCursorBlinks(reopened, "ai-assistant-toolbar-reopened")
-                tap(assistantButton)
-            } else tap(windows().first { it.isShown && it.tag == "close" })
-            await("Closing the assistant must release its local editor") { service.jsAppInputConnection == null }
-        } finally {
-            onMain { service.jsAppDismiss?.invoke() }
-            permissionPreferences.edit().apply {
-                if (previousPermissions == null) remove(permissionKey) else putStringSet(permissionKey, previousPermissions)
-            }.commit()
-        }
+            await("Cancelling clipboard editing must release the local editor") { service.panelInputConnection == null }
+        } finally { onMain { service.panelDismiss?.invoke() } }
     }
 
     private fun exerciseNativeActionDialog() {
@@ -669,7 +599,7 @@ class ClipboardSearchDeviceTest {
 
     private fun assertPanel(service: FcitxInputMethodService, query: EditText, results: View) = onMain {
         val field = FcitxInputMethodService::class.java.getDeclaredField("showingDialog").apply { isAccessible = true }
-        val dialog = field.get(service) as JsAppDialog
+        val dialog = field.get(service) as NativePanelDialog
         val attrs = dialog.window!!.attributes
         assertEquals(WindowManager.LayoutParams.TYPE_APPLICATION_MEDIA, attrs.type)
         val keyboard = service.inputView!!.keyboardView
@@ -757,7 +687,7 @@ class ClipboardSearchDeviceTest {
         var key: KeyView? = null
         await("Missing real soft key $label") {
             key = windows().filterIsInstance<KeyView>().firstOrNull {
-                it.statisticsKeyLabel.equals(label, ignoreCase = true) && it.isShown && it.isEnabled
+                (if (label.equals("Space", true)) it.id == R.id.button_space else descendants(it).filterIsInstance<TextView>().any { text -> text.text.toString().equals(label, true) }) && it.isShown && it.isEnabled
             }; key != null
         }
         tap(checkNotNull(key))

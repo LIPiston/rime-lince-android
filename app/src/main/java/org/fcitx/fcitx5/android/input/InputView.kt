@@ -163,6 +163,16 @@ class InputView(
         }
     }
 
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        if (w != oldw && w > 0 && isDockedOneHandMode) post {
+            if (isDockedOneHandMode) {
+                updateKeyboardSize()
+                updateOneHandGapScale(force = true)
+            }
+        }
+    }
+
     override fun draw(canvas: Canvas) {
         P4ViewTiming.spanLazy("view.input.draw", { "InputView" }, { P4ViewTiming.viewId(this) }) { super.draw(canvas) }
     }
@@ -1264,6 +1274,9 @@ class InputView(
     }
 
     private fun updateOneHandHandleAppearance() {
+        oneHandHandle.contentDescription = context.getString(
+            if (oneHandOnRight) R.string.one_hand_handle_right else R.string.one_hand_handle_left
+        )
         val background = createHandleDrawable(dp(10).toFloat())
         val iconRes = if (oneHandOnRight) {
             R.drawable.ic_baseline_keyboard_arrow_left_24
@@ -1360,6 +1373,10 @@ class InputView(
 
     private val oneHandHandle = view(::View) {
         visibility = GONE
+        isFocusable = true
+        setOnLongClickListener {
+            if (!isDockedOneHandMode) false else { toggleOneHandMode(); true }
+        }
         setOnClickListener {
             if (!isDockedOneHandMode) return@setOnClickListener
             switchOneHandSide()
@@ -1373,12 +1390,21 @@ class InputView(
                     oneHandResizeStartWidth = resolveOneHandWidth()
                     lastOneHandTouchX = event.rawX
                     oneHandDragging = false
+                    oneHandTouchActive = true
+                    oneHandTouchStartedAt = event.eventTime
                     lastOneHandGapRefreshAt = 0L
                     v.parent?.requestDisallowInterceptTouchEvent(true)
                     v.isPressed = true
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
+                    if (!oneHandTouchActive) return@setOnTouchListener true
+                    if (event.pointerCount != 1) {
+                        cancelOneHandResize()
+                        v.isPressed = false
+                        v.parent?.requestDisallowInterceptTouchEvent(false)
+                        return@setOnTouchListener true
+                    }
                     val delta = event.rawX - lastOneHandTouchX
                     if (!oneHandDragging && kotlin.math.abs(delta) > oneHandTouchSlop) {
                         oneHandDragging = true
@@ -1400,16 +1426,30 @@ class InputView(
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     v.parent?.requestDisallowInterceptTouchEvent(false)
                     v.isPressed = false
+                    if (!oneHandTouchActive) return@setOnTouchListener true
+                    if (event.actionMasked == MotionEvent.ACTION_CANCEL) {
+                        cancelOneHandResize()
+                        return@setOnTouchListener true
+                    }
                     // 手势结束：先把最终宽度落地，后面的 performClick / 列间距比例 / 持久化
                     // 才会读到最终几何
                     flushPendingSizeCommit()
-                    if (!oneHandDragging && event.actionMasked == MotionEvent.ACTION_UP) {
-                        v.performClick()
+                    if (!oneHandDragging) {
+                        if (event.eventTime - oneHandTouchStartedAt >= ViewConfiguration.getLongPressTimeout()) {
+                            v.performLongClick()
+                        } else v.performClick()
                     } else if (oneHandDragging) {
                         updateOneHandGapScale(force = true)
                         persistOneHandWidth()
                     }
                     oneHandDragging = false
+                    oneHandTouchActive = false
+                    true
+                }
+                MotionEvent.ACTION_POINTER_DOWN -> {
+                    cancelOneHandResize()
+                    v.isPressed = false
+                    v.parent?.requestDisallowInterceptTouchEvent(false)
                     true
                 }
                 else -> false
@@ -1531,6 +1571,9 @@ class InputView(
     private var oneHandResizeStartWidth = 0
     private var lastOneHandTouchX = 0f
     private var oneHandDragging = false
+    private var oneHandTouchActive = false
+    private var oneHandTouchStartedAt = 0L
+    private var oneHandWidthContainer = 0
     private var lastOneHandGapRefreshAt = 0L
     private val oneHandGapRefreshIntervalMs = 80L
     private val oneHandTouchSlop by lazy { ViewConfiguration.get(context).scaledTouchSlop }
@@ -2144,24 +2187,30 @@ class InputView(
         else resources.displayMetrics.heightPixels - dp(80)).coerceAtLeast(1)
 
     private val minOneHandWidthPx: Int
-        get() = dp(180).coerceAtMost(resources.displayMetrics.widthPixels)
+        get() = dp(180).coerceAtMost(oneHandContainerWidth.coerceAtLeast(1))
 
     private val maxOneHandWidthPx: Int
-        get() = resources.displayMetrics.widthPixels.coerceAtLeast(minOneHandWidthPx)
+        get() = oneHandContainerWidth.coerceAtLeast(1)
+
+    private fun cancelOneHandResize() {
+        if (!oneHandTouchActive) return
+        oneHandTouchActive = false
+        oneHandDragging = false
+        oneHandWidthPx = oneHandResizeStartWidth
+        pendingOneHandWidthCommit = true
+        flushPendingSizeCommit()
+        updateOneHandGapScale(force = true)
+    }
 
     private fun resolveOneHandWidth(): Int {
         invalidateSizeCachesIfConfigurationChanged()
-        if (oneHandWidthPx <= 0) {
+        val container = oneHandContainerWidth.coerceAtLeast(1)
+        if (oneHandWidthPx <= 0 || (oneHandWidthContainer != container && !oneHandTouchActive)) {
             val legacyRatio = oneHandWidthRatioLegacyPref
             val legacyPx = oneHandWidthLegacyPref
-            oneHandWidthPx = when {
-                oneHandWidthRatioPref > 0f ->
-                    (resources.displayMetrics.widthPixels * oneHandWidthRatioPref).toInt()
-                legacyRatio > 0f ->
-                    (resources.displayMetrics.widthPixels * legacyRatio).toInt()
-                legacyPx > 0 -> legacyPx
-                else -> (resources.displayMetrics.widthPixels * 0.8f).toInt()
-            }
+            oneHandWidthPx = OneHandGeometry.width(container, minOneHandWidthPx,
+                oneHandWidthRatioPref.takeIf { it.isFinite() && it > 0f } ?: legacyRatio, legacyPx)
+            oneHandWidthContainer = container
             if (oneHandWidthRatioPref <= 0f && (legacyRatio > 0f || legacyPx > 0)) {
                 persistOneHandWidth()
             }
@@ -2171,7 +2220,7 @@ class InputView(
     }
 
     private fun persistOneHandWidth() {
-        val screenWidth = resources.displayMetrics.widthPixels
+        val screenWidth = oneHandContainerWidth
         if (screenWidth <= 0 || oneHandWidthPx <= 0) return
         val ratio = oneHandWidthPx.toFloat() / screenWidth
         if (ratio != oneHandWidthRatioPref) {
@@ -2524,6 +2573,7 @@ class InputView(
 
     internal fun toggleFloatingMode(persist: Boolean = true) {
         popup.dismissAll()
+        cancelOneHandResize()
         // 模式切换（例如缩放手势进行中通过工具栏切走）前先落地待提交尺寸：
         // updateFloatingState()/updateKeyboardSize() 会按最终几何重算宽度、把手和命中区域，
         // 带着未提交的尺寸进去就会用旧几何覆盖掉用户刚拖出来的尺寸。
@@ -2644,6 +2694,7 @@ class InputView(
 
     fun toggleOneHandMode() {
         popup.dismissAll()
+        cancelOneHandResize()
         // 模式切换前先落地待提交尺寸（同 toggleFloatingMode）：下面的 updateFloatingState()/
         // updateKeyboardSize() 会按最终几何重算，未提交的尺寸会被旧几何覆盖或残留到之后的手势。
         flushPendingSizeCommit()
@@ -3914,6 +3965,8 @@ class InputView(
         // 过程中触碰 windowManager 并往已 detach 的 keyboardView 上 post 任务；但回调和
         // 挂起标志必须清掉，否则残留的待提交值会被下一次手势的 flush 提交出去。
         cancelPendingSizeCommit()
+        oneHandTouchActive = false
+        oneHandDragging = false
         floatingGestureActive = false
         floatingGestureIsResize = false
         floatingChrome?.stop()
@@ -3933,7 +3986,7 @@ class InputView(
         ConfigProviders.removeIconChangeListener(onIconChangeListener)
         // Components that register on process-scoped singletons must undo that here:
         // scope.clear() below only drops the dependency graph, it does not reach into
-        // VoiceInputProviderManager / ClipboardManager / IconThemeManager.
+        // VoiceInputProviderManager / ClipboardManager / DefaultIcons.
         kawaiiBar.onScopeTeardown()
         blurUpdateJob?.cancel()
         blurUpdateScope.cancel()

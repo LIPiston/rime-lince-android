@@ -13,8 +13,8 @@ import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.clipboard.ClipboardManager
 import org.fcitx.fcitx5.android.input.FcitxInputMethodService
 import org.fcitx.fcitx5.android.input.voice.VoiceInputProviderManager
-import org.fcitx.fcitx5.android.input.voice.js.JsAppDialog
-import org.fcitx.fcitx5.android.input.voice.js.JsAppInputConnection
+import org.fcitx.fcitx5.android.input.panel.NativePanelDialog
+import org.fcitx.fcitx5.android.input.panel.PanelInputConnection
 import org.fcitx.fcitx5.android.utils.toast
 
 /** Native clipboard editing shares the IME panel; it never starts a new Activity or JS runtime. */
@@ -23,7 +23,7 @@ internal object ClipboardEditor {
         if (id < 0 || service.editorSession.capture()?.isCurrent() != true) return
         if (VoiceInputProviderManager.isActive()) VoiceInputProviderManager.stop(service)
         ClipboardSearchController.stop()
-        service.jsAppDismiss?.invoke()
+        service.panelDismiss?.invoke()
         var session: Session? = null
         try { session = Session(service, id); session.start() }
         catch (failure: Exception) {
@@ -36,7 +36,7 @@ internal object ClipboardEditor {
         private val service: FcitxInputMethodService,
         private val id: Int,
         keyboardView: () -> android.view.View? = { service.inputView?.keyboardView },
-        private val present: (JsAppDialog) -> Unit = { service.showDialog(it) },
+        private val present: (NativePanelDialog) -> Unit = { service.showDialog(it) },
     ) {
         private val token = service.editorSession.capture()
         private val connection = service.applicationInputConnection
@@ -45,7 +45,7 @@ internal object ClipboardEditor {
         private var ready = false
         private var saving = false
         // The native editor preserves existing long clipboard entries. Script panels retain 64 KiB.
-        internal val dialog = JsAppDialog(service, ::event, ::close, keyboardView, inputLimit = Int.MAX_VALUE)
+        internal val dialog = NativePanelDialog(service, ::event, ::close, keyboardView, inputLimit = Int.MAX_VALUE)
         private val dismissPanel: () -> Unit = { dialog.dismiss() }
 
         private fun isCurrent() = !closed && token?.isCurrent() == true && service.applicationInputConnection === connection
@@ -53,9 +53,9 @@ internal object ClipboardEditor {
         fun start() {
             if (!isCurrent() || connection == null) { dialog.dismiss(); return }
             service.finishComposing()
-            service.resetJsAppEditorState()
-            service.jsAppInputConnection = JsAppInputConnection.blocked(service)
-            service.jsAppDismiss = dismissPanel
+            service.resetPanelEditorState()
+            service.panelInputConnection = PanelInputConnection.blocked(service)
+            service.panelDismiss = dismissPanel
             dialog.render(spec(""))
             dialog.setBusy(true)
             present(dialog)
@@ -147,10 +147,10 @@ internal object ClipboardEditor {
             if (closed) return
             closed = true
             scope.cancel()
-            if (service.jsAppDismiss === dismissPanel) {
-                service.jsAppInputConnection = null
-                service.jsAppDismiss = null
-                service.resetJsAppEditorState()
+            if (service.panelDismiss === dismissPanel) {
+                service.panelInputConnection = null
+                service.panelDismiss = null
+                service.resetPanelEditorState()
             }
         }
     }

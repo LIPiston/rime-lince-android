@@ -368,6 +368,14 @@ extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(deploy)(JNIEnv* env, jobject) {
     try { const bool ok = instance().deploy(); clearSnapshotCache(env); return ok; }
     catch (const std::exception& e) { error(env, e); return false; }
 }
+extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(deploymentSucceeded)(JNIEnv* env, jobject) {
+    try { return instance().deploymentSucceeded(); }
+    catch (const std::exception& e) { error(env, e); return false; }
+}
+extern "C" JNIEXPORT jstring JNICALL JNI_METHOD(uvvStatistics)(JNIEnv* env, jobject) {
+    try { return string(env, instance().uvvStatistics()); }
+    catch (const std::exception& e) { error(env, e); return nullptr; }
+}
 extern "C" JNIEXPORT jobject JNICALL JNI_METHOD(rawInput)(JNIEnv* env, jobject, jlong generation, jlong revision) {
     try {
         auto value = instance().rawInput(generation, revision);

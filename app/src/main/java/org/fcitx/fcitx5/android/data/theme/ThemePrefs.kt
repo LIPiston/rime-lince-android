@@ -120,11 +120,6 @@ class ThemePrefs(sharedPreferences: SharedPreferences) :
         }
     }
 
-    val wideKeyFaceIcons = switch(
-        R.string.wide_key_face_icons, "wide_key_face_icons", false,
-        summary = R.string.wide_key_face_icons_summary
-    )
-
     // 「指尖生花」按键特效：默认关闭，避免改变原有的按键观感。
     val keyEffectEnabled = switch(R.string.key_effect_enable, "key_effect_enabled", false)
 

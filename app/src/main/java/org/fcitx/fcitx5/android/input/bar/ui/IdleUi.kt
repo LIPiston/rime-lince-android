@@ -30,7 +30,7 @@ import org.fcitx.fcitx5.android.input.bar.ui.idle.NumberRow
 import org.fcitx.fcitx5.android.input.config.ButtonIconFile
 import org.fcitx.fcitx5.android.input.config.ButtonsLayoutConfig
 import org.fcitx.fcitx5.android.input.config.ConfigurableButton
-import org.fcitx.fcitx5.android.data.theme.IconThemeManager
+import org.fcitx.fcitx5.android.data.theme.DefaultIcons
 import org.fcitx.fcitx5.android.input.keyboard.CommonKeyActionListener
 import org.fcitx.fcitx5.android.input.popup.PopupComponent
 import splitties.dimensions.dp
@@ -160,46 +160,6 @@ class IdleUi(
         add(voiceInputFinishButton, lParams(KawaiiBarComponent.resolveHeightPx(ctx), matchParent))
     }
 
-    private var textProcessingStatusVisible = false
-    private val textProcessingStatusText = textView {
-        textSize = 12f
-        setTextColor(theme.keyTextColor)
-        maxLines = 2
-        ellipsize = android.text.TextUtils.TruncateAt.END
-    }
-
-    val textProcessingPrimaryButton = ToolButton(ctx, R.drawable.ic_baseline_arrow_forward_24, theme, barStyle = true).apply {
-        fixedButtonPresses.watch(this)
-    }
-    val textProcessingKeepOriginalButton = ToolButton(ctx, R.drawable.ic_baseline_undo_24, theme, barStyle = true).apply {
-        fixedButtonPresses.watch(this)
-        contentDescription = ctx.getString(R.string.js_text_service_keep_original)
-    }
-    private val textProcessingStatusBar = horizontalLayout {
-        gravity = Gravity.CENTER_VERTICAL
-        visibility = View.GONE
-        setPadding(dp(8), 0, 0, 0)
-        add(textProcessingStatusText, lParams(0, wrapContent, weight = 1f))
-        val size = KawaiiBarComponent.resolveHeightPx(ctx)
-        add(textProcessingKeepOriginalButton, lParams(size, matchParent))
-        add(textProcessingPrimaryButton, lParams(size, matchParent))
-    }
-
-    fun showTextProcessingStatus(label: String, primaryLabel: String, @DrawableRes primaryIcon: Int) {
-        textProcessingStatusText.text = label
-        textProcessingStatusText.contentDescription = label
-        textProcessingPrimaryButton.contentDescription = primaryLabel
-        textProcessingPrimaryButton.setIcon(primaryIcon)
-        textProcessingStatusVisible = true
-        applyCenterVisibility()
-    }
-
-    fun hideTextProcessingStatus() {
-        if (!textProcessingStatusVisible) return
-        textProcessingStatusVisible = false
-        applyCenterVisibility()
-    }
-
     private val voiceWaveTicker = object : Runnable {
         override fun run() {
             if (voiceStatusBar.visibility != View.VISIBLE) return
@@ -254,11 +214,6 @@ class IdleUi(
             before(hideKeyboardButton)
             centerVertically()
         })
-        add(textProcessingStatusBar, lParams(matchConstraints, matchParent) {
-            after(menuButton)
-            before(hideKeyboardButton)
-            centerVertically()
-        })
     }
 
     override val root = frameLayout {
@@ -291,10 +246,7 @@ class IdleUi(
         }
         voiceInputFinishButton.updateLayoutParams<LinearLayout.LayoutParams> { width = size }
         voiceInputFinishButton.applyToolbarScale(scale, slotDp)
-        listOf(textProcessingKeepOriginalButton, textProcessingPrimaryButton).forEach { button ->
-            button.updateLayoutParams<LinearLayout.LayoutParams> { width = size }
-            button.applyToolbarScale(scale, slotDp)
-        }
+
         // 下滑隐藏键盘的手势阈值按栏高算；改了栏高却不改阈值，用户会滑不动（或一碰就触发）。
         hideKeyboardButton.swipeThresholdY = size.toFloat()
         buttonsUi.refreshLayout()
@@ -330,12 +282,12 @@ class IdleUi(
 
     private fun applyIconThemeToSystemButton(button: ToolButton, slotOrButtonId: String): Boolean {
         val slot = systemSlotFromButtonId(slotOrButtonId) ?: return false
-        val iconInfo = IconThemeManager.resolveIconDrawableInfo(slot)
+        val iconInfo = DefaultIcons.resolveIconDrawableInfo(slot)
         if (iconInfo != null) {
             button.setIconFromDrawable(iconInfo.drawable, tintWithTheme = iconInfo.tintWithTheme)
             return true
         }
-        val textValue = IconThemeManager.resolveIconText(slot)
+        val textValue = DefaultIcons.resolveIconText(slot)
         if (textValue != null) {
             button.setText(textValue)
             return true
@@ -545,9 +497,6 @@ class IdleUi(
      */
     private fun applyCenterVisibility() {
         displayContentForState(currentState)
-        textProcessingStatusBar.visibility = if (textProcessingStatusVisible && voiceStatusBar.visibility != View.VISIBLE) {
-            View.VISIBLE
-        } else View.GONE
         if (voiceStatusBar.visibility == View.VISIBLE) {
             animator.visibility = View.GONE
             idleBody.visibility = View.VISIBLE
@@ -555,12 +504,7 @@ class IdleUi(
             return
         }
         voiceStatusBar.visibility = View.GONE
-        if (textProcessingStatusBar.visibility == View.VISIBLE) {
-            animator.visibility = View.GONE
-            idleBody.visibility = View.VISIBLE
-            numberRow.visibility = View.GONE
-            return
-        }
+
         animator.visibility = View.VISIBLE
         if (currentState == State.NumberRow) {
             idleBody.visibility = View.GONE
@@ -606,7 +550,7 @@ class IdleUi(
 
     fun updateState(state: State, fromUser: Boolean = false) {
         Timber.d("Switch idle ui to $state")
-        if (voiceStatusBar.visibility == View.VISIBLE || textProcessingStatusVisible) {
+        if (voiceStatusBar.visibility == View.VISIBLE) {
             // A live session owns the strip while it is visible; applyCenterVisibility()
             // restores the page for this state as soon as the voice status is hidden.
             currentState = state

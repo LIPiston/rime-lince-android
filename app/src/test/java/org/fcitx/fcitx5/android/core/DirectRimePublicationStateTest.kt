@@ -101,24 +101,18 @@ class DirectRimePublicationStateTest {
         val value = snapshot(handled = true, commit = "你")
         val client = DirectRimePresentation.clientPreedit(value, "ComposingText")
         val panel = panel(value)
-        val statistics = InputOperationStatistics(12, "fixture", "Fixture", 3, false, true, 100, 50)
 
-        val batch = state.buildBatch(value, null, client, panel, entry, 1, false,
-            statistics = statistics, statisticsKey = ' '.code)
+        val batch = state.buildBatch(value, null, client, panel, entry, 1, false)
 
         assertEquals(
-            listOf(FcitxEvent.EventType.StatisticsKey, FcitxEvent.EventType.Commit,
+            listOf(FcitxEvent.EventType.Commit,
                 FcitxEvent.EventType.ClientPreedit, FcitxEvent.EventType.InputPanel,
                 FcitxEvent.EventType.PagedCandidate, FcitxEvent.EventType.Change,
                 FcitxEvent.EventType.StatusArea),
             batch.map { it.eventType },
         )
         assertTrue(batch.all { it.inputSession == value.generation })
-        val count = batch[0] as FcitxEvent.StatisticsKeyEvent
-        val commit = batch[1] as FcitxEvent.CommitStringEvent
-        assertEquals(' '.code, count.sym)
-        assertSame(statistics, count.statistics)
-        assertSame(statistics, commit.statistics)
+        val commit = batch[0] as FcitxEvent.CommitStringEvent
         assertEquals("你", commit.data.text)
         assertEquals(-1, commit.data.cursor)
         assertEquals(8_001L, commit.commitProducedNanos)

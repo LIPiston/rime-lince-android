@@ -15,7 +15,7 @@ import android.os.Looper
 import android.view.View
 import android.widget.ImageView
 import androidx.annotation.Keep
-import org.fcitx.fcitx5.android.data.theme.IconThemeManager
+import org.fcitx.fcitx5.android.data.theme.DefaultIcons
 import androidx.core.view.allViews
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
@@ -1604,7 +1604,7 @@ class TextKeyboard private constructor(
     }
 
     private fun layoutUsesSubModeInternal(ime: InputMethodEntry): Boolean {
-        val json = textLayoutJson ?: return true
+        val json = textLayoutJson ?: return false
         forcedLayoutKey?.let { forced ->
             val rows = findLayoutElementByKey(json, forced) ?: return true
             return layoutArrayUsesSubMode(rows)
@@ -1624,7 +1624,7 @@ class TextKeyboard private constructor(
             }
             if (hasSubModeLayout) return true
         }
-        return layoutArrayUsesSubMode(selectedLayoutArray(ime) ?: return true)
+        return layoutArrayUsesSubMode(selectedLayoutArray(ime) ?: return false)
     }
 
     private fun layoutSignature(ime: InputMethodEntry): String {
@@ -2179,7 +2179,7 @@ class TextKeyboard private constructor(
             CapsState.Once -> listOf("keys.capslock.once")
             CapsState.Lock -> listOf("keys.capslock.lock")
         }
-        val iconInfo = slots.firstNotNullOfOrNull { IconThemeManager.resolveIconDrawableInfo(it) }
+        val iconInfo = slots.firstNotNullOfOrNull { DefaultIcons.resolveIconDrawableInfo(it) }
         val fallbackRes = when (capsState) {
             CapsState.None -> if (displayLock) R.drawable.ic_capslock_lock else R.drawable.ic_capslock_none
             CapsState.Once -> R.drawable.ic_capslock_once

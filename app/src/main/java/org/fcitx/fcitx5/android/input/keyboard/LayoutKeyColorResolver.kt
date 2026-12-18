@@ -13,8 +13,8 @@ import org.fcitx.fcitx5.android.data.theme.Theme
  * 约定：`theme:` 前缀取主题字段（见 [resolveThemeTokenColor]），其余非空字符串当作
  * Android 系统颜色资源名（Monet 动态色），两者都取不到才回落到布局里写的静态色。
  *
- * 键盘（[KeyView]）和文本编辑栏（[org.fcitx.fcitx5.android.input.editing.FoxyTextEditingUi]
- * 用同一份 `text_editor` 布局建键）必须走同一个解析器：各抄一份的话，加 token 时很容易
+ * 键盘（[KeyView]）和文本编辑栏（[org.fcitx.fcitx5.android.input.editing.ConfiguredTextEditingUi]
+ * 使用布局颜色覆盖）必须走同一个解析器：各抄一份的话，加 token 时很容易
  * 只改其中一边，表现为「主键盘好了、编辑器还是旧颜色」。
  */
 object LayoutKeyColorResolver {

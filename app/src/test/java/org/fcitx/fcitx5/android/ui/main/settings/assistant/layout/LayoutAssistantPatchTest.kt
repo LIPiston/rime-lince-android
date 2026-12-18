@@ -144,21 +144,7 @@ class LayoutAssistantPatchTest {
         assertEquals(MacroStep.LayerSwitch(KeyAction.LayerSwitchMode.OSL, "数字"), LayoutJsonUtils.parseMacroAction(once).steps.single())
     }
 
-    @Test fun newDynamicAppActionsNeedTheCurrentExactCanonicalPluginAndAppPair() {
-        val id = "js_app:js:formatter/format"
-        fun insert(candidate: String) = operations("""[{"type":"insert_key","row":0,"column":1,"key":{"type":"MacroKey","label":"app","tap":{"macro":[{"type":"app","id":"$candidate"}]}}}]""")
-        val next = LayoutAssistantPatch.apply(document(), "rime", insert(id), jsAppActionIds = setOf(id)).document
-        val action = LayoutAssistantPatch.toJson(next.entries.getValue("rime")[0][1]["tap"]).jsonObject
-        assertEquals(MacroStep.AppAction(id), LayoutJsonUtils.parseMacroAction(action).steps.single())
-        assertTrue(runCatching { LayoutAssistantPatch.apply(document(), "rime", insert(id)) }.isFailure)
-        listOf("js_app:js:voice-only/format", "js_app:js:formatter/missing", "js_app:js:other/format", "format").forEach {
-            assertTrue(runCatching { LayoutAssistantPatch.apply(document(), "rime", insert(it), jsAppActionIds = setOf(id)) }.isFailure)
-        }
-        listOf("js_app:formatter/format", "js_app:js:formatter/format/extra", "js_app:js:formatter/bad app").forEach {
-            assertTrue(runCatching { LayoutAssistantPatch.apply(document(), "rime", insert(it), jsAppActionIds = setOf(it)) }.isFailure)
-        }
-        assertEquals(2, LayoutAssistantPatch.apply(document(), "rime", insert("settings_about")).document.entries.getValue("rime")[0].size)
-    }
+
 
     @Test fun unchangedUnknownActionsSurviveAppearanceChangesInTheirOriginalFieldsAndComposeOverride() {
         val unknown = mapOf("macro" to listOf(mapOf("type" to "future_action", "payload" to "keep")))

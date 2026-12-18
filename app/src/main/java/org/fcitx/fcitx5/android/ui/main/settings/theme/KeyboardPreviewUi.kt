@@ -42,7 +42,7 @@ import kotlinx.coroutines.withContext
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.prefs.ManagedPreference
-import org.fcitx.fcitx5.android.data.theme.IconThemeManager
+import org.fcitx.fcitx5.android.data.theme.DefaultIcons
 import org.fcitx.fcitx5.android.input.bar.ContinuousCornerGeometry
 import org.fcitx.fcitx5.android.input.bar.ToolbarMetrics
 import org.fcitx.fcitx5.android.input.bar.CardOutlineProvider
@@ -135,9 +135,7 @@ class KeyboardPreviewUi(override val ctx: Context, val theme: Theme) : Ui {
         rebuildToolbarPreview(currentTheme ?: theme)
     }
 
-    private val iconThemeChangeListener = IconThemeManager.OnIconThemeChangeListener {
-        rebuildToolbarPreview(currentTheme ?: theme)
-    }
+
 
     private val bkg = imageView {
         scaleType = ImageView.ScaleType.CENTER_CROP
@@ -560,7 +558,6 @@ class KeyboardPreviewUi(override val ctx: Context, val theme: Theme) : Ui {
             keyboardPrefs.toolbarHeightPercent.registerOnChangeListener(toolbarHeightChangeListener)
             ConfigProviders.addButtonsLayoutListener(buttonsLayoutChangeListener)
             ConfigProviders.addIconChangeListener(iconChangeListener)
-            IconThemeManager.addOnChangedListener(iconThemeChangeListener)
         }
 
         override fun onConfigurationChanged(newConfig: Configuration?) {
@@ -574,7 +571,6 @@ class KeyboardPreviewUi(override val ctx: Context, val theme: Theme) : Ui {
             keyboardPrefs.toolbarHeightPercent.unregisterOnChangeListener(toolbarHeightChangeListener)
             ConfigProviders.removeButtonsLayoutListener(buttonsLayoutChangeListener)
             ConfigProviders.removeIconChangeListener(iconChangeListener)
-            IconThemeManager.removeOnChangedListener(iconThemeChangeListener)
             super.onDetachedFromWindow()
         }
     }
@@ -848,12 +844,12 @@ internal fun applySystemButtonPreview(
         else -> false
     }
     val fromIconTheme = if (fromConfig) false else {
-        val iconInfo = IconThemeManager.resolveIconDrawableInfo(iconThemeSlot)
+        val iconInfo = DefaultIcons.resolveIconDrawableInfo(iconThemeSlot)
         if (iconInfo != null) {
             button.setIconFromDrawable(iconInfo.drawable, tintWithTheme = iconInfo.tintWithTheme)
             true
         } else {
-            IconThemeManager.resolveIconText(iconThemeSlot)?.let {
+            DefaultIcons.resolveIconText(iconThemeSlot)?.let {
                 button.setText(it)
                 true
             } ?: false

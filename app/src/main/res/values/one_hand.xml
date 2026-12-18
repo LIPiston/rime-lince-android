@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="one_hand_handle_right">右手模式：点按切换到左侧，拖动调整宽度，长按恢复全宽</string>
+    <string name="one_hand_handle_left">左手模式：点按切换到右侧，拖动调整宽度，长按恢复全宽</string>
+</resources>
