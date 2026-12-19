@@ -496,3 +496,17 @@ rime/rime-lince 168e44e1459f8a357e8c1b0739c4725c9b29039b
 - 最终来源归档 `build/lince-review/2026-12-19-license-audit/android-sources.tar.gz`：1990个源码文件、32,263,953字节，SHA-256 `46684c39d42ea4d61f4e7df91eba53fe8efa9ce2d34b9e3a0526e45778c6dfc5`。解包清单校验及与当前工作树逐文件摘要比对通过。此状态文件按归档器规则排除，避免自引用。
 
 没有设备／模拟器、四 ABI Release、正式签名／发行、远端 CI 或外链可达性验证。测试通过不代表图形权利、对应源码交付、LGPL 安装／重链接条件或整体公开发行义务已闭环。
+
+## 自动纠错合入与分支清理 2026-12-19
+
+按用户授权，将 `LIPiston/纠错实现` 的15个未提交文件收为本地提交，线性对齐许可审计后的主线，再快进合入 `main`。本轮验证的代码提交为 `0f5e9d7351d167e4b62c7db6a03bc0eb048353a2`；本节及分支整理记录随后补入，不改变已验证的产品代码。纠错开关、全拼／七种双拼候选与 CyIME 致谢的行为说明见 README 和[手测清单](../testing/MANUAL_TEST.zh-CN.md)。SDK、依赖及两个子模块 Gitlink 未改。
+
+- 12类 JVM 共120项最终通过，失败／错误／跳过均为0，已用 `tools/check-junit-results.py` 核对。纠错、输入队列、候选分发／渲染、实际后端交互、发布和设置相关118项使用 Java 17 测试进程。
+- 首轮额外的两项许可页测试因 AboutLibraries 的 class file 65 无法由 Java 17 加载而失败；保留初次失败日志与 XML，沿既有许可审计配置仅将这两项的测试进程设为 Java 25 后通过。Gradle 运行和应用编译全程使用 Java 17，没有修改业务代码或测试断言。
+- 原生代码以 `-Wall -Wextra -Werror` 和 AddressSanitizer／UndefinedBehaviorSanitizer 编译，CTest 3/3通过。现有 fake API 契约不替代真实纠错输入验收。
+- `:app:verifyAssistantAssets`、ARM64 `:app:assembleFxDebug`、实际 APK 资源清单、native 白名单／压缩／16 KiB 对齐及静态链接审计均通过。资源仍为72项，摘要 `d5561fa580adddeff71c31973c40147b0faaa093f87df77d89346582880ec259`。
+- README、许可总览与手测清单共39个本地文件链接存在，新增记录的3个文件链接也已核对；合入 diff 检查通过。分支、worktree 及未提交计划的保留与恢复见[整理记录](REPOSITORY_CLEANUP.zh-CN.md)。
+
+产物及证据保存在 `build/pinyin-correction-merge/`，包含首次与最终 JUnit、构建／审计日志及测试进程配置。ARM64 Debug APK 为 `io.github.lipiston.rimelince-0.1.5-dev-fx-arm64-v8a-debug.apk`，52,530,123字节，SHA-256 `670cc0fbe102f8e133f42911580a0a578a5c32160f77dd7ccbc5aa96cb2e00b8`。
+
+本轮没有设备／模拟器操作，纠错排序、连续输入、学习、切换开关及敏感编辑器行为仍待手测；未执行全量 JVM、其他 ABI、Release、性能采样或远端 CI，未推送或发布。

@@ -105,3 +105,16 @@ git fetch --no-recurse-submodules "$(git rev-parse --git-common-dir)/branch-arch
 用户明确要求删除 IDE 配置后，将上述5份 `.idea/` 文件及 `.vscode/tasks.json` 一并删除；`.gitignore` 忽略 `.idea/`、`.vscode/`、`*.iml`、`*.ipr`、`*.iws`。此前“保留工作区现场”的状态仅描述 README 清理提交，不代表当前仍保留这些文件。
 
 非词库许可证审计与来源、实际 APK 摘要、未闭环分发义务及逐项验证见[许可审计](../LICENSE_AUDIT.zh-CN.md)。审计没有重新检查 Rime 词库，也没有改变已有五项分发阻塞。清理后的本地分支与引用以 Git 现场为准：保留 `main` 及占用其他 worktree 的功能分支；中州鹅遗留引用此前已本地归档并清理，没有删除远端服务器分支，也未推送。
+
+## 2026-12-19 后续：合入纠错并清理两个功能分支
+
+用户授权合入并清理 `LIPiston/纠错实现`，随后追加处理 `feat/associated-words`。本轮结果如下，上文保留功能分支的描述仅代表此前现场。
+
+| 分支 | 本次处理与恢复入口 |
+| --- | --- |
+| `LIPiston/纠错实现` | 收录工作区15个未提交文件，原提交 `b2e971d921a1ce3b6ba1b871decc504dc96672c9`；对齐主线后为 `0f5e9d7351d167e4b62c7db6a03bc0eb048353a2`，快进合入 `main` 后删除分支。可用 `git branch 'LIPiston/纠错实现' 0f5e9d7351d167e4b62c7db6a03bc0eb048353a2` 恢复引用 |
+| `feat/associated-words` | 指向 `6531bc1cfa08278b0f46cdffc9834e1f1ca808f0`，全部提交已在 `main`，`merge --ff-only` 确认无新增提交；归档唯一未跟踪的计划文件后删除分支。可用 `git branch feat/associated-words 6531bc1cfa08278b0f46cdffc9834e1f1ca808f0` 恢复引用 |
+
+Git 私有目录的 `branch-archives/2026-12-19-pinyin-correction/` 保存原纠错提交的增量 `branch.bundle`、引用元数据、首次失败和最终通过的验证记录；`git bundle verify` 已通过，其前置提交仍在 `main` 历史内。`branch-archives/2026-12-19-associated-words/` 保存 `ASSOCIATED_WORDS_PLAN.zh-CN.md` 原件及其 SHA-256／恢复元数据，复制后已逐字节核对。两处归档仅存在于本地 Git 私有目录，不随普通源码克隆分发。
+
+删除前均核对独有提交、合并关系及工作区状态；纠错工作区的两个子模块也均干净，忽略文件仅为已核对的构建产物、SDK 和缓存。本轮 APK 与证据先保存至主目录的 `build/pinyin-correction-merge/`，再移除两个独立 worktree。清理后只保留 `main` 分支和主工作区；两个固定子模块及远端配置不变，没有推送或删除服务器分支。关联的构建、测试、失败与未测范围见[本轮实测记录](IMPLEMENTATION_STATUS.zh-CN.md)。
