@@ -36,6 +36,11 @@ class PickerWindow(
     private val policy: PickerPolicy = DefaultPickerPolicy()
 ) : InputWindow.ExtendedInputWindow<PickerWindow>(PickerWindow::class), EssentialWindow {
 
+    companion object {
+        // Current page plus the two neighbours retained by offscreenPageLimit = 1.
+        internal const val PRELOAD_PAGE_COUNT = 3
+    }
+
     enum class Key : EssentialWindow.Key {
         Symbol,
         Emoji,
@@ -88,8 +93,19 @@ class PickerWindow(
 
     private lateinit var pickerLayout: PickerLayout
     private lateinit var pickerPagesAdapter: PickerPagesAdapter
+    private var hasBeenAttached = false
+    private var embeddedFontGeneration = -1L
 
-
+    /** Prepare one page's key views in the pager's existing pool, without binding actions. */
+    internal fun preloadNextPage() {
+        if (!::pickerLayout.isInitialized || hasBeenAttached) return
+        val recyclerView = pickerLayout.pager.getChildAt(0) as? RecyclerView ?: return
+        val pool = recyclerView.recycledViewPool
+        val pageCount = minOf(PRELOAD_PAGE_COUNT, pickerPagesAdapter.itemCount)
+        if (pool.getRecycledViewCount(0) >= pageCount) return
+        val holder = pickerPagesAdapter.createViewHolder(recyclerView, 0)
+        pool.putRecycledView(holder)
+    }
 
     private fun refreshIconTheme() {
         if (!::pickerLayout.isInitialized || !::pickerPagesAdapter.isInitialized) return
@@ -156,6 +172,7 @@ class PickerWindow(
 
     override fun onCreateView() = PickerLayout(context, theme, switchKey).apply {
         pickerLayout = this
+        embeddedFontGeneration = FontProviders.fontGeneration
         val bordered = followKeyBorder && keyBorder
         pickerPagesAdapter = PickerPagesAdapter(
             theme, keyActionListener, popupActionListener, data(),
@@ -201,6 +218,7 @@ class PickerWindow(
     override fun onCreateBarExtension() = pickerLayout.tabsUi.root
 
     override fun onAttached() {
+        hasBeenAttached = true
         pickerLayout.embeddedKeyboard.also {
             if (pickerPagesAdapter.refreshIfNeeded(data())) {
                 val current = pickerLayout.pager.currentItem.coerceIn(0, pickerPagesAdapter.itemCount - 1)
@@ -220,7 +238,9 @@ class PickerWindow(
             it.requestLayout()
             it.invalidate()
         }
-        if (FontProviders.checkAndClearRefreshFlag()) {
+        val fontGeneration = FontProviders.fontGeneration
+        if (FontProviders.checkAndClearRefreshFlag() || embeddedFontGeneration != fontGeneration) {
+            embeddedFontGeneration = fontGeneration
             pickerLayout.embeddedKeyboard.refreshStyle()
             pickerPagesAdapter.notifyDataSetChanged()
         }

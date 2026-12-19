@@ -2,6 +2,8 @@
 package org.fcitx.fcitx5.android.input.keyboard
 
 import android.os.Looper
+import android.graphics.Typeface
+import androidx.recyclerview.widget.RecyclerView
 import java.lang.reflect.Array
 import java.lang.reflect.Proxy
 import kotlinx.coroutines.CoroutineScope
@@ -29,6 +31,11 @@ import org.fcitx.fcitx5.android.input.bar.KawaiiBarComponent
 import org.fcitx.fcitx5.android.input.broadcast.PagedCandidateReceiver
 import org.fcitx.fcitx5.android.input.broadcast.PreeditEmptyStateComponent
 import org.fcitx.fcitx5.android.input.dependency.InputUniqueComponent
+import org.fcitx.fcitx5.android.input.font.FontProviderApi
+import org.fcitx.fcitx5.android.input.font.FontProviders
+import org.fcitx.fcitx5.android.input.picker.PickerLayout
+import org.fcitx.fcitx5.android.input.picker.PickerPagesAdapter
+import org.fcitx.fcitx5.android.input.picker.PickerWindow
 import org.fcitx.fcitx5.android.input.wm.InputWindowManager
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.editor.EditorApplicationShadow
 import org.junit.After
@@ -126,6 +133,76 @@ class KeyboardWindowLayoutNotificationTest {
         activeImmediateRead = -1
         nextImmediateRead = 0
         immediateReadProperties.clear()
+    }
+
+    @Test
+    fun pickerPreloadingKeepsTheKeyboardActiveAndBoundsDetachedPageViews() {
+        val input = createInputView()
+        val manager = ReflectionHelpers.getField<InputWindowManager>(input, "windowManager")
+        val keyboard = manager.currentWindowOrNull()
+        val published = mutableListOf<Any>()
+        manager.onWindowChanged = { published += it }
+        for (key in PickerWindow.Key.entries) {
+            val picker = manager.getEssentialWindow(key) as PickerWindow
+            picker.preloadNextPage() // No page allocation before its root is prepared.
+            val layout = manager.preloadEssentialWindow(key) as PickerLayout
+            repeat(6) { picker.preloadNextPage() }
+            val pager = layout.pager.getChildAt(0) as RecyclerView
+            val expected = minOf(PickerWindow.PRELOAD_PAGE_COUNT, pager.adapter!!.itemCount)
+            assertEquals(expected, pager.recycledViewPool.getRecycledViewCount(0))
+            val prepared = pager.recycledViewPool.getRecycledView(0) as PickerPagesAdapter.ViewHolder
+            assertNull(prepared.itemView.parent)
+            assertNull(prepared.ui.keyActionListener)
+            assertNull(prepared.ui.popupActionListener)
+            pager.recycledViewPool.putRecycledView(prepared)
+            assertSame(layout, manager.preloadEssentialWindow(key))
+            assertNull(layout.parent)
+            assertSame(keyboard, manager.currentWindowOrNull())
+            assertTrue(published.isEmpty())
+
+            manager.attachWindow(key)
+            assertSame(layout, manager.view.getChildAt(0))
+            // Once used, a panel leaves page ownership to its normal pager lifecycle.
+            pager.recycledViewPool.clear()
+            picker.preloadNextPage()
+            assertEquals(0, pager.recycledViewPool.getRecycledViewCount(0))
+            manager.attachWindow(keyboard!!)
+            published.clear()
+        }
+    }
+
+    @Test
+    fun preloadedPickerRefreshesFontsEvenAfterAnotherKeyboardConsumesTheRefreshFlag() {
+        val previousProvider = FontProviders.provider
+        val provider = object : FontProviderApi {
+            override fun clearCache() = Unit
+            override val fontTypefaceMap = mutableMapOf<String, Typeface?>()
+            override val fontSizeMap = mutableMapOf("key_main_font" to 20f)
+            override var fontDataVersion = 1L
+        }
+        FontProviders.provider = provider
+        try {
+            val input = createInputView()
+            val manager = ReflectionHelpers.getField<InputWindowManager>(input, "windowManager")
+            val picker = manager.getEssentialWindow(PickerWindow.Key.Symbol) as PickerWindow
+            val layout = manager.preloadEssentialWindow(picker.key) as PickerLayout
+            val originalKey = layout.embeddedKeyboard.findViewWithTag<TextKeyView>(org.fcitx.fcitx5.android.R.id.button_space)
+
+            provider.fontSizeMap["key_main_font"] = 32f
+            provider.fontTypefaceMap["key_main_font"] = Typeface.MONOSPACE
+            provider.fontDataVersion++
+            FontProviders.markNeedsRefresh()
+            assertTrue(FontProviders.checkAndClearRefreshFlag())
+            manager.attachWindow(picker.key)
+
+            val refreshedKey = layout.embeddedKeyboard.findViewWithTag<TextKeyView>(org.fcitx.fcitx5.android.R.id.button_space)
+            assertTrue(originalKey != null && refreshedKey != null)
+            assertTrue(originalKey !== refreshedKey)
+            assertEquals(Typeface.MONOSPACE, refreshedKey!!.mainText.typeface)
+        } finally {
+            FontProviders.provider = previousProvider
+            FontProviders.markNeedsRefresh()
+        }
     }
 
     @Test

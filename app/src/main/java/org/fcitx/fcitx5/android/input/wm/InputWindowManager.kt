@@ -63,21 +63,32 @@ class InputWindowManager : UniqueViewComponent<InputWindowManager, FrameLayout>(
     /**
      * Associate essential window with its key and add it to scope
      * If [createView] is `true`, the view will be created immediately.
-     * Otherwise, it will be created on first attach
+     * Otherwise, it will be created during preload or on first attach.
      */
     fun <R> addEssentialWindow(
         window: R,
         createView: Boolean = false
     ) where R : InputWindow, R : EssentialWindow {
         if (window.key in essentialWindows) {
-            if (essentialWindows[window.key]!!.first === window)
+            if (essentialWindows[window.key]!!.first === window) {
                 Timber.d("Skip adding essential window $window")
-            else
+                if (createView) preloadEssentialWindow(window.key)
+                return
+            } else
                 throw IllegalStateException("${window.key} is already occupied")
         }
         scope += window
         val view = if (createView) window.onCreateView() else null
         essentialWindows[window.key] = window to view
+    }
+
+    /** Create and cache a registered window's view without attaching it or broadcasting. */
+    fun preloadEssentialWindow(windowKey: EssentialWindow.Key): View {
+        val (window, cachedView) = essentialWindows[windowKey]
+            ?: throw IllegalArgumentException("Unable to find essential window associated with $windowKey")
+        return cachedView ?: window.onCreateView().also {
+            essentialWindows[windowKey] = window to it
+        }
     }
 
     fun getEssentialWindow(windowKey: EssentialWindow.Key) =
@@ -124,8 +135,8 @@ class InputWindowManager : UniqueViewComponent<InputWindowManager, FrameLayout>(
         }
         val newView = if (window is EssentialWindow) {
             // keep the view for essential windows
-            essentialWindows[window.key]?.second ?: window.onCreateView()
-                .also { essentialWindows[window.key] = window to it }
+            if (window.key !in essentialWindows) essentialWindows[window.key] = window to null
+            preloadEssentialWindow(window.key)
         } else {
             // add the new window to scope, except essential windows (they are always in scope)
             scope += window

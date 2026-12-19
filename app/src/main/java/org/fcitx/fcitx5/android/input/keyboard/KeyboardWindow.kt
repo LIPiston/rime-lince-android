@@ -355,7 +355,7 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(KeyboardWin
         // Construct both built-in keyboard variants while the input view is being created.
         // KeyboardWindow keeps them cached, so creating NumberKeyboard here moves its view-tree
         // construction cost out of the first ?123 tap. This matches the upstream Fcitx5 Android
-        // strategy; picker windows remain lazy because upstream also creates those on demand.
+        // strategy. InputView prepares picker windows separately after the first frame.
         getOrCreateKeyboard(TextKeyboard.Name)
         getOrCreateKeyboard(NumberKeyboard.Name)
         attachLayout(TextKeyboard.Name, initialDisplayFrame)

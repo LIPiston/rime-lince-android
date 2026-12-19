@@ -30,6 +30,12 @@ import org.fcitx.fcitx5.android.input.candidates.floating.FloatingCandidatesMode
 import org.fcitx.fcitx5.android.input.keyboard.MacroKey
 import org.fcitx.fcitx5.android.input.keyboard.TextKeyboard
 import org.fcitx.fcitx5.android.input.keyboard.TextKeyboardLayoutState
+import org.fcitx.fcitx5.android.input.keyboard.KeyboardWindow
+import org.fcitx.fcitx5.android.input.keyboard.KeyView
+import org.fcitx.fcitx5.android.input.keyboard.NumberKeyboard
+import org.fcitx.fcitx5.android.input.picker.PickerLayout
+import org.fcitx.fcitx5.android.input.picker.PickerWindow
+import org.fcitx.fcitx5.android.input.wm.InputWindowManager
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.manager.SubModeManager
 import org.fcitx.fcitx5.android.ui.main.settings.im.RimeImportActivity
 import org.fcitx.fcitx5.android.utils.config.ConfigDescriptor
@@ -1237,6 +1243,10 @@ end
 
     @Test fun immediateTypingAndCandidateTapAfterRebind(): Unit = runBlocking { keyboardTouchScenario(true) }
 
+    @Test fun idlePreloadedPickersReuseViewsAndCommitUsingTouch(): Unit = runBlocking {
+        keyboardTouchScenario(false, pickers = true)
+    }
+
     @Test fun letterMacroTouchesComposeAndCommitOnce(): Unit = runBlocking {
         keyboardTouchScenario(false, macroLetters = true)
     }
@@ -1750,6 +1760,7 @@ end
         immediate: Boolean,
         punctuation: Boolean = false,
         macroLetters: Boolean = false,
+        pickers: Boolean = false,
     ) {
         val component = "${context.packageName}/org.fcitx.fcitx5.android.input.FcitxInputMethodService"
         val previous = shell("settings get secure default_input_method")
@@ -1757,6 +1768,7 @@ end
         val prefs = AppPrefs.getInstance()
         val oldFloating = prefs.candidates.mode.getValue()
         val oldLayout = prefs.keyboard.textKeyboardLayoutProfile.getValue()
+        val oldSymbolLayout = prefs.internal.lastSymbolLayout.getValue()
         var activity: RimeImportActivity? = null
         var hintView: InputView? = null
         var hintListener: ViewTreeObserver.OnPreDrawListener? = null
@@ -1798,6 +1810,7 @@ end
             instrumentation.runOnMainSync {
                 prefs.candidates.mode.setValue(FloatingCandidatesMode.Disabled)
                 prefs.keyboard.textKeyboardLayoutProfile.setValue(if (macroLetters) "水彩" else "default")
+                if (pickers) prefs.internal.lastSymbolLayout.setValue(PickerWindow.Key.Symbol.name)
             }
             shell("ime enable $component"); shell("ime set $component")
             val beforeShowBinding = if (immediate) androidBinding() else null
@@ -1817,6 +1830,11 @@ end
                 instrumentation.runOnMainSync {
                     fun find(view: android.view.View): Rect? {
                         if (!view.isShown) return null
+                        if (view is KeyView && text == "icon:${view.themedIconSlot}") {
+                            val origin = IntArray(2)
+                            view.getLocationOnScreen(origin)
+                            return Rect(origin[0], origin[1], origin[0] + view.width, origin[1] + view.height)
+                        }
                         if (view is org.fcitx.fcitx5.android.input.AutoScaleTextView) {
                             val label = view.text.toString().trim()
                             if (label.equals(text, ignoreCase = true) || (text == "你" && label.startsWith(text))) {
@@ -1853,7 +1871,7 @@ end
                 return result
             }
             val touchTrace = org.json.JSONArray()
-            fun tapFirstStable(labels: List<String>, pressMs: Long = 50): String {
+            fun tapFirstStable(labels: List<String>, pressMs: Long = 50, root: View? = null): String {
                 // Target validity is orthogonal to native readiness: the IME window can
                 // still be animating after Android binding. Never inject at a moving key position.
                 var selected: String? = null
@@ -1861,7 +1879,7 @@ end
                 var stable = 0
                 await("Original keyboard did not settle key " + labels.joinToString(" or ")) {
                     // A missing label during layout does not prove its alias is present.
-                    val next = labels.firstNotNullOfOrNull { label -> key(label)?.let { label to it } }
+                    val next = labels.firstNotNullOfOrNull { label -> key(label, root)?.let { label to it } }
                     stable = if (next != null && next.first == selected && next.second == bounds) stable + 1 else 0
                     selected = next?.first
                     bounds = next?.second
@@ -1907,6 +1925,166 @@ end
                 }
             }
             await("Keyboard must be visible before mode switching") { key("n") != null }
+            await("Keyboard test must bind its actual editor") { androidBinding(editor) != null }
+            val inputViewAtShow = requireNotNull(androidBinding(editor)?.service?.inputView)
+            val windowsAtShow = InputView::class.java.getDeclaredField("windowManager").apply { isAccessible = true }
+                .get(inputViewAtShow) as InputWindowManager
+            instrumentation.runOnMainSync {
+                val keyboardWindow = windowsAtShow.getEssentialWindow(KeyboardWindow)
+                val keyboards = KeyboardWindow::class.java.getDeclaredField("keyboards").apply { isAccessible = true }
+                    .get(keyboardWindow) as Map<*, *>
+                // Optional upstream layout presets are disabled in this product. Verify the
+                // actual built-in views, including the numeric one before its first use.
+                for (name in listOf(TextKeyboard.Name, NumberKeyboard.Name)) {
+                    val keyboard = keyboards[name] as? ViewGroup
+                    assertTrue("$name must already have its key views when the IME appears", keyboard != null && keyboard.childCount > 0)
+                }
+            }
+            if (pickers) {
+                await("Picker test must bind its actual editor") { androidBinding(editor) != null }
+                val inputView = requireNotNull(androidBinding(editor)?.service?.inputView)
+                val windows = InputView::class.java.getDeclaredField("windowManager").apply { isAccessible = true }
+                    .get(inputView) as InputWindowManager
+                val preloader = InputView::class.java.getDeclaredField("panelPreloader").apply { isAccessible = true }
+                    .get(inputView)
+                val progress = preloader.javaClass.getDeclaredField("nextTask").apply { isAccessible = true }
+                val tasks = preloader.javaClass.getDeclaredField("tasks").apply { isAccessible = true }
+                val started = SystemClock.uptimeMillis()
+                // Observe normal idle scheduling: never call a preload method from this test.
+                await("All detached picker/page steps must finish automatically while idle") {
+                    var done = false
+                    instrumentation.runOnMainSync {
+                        done = progress.getInt(preloader) == (tasks.get(preloader) as List<*>).size
+                    }
+                    done
+                }
+                val cachedRoots = mutableMapOf<PickerWindow.Key, PickerLayout>()
+                val evidence = org.json.JSONObject().put("idle_completion_observed_ms", SystemClock.uptimeMillis() - started)
+                instrumentation.runOnMainSync {
+                    assertTrue(windows.currentWindowOrNull() is KeyboardWindow)
+                    val cache = InputWindowManager::class.java.getDeclaredField("essentialWindows")
+                        .apply { isAccessible = true }.get(windows) as Map<*, *>
+                    PickerWindow.Key.entries.forEach { picker ->
+                        val root = (cache[picker] as Pair<*, *>).second as PickerLayout
+                        assertNull("Preloading $picker must leave it detached", root.parent)
+                        val recycler = root.pager.getChildAt(0) as androidx.recyclerview.widget.RecyclerView
+                        val count = recycler.recycledViewPool.getRecycledViewCount(0)
+                        assertEquals("$picker must prepare its three page holders", minOf(3, recycler.adapter!!.itemCount), count)
+                        cachedRoots[picker] = root
+                        evidence.put(picker.name, org.json.JSONObject().put("pooled_pages_before_attach", count))
+                    }
+                }
+                fun assertPicker(picker: PickerWindow.Key) {
+                    await("$picker must attach the preloaded root") {
+                        var attached = false
+                        instrumentation.runOnMainSync {
+                            val root = cachedRoots.getValue(picker)
+                            attached = (windows.currentWindowOrNull() as? PickerWindow)?.key == picker && root.isShown && root.parent != null
+                        }
+                        attached
+                    }
+                }
+                fun swipePage(picker: PickerWindow.Key) {
+                    val pager = cachedRoots.getValue(picker).pager
+                    var before = 0
+                    val bounds = Rect()
+                    instrumentation.runOnMainSync {
+                        before = pager.currentItem
+                        assertTrue("Fixture needs a next page", before + 1 < pager.adapter!!.itemCount)
+                        assertTrue(pager.getGlobalVisibleRect(bounds))
+                    }
+                    assertTrue("$picker pager must have laid out before the touch swipe", bounds.width() > 0 && bounds.height() > 0)
+                    instrumentation.waitForIdleSync()
+                    SystemClock.sleep(180)
+                    val down = SystemClock.uptimeMillis()
+                    fun inject(action: Int, x: Float) {
+                        val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, bounds.exactCenterY(), 0)
+                        event.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+                        try { assertTrue(instrumentation.uiAutomation.injectInputEvent(event, true)) }
+                        finally { event.recycle() }
+                    }
+                    inject(MotionEvent.ACTION_DOWN, bounds.left + bounds.width() * 0.8f)
+                    for (step in 1..12) {
+                        val x = bounds.left + bounds.width() * (0.8f - 0.6f * step / 12)
+                        // Deliver each move synchronously so a slow software renderer cannot
+                        // reorder the gesture around the ViewPager2 touch slop threshold.
+                        inject(MotionEvent.ACTION_MOVE, x)
+                        SystemClock.sleep(24)
+                    }
+                    inject(MotionEvent.ACTION_MOVE, bounds.left + bounds.width() * 0.2f)
+                    SystemClock.sleep(80)
+                    inject(MotionEvent.ACTION_UP, bounds.left + bounds.width() * 0.2f)
+                    await("A touch swipe must advance $picker") {
+                        var advanced = false
+                        instrumentation.runOnMainSync { advanced = pager.currentItem == before + 1 && pager.scrollState == 0 }
+                        advanced
+                    }
+                }
+                fun commitPickerCell(picker: PickerWindow.Key) {
+                    val root = cachedRoots.getValue(picker)
+                    var page: View? = null
+                    var label: String? = null
+                    var before = ""
+                    instrumentation.runOnMainSync {
+                        val recycler = root.pager.getChildAt(0) as androidx.recyclerview.widget.RecyclerView
+                        page = recycler.findViewHolderForAdapterPosition(root.pager.currentItem)?.itemView
+                        fun find(view: View): String? {
+                            if (!view.isShown) return null
+                            if (view is org.fcitx.fcitx5.android.input.AutoScaleTextView && view.text.isNotBlank() &&
+                                view.getGlobalVisibleRect(Rect())) return view.text.toString()
+                            if (view is ViewGroup) for (index in 0 until view.childCount) find(view.getChildAt(index))?.let { return it }
+                            return null
+                        }
+                        label = page?.let(::find)
+                        before = editor.text.toString()
+                    }
+                    val text = requireNotNull(label) { "$picker needs a visible cell" }
+                    tapFirstStable(listOf(text), 20, requireNotNull(page))
+                    await("A touch on $picker must commit '$text' exactly once") {
+                        var actual = ""
+                        instrumentation.runOnMainSync { actual = editor.text.toString() }
+                        actual == before + text
+                    }
+                    evidence.getJSONObject(picker.name).put("committed_cell", text)
+                    shell("screencap -p /data/local/tmp/direct-frontend-preloaded-${picker.name}.png")
+                }
+                tap("?123")
+                assertPicker(PickerWindow.Key.Symbol)
+                tapFirstStable(listOf("icon:keys.numpad"), 20, cachedRoots.getValue(PickerWindow.Key.Symbol).embeddedKeyboard)
+                tap("1")
+                await("Number-key touch must commit into the Android editor") {
+                    var actual = ""
+                    instrumentation.runOnMainSync { actual = editor.text.toString() }
+                    actual == "1"
+                }
+                tap("!?#")
+                assertPicker(PickerWindow.Key.Symbol)
+                swipePage(PickerWindow.Key.Symbol)
+                commitPickerCell(PickerWindow.Key.Symbol)
+                tap("ABC")
+                await("ABC must return to the text keyboard") { key("n") != null }
+                // Use the production routing API for emoji entry, then real touches for its cells and kaomoji switch.
+                instrumentation.runOnMainSync {
+                    (windows.getEssentialWindow(KeyboardWindow) as KeyboardWindow)
+                        .switchLayout(PickerWindow.Key.Emoji.name, remember = false, fromUserKey = true)
+                }
+                assertPicker(PickerWindow.Key.Emoji)
+                swipePage(PickerWindow.Key.Emoji)
+                commitPickerCell(PickerWindow.Key.Emoji)
+                tap(":-)")
+                assertPicker(PickerWindow.Key.Kaomoji)
+                swipePage(PickerWindow.Key.Kaomoji)
+                commitPickerCell(PickerWindow.Key.Kaomoji)
+                tap("ABC")
+                repeat(3) {
+                    tap("?123"); assertPicker(PickerWindow.Key.Symbol)
+                    tapFirstStable(listOf("icon:keys.numpad"), 20, cachedRoots.getValue(PickerWindow.Key.Symbol).embeddedKeyboard)
+                    tap("!?#"); assertPicker(PickerWindow.Key.Symbol); tap("ABC")
+                    await("Repeated picker switches must return to text") { key("n") != null }
+                }
+                File(context.filesDir, "direct-rime-picker-preload.json").writeText(evidence.toString(2))
+                return
+            }
             if (macroLetters) {
                 await("The letter macro keyboard must bind its actual editor") { androidBinding(editor) != null }
                 val binding = requireNotNull(androidBinding(editor))
@@ -2212,8 +2390,6 @@ end
             assertEquals(highlightedCandidate, withTimeout(10_000) { commits.receive() })
             assertNull("Navigated candidate tap must commit exactly once", withTimeoutOrNull(250) { commits.receive() })
             shell("screencap -p /data/local/tmp/direct-frontend-commit.png")
-            assertTrue("The original app must install its layout presets", File(context.getExternalFilesDir(null), "config")
-                .listFiles().orEmpty().any { it.name.startsWith("TextKeyboardLayout.") })
             val maps = File("/proc/self/maps").readText()
             assertFalse("Fcitx libraries must not be loaded in the direct APK", maps.contains("libFcitx5Core.so") ||
                 maps.contains("libFcitx5Utils.so") || maps.contains("libFcitx5Config.so") ||
@@ -2235,6 +2411,7 @@ end
             instrumentation.runOnMainSync {
                 prefs.candidates.mode.setValue(oldFloating)
                 prefs.keyboard.textKeyboardLayoutProfile.setValue(oldLayout)
+                prefs.internal.lastSymbolLayout.setValue(oldSymbolLayout)
             }
             if (previous.isNotBlank() && previous != "null") shell("ime set $previous")
             if (!enabled) shell("ime disable $component")

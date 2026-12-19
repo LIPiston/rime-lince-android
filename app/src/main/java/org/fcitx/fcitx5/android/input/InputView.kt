@@ -1490,6 +1490,18 @@ class InputView(
     private val symbolPicker = symbolPicker()
     private val emojiPicker = emojiPicker()
     private val kaomojiPicker = kaomojiPicker()
+    private var keyboardTouchActive = false
+    private val panelPreloader = InputViewPreloader(
+        this,
+        listOf(symbolPicker, emojiPicker, kaomojiPicker).flatMap { picker ->
+            buildList<() -> Unit> {
+                add { windowManager.preloadEssentialWindow(picker.key) }
+                repeat(PickerWindow.PRELOAD_PAGE_COUNT) { add { picker.preloadNextPage() } }
+            }
+        }
+    ) {
+        service.inputView === this && isAttachedToWindow && isShown && !keyboardTouchActive
+    }
 
     private fun setupScope() {
         scope += this@InputView.wrapToUniqueComponent()
@@ -2013,6 +2025,8 @@ class InputView(
     }
 
     internal fun onFloatingWindowHidden() {
+        keyboardTouchActive = false
+        panelPreloader.pause()
         if (!isEffectiveFloating) return
         finishFloatingGesture()
         removeCallbacks(floatingMoveHandleAutoHideRunnable)
@@ -2023,6 +2037,7 @@ class InputView(
     }
 
     internal fun onFloatingWindowShown() {
+        panelPreloader.start()
         if (!isEffectiveFloating) return
         showFloatingMoveHandle()
         scheduleFloatingWindowFit()
@@ -2356,6 +2371,16 @@ class InputView(
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                keyboardTouchActive = true
+                panelPreloader.pause()
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                keyboardTouchActive = false
+                panelPreloader.start()
+            }
+        }
         if (event.actionMasked == MotionEvent.ACTION_DOWN) FcitxDaemon.onKeyboardTouchStarted()
         if (isEffectiveFloating) {
             if (autoHideFloatingMoveHandlePref != lastAutoHideFloatingMoveHandlePref) updateFloatingHandlesVisibility()
@@ -3964,6 +3989,7 @@ class InputView(
     }
 
     override fun onDetachedFromWindow() {
+        panelPreloader.cancel()
         removeCallbacks(macroFocusClear)
         macroFocusClearPending = false
         removeCallbacks(floatingMoveHandleAutoHideRunnable)
@@ -4008,6 +4034,7 @@ class InputView(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        panelPreloader.start()
         internalPrefs.autoHideFloatingMoveHandle.sharedPreferences
             .registerOnSharedPreferenceChangeListener(autoHideMoveHandlePreferenceListener)
         if (autoHideFloatingMoveHandlePref && isEffectiveFloating) {
