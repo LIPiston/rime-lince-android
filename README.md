@@ -14,3 +14,13 @@
 [文档](docs/DOCUMENTATION.zh-CN.md) · [构建指南](docs/native/README.md) · [致谢与许可](docs/CREDITS.zh-CN.md)
 
 前端许可证见 [LICENSE](LICENSE)，输入方案与第三方组件遵循各自许可。应用图标由 Gemini 生成，来源见[图标说明](docs/branding/NOTICE.md)。
+
+## 贡献者说明
+
+本仓库保留了上游项目的提交历史，因此 GitHub 贡献者列表也包含上游历史贡献者。感谢上游作者及贡献者的工作。
+
+本衍生项目的当前维护者与新增贡献者如下：
+
+- [LIPiston](https://github.com/LIPiston)：当前维护者，负责猞猁拼音 Android 的后续开发与维护。
+
+上游项目及第三方组件的作者、来源与许可见[致谢与许可](docs/CREDITS.zh-CN.md)。

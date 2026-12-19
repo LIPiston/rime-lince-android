@@ -4,9 +4,17 @@
 
 更新日期：2026-12-19。本文按“组件、来源、许可、声明位置”组织，参考猞猁资源仓库的 [Credits.md](../rime/rime-lince/others/docs/Credits.md)。所参考文件与用户指定的独立猞猁工作区文件 SHA-256 相同；构建始终读取本仓库固定子模块，不读取维护者的本机路径。
 
+## 贡献者说明
+
+本仓库保留了上游项目的提交历史，因此 GitHub 贡献者列表也包含上游历史贡献者。感谢上游作者及贡献者的工作。
+
+本衍生项目的当前维护者与新增贡献者如下：
+
+- [LIPiston](https://github.com/LIPiston)：当前维护者，负责猞猁拼音 Android 的后续开发与维护。
+
 ## 许可范围与修改署名
 
-[LIPiston](https://github.com/LIPiston) 维护独立的猞猁拼音 Android。本项目从 [SandyYuR/Zhongzhou-Goose](https://github.com/SandyYuR/Zhongzhou-Goose) 衍生，继承 [Fcitx5 Android](https://github.com/fcitx5-android/fcitx5-android) 及 [fxliang 的实现](https://github.com/fxliang/fcitx5-android)。感谢原作者及全部贡献者；保留原始历史、版权头及组件声明。
+本项目从 [SandyYuR/Zhongzhou-Goose](https://github.com/SandyYuR/Zhongzhou-Goose) 衍生，继承 [Fcitx5 Android](https://github.com/fcitx5-android/fcitx5-android) 及 [fxliang 的实现](https://github.com/fxliang/fcitx5-android)。感谢原作者及全部贡献者；保留原始历史、版权头及组件声明。
 
 感谢 [CyIME](https://github.com/Cyletix/CyIME) 的作者与贡献者，本项目输入法层的自动纠错参考了 CyIME 的全拼纠错思路。
 
