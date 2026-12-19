@@ -50,10 +50,11 @@ void Engine::buildCorrection(const std::string& variants) {
     if (!spelling(original) || original.size() > 24 || api_->get_caret_pos(session_) != original.size()) return;
     RimeContext root{}; RIME_STRUCT_INIT(RimeContext, root);
     if (!api_->get_context(session_, &root)) return;
+    // Invalid trailing spelling can leave the original menu covering only a prefix.
+    // The probe must still produce a whole-input candidate before we offer a correction.
     const bool eligible = root.menu.page_no == 0 && root.composition.sel_start == 0 &&
-        root.composition.sel_end == root.composition.length &&
         root.composition.cursor_pos == root.composition.length && root.menu.highlighted_candidate_index <= 0;
-    correctionInsert_ = std::min(3, root.menu.num_candidates);
+    correctionInsert_ = std::min(1, root.menu.num_candidates);
     api_->free_context(&root);
     if (!eligible) return;
     auto originals = rawCandidates(0, 32);

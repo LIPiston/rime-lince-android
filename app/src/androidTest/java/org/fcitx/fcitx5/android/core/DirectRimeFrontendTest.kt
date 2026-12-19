@@ -146,6 +146,18 @@ class DirectRimeFrontendTest {
                 default.writeText(default.readText().replace("schema: direct_smoke", "schema: wanxiang"))
             }
             if (testName.methodName == "redeployReloadsLuaAndSchema") writeReloadFixture(directory, "部署前", "before")
+            if (testName.methodName == "pinyinCorrectionUsesNearbyKeysAndSecondCandidate") {
+                fun copyBundle(path: String, target: File) {
+                    val children = context.assets.list(path).orEmpty()
+                    if (children.isEmpty()) {
+                        context.assets.open(path).use { input -> target.outputStream().use { input.copyTo(it) } }
+                    } else {
+                        check(target.isDirectory || target.mkdirs())
+                        children.forEach { copyBundle("$path/$it", File(target, it)) }
+                    }
+                }
+                copyBundle("bundled/rime-lince/data", directory)
+            }
         }
         connection.runOnReady {
             setAddonSubConfig("rime", "profile-manager", RawConfig(arrayOf(RawConfig("Action", "switch"), RawConfig("Name", profile))))
@@ -231,6 +243,66 @@ class DirectRimeFrontendTest {
         check(text.contains("translator:\n"))
         schema.writeText(text.replace("translator:\n", "translator:\n  preedit_format:\n    - 'xform/^(.)(.*)$/${'$'}1 ${'$'}2/'\n"))
         File(directory, "direct_smoke.dict.yaml").appendText("\n奶\tnai\t200\n")
+    }
+
+    @Test fun pinyinCorrectionUsesNearbyKeysAndSecondCandidate(): Unit = runBlocking {
+        val preference = AppPrefs.getInstance().keyboard.autoCorrection
+        val saved = if (preference.sharedPreferences.contains(preference.key)) preference.getValue() else null
+        // Observe the displayed page atomically; an expanded-list read is intentionally
+        // cancelled if the idle correction replaces its candidate version between batches.
+        fun visibleCandidates() = connection.runImmediately {
+            when (val event = candidateEventCached) {
+                is FcitxEvent.PagedCandidateEvent -> event.data.candidates
+                is FcitxEvent.CandidateListEvent -> event.data.candidates
+                else -> emptyArray()
+            }
+        }
+        suspend fun awaitCorrection(raw: String) {
+            val found = withTimeoutOrNull(10_000) {
+                while (visibleCandidates().none { it.comment.startsWith("纠错") }) delay(25)
+                true
+            } == true
+            assertTrue("$raw: correction missing; ime=${connection.runImmediately { inputMethodEntryCached }}; " +
+                "candidates=${visibleCandidates().toList()}", found)
+        }
+        try {
+            assertFalse(preference.defaultValue)
+            preference.setValue(false)
+            instrumentation.waitForIdleSync()
+            connection.runOnReady {
+                reset(); setRimeOption("ascii_mode", false)
+                "numenhao".forEach { sendKey(it, KeyState.Virtual.state) }
+            }
+            delay(PinyinCorrection.DELAY_MS + 250)
+            assertTrue(visibleCandidates().none { it.comment.startsWith("纠错") })
+            preference.setValue(true)
+            instrumentation.waitForIdleSync()
+            for ((raw, expected) in listOf("numenhao" to "你们好", "wijinyianqulebeijinf" to "我今天去了北京")) {
+                connection.runOnReady {
+                    reset()
+                    raw.forEach { sendKey(it, KeyState.Virtual.state) }
+                }
+                val first = visibleCandidates().first().text
+                awaitCorrection(raw)
+                val candidates = visibleCandidates()
+                assertEquals(raw, first, candidates[0].text)
+                assertEquals(raw, expected, candidates[1].text)
+                assertTrue(candidates[1].comment.startsWith("纠错"))
+                connection.runOnReady { assertTrue(selectGlobal(1)) }
+                assertEquals(raw, expected, withTimeout(10_000) { commits.receive() })
+                assertNull(withTimeoutOrNull(250) { commits.receive() })
+            }
+            connection.runOnReady { "numenhao".forEach { sendKey(it, KeyState.Virtual.state) } }
+            awaitCorrection("numenhao after commit")
+            preference.setValue(false)
+            withTimeout(10_000) {
+                while (visibleCandidates().any { it.comment.startsWith("纠错") }) delay(25)
+            }
+        } finally {
+            if (saved == null) preference.sharedPreferences.edit().remove(preference.key).commit()
+            else preference.setValue(saved)
+            connection.runOnReady { reset() }
+        }
     }
 
     @Test fun nativeSnapshotsShareOnlyEqualDisplayArrays(): Unit = runBlocking {

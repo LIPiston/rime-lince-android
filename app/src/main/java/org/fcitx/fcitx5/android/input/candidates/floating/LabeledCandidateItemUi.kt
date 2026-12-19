@@ -17,6 +17,7 @@ import org.fcitx.fcitx5.android.input.candidates.candidateSurface
 import org.fcitx.fcitx5.android.core.CandidateWord
 import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.input.candidates.CustomTypefaceSpan
+import org.fcitx.fcitx5.android.input.candidates.appendCandidateText
 import org.fcitx.fcitx5.android.input.font.FontProviders
 import org.fcitx.fcitx5.android.input.font.FontFaceSpans
 import org.fcitx.fcitx5.android.input.font.FontRole
@@ -83,15 +84,15 @@ class LabeledCandidateItemUi(
                 append(candidate.label)
             }
             color(fg) {
-                append(candidate.text)
+                appendCandidateText(candidate)
             }
-            if (candidate.comment.isNotBlank()) {
+            if (candidate.displayComment.isNotBlank()) {
                 if (candidate.spaceBetweenComment) {
                     append(" ")
                 }
                 inSpans(CustomTypefaceSpan(commentTypeface), AbsoluteSizeSpan(commentSizePx, false)) {
                     color(altFg) {
-                        append(candidate.comment)
+                        append(candidate.displayComment)
                     }
                 }
             }

@@ -967,6 +967,112 @@ void testReadOnlyRefresh() {
     a.get_input = nullptr; CHECK(!engine.rawInput(1, next.revision));
     engine.stop();
 }
+void testCorrectionMenu() {
+    // Separate probe inputs/options model the temporary private session without touching
+    // the live editor. The Chinese fixture tests menu/selection contracts, not decoding.
+    static std::map<RimeSessionId, std::string> inputs;
+    static std::map<RimeSessionId, std::map<std::string, bool>> options;
+    static std::vector<std::string> originals{"原始首选", "原始次选", "原始三选", "原始四选", "原始五选"};
+    static std::map<std::string, std::string> decoded{{"nimenhao", "你们好"}, {"wojintianqulebeijing", "我今天去了北京"}};
+    static std::string selectedInput;
+    static bool rejectSelection;
+    static bool middleCaret;
+    static bool confirmedPrefix;
+    inputs.clear(); options.clear(); selectedInput.clear(); rejectSelection = middleCaret = confirmedPrefix = false;
+    f = {}; f.schema = "lince"; f.schemas = {{"lince", "Lince"}};
+    auto a = api();
+    a.create_session = []() -> RimeSessionId { return 6 + ++f.created; };
+    a.get_current_schema = [](RimeSessionId, char* id, size_t size) -> Bool {
+        std::strncpy(id, "lince", size); return true;
+    };
+    a.set_option = [](RimeSessionId id, const char* key, Bool value) { options[id][key] = value; };
+    a.get_option = [](RimeSessionId id, const char* key) -> Bool { return options[id][key]; };
+    a.get_input = [](RimeSessionId id) -> const char* { return inputs[id].c_str(); };
+    a.get_caret_pos = [](RimeSessionId id) -> size_t { return inputs[id].size() - (middleCaret ? 1 : 0); };
+    a.set_input = [](RimeSessionId id, const char* value) -> Bool { inputs[id] = value; return true; };
+    a.clear_composition = [](RimeSessionId id) { inputs[id].clear(); };
+    a.get_context = [](RimeSessionId id, RimeContext* ctx) -> Bool {
+        static RimeCandidate words[3];
+        auto& input = inputs[id];
+        const auto found = decoded.find(input);
+        const bool corrected = found != decoded.end();
+        ctx->composition.preedit = input.data();
+        ctx->composition.length = ctx->composition.sel_end = ctx->composition.cursor_pos = static_cast<int>(input.size());
+        // Several mistyped syllables leave only the first raw prefix recognized by Rime.
+        if (input == "wijinyianqulebeijinf") ctx->composition.sel_end = 1;
+        if (confirmedPrefix) ctx->composition.sel_start = 1;
+        ctx->menu.page_size = 3;
+        ctx->menu.num_candidates = input.empty() ? 0 : corrected ? 1 : 3;
+        ctx->menu.is_last_page = corrected;
+        for (int i = 0; i < ctx->menu.num_candidates; ++i)
+            words[i] = {corrected ? found->second.data() : originals[i].data(), nullptr, nullptr};
+        ctx->menu.candidates = words;
+        ctx->commit_text_preview = input.empty() ? nullptr : words[0].text;
+        return true;
+    };
+    a.candidate_list_next = [](RimeCandidateListIterator* it) -> Bool {
+        if (++it->index >= static_cast<int>(originals.size())) return false;
+        it->candidate = {originals[it->index].data(), nullptr, nullptr}; return true;
+    };
+    a.select_candidate = [](RimeSessionId id, size_t index) -> Bool {
+        selectedInput = inputs[id]; f.selectedGlobal = index; return !rejectSelection;
+    };
+    Engine engine(&a); engine.start("shared", "user");
+    auto value = engine.begin(1, "editor");
+    auto offer = [&](const std::string& raw, const std::string& corrected) {
+        inputs[7] = raw;
+        value = engine.action(1, value.revision, 19, 0, corrected);
+        CHECK(value.gate == Ready && inputs[7] == raw);
+        CHECK(options[7]["private_mode"] == false && options[7]["_no_learning"] == false);
+        CHECK(options[6 + f.created]["private_mode"] && options[6 + f.created]["_no_learning"]);
+        CHECK(f.destroyed == f.created - 1);
+    };
+    offer("numenhao", "nimenhao");
+    CHECK(value.candidates == std::vector<std::string>({originals[0], "你们好", originals[1]}));
+    CHECK(value.labels == std::vector<std::string>({"1 ", "2 ", "3 "}) && value.highlighted == 0);
+    CHECK(value.comments[1] == "纠错 · nimenhao");
+    CHECK(engine.candidates(1, 1, 2) == std::vector<std::string>({"你们好", "纠错 · nimenhao", originals[1], ""}));
+    // A stale displayed revision cannot select any item.
+    CHECK(engine.action(1, value.revision - 1, 1, 1, "").gate == Stale && selectedInput.empty());
+    value = engine.action(1, value.revision, 1, 1, "");
+    CHECK(selectedInput == "nimenhao" && f.selectedGlobal == 0);
+    offer("numenhao", "nimenhao");
+    value = engine.key(1, '2', 0, false);
+    CHECK(selectedInput == "nimenhao" && f.selectedGlobal == 0);
+    offer("numenhao", "nimenhao");
+    value = engine.key(1, ' ', 0, false);
+    CHECK(selectedInput == "numenhao" && f.selectedGlobal == 0);
+    offer("numenhao", "nimenhao");
+    value = engine.action(1, value.revision, 11, 2, "");
+    CHECK(selectedInput == "numenhao" && f.selectedGlobal == 1);
+    offer("numenhao", "nimenhao");
+    value = engine.action(1, value.revision, 2, 1, "");
+    CHECK(value.page == 1 && value.candidates == std::vector<std::string>({originals[2], originals[3], originals[4]}));
+    value = engine.action(1, value.revision, 1, 0, "");
+    CHECK(selectedInput == "numenhao" && f.selectedGlobal == 2);
+    offer("wijinyianqulebeijinf", "wojintianqulebeijing");
+    CHECK(value.candidates[1] == "我今天去了北京");
+    rejectSelection = true;
+    value = engine.action(1, value.revision, 1, 1, "");
+    CHECK(inputs[7] == "wijinyianqulebeijinf"); // Rejected recomposition restores the original input.
+    rejectSelection = false;
+    offer("numenhao", "nimenhao");
+    value = engine.action(1, value.revision, 20, 0, "");
+    CHECK(value.candidates[1] == originals[1]);
+    const int created = f.created;
+    confirmedPrefix = true;
+    value = engine.action(1, value.revision, 19, 0, "nimenhao");
+    CHECK(f.created == created && value.candidates[1] == originals[1]);
+    confirmedPrefix = false;
+    middleCaret = true;
+    value = engine.action(1, value.revision, 19, 0, "nimenhao");
+    CHECK(f.created == created && value.candidates[1] == originals[1]);
+    middleCaret = false;
+    options[7]["private_mode"] = true;
+    value = engine.action(1, value.revision, 19, 0, "nimenhao");
+    CHECK(f.created == created && value.candidates[1] == originals[1]);
+    engine.stop();
+}
 void testOptionalInputStatistics() {
     f = {}; auto a = api();
     // The operation consumes its input. Statistics must describe the state BEFORE it.
@@ -2003,6 +2109,7 @@ int main(int argc, char** argv) {
         }
         if (argc != 1) { std::cerr << "usage: engine-test [--statistics|--stroke]\n"; return 2; }
         testSchemaPrivacySurvivesOrdinaryEditors(); testStartInChineseResetsRestoredAscii();
+        testCorrectionMenu();
         testStrokeContract();
         testInputContract(); testUvvStatisticsIsReadOnly(); testEngineLogLevel(); testMaintenanceAndAbi(); testFrontendExtensions(); testCandidateSequenceKeys(); testCandidateSequence(); testCandidateDeleteKeys(); testReadOnlyRefresh(); testOptionalInputStatistics(); testInputStatisticsUnicodeAndPresentationReuse(); testSyncCompletion(); testUserDictionaryRestore(); testSyncDirectoryIsReadFromRime(); testPresentationReuse(); testUnicode(); testOptionInvalidation(); testStatusCache(); testCandidateIteratorFailureDoesNotReclosePartialApiState(); testFrontendWritesOnlySaveableOptions(); testAsciiToggleSharesSavedOptionRule(); testSavedOptionsFlushUserYamlAtomically(); testSavedOptionsFlushFailsClosedForUnaddressableKeys(); testSavedOptionsFlushRetriesAfterWriteFailure(); testDirtyPrimeStillFlushesPendingSaveOption(); testDirtyPrimeFlushFailureKeepsBaselineUnknown(); testInternalSwitcherSaveOptionFlushesUserYaml(); testSessionReuseAndEditorIsolation(); testCrossApplicationSessionReuse(); testLearningPolicyChangesReplaceNativeSession(); testGeneratedConfigInvalidation(); testUsableDeploymentWarning(); testEvoPrismResolution(); testInputTypeSelection(); testCurrentSchemaPreference(); std::cout << "engine contract: passed\n";
     }

@@ -105,6 +105,18 @@ class CandidateRenderingStateTest {
         assertEquals(FontProviders.commentFontSizePx(text.context).toFloat(), commentPaint.textSize, 0.01f)
     }
 
+    @Test fun correctionCandidateAddsOnlyASuperscriptMarker() = fixture { ui, text ->
+        ui.updateCandidate(CandidateWord("2", "你们好", "纠错 · nimenhao"))
+        assertEquals("你们好*", text.text.toString())
+        assertFalse(text.text.toString().contains("纠错"))
+        val marker = text.text.toString().lastIndex
+        val markerSpans = (text.text as Spanned).getSpans(marker, marker + 1, CorrectionMarkerSpan::class.java)
+        assertEquals(1, markerSpans.size)
+        val markerPaint = TextPaint().apply { textSize = text.textSize }
+        markerSpans.forEach { it.updateDrawState(markerPaint) }
+        assertTrue("The correction marker must be above the baseline", markerPaint.baselineShift < 0)
+    }
+
     private fun fixture(block: (CandidateItemUi, AutoScaleTextView) -> Unit) {
         val originalFonts = FontProviders.provider
         val controller = Robolectric.buildActivity(Activity::class.java).setup()

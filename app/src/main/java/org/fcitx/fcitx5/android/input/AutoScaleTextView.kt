@@ -43,6 +43,7 @@ private inline fun forEachTextRun(
     while (start < plainText.length) {
         val end = spanned.nextSpanTransition(start, plainText.length, CharacterStyle::class.java)
         runPaint.set(paint)
+        runPaint.baselineShift = 0
         spanned.getSpans(start, end, CharacterStyle::class.java).forEach {
             it.updateDrawState(runPaint)
         }
@@ -113,6 +114,7 @@ class AutoScaleTextView @JvmOverloads constructor(
 
     private fun applyRunStyles(styles: Array<CharacterStyle>) {
         runPaint.set(paint)
+        runPaint.baselineShift = 0
         styles.forEach { it.updateDrawState(runPaint) }
     }
 
@@ -416,7 +418,7 @@ class AutoScaleTextView @JvmOverloads constructor(
         prepareTextRuns()
         for (run in textRuns) {
             applyRunStyles(run.styles)
-            canvas.drawText(plainText, run.start, run.end, run.offset, 0f, runPaint)
+            canvas.drawText(plainText, run.start, run.end, run.offset, runPaint.baselineShift.toFloat(), runPaint)
         }
     }
 

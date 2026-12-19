@@ -5,6 +5,9 @@ package org.fcitx.fcitx5.android.core
 internal object PinyinCorrection {
     const val DELAY_MS = 180L
     const val MAX_VARIANTS = 96
+    private const val MAX_EDITS = 3
+    // Prefer a nearby key completing one syllable over splitting it into several fragments.
+    private const val SYLLABLE_COST = 1.25
     private val schemas = setOf(
         "lince", "double_pinyin", "double_pinyin_abc", "double_pinyin_mspy",
         "double_pinyin_sogou", "double_pinyin_flypy", "double_pinyin_ziguang", "double_pinyin_jiajia",
@@ -30,46 +33,86 @@ internal object PinyinCorrection {
         val semicolon = schema in setOf("double_pinyin_mspy", "double_pinyin_sogou", "double_pinyin_ziguang")
         if (!semicolon && ';' in raw) return emptyList()
         val alphabet = if (semicolon) "abcdefghijklmnopqrstuvwxyz;" else "abcdefghijklmnopqrstuvwxyz"
+        if (!double) return fullPinyinVariants(raw, alphabet)
         val edits = mutableMapOf<String, Double>()
         fun add(value: String, cost: Double) {
             if (value == raw || value.length !in 2..25) return
             // Keep explicit syllable boundaries. For double pinyin only complete pairs are queried.
-            if (double && value.split('\'').any { it.isEmpty() || it.length % 2 != 0 }) return
-            if (!double && !value.split('\'').all(::fullSpelling)) return
+            if (value.split('\'').any { it.isEmpty() || it.length % 2 != 0 }) return
             edits[value] = minOf(edits[value] ?: Double.POSITIVE_INFINITY, cost)
         }
+        singleEdits(raw, alphabet, ::add)
+        return edits.entries.sortedWith(compareBy({ it.value }, { it.key })).take(MAX_VARIANTS).map { it.key }
+    }
+
+    private inline fun singleEdits(raw: String, alphabet: String, add: (String, Double) -> Unit) {
         for (i in raw.indices) {
             val c = raw[i]
             if (c == '\'') continue
             val duplicate = raw.getOrNull(i - 1) == c || raw.getOrNull(i + 1) == c
-            add(raw.removeRange(i, i + 1), if (duplicate) 0.8 else 3.0)
+            add(raw.removeRange(i, i + 1), if (duplicate) 2.0 else 3.0)
             val next = raw.getOrNull(i + 1)
             if (next != null && next in alphabet && next != c) {
-                add(raw.take(i) + next + c + raw.drop(i + 2), 1.0)
+                add(raw.take(i) + next + c + raw.drop(i + 2), 1.8)
             }
             for (replacement in alphabet) {
                 val d = distance(c, replacement)
-                if (replacement != c && d <= 2.0) add(raw.take(i) + replacement + raw.drop(i + 1), 1.2 + d)
+                if (replacement != c && d <= 2.0) add(raw.take(i) + replacement + raw.drop(i + 1), 1.0 + (d - 1.0) * 0.5)
             }
         }
         for (i in 0..raw.length) for (c in alphabet) {
-            add(raw.take(i) + c + raw.drop(i), if (raw.getOrNull(i - 1) == c || raw.getOrNull(i) == c) 1.4 else 3.5)
+            add(raw.take(i) + c + raw.drop(i), 3.5)
         }
-        return edits.entries.sortedWith(compareBy({ it.value }, { it.key })).take(MAX_VARIANTS).map { it.key }
     }
 
-    private fun fullSpelling(text: String): Boolean {
-        if (text.isEmpty()) return false
-        val reachable = BooleanArray(text.length + 1).apply { this[0] = true }
-        for (end in 1..text.length) {
-            for (start in maxOf(0, end - 6) until end) {
-                if (reachable[start] && text.substring(start, end) in syllables) {
-                    reachable[end] = true
-                    break
+    private data class SyllableEdit(val end: Int, val text: String, val cost: Double, val edits: Int)
+
+    private fun fullPinyinVariants(raw: String, alphabet: String): List<String> {
+        // A bounded lattice combines local edits across syllables, including inputs whose
+        // intermediate spelling is still invalid. Each bucket retains separate edit budgets.
+        val paths = Array(raw.length + 1) { Array(MAX_EDITS + 1) { mutableMapOf<String, Double>() } }
+        paths[0][0][""] = 0.0
+        for (start in raw.indices) {
+            val matches = mutableListOf<SyllableEdit>()
+            if (raw[start] == '\'') {
+                matches.add(SyllableEdit(start + 1, "'", 0.0, 0))
+            } else {
+                val boundary = raw.indexOf('\'', start).let { if (it < 0) raw.length else it }
+                for (end in start + 1..minOf(boundary, start + 7)) {
+                    val part = raw.substring(start, end)
+                    if (part in syllables) matches.add(SyllableEdit(end, part, SYLLABLE_COST, 0))
+                    val edits = mutableMapOf<String, Double>()
+                    singleEdits(part, alphabet) { value, cost ->
+                        if (value in syllables) {
+                            // For equally close keys, retain the onset of a valid syllable
+                            // or short fragment. Longer invalid fragments may have a mistyped
+                            // onset or span several syllables, so do not anchor their first key.
+                            val initialCost = if (part.first() != value.first()) {
+                                (if (part in syllables) 0.125 else if (part.length <= 2) 0.0625 else 0.0) +
+                                    (if (part.first() !in "aeiouv" && value.first() in "aeiouv") 0.25 else 0.0)
+                            } else 0.0
+                            edits[value] = minOf(edits[value] ?: Double.POSITIVE_INFINITY, cost + initialCost)
+                        }
+                    }
+                    edits.forEach { (value, cost) -> matches.add(SyllableEdit(end, value, cost + SYLLABLE_COST, 1)) }
                 }
             }
+            for (used in 0..MAX_EDITS) {
+                val best = paths[start][used].entries.sortedWith(compareBy({ it.value }, { it.key })).take(MAX_VARIANTS)
+                for ((prefix, cost) in best) for (match in matches) {
+                    if (used + match.edits > MAX_EDITS || prefix.length + match.text.length > 25) continue
+                    val bucket = paths[match.end][used + match.edits]
+                    val value = prefix + match.text
+                    bucket[value] = minOf(bucket[value] ?: Double.POSITIVE_INFINITY, cost + match.cost)
+                }
+                paths[start][used].clear()
+            }
         }
-        return reachable.last()
+        val results = mutableMapOf<String, Double>()
+        paths.last().forEach { bucket -> bucket.forEach { (value, cost) ->
+            if (value != raw && value.length in 2..25) results[value] = minOf(results[value] ?: Double.POSITIVE_INFINITY, cost)
+        } }
+        return results.entries.sortedWith(compareBy({ it.value }, { it.key })).take(MAX_VARIANTS).map { it.key }
     }
 
     // Standard Mandarin spellings; v represents ü. These only prune full-pinyin probes.

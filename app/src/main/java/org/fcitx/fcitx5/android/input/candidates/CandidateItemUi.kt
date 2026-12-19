@@ -268,7 +268,7 @@ class CandidateItemUi(
     }
 
     private fun refreshCommentFont() {
-        if (candidate.comment.isBlank()) return
+        if (candidate.displayComment.isBlank()) return
         val typeface = cachedCommentFont ?: FontProviders.resolveCommentTypeface(text.typeface)
         val sizePx = FontProviders.commentFontSizePx(ctx)
         val rendered = renderedCommentSignature
@@ -334,15 +334,15 @@ class CandidateItemUi(
         renderedCommentSignature = commentTypeface to commentSizePx
         text.text = buildSpannedString {
             inSpans(bodyColor) {
-                append(candidate.text)
+                appendCandidateText(candidate)
             }
-            if (candidate.comment.isNotBlank()) {
+            if (candidate.displayComment.isNotBlank()) {
                 if (candidate.spaceBetweenComment) {
                     append(" ")
                 }
                 inSpans(CustomTypefaceSpan(commentTypeface), AbsoluteSizeSpan(commentSizePx, false)) {
                     inSpans(commentColor) {
-                        append(candidate.comment)
+                        append(candidate.displayComment)
                     }
                 }
             }

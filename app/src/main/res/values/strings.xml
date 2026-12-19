@@ -1233,7 +1233,7 @@
     <string name="settings_group_input">输入与候选</string>
     <string name="settings_group_input_summary">自动纠错、候选栏、候选窗口与语音输入</string>
     <string name="pinyin_auto_correction">自动纠错</string>
-    <string name="pinyin_auto_correction_summary">为全拼和双拼补充邻键、漏打、多打和颠倒字母的纠错候选，标注“纠错”；保留原始首选，选中后才替换。默认开启。</string>
+    <string name="pinyin_auto_correction_summary">默认关闭。开启后优先按 QWERTY 邻键位置纠错，兼顾漏打、多打和颠倒字母；全拼支持多处误触。纠错候选从第二位插入，并在最后一个字右上角显示“*”；选中后才替换。</string>
     <string name="settings_group_keyboard">键盘</string>
     <string name="settings_group_keyboard_summary">按键和工具栏设置、键盘布局自定义</string>
     <string name="settings_group_appearance">外观</string>

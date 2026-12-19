@@ -44,6 +44,7 @@ class CandidateRenderingTest {
                         CandidateWord("1", "a-long-candidate-with-a-long-tail", " \t"),
                         CandidateWord("1", "MMMM", "iiii", true),
                         CandidateWord("1", "MMMM", "iiii", false),
+                        CandidateWord("2", "你们好", "纠错 · nimenhao"),
                     )) {
                         fixture.ui.updateCandidate(word)
                         for (active in listOf(false, true, false)) {
@@ -176,13 +177,13 @@ class CandidateRenderingTest {
         reference.setTextColor(foreground)
         // The previous renderer styled the entire body even when no comment was present.
         reference.text = buildSpannedString {
-            color(foreground) { append(word.text) }
-            if (word.comment.isNotBlank()) {
+            color(foreground) { appendCandidateText(word) }
+            if (word.displayComment.isNotBlank()) {
                 if (word.spaceBetweenComment) append(" ")
                 inSpans(
                     CustomTypefaceSpan(FontProviders.resolveCommentTypeface(text.typeface)),
                     AbsoluteSizeSpan(FontProviders.commentFontSizePx(text.context), false),
-                ) { color(commentColor) { append(word.comment) } }
+                ) { color(commentColor) { append(word.displayComment) } }
             }
         }
         layoutCandidate(fixture)

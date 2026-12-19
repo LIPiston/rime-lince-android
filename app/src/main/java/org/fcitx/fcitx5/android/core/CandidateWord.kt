@@ -15,14 +15,18 @@ data class CandidateWord @JvmOverloads constructor(
     // excludes this metadata so a new candidate version need not re-layout identical text.
     internal var selectionTarget: CandidateSelectionTarget? = null
 
+    val isCorrection: Boolean get() = comment.startsWith("纠错 · ")
+    val displayComment: String get() = if (isCorrection) "" else comment
+
     fun textWithComment(): String {
         return buildString {
             append(text)
-            if (comment.isNotBlank()) {
+            if (isCorrection) append('*')
+            if (displayComment.isNotBlank()) {
                 if (spaceBetweenComment) {
                     append(" ")
                 }
-                append(comment)
+                append(displayComment)
             }
         }
     }

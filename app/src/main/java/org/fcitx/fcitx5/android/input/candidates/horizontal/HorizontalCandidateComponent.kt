@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.core.CapabilityFlags
 import org.fcitx.fcitx5.android.core.CandidateWord
+import org.fcitx.fcitx5.android.input.candidates.appendCandidateText
 import org.fcitx.fcitx5.android.core.sameSelectionTargets
 import org.fcitx.fcitx5.android.core.FcitxEvent
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
@@ -498,14 +499,14 @@ class HorizontalCandidateComponent :
         }
         return candidateTextWidthCache.getOrPut(candidate) {
             val text = buildSpannedString {
-                append(candidate.text)
-                if (candidate.comment.isNotBlank()) {
+                appendCandidateText(candidate)
+                if (candidate.displayComment.isNotBlank()) {
                     if (candidate.spaceBetweenComment) append(' ')
                     inSpans(
                         CustomTypefaceSpan(commentFont),
                         AbsoluteSizeSpan(commentSizePx, false),
                     ) {
-                        append(candidate.comment)
+                        append(candidate.displayComment)
                     }
                 }
             }
