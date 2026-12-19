@@ -54,17 +54,19 @@ class AboutFragment : PaddingPreferenceFragment() {
                 })
                 addPreference(R.string.direct_rime_about_package, BuildConfig.APPLICATION_ID)
                 addPreference(R.string.build_git_hash, BuildConfig.BUILD_GIT_HASH) {
-                    open(Const.upstreamRepo)
+                    LicenseNoticeViewer(requireContext()).showAsset(LicenseNoticeViewer.SOURCE_DELIVERY)
                 }
                 addPreference(R.string.build_time, formatDateTime(BuildConfig.BUILD_TIME))
             }
             addCategory(R.string.source_code) {
-                addPreference("猞猁拼音", "LIPiston/rime-lince · GPL-3.0-only 与逐项数据许可") { open(Const.githubRepo) }
+                addPreference("猞猁拼音 Android", "LIPiston/rime-lince-android · Android 源码与发行说明") { open(Const.githubRepo) }
                 addPreference("雾凇拼音 / rime-ice", "iDvel/rime-ice · GPL-3.0-only 与逐项数据许可") {
                     open("https://github.com/iDvel/rime-ice")
                 }
                 addPreference("Android 前端来源", "Fcitx5 for Android · fxliang · 中州鹅 · LGPL-2.1-or-later") { open(Const.upstreamRepo) }
-                addPreference("Android 修改源码", "本地 rime-lince-android；随构建提供展开子模块的对应来源归档")
+                addPreference("Android 修改源码", "查看本次修改源码的交付状态与获取说明") {
+                    LicenseNoticeViewer(requireContext()).showAsset(LicenseNoticeViewer.SOURCE_DELIVERY)
+                }
                 addPreference(R.string.privacy_policy, R.string.direct_rime_about_privacy_summary) {
                     open(Const.privacyPolicyUrl)
                 }

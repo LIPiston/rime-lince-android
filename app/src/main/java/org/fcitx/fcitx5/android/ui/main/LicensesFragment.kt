@@ -6,19 +6,18 @@ package org.fcitx.fcitx5.android.ui.main
 
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 
-import android.content.Intent
-import android.net.Uri
 import android.os.Bundle
-import androidx.core.text.HtmlCompat
 import androidx.lifecycle.lifecycleScope
 import com.mikepenz.aboutlibraries.Libs
 import com.mikepenz.aboutlibraries.entity.License
+import com.mikepenz.aboutlibraries.entity.Library
 import kotlinx.coroutines.launch
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.ui.common.PaddingPreferenceFragment
 import org.fcitx.fcitx5.android.utils.addPreference
 
 class LicensesFragment : PaddingPreferenceFragment() {
+    private val viewer get() = LicenseNoticeViewer(requireContext())
 
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         lifecycleScope.launch {
@@ -31,15 +30,7 @@ class LicensesFragment : PaddingPreferenceFragment() {
                     MaterialAlertDialogBuilder(requireContext())
                         .setTitle(R.string.stroke_data_licenses)
                         .setItems(names) { _, index ->
-                            val text = requireContext().assets.open("bundled/stroke-licenses/${names[index]}")
-                                .bufferedReader().use { reader ->
-                                    if (names[index] == "stroke-order.tsv") {
-                                        reader.lineSequence().takeWhile { it.startsWith("#") }.joinToString("\n")
-                                    } else reader.readText()
-                                }
-                            MaterialAlertDialogBuilder(requireContext())
-                                .setTitle(names[index]).setMessage(text)
-                                .setPositiveButton(android.R.string.ok, null).show()
+                            viewer.showAsset("bundled/stroke-licenses/${names[index]}")
                         }
                         .setPositiveButton(android.R.string.cancel, null).show()
                     true
@@ -57,9 +48,11 @@ class LicensesFragment : PaddingPreferenceFragment() {
                     .forEach {
                         addPreference(
                             title = "${it.uniqueId}:${it.artifactVersion}",
-                            summary = it.licenses.joinToString { l -> l.spdxId ?: l.name }
+                            summary = listOf(it.licenses.joinToString { l -> l.spdxId ?: l.name },
+                                it.developers.mapNotNull { developer -> developer.name }.joinToString())
+                                .filter { value -> value.isNotBlank() }.joinToString("\n")
                         ) {
-                            showLicenseDialog(it.uniqueId, it.artifactVersion, it.licenses)
+                            showLicenseDialog(it)
                         }
                     }
             }
@@ -81,42 +74,42 @@ class LicensesFragment : PaddingPreferenceFragment() {
         MaterialAlertDialogBuilder(requireContext())
             .setTitle(R.string.project_resource_licenses)
             .setItems(paths.map { it.removePrefix("bundled/") }.toTypedArray()) { _, index ->
-                val text = assets.open(paths[index]).bufferedReader().use { it.readText() }
-                val content = if (paths[index].endsWith(".html")) {
-                    HtmlCompat.fromHtml(text, HtmlCompat.FROM_HTML_MODE_LEGACY)
-                } else text
-                MaterialAlertDialogBuilder(requireContext())
-                    .setTitle(paths[index].substringAfterLast('/'))
-                    .setMessage(content)
-                    .setPositiveButton(android.R.string.ok, null).show()
+                viewer.showAsset(paths[index])
             }
             .setPositiveButton(android.R.string.cancel, null).show()
     }
 
-    private fun showLicenseDialog(
-        uniqueId: String,
-        artifactVersion: String?,
-        licenses: Set<License>
-    ): Boolean {
-        val licenseList = licenses.sortedBy { it.spdxId ?: it.name }
-        val noticePaths = dependencyNoticePaths(uniqueId, artifactVersion)
+    private fun showLicenseDialog(library: Library): Boolean {
+        val licenseList = library.licenses.sortedBy { it.spdxId ?: it.name }
+        val noticePaths = dependencyNoticePaths(library.uniqueId, library.artifactVersion)
         val choices = licenseList.map { it.spdxId ?: it.name } + noticePaths.map { it.substringAfterLast('/') }
         if (licenseList.size == 1 && noticePaths.isEmpty()) {
-            showLicenseContent(licenseList.single())
+            showLicenseContent(licenseList.single(), library)
         } else if (choices.isNotEmpty()) {
             MaterialAlertDialogBuilder(requireContext())
-                .setTitle(uniqueId)
+                .setTitle(library.uniqueId)
                 .setItems(choices.toTypedArray()) { _, index ->
-                    if (index < licenseList.size) showLicenseContent(licenseList[index])
-                    else showBundledNotice(noticePaths[index - licenseList.size])
+                    if (index < licenseList.size) showLicenseContent(licenseList[index], library)
+                    else viewer.showAsset(noticePaths[index - licenseList.size])
                 }
+                .setNeutralButton(R.string.license_authors_sources) { _, _ -> showSources(library) }
                 .setPositiveButton(android.R.string.cancel, null)
                 .show()
         }
         return true
     }
 
-    private fun showLicenseContent(license: License) {
+    private fun showSources(library: Library) {
+        val text = buildList {
+            add("${library.uniqueId}:${library.artifactVersion.orEmpty()}")
+            addAll(library.developers.mapNotNull { it.name })
+            library.website?.takeIf { it.isNotBlank() }?.let(::add)
+            library.scm?.url?.takeIf { it.isNotBlank() }?.let(::add)
+        }.distinct().joinToString("\n\n")
+        viewer.showText(getString(R.string.license_authors_sources), text)
+    }
+
+    private fun showLicenseContent(license: License, library: Library) {
         val bundledContent = license.spdxId
             ?.takeIf { it.matches(Regex("[A-Za-z0-9.+-]+(?: WITH [A-Za-z0-9.+-]+)?")) }
             ?.let { id ->
@@ -127,16 +120,10 @@ class LicensesFragment : PaddingPreferenceFragment() {
             }
         val content = bundledContent ?: license.licenseContent?.takeIf { it.isNotBlank() }
         if (content != null) {
-            MaterialAlertDialogBuilder(requireContext())
-                .setTitle(license.spdxId ?: license.name)
-                .setMessage(
-                    if (bundledContent != null) content
-                    else HtmlCompat.fromHtml(content, HtmlCompat.FROM_HTML_MODE_LEGACY)
-                )
-                .setPositiveButton(android.R.string.ok, null)
-                .show()
+            viewer.showText(license.spdxId ?: license.name, content,
+                html = bundledContent == null, onSources = { showSources(library) })
         } else if (license.url?.isNotBlank() == true) {
-            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(license.url)))
+            viewer.openLink(null, license.url!!)
         } else {
             MaterialAlertDialogBuilder(requireContext())
                 .setTitle(license.spdxId ?: license.name)
@@ -158,15 +145,6 @@ class LicensesFragment : PaddingPreferenceFragment() {
             .filterNot { it == "manifest.json" }
             .sorted()
             .map { "$directory/$it" }
-    }
-
-    private fun showBundledNotice(path: String) {
-        val text = requireContext().assets.open(path).bufferedReader().use { it.readText() }
-        MaterialAlertDialogBuilder(requireContext())
-            .setTitle(path.substringAfterLast('/'))
-            .setMessage(text)
-            .setPositiveButton(android.R.string.ok, null)
-            .show()
     }
 
 }

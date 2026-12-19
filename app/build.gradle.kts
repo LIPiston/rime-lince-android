@@ -443,16 +443,35 @@ tasks.register<Exec>("validateLinceReleaseSource") {
 }
 
 run {
+    val noticeAssets = layout.buildDirectory.dir("generated/license-notices")
+    val prepareProjectLicenseNotices = tasks.register<Exec>("prepareProjectLicenseNotices") {
+        workingDir(rootProject.projectDir)
+        inputs.files(rootProject.fileTree("docs"), rootProject.file("LICENSE"),
+            rootProject.fileTree("tools/lince") { include("*.py") },
+            rootProject.fileTree("tools/stroke-data"),
+            rootProject.fileTree("tools/settings-ui-palettes"),
+            rootProject.file("native/rime-prelude/LICENSE"),
+            rootProject.file("native/rime-sdk.lock.json"), rootProject.file("rime/bundle-policy.json"),
+            rootProject.fileTree("rime/rime-lince/others/docs/licenses"),
+            rootProject.file("artwork/material-symbols-LICENSE.txt"),
+            rootProject.fileTree("app/src/main/assets/clearurls"),
+            rootProject.fileTree("app/src/main/assets/bundled/symbols"))
+        outputs.dir(noticeAssets)
+        commandLine(providers.gradleProperty("pythonExecutable").getOrElse("python3"),
+            "tools/lince/package_notices.py", "generate", noticeAssets.get().asFile.absolutePath)
+    }
     val directAssets = layout.buildDirectory.dir("generated/direct-assets")
     val prepareDirectRimeAssets = tasks.register<Sync>("prepareDirectRimeAssets") {
         dependsOn(
             verifyAssistantAssets,
             prepareLinceBundle,
+            prepareProjectLicenseNotices,
             rootProject.tasks.named("prepareRimeSdk"),
             packageMavenLicenseNotices
         )
         into(directAssets)
         from(linceAssets)
+        from(noticeAssets)
         from("src/main/assets") { include("bundled/themes/MonetDark#ffccbdff.json") }
         from("src/main/assets") {
             exclude("usr/**", "descriptor.json", "assistants/rime/**", "bundled/themes/**",
@@ -460,18 +479,9 @@ run {
             exclude("bundled/keyboard_layouts/TextKeyboardLayout.*")
         }
         into("assistants/layout") { from(rootProject.file("docs/assistants/layout")) }
-        into("clearurls") { from(rootProject.file("docs/notices/clearurls/NOTICE.md")) }
         into("usr/share/rime-data") {
             from(rootProject.file("native/rime-data"))
             from(rootProject.file("native/rime-prelude")) { include("key_bindings.yaml", "punctuation.yaml", "symbols.yaml") }
-        }
-        into("bundled/stroke-licenses") {
-            from(rootProject.file("docs/tools/stroke-data/NOTICE.md"))
-            from(rootProject.file("tools/stroke-data")) { include("manifest.json") }
-            from(rootProject.file("tools/stroke-data/sources")) {
-                include("LICENSE.rime-stroke", "COPYING.GPL-3.0", "stroke-order.tsv")
-            }
-            from(rootProject.file("LICENSE")) { rename { "COPYING.project" } }
         }
         into("usr/share/opencc") { from(rootProject.file("native/rime-sdk/opencc/data")) }
         from(rootProject.file("native/rime-sdk/sdk-manifest.json")) {
@@ -479,25 +489,6 @@ run {
             rename { "rime-sdk-manifest.json" }
         }
         into("bundled/rime-sdk-licenses") { from(rootProject.file("native/rime-sdk/licenses")) }
-        into("bundled/project-licenses") {
-            from(rootProject.file("docs/CREDITS.zh-CN.md"))
-            from(rootProject.file("LICENSE"))
-            from(rootProject.file("native/rime-prelude/LICENSE")) { rename { "rime-prelude-LICENSE" } }
-            from(rootProject.file("docs/branding/NOTICE.md")) { rename { "branding-NOTICE.md" } }
-            from(rootProject.file("artwork/material-symbols-LICENSE.txt"))
-            from(rootProject.file("tools/settings-ui-palettes/LICENSE-Material-Color-Utilities.txt"))
-            from(rootProject.file("docs/notices/material-icons/NOTICE.md")) {
-                rename { "material-icons-call-NOTICE.md" }
-            }
-            from(rootProject.file("docs/notices/material-icons/CC-BY-4.0.txt"))
-            from(rootProject.file("docs/notices/ndk/NOTICE.md")) {
-                rename { "ndk-runtime-NOTICE.md" }
-            }
-            from(rootProject.file("docs/notices/ndk/NOTICE-LLVM-NDK-28.0.13004108.txt"))
-            into("desugar") { from(rootProject.file("docs/notices/desugar")) }
-            into("native-headers") { from(rootProject.file("docs/notices/native-headers")) }
-            into("okhttp") { from(rootProject.file("docs/notices/okhttp")) }
-        }
         into("bundled/maven-licenses") {
             from(mavenLicenseAssets)
         }
@@ -510,9 +501,15 @@ run {
             }
         }
     }
+    val verifyPackagedLicenseLinks = tasks.register<Exec>("verifyPackagedLicenseLinks") {
+        dependsOn(prepareDirectRimeAssets)
+        workingDir(rootProject.projectDir)
+        commandLine(providers.gradleProperty("pythonExecutable").getOrElse("python3"),
+            "tools/lince/package_notices.py", "verify", directAssets.get().asFile.absolutePath)
+    }
     android.sourceSets.getByName("main").assets.setSrcDirs(listOf(directAssets))
     tasks.named<DataDescriptorPlugin.DataDescriptorTask>("generateDataDescriptor") {
-        dependsOn(prepareDirectRimeAssets)
+        dependsOn(verifyPackagedLicenseLinks)
         inputDir.set(directAssets)
         outputFile.set(directAssets.map { it.file("descriptor.json") })
     }

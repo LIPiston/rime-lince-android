@@ -51,7 +51,7 @@ git remote -v
 | APP-05 | Android 覆盖只写 `app/build/generated/lince-assets/`；不直接改资源子模块，不执行 CyIME 打包脚本，构建先联网检查 `rime-lince` 的 `main` 是否与固定提交一致，落后、响应无效或检查失败时停止；不自动 `pull` 或 `submodule update --remote`。资源更新与 Android 上游更新分开审查。 |
 | APP-06 | 保留通用导入、备份、恢复、主题／布局编辑、重新部署、外部 Android 语音服务及原生布局助手；普通中文输入不依赖网络。 |
 | APP-07 | JS 宿主、插件管理、QuickJS、独立图标主题、Foxy 专用功能及随机主题生成已经移除；旧插件宏整条拒绝，默认图标仍兼容既有槽名。不得根据上游手册恢复这些入口。 |
-| APP-08 | 万象专用管理首版禁用；通用“中州韵设置”名称表示 Rime 功能，不是中州鹅品牌残留。自有 Android 发行仓库建立前关闭应用自动更新入口，不编造下载、隐私政策或问题反馈网址。 |
+| APP-08 | 万象专用管理首版禁用；通用“中州韵设置”名称表示 Rime 功能，不是中州鹅品牌残留。Android 源码与发行仓库为 [LIPiston/rime-lince-android](https://github.com/LIPiston/rime-lince-android)；自动更新入口只有在真实签名发行流程配置后才启用，不编造下载、隐私政策或问题反馈网址。 |
 | APP-09 | 保留中州鹅、Fcitx5 Android、librime、OpenCC、猞猁、雾凇及其他组件的来源、版权头和许可。历史出处中的旧名称、固定提交及标签不能批量替换成猞猁名称。图标来源见 [branding/NOTICE.md](branding/NOTICE.md)。 |
 
 ## 引擎、输入与候选

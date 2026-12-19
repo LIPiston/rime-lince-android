@@ -41,6 +41,7 @@ NEW_FILES = {
     'app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerTabsUi.kt',
     'app/src/main/java/org/fcitx/fcitx5/android/ui/main/settings/assistant/AssistantSettingsStore.kt',
     'app/src/main/java/org/fcitx/fcitx5/android/ui/main/settings/assistant/SseLineReader.kt',
+    'app/src/main/java/org/fcitx/fcitx5/android/ui/main/LicenseNoticeViewer.kt',
     'app/src/main/java/org/fcitx/fcitx5/android/utils/SecretCrypto.kt',
     'app/src/main/res/layout/panel_dropdown_item.xml',
     'app/src/main/res/layout/preference_about_header.xml',

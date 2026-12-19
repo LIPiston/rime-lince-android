@@ -1,0 +1,21 @@
+# 对应源码与交付说明
+
+导航：[文档索引](../DOCUMENTATION.zh-CN.md) · [许可总览](../CREDITS.zh-CN.md) · [发行规则](../RULES.zh-CN.md#许可签名与发行)
+
+本应用从中州鹅及 Fcitx5 Android 衍生，Android 前端修改由 [LIPiston](https://github.com/LIPiston) 维护，沿用 [LGPL-2.1-or-later](../../LICENSE)。输入方案及第三方组件遵循各自条款。原作者仓库提供上游来源，不能代替本次 Android 修改及实际构建的对应源码。
+
+本次 Android 修改源码公开发布在 [LIPiston/rime-lince-android](https://github.com/LIPiston/rime-lince-android)。请从该仓库取得与 APK 关于页显示的 `Build Git Hash` 对应的 `main` 提交；提交号不能单独替代展开的子模块、SDK 原生源码、构建输入和其他对应材料。仓库地址是源码获取入口，不表示所有许可证义务已经自动完成。
+
+## 如何取得和核对本次来源
+
+请从提供 APK 的同一发行渠道取得与该 APK 配套的来源材料，至少核对版本、Android 基线提交、未提交修改清单、资源／SDK 固定提交及 APK 和源码包 SHA-256。关于页显示版本与构建提交；提交号本身不能标识未提交改动。
+
+需要的材料包括 Android 工作树与两个展开的固定子模块、SDK 原生源码和补丁、构建输入与说明、实际随包 Maven 等组件的对应来源，以及按最终组合核实的安装／替换或重链接材料。当前 Android 归档器不包含全部 Maven source JAR；只有 Android 归档仍不足以证明材料完整。
+
+归集工具为 [Android 来源归档器](../../tools/lince/source_archive.py)与 [SDK 原生来源收集器](../../tools/lince/collect_native_sources.py)，构建入口见[构建说明](../native/README.md)。从发行仓库取得源码后，应按该次 APK 和材料重新核对版本、固定子模块、清单和 hash。
+
+## 包内链接
+
+许可页中的本地许可链接在 APK 内离线打开。只存在于源码树的文件链接会显示它在对应源码包中的路径；这是文件定位信息，不表示 APK 内含该源码，也不表示已有可访问的下载地址。外部网站链接需要浏览器与网络；章节链接目前打开目标文档全文。
+
+第三方原始 LICENSE／NOTICE／COPYING 文件保持原字节。仅本项目自维护声明的生成副本调整相对链接，映射与摘要记录在 `assets/bundled/project-licenses/link-manifest.json`，不改写固定子模块或第三方许可正文。
