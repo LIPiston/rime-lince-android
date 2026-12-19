@@ -4,12 +4,14 @@ import argparse
 import fnmatch
 import hashlib
 import json
+import posixpath
 import re
 import shutil
 import subprocess
 import tempfile
 import zipfile
 from pathlib import Path, PurePosixPath
+from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parents[2]
 INIT = 'git submodule update --init rime/rime-lince native/rime-prelude'
@@ -163,6 +165,30 @@ def statistics_privacy(content):
     return text.encode('utf-8')
 
 
+def credits_notice(source, commit):
+    """Adapt only links in the generated copy; preserve upstream attribution."""
+    base = f'https://github.com/LIPiston/rime-lince/blob/{commit}/'
+    text = (source / 'others/docs/Credits.md').read_text(encoding='utf-8')
+
+    def link(match):
+        label, target = match.groups()
+        if target.startswith(('https://', 'http://', '#')):
+            return match.group(0)
+        if target == '../../LICENSE':
+            target = 'COPYING.lince'
+        elif target.startswith('licenses/'):
+            target = target[len('licenses/'):]
+        else:
+            target = base + quote(posixpath.normpath('others/docs/' + target), safe='/')
+        return f'[{label}]({target})'
+
+    text = re.sub(r'\[([^\]\n]+)\]\(([^)\n]+)\)', link, text)
+    return (f'> Android 生成副本；资源提交 `{commit}`。原文：{base}others/docs/Credits.md\n'
+            '> 仅调整链接以适配 APK：许可正文指向同目录，源文件指向固定提交。\n'
+            '> Android 修改：限制默认方案列表；为统计 Lua 添加敏感输入保护和按需只读快照。\n'
+            '> 本声明不表示全部资源已获公开分发授权。\n\n' + text).encode('utf-8')
+
+
 def generate(destination, release=False):
     source, head, dirty = provenance(release)
     policy = json.loads((ROOT / 'rime/bundle-policy.json').read_text())
@@ -193,7 +219,7 @@ def generate(destination, release=False):
             install='seed' if path in policy['seedOnly'] else 'managed',
             licenses=[r['id'] for r in policy['licenses'] if any(fnmatch.fnmatch(path, p) for p in r['patterns'])]))
     notices = {'COPYING.lince': (source / 'LICENSE').read_bytes(),
-               'Credits.md': (source / 'others/docs/Credits.md').read_bytes()}
+               'Credits.md': credits_notice(source, head)}
     for p in (source / 'others/docs/licenses').glob('*'):
         if p.is_file():
             notices[p.name] = p.read_bytes()

@@ -3,7 +3,7 @@
  * SPDX-FileCopyrightText: Copyright 2026 Fcitx5 for Android Contributors
  *
  * Palette values are generated with Material Color Utilities from the pinned upstream
- * revision documented in README.md. This generator intentionally has no runtime role.
+ * revision documented in docs/tools/settings-ui-palettes/README.md. This generator intentionally has no runtime role.
  */
 import dynamiccolor.ColorSpec.SpecVersion;
 import dynamiccolor.DynamicScheme;

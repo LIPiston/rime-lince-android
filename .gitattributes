@@ -11,8 +11,8 @@ native/rime-data/stroke-filter.tsv text eol=lf
 app/src/main/assets/bundled/keyboard_layouts/TextKeyboardLayout.Z-新万象9键+26键.json text eol=lf
 
 # Keep bundled layout knowledge consistent with its canonical UTF-8/LF hashes.
-app/src/main/assets/assistants/layout/**/*.md text eol=lf
-app/src/main/assets/assistants/layout/**/*.json text eol=lf
+docs/**/*.md text eol=lf
+docs/assistants/layout/**/*.json text eol=lf
 
 # Preserve the exact source bytes of vendored Foxy Rime knowledge.
 app/src/main/assets/assistants/rime/foxy/** -text

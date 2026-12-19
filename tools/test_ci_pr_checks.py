@@ -8,7 +8,15 @@ from ci_pr_checks import ALL, APP, ENGINE, pull_request_checks, select_checks
 
 class PrChecksTest(unittest.TestCase):
     def test_documentation_paths(self):
-        self.assertEqual(select_checks(["README.md", "DESIGN.md", ".gitignore", "docs/manual.md"]), set())
+        self.assertEqual(select_checks(["AGENTS.md", "README.md", "docs/development/DESIGN.md",
+                                        ".gitignore", "docs/manual.md"]), set())
+
+    def test_packaged_documentation_keeps_application_checks(self):
+        for path in ("docs/assistants/layout/SKILL.md", "docs/assistants/layout/examples/00-minimal.json",
+                     "docs/CREDITS.zh-CN.md", "docs/branding/NOTICE.md",
+                     "docs/notices/clearurls/NOTICE.md", "docs/tools/stroke-data/NOTICE.md"):
+            with self.subTest(path=path):
+                self.assertEqual(select_checks([path]), APP | {"tools"})
 
     def test_job_selection_matches_the_consumers(self):
         cases = [

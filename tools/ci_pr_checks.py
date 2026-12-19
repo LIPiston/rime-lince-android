@@ -8,9 +8,21 @@ import subprocess
 APP = {"jvm", "debug", "frontend_device"}
 ENGINE = {"prototype", "engine_device"}
 ALL = APP | ENGINE | {"tools"}
+PACKAGED_DOCS = {
+    "docs/CREDITS.zh-CN.md",
+    "docs/branding/NOTICE.md",
+    "docs/notices/clearurls/NOTICE.md",
+    "docs/tools/stroke-data/NOTICE.md",
+}
+
+
+def is_packaged_document(path):
+    return path.startswith("docs/assistants/") or path in PACKAGED_DOCS
 
 
 def android_checks(path):
+    if is_packaged_document(path):
+        return APP
     if path.startswith(("app/src/test/", "build-logic/convention/src/test/")):
         return {"jvm"}
     if path.startswith("app/src/androidTest/"):
@@ -41,7 +53,9 @@ def android_checks(path):
 def select_checks(paths):
     checks = set()
     for path in paths:
-        if path.startswith("docs/") or path == ".gitignore" or ("/" not in path and path.endswith(".md")):
+        if not is_packaged_document(path) and (
+            path.startswith("docs/") or path == ".gitignore" or ("/" not in path and path.endswith(".md"))
+        ):
             continue
         checks.add("tools")
         checks.update(android_checks(path))

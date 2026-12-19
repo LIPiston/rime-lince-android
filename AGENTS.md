@@ -1,10 +1,9 @@
 # AGENTS.md — 猞猁拼音 Android
 
-供本仓库及 fork 的 AI 编程助手使用。路径相对仓库根；遵循当前授权与目录指令。事实以代码、构建和 CI 为先，历史报告不代表当前验证。
+供本仓库及 fork 的 AI 编程助手使用。路径相对仓库根；遵循当前授权与目录指令。开始修改前必须阅读 [规则总表](docs/RULES.zh-CN.md)，全部现行文档及其职责见 [文档索引](docs/DOCUMENTATION.zh-CN.md)，产品介绍见 [项目说明](README.md)。事实以代码、构建和本次验证为先，历史报告不代表当前通过。
 
 本项目为中州鹅衍生的独立猞猁拼音 Android 应用；保留上游历史和组件许可。
-`rime/rime-lince` 为固定 Gitlink 的资源子模块，覆盖只写生成副本。资源任务及验收见根任务书和状态记录。
-没有 `origin` 时不要向 `zhongzhou-goose` 上游推送。
+`rime/rime-lince` 为固定 Gitlink 的资源子模块，覆盖只写生成副本。当前代码主线为 `main`；不假定存在 `origin`，不向来源仓库推送。初始任务书为历史规划，不重复执行其中的实施指令。
 
 ## 项目与入口
 
@@ -29,38 +28,28 @@
 
 改动先从真实 API／服务调用定位职责类与测试，沿用既有 owner、dispatcher 和 scope。职责类不得建立可独立更新的实时绑定、native 快照或输入门控副本；保留动态状态读取、generation／native revision／candidateVersion／tabsRevision 各自的校验、取消恢复及事件交付顺序。
 
-完整手册在 `docs` 分支，使用独立 worktree 或[文档站][manual]，不在代码分支新建 `docs/`。fork 使用上游文档时核对代码差异；本仓库不依赖维护者私有脚本。
+专项文档集中于 `docs/`，随代码在 `main` 维护；根目录保留本文件作为工作导航，并保留 `README.md` 作为项目入口。上游文档站只作历史架构参考，不作为本项目的现行规约或验证证据。本仓库不依赖维护者私有脚本。
 
 ## 开始修改前
 
-先查 `git status --short --branch`、`git branch -vv`、`git submodule status`、`git worktree list` 和远端，保留已有修改与暂存。`SandyYuR/Zhongzhou-Goose` 的默认分支为 `Zhongzhou-Goose`，fork 以现场为准。
+先查 `git status --short --branch`、`git branch -vv`、`git submodule status`、`git worktree list` 和 `git remote -v`，保留已有修改与暂存。分支和远端以现场为准。
 
-获取远端用 `git fetch --no-recurse-submodules --prune origin`，仅按需初始化 `native/rime-prelude`。找符号同时查生产调用和测试，文件存在不等于仍在使用。
+有 `origin` 且需要更新时用 `git fetch --no-recurse-submodules --prune origin`；按构建需要初始化固定子模块，不追踪远端最新资源。找符号同时查生产调用和测试，文件存在不等于仍在使用。
 
 按改动阅读相关契约：
 
 | 改动 | 必读 |
 | --- | --- |
-| 输入、候选、生命周期、Direct Boot、配置、同步、统计与方案更新 | [正确性契约][contracts] |
-| 设置、布局、主题、辅助面板 | [DESIGN.md](DESIGN.md)、[设计与共用组件][design] |
-| 外部语音服务、原生布局 AI、网络授权与回填 | 上游[授权与回填契约][voice]中仍适用的边界；JS 宿主已移除 |
-| SDK、引擎、插件与依赖 | [native/README.md](native/README.md)、[引擎更新流程][engine] |
-| 备份与恢复 | [恢复事务][restore]及其中的备份格式链接 |
-| 文档站、导航、搜索及历史记录 | [文档维护约定][docs] |
+| 输入、候选、生命周期、Direct Boot、配置、同步、统计与方案更新 | 规则总表 ENG／DATA 条目及对应生产调用和测试 |
+| 设置、布局、主题、辅助面板 | [DESIGN.md](docs/development/DESIGN.md)、规则总表 UI／LAYOUT 条目 |
+| 外部语音服务、原生布局 AI、网络授权与回填 | [AIDL 接入说明](docs/development/ASR_VOICE_INPUT_AIDL_INTEGRATION.md)、[布局宿主协议](docs/assistants/layout/system.md)、规则总表 VOICE／LAYOUT 条目 |
+| SDK、引擎变体与依赖 | [native/README.md](docs/native/README.md)、规则总表 BUILD／ENG 条目 |
+| 备份与恢复 | 规则总表 DATA 条目及 `UserDataRestore*`／`ProtectedBackup*` 生产实现和测试 |
+| 文档、历史和分支整理 | [文档索引](docs/DOCUMENTATION.zh-CN.md)、规则总表 DOC／GIT 条目 |
 
-## 必须保持的边界
+## 构建与收尾
 
-- 输入沿既有队列／owner，入队前取 ticket；副作用保序保全，只合并相邻展示。候选／音节绑定显示代次，过期拒绝；维护、取消、关机不复活旧会话。
-- 分页候选经 `InputBroadcaster` 按 `PagedCandidateReceiver` 能力给每个接收方分发一种表示；列表接收方仍需兼容，不用超时猜测分发模式。
-- 普通候选绑定不拆分字形簇，上滑选字时才解析。字体引用变化须清理测量／绘制变换缓存并重新布局，保留正文、注释样式及选择目标。
-- 区分 UTF-16、Unicode、UTF-8 位置与 X11 keysym；刷新不重放提交，缓存不恢复旧输入状态。
-- Direct Boot 不访问受保护数据。备份／更新先停写并走事务，保留回滚和取消边界；不删数据库／`LOCK` 绕过问题。资源更新保护用户文件，`BundledPresets.assetSizes` 登记上一版字节数。
-- 密钥由宿主保存与注入；外部语音与原生布局 AI 遵循各自授权，失效编辑器拒写。AI 预览后明确确认应用；布局兼容、草稿和保存时序按契约维护。JS 宿主、插件管理、QuickJS 和图标主题已移除；旧插件宏整条拒绝，默认图标仍支持既有布局槽名。
-- 用户统计页仅按需读取猞猁 `uvv` 的已有汇总，由同一 native owner 向现有 Lua 会话请求属性快照；Android 不再独立采集，也不直接打开运行中的 LevelDB。生成副本为 Lua 统计添加 `_no_learning`／`private_mode` 保护；资源升级按旧 hash 保护个人文件。方案更新使用不可变任务／目标，整批暂存后应用，不混淆暂停、无变更与成功。
-
-## 构建与验证
-
-使用 Gradle Wrapper：当前 Gradle `9.9.3`、AGP `9.5.3`、Kotlin `2.4.21`、KSP `2.3.14`，运行与编译使用 Java 17。KSP 使用修复并发符号丢失的补丁版本，不回退到上游依赖提交中的 `2.3.13`。其余工具链与 ABI 查 `build-logic/convention/src/main/kotlin/Versions.kt`，依赖查 `gradle/libs.versions.toml`；Wrapper 分发必须通过仓库固定的 SHA-256 校验。从仓库根执行（POSIX 示例）：
+基本命令从仓库根执行，运行和编译使用 Java 17：
 
 ```sh
 ./prepare_personal_build.sh
@@ -69,41 +58,6 @@
 python3 tools/check-junit-results.py
 ```
 
-按改动选择测试类。Windows 用 `gradlew.bat` 和 Python；无 Bash 时以 `git submodule update --init --depth 1 native/rime-prelude`、`./gradlew.bat prepareRimeSdk` 准备。非空 `BUILD_ABI` 优先于 `-PbuildABI`，均未设则构建全部 ABI。
+工具版本、输入与数据边界、按改动选择的最低验证、设备和性能证据要求、提交及发行授权统一见 [规则总表](docs/RULES.zh-CN.md)。[构建说明](docs/native/README.md)提供初始化、Windows 和 APK 审计入口；完整发行待办见 [发行检查单](docs/RELEASE_CHECKLIST.zh-CN.md)。
 
-SDK 按锁校验生成 `native/rime-sdk/`，首次准备后才离线，不改生成物／锁来绕过下载问题。开发 SDK 仅通过 `localRimeSdkDir` 接入 Debug，Release 拒绝；保留 `.debug` 后缀。`inputDiagnostics` 与用户统计独立。
-
-锁文件约束内置 SDK。运行时变体沿 `RimeEngineStore`／`DirectRimeEngineOperations` 的授权、来源校验、profile 绑定与进程重启／回退路径处理。
-
-| 改动 | 最低验证 |
-| --- | --- |
-| 说明文件 | diff、路径、链接和命令入口；不重跑整套业务测试 |
-| Kotlin | 相关 JVM 测试 |
-| UI／IME／协程／输入行为 | 目标测试 + Debug；行为或视觉变化加设备验证 |
-| 候选分发／字体排版 | `CandidateBroadcastTest`、`CandidateRenderingStateTest`；前端设备门禁 `tools/test-direct-rime-frontend.sh` |
-| 语音／原生布局助手 | 相关 JVM 测试 + Debug；真实授权及回填由设备验收 |
-| 性能采样工具 | `python3 -m unittest discover -s tools/input-perf -p 'test_*.py' -v`；触摸探针改动另编译 AndroidTest |
-| JNI／native | 原生契约测试、出包、APK 白名单与链接审计 |
-| Gradle／AGP／Kotlin／KSP／构建约定升级 | 全量 `./gradlew --no-daemon -p build-logic :convention:test`，并用 `python3 tools/check-junit-results.py build-logic/convention/build/test-results/test/` 核对；应用 JVM、Debug、四 ABI Release、签名与 APK 门禁；有授权时补设备与远端 CI |
-| SDK 锁／下载器 | `./gradlew --no-daemon -p build-logic :convention:test --tests RimeSdkArchiveTest`；升级另核四 ABI 和设备 |
-| 文档站 | 构建、链接、历史完整性、目录、搜索五项检查，命令见[维护约定][docs] |
-
-APK 门禁为 `tools/verify-direct-rime-apk.py`、`tools/audit-direct-rime-link.py`，须匹配本次 APK 与构建输入。测试及 CI 条件查[维护手册][manual]和 workflow。
-
-设备操作核对目标、授权及数据影响，不自行清空。JUnit 须实际执行且失败／错误／跳过全零，阻塞写明原因。组件图、旧 CI 和构建成功不能当设备验收。
-
-性能对照固定完整源码 SHA、APK 摘要、SDK／方案／模型／配置与协议，保留失败及不利样本。固定节拍触摸探针从实际 DOWN 起保持至少 20ms，分别记录计划、注入和窗口接收时间；首轮／热态、trace／无 trace 分开统计，缺失覆盖不得算作零 CPU。探针只用于专门的 AndroidTest，不进入产品或普通前端回归。
-
-## 收尾
-
-行为同步手册，构建／协议同步维护文档，实测结果进入日期报告。复查 diff、Git 状态，报告检查及未验证范围。
-
-提交／推送／PR／发布、依赖变更与上传须明确授权；仅暂存指定文件，保护签名、数据和未知目录。保持线性历史，强推须授权并用 `--force-with-lease`；沿用仓库身份与中文提交风格。
-
-[manual]: https://sandyyur.github.io/Zhongzhou-Goose/maintainer/DIRECT_RIME_MAINTAINER_GUIDE_zh-CN
-[contracts]: https://sandyyur.github.io/Zhongzhou-Goose/maintainer/implementation/correctness-contracts
-[design]: https://sandyyur.github.io/Zhongzhou-Goose/maintainer/implementation/design-system
-[voice]: https://sandyyur.github.io/Zhongzhou-Goose/maintainer/implementation/js-voice-plugins
-[engine]: https://sandyyur.github.io/Zhongzhou-Goose/maintainer/engine-update
-[restore]: https://sandyyur.github.io/Zhongzhou-Goose/maintainer/implementation/user-data-restore
-[docs]: https://sandyyur.github.io/Zhongzhou-Goose/maintainer/documentation
+完成后检查 diff 和 Git 状态，报告本次实际检查及未验证范围；涉及行为或构建协议时同步对应现行文档。日期报告保留失败与历史范围，不用旧结果代表本次验证。

@@ -49,7 +49,7 @@ def verify_stroke_data(apk, descriptor):
     bundled_manifest = json.loads(apk.read(notices + "manifest.json"))
     assert bundled_manifest == manifest, "Stroke provenance manifest mismatch"
     expected_files = {
-        "NOTICE.md": root / "tools/stroke-data/NOTICE.md",
+        "NOTICE.md": root / "docs/tools/stroke-data/NOTICE.md",
         "LICENSE.rime-stroke": root / "tools/stroke-data/sources/LICENSE.rime-stroke",
         "COPYING.GPL-3.0": root / "tools/stroke-data/sources/COPYING.GPL-3.0",
         "stroke-order.tsv": root / "tools/stroke-data/sources/stroke-order.tsv",

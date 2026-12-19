@@ -1,9 +1,9 @@
 {
     "uniqueId": "rime/librime",
-    "artifactVersion": "1.17.0-1b3417d+zhongzhou.446f858",
+    "artifactVersion": "1.18.0+a0d695cce223efb8ee21b8f14cf08fbbb507bcbe",
     "description": "Rime Input Method Engine",
     "name": "rime/librime",
-    "website": "https://github.com/rime/librime",
+    "website": "https://github.com/SandyYuR/librime/tree/a0d695cce223efb8ee21b8f14cf08fbbb507bcbe",
     "tag": "native",
     "licenses": [
         "BSD-3-Clause"

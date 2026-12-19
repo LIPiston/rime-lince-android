@@ -102,7 +102,7 @@ tasks.withType<Test>().configureEach {
 val verifyAssistantAssets = tasks.register("verifyAssistantAssets") {
     group = "verification"
     description = "Verify bundled layout skill manifest"
-    val assistantRoot = layout.projectDirectory.dir("src/main/assets/assistants")
+    val assistantRoot = layout.projectDirectory.dir("../docs/assistants")
     inputs.dir(assistantRoot)
     doLast {
         fun verify(kind: String, manifestName: String, canonicalLf: Boolean) {
@@ -197,12 +197,15 @@ run {
                 "bundled/icon_themes/**", "bundled/fonts/**", "bundled/skins/**", "bundled/icon_sources/**")
             exclude("bundled/keyboard_layouts/TextKeyboardLayout.*")
         }
+        into("assistants/layout") { from(rootProject.file("docs/assistants/layout")) }
+        into("clearurls") { from(rootProject.file("docs/notices/clearurls/NOTICE.md")) }
         into("usr/share/rime-data") {
             from(rootProject.file("native/rime-data"))
             from(rootProject.file("native/rime-prelude")) { include("key_bindings.yaml", "punctuation.yaml", "symbols.yaml") }
         }
         into("bundled/stroke-licenses") {
-            from(rootProject.file("tools/stroke-data")) { include("NOTICE.md", "manifest.json") }
+            from(rootProject.file("docs/tools/stroke-data/NOTICE.md"))
+            from(rootProject.file("tools/stroke-data")) { include("manifest.json") }
             from(rootProject.file("tools/stroke-data/sources")) {
                 include("LICENSE.rime-stroke", "COPYING.GPL-3.0", "stroke-order.tsv")
             }
@@ -214,6 +217,14 @@ run {
             rename { "rime-sdk-manifest.json" }
         }
         into("bundled/rime-sdk-licenses") { from(rootProject.file("native/rime-sdk/licenses")) }
+        into("bundled/project-licenses") {
+            from(rootProject.file("docs/CREDITS.zh-CN.md"))
+            from(rootProject.file("LICENSE"))
+            from(rootProject.file("native/rime-prelude/LICENSE")) { rename { "rime-prelude-LICENSE" } }
+            from(rootProject.file("docs/branding/NOTICE.md")) { rename { "branding-NOTICE.md" } }
+            from(rootProject.file("artwork/material-symbols-LICENSE.txt"))
+            from(rootProject.file("tools/settings-ui-palettes/LICENSE-Material-Color-Utilities.txt"))
+        }
         listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64").forEach { abi ->
             into("bundled/rime-sdk-sources/$abi") {
                 from(rootProject.file("native/rime-sdk/librime/$abi/share/rime/source-manifest.json"))

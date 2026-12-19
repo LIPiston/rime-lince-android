@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="project_resource_licenses">项目与资源声明</string>
+    <string name="project_resource_licenses_summary">离线查看项目、词库、原生引擎及数据的署名和许可</string>
+</resources>

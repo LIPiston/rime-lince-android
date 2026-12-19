@@ -1,6 +1,6 @@
 {
     "uniqueId": "rime/marisa-trie",
-    "artifactVersion": "0.3.1",
+    "artifactVersion": "3e87d53b78e15f2f43783d5e376561a8c9722051",
     "description": "Matching Algorithm with Recursively Implemented StorAge",
     "name": "rime/marisa-trie",
     "website": "https://github.com/s-yata/marisa-trie",

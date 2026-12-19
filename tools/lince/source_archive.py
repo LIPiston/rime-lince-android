@@ -17,48 +17,87 @@ NEW_ROOTS = ('tools/lince/', 'rime/android/', 'branding/', 'app/src/main/java/or
              'app/src/main/res/drawable-xxxhdpi/', 'app/src/main/res/mipmap-mdpi/',
              'app/src/main/res/mipmap-hdpi/', 'app/src/main/res/mipmap-xhdpi/',
              'app/src/main/res/mipmap-xxhdpi/', 'app/src/main/res/mipmap-xxxhdpi/')
-NEW_FILES = {'IMPLEMENTATION_PLAN.zh-CN.md',
-             'app/src/main/assets/bundled/themes/MonetDark#ffccbdff.json',
-             'app/src/main/java/org/fcitx/fcitx5/android/data/theme/LegacyThemeMigration.kt',
-             'app/src/main/res/layout/preference_about_header.xml',
-             'app/src/main/res/layout/preference_settings_category_summary.xml',
-             'app/src/main/java/org/fcitx/fcitx5/android/data/stats/UvvStatistics.kt',
-             'app/src/main/java/org/fcitx/fcitx5/android/input/editing/TextEditingDefaults.kt',
-             'app/src/test/java/org/fcitx/fcitx5/android/data/stats/UvvStatisticsTest.kt',
-             'app/src/test/java/org/fcitx/fcitx5/android/input/keyboard/LinceKeyboardRegressionTest.kt',
-             'RELEASE_CHECKLIST.zh-CN.md', 'rime/bundle-policy.json',
-             'app/src/main/java/org/fcitx/fcitx5/android/data/LinceBundleInstaller.kt',
-             'app/src/test/java/org/fcitx/fcitx5/android/data/LinceBundleInstallerTest.kt',
-             '.github/workflows/release-prepare.yml',
-             'app/src/main/java/org/fcitx/fcitx5/android/input/OneHandGeometry.kt',
-             'app/src/main/res/values/one_hand.xml',
-             'app/src/test/java/org/fcitx/fcitx5/android/input/OneHandGeometryTest.kt',
-             'app/src/test/java/org/fcitx/fcitx5/android/input/action/RetiredMacroTest.kt',
-             'app/src/test/java/org/fcitx/fcitx5/android/input/picker/PickerPagesTest.kt',
-             'app/src/main/java/org/fcitx/fcitx5/android/data/LinceBundleInstaller.kt',
-             'app/src/main/java/org/fcitx/fcitx5/android/data/theme/DefaultIcons.kt',
-             'app/src/main/java/org/fcitx/fcitx5/android/data/theme/IconSlotDefaults.kt',
-             'app/src/main/java/org/fcitx/fcitx5/android/data/theme/IconSlots.kt',
-             'app/src/main/java/org/fcitx/fcitx5/android/input/panel/NativePanelDialog.kt',
-             'app/src/main/java/org/fcitx/fcitx5/android/input/panel/PanelActionRow.kt',
-             'app/src/main/java/org/fcitx/fcitx5/android/input/panel/PanelEditText.kt',
-             'app/src/main/java/org/fcitx/fcitx5/android/input/panel/PanelInputConnection.kt',
-             'app/src/main/java/org/fcitx/fcitx5/android/input/panel/PanelLayout.kt',
-             'app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerData.kt',
-             'app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerPageUi.kt',
-             'app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerPagesAdapter.kt',
-             'app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerPaginationUi.kt',
-             'app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerTabsUi.kt',
-             'app/src/main/java/org/fcitx/fcitx5/android/ui/main/settings/assistant/AssistantSettingsStore.kt',
-             'app/src/main/java/org/fcitx/fcitx5/android/ui/main/settings/assistant/SseLineReader.kt',
-             'app/src/main/java/org/fcitx/fcitx5/android/utils/SecretCrypto.kt',
-             'app/src/main/res/layout/panel_dropdown_item.xml',
-             'app/src/main/res/mipmap-anydpi/ic_launcher.xml',
-             'app/src/main/res/mipmap-anydpi/ic_launcher_debug.xml',
-             'app/src/main/res/mipmap-anydpi/ic_launcher_round.xml',
-             'app/src/main/res/mipmap-anydpi/ic_launcher_round_debug.xml',
-             'app/src/main/res/values/panel.xml',
-             'app/src/test/java/org/fcitx/fcitx5/android/data/LinceBundleInstallerTest.kt'}
+NEW_FILES = {
+    '.github/workflows/release-prepare.yml',
+    'app/src/main/assets/bundled/themes/MonetDark#ffccbdff.json',
+    'app/src/main/java/org/fcitx/fcitx5/android/data/LinceBundleInstaller.kt',
+    'app/src/main/java/org/fcitx/fcitx5/android/data/stats/UvvStatistics.kt',
+    'app/src/main/java/org/fcitx/fcitx5/android/data/theme/DefaultIcons.kt',
+    'app/src/main/java/org/fcitx/fcitx5/android/data/theme/IconSlotDefaults.kt',
+    'app/src/main/java/org/fcitx/fcitx5/android/data/theme/IconSlots.kt',
+    'app/src/main/java/org/fcitx/fcitx5/android/data/theme/LegacyThemeMigration.kt',
+    'app/src/main/java/org/fcitx/fcitx5/android/input/OneHandGeometry.kt',
+    'app/src/main/java/org/fcitx/fcitx5/android/input/editing/TextEditingDefaults.kt',
+    'app/src/main/java/org/fcitx/fcitx5/android/input/panel/NativePanelDialog.kt',
+    'app/src/main/java/org/fcitx/fcitx5/android/input/panel/PanelActionRow.kt',
+    'app/src/main/java/org/fcitx/fcitx5/android/input/panel/PanelEditText.kt',
+    'app/src/main/java/org/fcitx/fcitx5/android/input/panel/PanelInputConnection.kt',
+    'app/src/main/java/org/fcitx/fcitx5/android/input/panel/PanelLayout.kt',
+    'app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerData.kt',
+    'app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerPageUi.kt',
+    'app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerPagesAdapter.kt',
+    'app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerPaginationUi.kt',
+    'app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerTabsUi.kt',
+    'app/src/main/java/org/fcitx/fcitx5/android/ui/main/settings/assistant/AssistantSettingsStore.kt',
+    'app/src/main/java/org/fcitx/fcitx5/android/ui/main/settings/assistant/SseLineReader.kt',
+    'app/src/main/java/org/fcitx/fcitx5/android/utils/SecretCrypto.kt',
+    'app/src/main/res/layout/panel_dropdown_item.xml',
+    'app/src/main/res/layout/preference_about_header.xml',
+    'app/src/main/res/layout/preference_settings_category_summary.xml',
+    'app/src/main/res/mipmap-anydpi/ic_launcher.xml',
+    'app/src/main/res/mipmap-anydpi/ic_launcher_debug.xml',
+    'app/src/main/res/mipmap-anydpi/ic_launcher_round.xml',
+    'app/src/main/res/mipmap-anydpi/ic_launcher_round_debug.xml',
+    'app/src/main/res/values/license_notices.xml',
+    'app/src/main/res/values/one_hand.xml',
+    'app/src/main/res/values/panel.xml',
+    'app/src/test/java/org/fcitx/fcitx5/android/data/LinceBundleInstallerTest.kt',
+    'app/src/test/java/org/fcitx/fcitx5/android/data/stats/UvvStatisticsTest.kt',
+    'app/src/test/java/org/fcitx/fcitx5/android/input/OneHandGeometryTest.kt',
+    'app/src/test/java/org/fcitx/fcitx5/android/input/action/RetiredMacroTest.kt',
+    'app/src/test/java/org/fcitx/fcitx5/android/input/keyboard/LinceKeyboardRegressionTest.kt',
+    'app/src/test/java/org/fcitx/fcitx5/android/input/picker/PickerPagesTest.kt',
+    'docs/CREDITS.zh-CN.md',
+    'docs/DOCUMENTATION.zh-CN.md',
+    'docs/RELEASE_CHECKLIST.zh-CN.md',
+    'docs/RULES.zh-CN.md',
+    'docs/assistants/layout/SKILL.md',
+    'docs/assistants/layout/examples/00-minimal.json',
+    'docs/assistants/layout/examples/01-qwerty.json',
+    'docs/assistants/layout/examples/02-layers-split.json',
+    'docs/assistants/layout/examples/03-key-features.json',
+    'docs/assistants/layout/examples/04-editing-grid.json',
+    'docs/assistants/layout/references/actions.md',
+    'docs/assistants/layout/references/configuration.md',
+    'docs/assistants/layout/references/format.md',
+    'docs/assistants/layout/references/keys.md',
+    'docs/assistants/layout/references/sources.md',
+    'docs/assistants/layout/references/special-layouts.md',
+    'docs/assistants/layout/references/troubleshooting.md',
+    'docs/assistants/layout/references/verification.md',
+    'docs/assistants/layout/skill-manifest.json',
+    'docs/assistants/layout/system.md',
+    'docs/branding/NOTICE.md',
+    'docs/development/ASR_VOICE_INPUT_AIDL_INTEGRATION.md',
+    'docs/development/DESIGN.md',
+    'docs/history/IMPLEMENTATION_PLAN.zh-CN.md',
+    'docs/history/REFINEMENT_PLAN.zh-CN.md',
+    'docs/history/REPOSITORY_CLEANUP.zh-CN.md',
+    'docs/native/README.md',
+    'docs/notices/FONT_ORIGIN.md',
+    'docs/notices/clearurls/NOTICE.md',
+    'docs/testing/BUNDLED_FIXTURES.md',
+    'docs/testing/MANUAL_TEST.zh-CN.md',
+    'docs/tools/candidate-perf/README.md',
+    'docs/tools/foxy-perf/README.md',
+    'docs/tools/input-perf/P4_PROTOCOL.md',
+    'docs/tools/input-perf/P4_README.md',
+    'docs/tools/screen-perf/README.md',
+    'docs/tools/settings-ui-palettes/README.md',
+    'docs/tools/stroke-data/NOTICE.md',
+    'docs/tools/stroke-data/VALIDATION.md',
+    'rime/bundle-policy.json',
+}
 
 
 def paths(cwd, *args):
@@ -100,7 +139,7 @@ def create(output):
         if path in NEW_FILES or path.startswith(NEW_ROOTS) or path.startswith('app/src/main/res/mipmap-anydpi/'):
             candidates.add(path)
     # The result report records this archive's hash and is delivered separately.
-    candidates.discard('IMPLEMENTATION_STATUS.zh-CN.md')
+    candidates.discard('docs/history/IMPLEMENTATION_STATUS.zh-CN.md')
     for path in sorted(candidates):
         file = ROOT / path
         if path in submodules or not file.exists():
@@ -133,7 +172,14 @@ def create(output):
 
 def verify(root):
     manifest = json.loads((root / MARKER).read_bytes())
-    current = {p.relative_to(root).as_posix() for p in root.rglob('*') if p.is_file() and p.name != MARKER}
+    # Importing this verifier can create Python bytecode beside the copied
+    # sources. Ignore only those interpreter artifacts; all reviewed source
+    # paths remain exact and extra regular files still fail the inventory check.
+    current = {
+        p.relative_to(root).as_posix()
+        for p in root.rglob('*')
+        if p.is_file() and p.name != MARKER and '__pycache__' not in p.parts and p.suffix != '.pyc'
+    }
     if current != set(manifest['files']):
         raise ValueError('Source archive inventory mismatch')
     for path, record in manifest['files'].items():

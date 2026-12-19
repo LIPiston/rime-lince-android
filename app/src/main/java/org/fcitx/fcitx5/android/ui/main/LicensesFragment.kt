@@ -9,6 +9,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import androidx.core.text.HtmlCompat
 import androidx.lifecycle.lifecycleScope
 import com.mikepenz.aboutlibraries.Libs
 import com.mikepenz.aboutlibraries.entity.License
@@ -22,6 +23,9 @@ class LicensesFragment : PaddingPreferenceFragment() {
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         lifecycleScope.launch {
             preferenceScreen = preferenceManager.createPreferenceScreen(requireContext()).apply {
+                addPreference(R.string.project_resource_licenses, R.string.project_resource_licenses_summary) {
+                    showBundledNotices()
+                }
                 addPreference(R.string.stroke_data_licenses, R.string.stroke_data_licenses_summary) {
                     val names = arrayOf("NOTICE.md", "LICENSE.rime-stroke", "COPYING.GPL-3.0", "stroke-order.tsv", "COPYING.project")
                     MaterialAlertDialogBuilder(requireContext())
@@ -60,6 +64,33 @@ class LicensesFragment : PaddingPreferenceFragment() {
                     }
             }
         }
+    }
+
+    private fun showBundledNotices() {
+        val assets = requireContext().assets
+        fun files(path: String): List<String> {
+            val children = assets.list(path).orEmpty()
+            return if (children.isEmpty()) listOf(path)
+            else children.flatMap { files("$path/$it") }
+        }
+        val paths = (listOf(
+            "bundled/project-licenses", "bundled/rime-lince/licenses",
+            "bundled/rime-sdk-licenses", "clearurls"
+        ).flatMap { files(it) }.filter { !it.endsWith(".json") } +
+            "bundled/symbols/emoji-search-LICENSE.txt").sorted()
+        MaterialAlertDialogBuilder(requireContext())
+            .setTitle(R.string.project_resource_licenses)
+            .setItems(paths.map { it.removePrefix("bundled/") }.toTypedArray()) { _, index ->
+                val text = assets.open(paths[index]).bufferedReader().use { it.readText() }
+                val content = if (paths[index].endsWith(".html")) {
+                    HtmlCompat.fromHtml(text, HtmlCompat.FROM_HTML_MODE_LEGACY)
+                } else text
+                MaterialAlertDialogBuilder(requireContext())
+                    .setTitle(paths[index].substringAfterLast('/'))
+                    .setMessage(content)
+                    .setPositiveButton(android.R.string.ok, null).show()
+            }
+            .setPositiveButton(android.R.string.cancel, null).show()
     }
 
     private fun showLicenseDialog(uniqueId: String, licenses: Set<License>): Boolean {

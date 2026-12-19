@@ -20,7 +20,7 @@ class PackagedStrokeAssetsTest(unittest.TestCase):
         cls.payload = {
             'assets/usr/share/rime-data/stroke-filter.tsv': (ROOT / 'native/rime-data/stroke-filter.tsv').read_bytes(),
             'assets/bundled/stroke-licenses/manifest.json': (ROOT / 'tools/stroke-data/manifest.json').read_bytes(),
-            'assets/bundled/stroke-licenses/NOTICE.md': (ROOT / 'tools/stroke-data/NOTICE.md').read_bytes(),
+            'assets/bundled/stroke-licenses/NOTICE.md': (ROOT / 'docs/tools/stroke-data/NOTICE.md').read_bytes(),
             'assets/bundled/stroke-licenses/COPYING.project': (ROOT / 'LICENSE').read_bytes(),
         }
         for name in ('LICENSE.rime-stroke', 'COPYING.GPL-3.0', 'stroke-order.tsv'):

@@ -19,7 +19,7 @@ import hashlib
 import json
 from pathlib import Path
 
-BUNDLE = Path(__file__).resolve().parents[1] / "app/src/main/assets/assistants/layout"
+BUNDLE = Path(__file__).resolve().parents[1] / "docs/assistants/layout"
 MANIFEST = "skill-manifest.json"
 
 def canonical_text(data: bytes) -> bytes:

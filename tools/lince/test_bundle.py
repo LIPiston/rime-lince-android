@@ -2,6 +2,7 @@
 import contextlib
 import io
 import json
+import re
 import tempfile
 import subprocess
 import shutil
@@ -52,6 +53,22 @@ class BundleTest(unittest.TestCase):
                          {r['path'] for r in self.manifest['files'] if r['install'] == 'seed'})
         self.assertTrue(all(r['licenses'] for r in self.manifest['files']))
         self.assertNotIn('custom_phrase_double.txt', self.data)
+
+    def test_credits_links_and_verbatim_license_notices(self):
+        source = bundle.ROOT / 'rime/rime-lince'
+        credits = (self.output / 'licenses/Credits.md').read_text()
+        self.assertIn('/blob/' + self.manifest['commit'] + '/cn_dicts/cpd.dict.yaml', credits)
+        self.assertIn('Android 修改', credits)
+        self.assertIn('萌娘百科及其贡献者', credits)
+        self.assertIn('MIT 仅适用于构建代码', credits)
+        for target in re.findall(r'\]\(([^)]+)\)', credits):
+            if not target.startswith(('http://', 'https://', '#')):
+                self.assertTrue((self.output / 'licenses' / target).is_file(), target)
+        for file in (source / 'others/docs/licenses').iterdir():
+            if file.is_file():
+                self.assertEqual(file.read_bytes(), (self.output / 'licenses' / file.name).read_bytes())
+        self.assertEqual((source / 'LICENSE').read_bytes(),
+                         (self.output / 'licenses/COPYING.lince').read_bytes())
 
     def test_every_declared_schema_dependency_is_required(self):
         for path in ('melt_eng.schema.yaml', 'radical_pinyin.schema.yaml', 'melt_eng.dict.yaml',

@@ -1,6 +1,6 @@
 {
     "uniqueId": "hchunhui/librime-lua",
-    "artifactVersion": "68f9c36",
+    "artifactVersion": "6da5d6cedb853380ed1b5b9b6979cb1a9c028353",
     "description": "Extending RIME with Lua scripts",
     "name": "hchunhui/librime-lua",
     "website": "https://github.com/hchunhui/librime-lua",

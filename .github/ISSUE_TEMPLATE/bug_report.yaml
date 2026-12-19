@@ -78,6 +78,6 @@ body:
   - type: input
     id: plugins_version
     attributes:
-      label: 插件版本 / Plugins Version
+      label: 外部语音服务／引擎版本（如适用） / External voice service or engine version (if applicable)
     validations:
       required: false

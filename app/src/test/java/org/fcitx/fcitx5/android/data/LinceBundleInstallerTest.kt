@@ -23,9 +23,10 @@ class LinceBundleInstallerTest {
     }
     private fun metadata(user: File, meta: File) = File(meta, LinceBundleInstaller.digest(user.canonicalPath.toByteArray()))
     private fun bundle(user: File, meta: File, epoch: Int, data: Map<String, String>,
-                       seeds: Set<String> = emptySet(), corrupt: String? = null, space: Long = Long.MAX_VALUE): LinceBundleInstaller {
+                       seeds: Set<String> = emptySet(), corrupt: String? = null, space: Long = Long.MAX_VALUE,
+                       notice: String = ""): LinceBundleInstaller {
         val manifest = LinceBundleInstaller.Manifest(1, 1, epoch,
-            LinceBundleInstaller.digest((epoch.toString() + data.toString()).toByteArray()), "lince", listOf("lince"),
+            LinceBundleInstaller.digest((epoch.toString() + data.toString() + notice).toByteArray()), "lince", listOf("lince"),
             data.map { (path, content) -> LinceBundleInstaller.Resource(path,
                 LinceBundleInstaller.digest(content.toByteArray()), content.toByteArray().size.toLong(),
                 if (path in seeds) "seed" else "managed") })
@@ -80,6 +81,23 @@ class LinceBundleInstallerTest {
         personal.forEach { (p, c) -> assertEquals(c, File(user, p).readText()) }
         assertEquals("old codenew", File(metadata(user, meta), "conflicts").walkTopDown().single { it.name == "mod.lua" }.readText())
         assertTrue(state(user, meta).contains("lua/mod.lua"))
+    }
+
+    @Test fun noticeOnlyUpgradeRequiresNewEpochAndPreservesPersonalFilesAndDeletions() {
+        val user = temp.newFolder(); val meta = temp.newFolder()
+        val data = mapOf("default.yaml" to "same", "deleted.txt" to "optional")
+        install(bundle(user, meta, 3, data, notice = "old credits"))
+        File(user, "deleted.txt").delete()
+        put(user, "default.yaml", "personal edit")
+        put(user, "lince.userdb/data", "learning")
+        val before = state(user, meta)
+        assertTrue(runCatching { install(bundle(user, meta, 3, data, notice = "fixed credits")) }.isFailure)
+        assertEquals(before, state(user, meta))
+        assertTrue(install(bundle(user, meta, 4, data, notice = "fixed credits")))
+        assertEquals("personal edit", File(user, "default.yaml").readText())
+        assertEquals("learning", File(user, "lince.userdb/data").readText())
+        assertFalse(File(user, "deleted.txt").exists())
+        assertNotEquals(before, state(user, meta))
     }
 
     @Test fun changedOrDeletedFilesDoNotReappearWhenRemovedThenReintroduced() {

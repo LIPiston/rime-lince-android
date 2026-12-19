@@ -1,7 +1,7 @@
 /*
  * SPDX-License-Identifier: LGPL-2.1-or-later
  * SPDX-FileCopyrightText: Copyright 2021-2026 Fcitx5 for Android Contributors
- * Behavior adapted from SandyYuR/fcitx5-android; see ORIGIN.md.
+ * Behavior adapted from SandyYuR/fcitx5-android; see docs/notices/FONT_ORIGIN.md at the repository root.
  */
 package org.fcitx.fcitx5.android.input.font
 

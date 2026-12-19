@@ -1,6 +1,6 @@
 """Portable, standard-library-only P4 analysis of already captured JSON evidence.
 
-No device, build, network, runner, or trace-processor invocation. See P4_PROTOCOL.md.
+No device, build, network, runner, or trace-processor invocation. See docs/tools/input-perf/P4_PROTOCOL.md.
 """
 from __future__ import annotations
 import argparse
