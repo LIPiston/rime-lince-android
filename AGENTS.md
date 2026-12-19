@@ -42,7 +42,7 @@
 | --- | --- |
 | 输入、候选、生命周期、Direct Boot、配置、同步、统计与方案更新 | 规则总表 ENG／DATA 条目及对应生产调用和测试 |
 | 设置、布局、主题、辅助面板 | [DESIGN.md](docs/development/DESIGN.md)、规则总表 UI／LAYOUT 条目 |
-| 外部语音服务、原生布局 AI、网络授权与回填 | [AIDL 接入说明](docs/development/ASR_VOICE_INPUT_AIDL_INTEGRATION.md)、[布局宿主协议](docs/assistants/layout/system.md)、规则总表 VOICE／LAYOUT 条目 |
+| 外部语音服务、原生布局 AI、网络授权与回填 | [语音 AIDL](lib/common/src/main/aidl/org/fcitx/fcitx5/android/common/ipc/)、语音生产调用与测试、[布局宿主协议](docs/assistants/layout/system.md)、规则总表 VOICE／LAYOUT 条目 |
 | SDK、引擎变体与依赖 | [native/README.md](docs/native/README.md)、规则总表 BUILD／ENG 条目 |
 | 备份与恢复 | 规则总表 DATA 条目及 `UserDataRestore*`／`ProtectedBackup*` 生产实现和测试 |
 | 文档、历史和分支整理 | [文档索引](docs/DOCUMENTATION.zh-CN.md)、规则总表 DOC／GIT 条目 |
@@ -58,6 +58,6 @@
 python3 tools/check-junit-results.py
 ```
 
-工具版本、输入与数据边界、按改动选择的最低验证、设备和性能证据要求、提交及发行授权统一见 [规则总表](docs/RULES.zh-CN.md)。[构建说明](docs/native/README.md)提供初始化、Windows 和 APK 审计入口；完整发行待办见 [发行检查单](docs/RELEASE_CHECKLIST.zh-CN.md)。
+工具版本、输入与数据边界、按改动选择的最低验证、设备和性能证据要求、提交及发行授权统一见 [规则总表](docs/RULES.zh-CN.md)。[构建说明](docs/native/README.md)提供初始化、Windows 和 APK 审计入口；许可状态见 [致谢与许可](docs/CREDITS.zh-CN.md)。
 
 完成后检查 diff 和 Git 状态，报告本次实际检查及未验证范围；涉及行为或构建协议时同步对应现行文档。日期报告保留失败与历史范围，不用旧结果代表本次验证。

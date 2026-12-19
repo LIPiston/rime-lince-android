@@ -1,6 +1,6 @@
 # 猞猁拼音 Android 文档索引
 
-更新日期：2026-12-19。全部41份专项自维护文档集中在本目录，随代码在 `main` 维护；仓库根目录保留 [AGENTS.md](../AGENTS.md) 引导工作和 [README.md](../README.md) 项目入口。没有独立的猞猁文档站或本地 `docs` 分支。中州鹅手册只供理解继承实现，现行功能以本仓库代码、规则和本次验证为准。
+更新日期：2026-12-19。专项自维护文档集中在本目录，随代码在 `main` 维护；仓库根目录保留 [AGENTS.md](../AGENTS.md) 引导工作和 [README.md](../README.md) 项目入口。没有独立的猞猁文档站或本地 `docs` 分支。中州鹅手册只供理解继承实现，现行功能以本仓库代码、规则和本次验证为准。
 
 ## 先读哪里
 
@@ -11,13 +11,9 @@
 | AI 开始开发 | [AGENTS.md](../AGENTS.md) | 必读文件和现行职责类定位 |
 | 界面设计 | [DESIGN.md](development/DESIGN.md) | 唯一的界面颜色、尺寸、组件和视觉验收规范 |
 | 本地构建／开发引擎 | [native/README.md](native/README.md) | 环境与初始化、应用构建、固定 SDK、开发 SDK、打包和审计 |
-| 外部 Android 语音接入 | [ASR_VOICE_INPUT_AIDL_INTEGRATION.md](development/ASR_VOICE_INPUT_AIDL_INTEGRATION.md) | 猞猁宿主 Action、AIDL、回调和浮窗令牌 |
 | 核对署名与许可放置 | [CREDITS.zh-CN.md](CREDITS.zh-CN.md) | 作者、组件、条款及源码／APK 位置；分发待核实项 |
 | 查看本次许可审计 | [LICENSE_AUDIT.zh-CN.md](LICENSE_AUDIT.zh-CN.md) | 非词库组件的来源、APK 声明、当前修复及未解决的分发条件 |
-| 审查发行准备 | [RELEASE_CHECKLIST.zh-CN.md](RELEASE_CHECKLIST.zh-CN.md) | 当前许可阻塞、来源归档、签名、设备验收 |
 | 真实设备补验 | [MANUAL_TEST.zh-CN.md](testing/MANUAL_TEST.zh-CN.md) | 指定版本手测步骤，安装前核对实际包和签名 |
-| 查实测证据 | [IMPLEMENTATION_STATUS.zh-CN.md](history/IMPLEMENTATION_STATUS.zh-CN.md) | 按日期记录当时源码、产物、通过／失败和未测；不是当前状态的自动证明 |
-| 查本次分支整理 | [REPOSITORY_CLEANUP.zh-CN.md](history/REPOSITORY_CLEANUP.zh-CN.md) | 清理前后分支、归档摘要、恢复入口和文档检查 |
 
 通用规则只在规则总表维护；UI、布局字段及协议继续在各自专项文件维护。README 只介绍项目，构建与维护说明放在本目录；历史任务书不再下达重复实施指令。
 
@@ -63,17 +59,9 @@
 | [clearurls/NOTICE.md](notices/clearurls/NOTICE.md) | ClearURLs 随包数据来源与许可 |
 | [BUNDLED_FIXTURES.md](testing/BUNDLED_FIXTURES.md) | 历史升级夹具的固定字节和摘要约束 |
 
-## 历史规划与记录
-
-| 文件 | 如何使用 |
-| --- | --- |
-| [IMPLEMENTATION_PLAN.zh-CN.md](history/IMPLEMENTATION_PLAN.zh-CN.md) | 2026-12-18 初始任务书，保留设计理由与来源，不重复执行已落地步骤 |
-| [REFINEMENT_PLAN.zh-CN.md](history/REFINEMENT_PLAN.zh-CN.md) | 早期0.1.1–0.1.3阶段调整记录，后续以当前代码和日期报告为准 |
-| [IMPLEMENTATION_STATUS.zh-CN.md](history/IMPLEMENTATION_STATUS.zh-CN.md) | 原始证据按日期保留，旧命令及产物路径可能只在当时工作区存在 |
-
 ## 可执行配置与第三方资料
 
-工具版本由 [Wrapper](../gradle/wrapper/gradle-wrapper.properties)、[Versions.kt](../build-logic/convention/src/main/kotlin/Versions.kt)、[libs.versions.toml](../gradle/libs.versions.toml) 维护。SDK 来源见 [rime-sdk.lock.json](../native/rime-sdk.lock.json)，资源范围／许可分类见 [bundle-policy.json](../rime/bundle-policy.json)，子模块地址见 [.gitmodules](../.gitmodules)。工具版本、SDK 锁和子模块 Gitlink 未改；许可整理与目录迁移见[整理记录](history/REPOSITORY_CLEANUP.zh-CN.md)。
+工具版本由 [Wrapper](../gradle/wrapper/gradle-wrapper.properties)、[Versions.kt](../build-logic/convention/src/main/kotlin/Versions.kt)、[libs.versions.toml](../gradle/libs.versions.toml) 维护。SDK 来源见 [rime-sdk.lock.json](../native/rime-sdk.lock.json)，资源范围／许可分类见 [bundle-policy.json](../rime/bundle-policy.json)，子模块地址见 [.gitmodules](../.gitmodules)。
 
 CI 实际执行范围见 [ci.yml](../.github/workflows/ci.yml)，手动发行准备见 [release-prepare.yml](../.github/workflows/release-prepare.yml)。[JVM composite action](../.github/actions/jvm-checks/action.yml) 当前没有被这两个 workflow 引用，不能按它声称完整 build-logic／JVM 已由普通 CI 执行。Issue 表单见 [.github/ISSUE_TEMPLATE](../.github/ISSUE_TEMPLATE)，翻译路径见 [transifex.yml](../transifex.yml)。
 

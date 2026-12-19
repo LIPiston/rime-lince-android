@@ -61,7 +61,6 @@ NEW_FILES = {
     'app/src/test/java/org/fcitx/fcitx5/android/ui/main/LicensesFragmentTest.kt',
     'docs/CREDITS.zh-CN.md',
     'docs/DOCUMENTATION.zh-CN.md',
-    'docs/RELEASE_CHECKLIST.zh-CN.md',
     'docs/RULES.zh-CN.md',
     'docs/assistants/layout/SKILL.md',
     'docs/assistants/layout/examples/00-minimal.json',
@@ -80,11 +79,7 @@ NEW_FILES = {
     'docs/assistants/layout/skill-manifest.json',
     'docs/assistants/layout/system.md',
     'docs/branding/NOTICE.md',
-    'docs/development/ASR_VOICE_INPUT_AIDL_INTEGRATION.md',
     'docs/development/DESIGN.md',
-    'docs/history/IMPLEMENTATION_PLAN.zh-CN.md',
-    'docs/history/REFINEMENT_PLAN.zh-CN.md',
-    'docs/history/REPOSITORY_CLEANUP.zh-CN.md',
     'docs/native/README.md',
     'docs/notices/FONT_ORIGIN.md',
     'docs/notices/clearurls/NOTICE.md',
@@ -145,8 +140,6 @@ def create(output):
     for path in paths(ROOT, '--others', '--exclude-standard'):
         if path in NEW_FILES or path.startswith(NEW_ROOTS) or path.startswith('app/src/main/res/mipmap-anydpi/'):
             candidates.add(path)
-    # The result report records this archive's hash and is delivered separately.
-    candidates.discard('docs/history/IMPLEMENTATION_STATUS.zh-CN.md')
     for path in sorted(candidates):
         file = ROOT / path
         if path in submodules or not file.exists():

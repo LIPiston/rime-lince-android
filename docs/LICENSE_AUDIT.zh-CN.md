@@ -1,6 +1,6 @@
 # 非词库许可证审计
 
-导航：[文档索引](DOCUMENTATION.zh-CN.md) · [致谢与许可位置](CREDITS.zh-CN.md) · [发行待办](RELEASE_CHECKLIST.zh-CN.md) · [规则 RELEASE-01–10](RULES.zh-CN.md)
+导航：[文档索引](DOCUMENTATION.zh-CN.md) · [致谢与许可位置](CREDITS.zh-CN.md) · [规则 RELEASE-01–10](RULES.zh-CN.md)
 
 审计日期：2026-12-19。范围为 Android 前端及历史素材、实际 Android 运行时 Maven／desugaring 依赖、固定原生 SDK、NDK 链接运行库和 APK 随包声明。按用户要求，没有重新检查 Rime 词库及其来源权利；原有五项词库再分发阻塞保持不变。
 
@@ -41,7 +41,7 @@ Emoji 和笔画数据的既有版权声明保持原样，未重复审核其数�
 
 ## 尚未闭环的分发条件
 
-- [ ] 按[发行检查单](RELEASE_CHECKLIST.zh-CN.md)保留原有五项词库／外部数据阻塞，本审计未复核也未解除。
+- [ ] 按[资源策略](../rime/bundle-policy.json)保留原有五项词库／外部数据阻塞，本审计未复核也未解除。
 - [ ] 为前端、ClearURLs、共享预设、desugaring 等实际随包组件准备准确对应源码、下游修改、构建说明，并按适用条款提供可用的源码交付／通知。现有 Android 与 SDK 来源归档尚不包含全部 Maven source JAR，不能宣称对应源码已经齐全。
 - [ ] 为 MPL Public Suffix List 确认源形式、转换输入与 APK 实际字节的对应关系及其交付方式；原始 NOTICE 的上游链接不自动证明发行方已经履行通知义务。
 - [ ] 按最终组合和分发方式核实 LGPL 前端及其他 LGPL 组件的安装／替换或重链接条件。Marisa 已选 BSD 选项，不再将其当作强制 LGPL 组件。

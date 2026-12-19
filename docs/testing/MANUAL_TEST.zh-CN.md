@@ -1,15 +1,15 @@
 # 0.1.5-dev 手动测试
 
-导航：[文档索引](../DOCUMENTATION.zh-CN.md) · [发行待办](../RELEASE_CHECKLIST.zh-CN.md) · [实测记录](../history/IMPLEMENTATION_STATUS.zh-CN.md)
+导航：[文档索引](../DOCUMENTATION.zh-CN.md) · [验证规则](../RULES.zh-CN.md#构建与最低验证)
 
-本清单针对下述0.1.5-dev ARM64 Debug 包，是待执行步骤而非通过记录。未来版本须核对实际 APK／签名并更新目标；许可和通用设备验收要求见 [发行检查单](../RELEASE_CHECKLIST.zh-CN.md)，现行文档见 [文档索引](../DOCUMENTATION.zh-CN.md)。
+本清单针对下述0.1.5-dev ARM64 Debug 包，是待执行步骤而非通过记录。未来版本须核对实际 APK／签名并更新目标；许可和通用设备验收要求见 [规则总表](../RULES.zh-CN.md)，现行文档见 [文档索引](../DOCUMENTATION.zh-CN.md)。
 
 安装 `app/build/outputs/apk/fx/debug/io.github.lipiston.rimelince-0.1.5-dev-fx-arm64-v8a-debug.apk`。
 这是 ARM64 Debug 包，包名 `io.github.lipiston.rimelince.debug`，版本码 162。使用与初版相同的 Debug 签名，先备份，再直接覆盖安装；不要卸载或清数据。本次不另构建 Release。
 
 ## userdb.txt 导入（2026-12-19 新增）
 
-以下用于真实设备补验；自动测试的实际结果见根 `IMPLEMENTATION_STATUS.zh-CN.md` 的同日导入记录。
+以下用于真实设备补验；自动测试结果须以对应版本实际执行的记录为准。
 
 1. 打开“数据备份与词库同步”，在“用户词库同步”组中找到“userdb.txt导入”，应位于 WebDAV 入口前；设置搜索 `userdb` 也可直接进入。
 2. 选择与测试方案同名的 Rime `*.userdb.txt` 同步快照，检查词库名、文件词条数、目标工作目录；选择本身不应导入。旋转屏幕后信息保留，点击“导入词库”才开始合并。取消文件选择不应改变已有数据。
@@ -41,7 +41,7 @@
 
 失败时保留报错、应用日志、方案、实际编码、候选／上屏结果、Android 版本和设备型号。不要清数据、删除数据库或 `LOCK` 绕过问题。
 
-Direct Boot、不同 profile、备份恢复、部署中断和升级回滚的完整表见根 `RELEASE_CHECKLIST.zh-CN.md`。设备测试交由用户执行，自动构建结果不能代替这里的验收。
+Direct Boot、不同 profile、备份恢复、部署中断和升级回滚仍须设备验证，数据边界见[规则总表 DATA 条目](../RULES.zh-CN.md#资源个人数据与恢复)。设备测试交由用户执行，自动构建结果不能代替这里的验收。
 
 
 ## 第二轮反馈重点

@@ -1,6 +1,6 @@
 # 本地构建与 Android Rime SDK
 
-导航：[文档索引](../DOCUMENTATION.zh-CN.md) · [项目介绍](../../README.md) · [发行待办](../RELEASE_CHECKLIST.zh-CN.md)
+导航：[文档索引](../DOCUMENTATION.zh-CN.md) · [项目介绍](../../README.md) · [发行规则](../RULES.zh-CN.md#许可签名与发行)
 
 本文件维护应用本地构建、初始化、固定 SDK、开发 SDK、原生打包和审计入口。通用构建与授权规则见 [规则总表](../RULES.zh-CN.md)，完整声明位置见 [致谢与许可](../CREDITS.zh-CN.md)。
 
@@ -29,13 +29,13 @@ python3 tools/audit-direct-rime-link.py app/build/outputs/apk/fx/debug/*.apk --b
 
 Windows 使用 `gradlew.bat` 和 Python 3；无 Bash 时，初始化两个子模块后运行 `gradlew.bat prepareRimeSdk`，再执行构建与审计命令。SDK 下载由 Java 完成，不要求 Python，资源生成与审计仍需要 Python。归档缓存在 `GRADLE_USER_HOME/caches/rime-sdk/<sha256>.zip`；首次在线准备成功后才可用 `--offline`。缓存缺失、摘要不符或源码版本错误均失败；解包内容被修改时 Gradle 从已验证归档恢复，不手改生成物绕过校验。
 
-SDK 提供四 ABI 的 librime、Lua／octagram／predict、依赖静态库、公共头、OpenCC 数据、许可及来源清单。带日志 facade 的 SDK 仍可能附带兼容 `libspdlog.a`；Boost 用于构建引擎。原生源码、固定依赖、回归与发包步骤见锁定 librime 提交内的 `downstream/android/README.zh-CN.md`，对应材料收集见 [发行检查单](../RELEASE_CHECKLIST.zh-CN.md)。当前构建不使用旧 prebuilder／prebuilt checkout；历史性能比较须读取各历史版本自己的 Gitlink。
+SDK 提供四 ABI 的 librime、Lua／octagram／predict、依赖静态库、公共头、OpenCC 数据、许可及来源清单。带日志 facade 的 SDK 仍可能附带兼容 `libspdlog.a`；Boost 用于构建引擎。原生源码、固定依赖、回归与发包步骤见锁定 librime 提交内的 `downstream/android/README.zh-CN.md`，对应声明位置及来源义务见 [许可总览](../CREDITS.zh-CN.md)。当前构建不使用旧 prebuilder／prebuilt checkout；历史性能比较须读取各历史版本自己的 Gitlink。
 
 ## 安装与首次初始化
 
 applicationId 为 `io.github.lipiston.rimelince`，Debug 为 `io.github.lipiston.rimelince.debug`，与中州鹅数据独立。启用并选中“猞猁拼音”后，首次解锁会为新的空白内部默认 profile 离线安装、部署内置方案。准备状态及失败原因保留在面板／日志，可经通用引擎设置重新部署。
 
-设备安装前核对包名、签名、目标及数据影响；升级保留个人数据，不用卸载或清数据处理问题。八方案输入、升级保护及界面验收见 [手测清单](../testing/MANUAL_TEST.zh-CN.md)，当前发行条件见 [发行检查单](../RELEASE_CHECKLIST.zh-CN.md)。
+设备安装前核对包名、签名、目标及数据影响；升级保留个人数据，不用卸载或清数据处理问题。八方案输入、升级保护及界面验收见 [手测清单](../testing/MANUAL_TEST.zh-CN.md)，当前发行条件见 [规则总表](../RULES.zh-CN.md#许可签名与发行)与[许可审计](../LICENSE_AUDIT.zh-CN.md)。
 
 ## 资源与 JVM 验证
 
@@ -47,7 +47,7 @@ python3 -m unittest discover -s tools/lince -p 'test_*.py' -v
 python3 tools/check-junit-results.py
 ```
 
-其他改动的最低验证见 [规则总表](../RULES.zh-CN.md#构建与最低验证)。实际 CI 范围以 [ci.yml](../../.github/workflows/ci.yml) 为准；手动发行准备另见 [release-prepare.yml](../../.github/workflows/release-prepare.yml)。测试结果按日期记录于 [实测记录](../history/IMPLEMENTATION_STATUS.zh-CN.md)，不以旧报告代表本次通过。
+其他改动的最低验证见 [规则总表](../RULES.zh-CN.md#构建与最低验证)。实际 CI 范围以 [ci.yml](../../.github/workflows/ci.yml) 为准；手动发行准备另见 [release-prepare.yml](../../.github/workflows/release-prepare.yml)。测试结果注明日期与适用版本，不以旧报告代表本次通过。
 
 ## 升级、回退与开发 SDK
 

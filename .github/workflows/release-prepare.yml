@@ -27,7 +27,7 @@ jobs:
       - name: Install host Lua for generated statistics contracts
         run: sudo apt-get update && sudo apt-get install -y lua5.4
       - uses: gradle/actions/setup-gradle@v6
-      - name: Distribution license gate (currently blocked; see checklist)
+      - name: Distribution license gate (currently blocked; see docs/RULES.zh-CN.md)
         run: |
           python3 tools/lince/bundle.py generate --release
           python3 tools/lince/bundle.py audit app/build/generated/lince-assets/bundled/rime-lince --distribution
@@ -60,10 +60,9 @@ jobs:
           python3 tools/lince/collect_native_sources.py build/release-review/native-sources
           cp app/build/outputs/apk/fx/release/*.apk build/release-review/
           cp app/build/generated/lince-assets/bundled/rime-lince/manifest.json build/release-review/
-          cp docs/RELEASE_CHECKLIST.zh-CN.md build/release-review/
           sha256sum build/release-review/*.apk build/release-review/*.tar.gz > build/release-review/SHA256SUMS
       # Review materials only: device acceptance and all source obligations in the
-      # checklist precede any separately authorized public release.
+      # rules precede any separately authorized public release.
       - uses: actions/upload-artifact@v7
         with:
           name: lince-release-review-arm64

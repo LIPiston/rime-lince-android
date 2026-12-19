@@ -1,6 +1,6 @@
 # 猞猁拼音 Android 致谢与许可
 
-导航：[文档索引](DOCUMENTATION.zh-CN.md) · [许可审计](LICENSE_AUDIT.zh-CN.md) · [发行待办](RELEASE_CHECKLIST.zh-CN.md)
+导航：[文档索引](DOCUMENTATION.zh-CN.md) · [许可审计](LICENSE_AUDIT.zh-CN.md) · [发行规则](RULES.zh-CN.md#许可签名与发行)
 
 更新日期：2026-12-19。本文按“组件、来源、许可、声明位置”组织，参考猞猁资源仓库的 [Credits.md](../rime/rime-lince/others/docs/Credits.md)。所参考文件与用户指定的独立猞猁工作区文件 SHA-256 相同；构建始终读取本仓库固定子模块，不读取维护者的本机路径。
 
@@ -71,4 +71,4 @@ Android 前端及其修改沿用 [LGPL-2.1-or-later](../LICENSE)。Android 侧�
 
 本轮补齐声明位置、离线入口和生成链接，未取得新的授权。萌娘、Minecraft、香港天文台、Google 英文语料、搜狗热词五项仍由分发门禁阻止公开分发。图标的可分发依据、所有实际 Maven／原生组件的通知与对应源码、安装／重链接材料，以及组合方式仍需逐项核查。保留文本和提供链接不自动满足全部分发义务。
 
-正式材料按 [发行检查单](RELEASE_CHECKLIST.zh-CN.md) 配对实际 APK、源码、补丁、构建输入和 hash。已排除的皮肤、字体、旧布局、桌面配置、Foxy 相关资源和历史测试材料不因留在源码历史中就视为随 APK 发行；源码归档的内容和许可也须独立审核。
+正式材料按 [发行规则](RULES.zh-CN.md#许可签名与发行) 配对实际 APK、源码、补丁、构建输入和 hash。已排除的皮肤、字体、旧布局、桌面配置、Foxy 相关资源和历史测试材料不因留在源码历史中就视为随 APK 发行；源码归档的内容和许可也须独立审核。
