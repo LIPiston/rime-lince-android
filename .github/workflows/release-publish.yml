@@ -1,0 +1,67 @@
+name: Publish prepared Lince release
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+      prerelease:
+        type: boolean
+        required: true
+    secrets:
+      SIGNING_KEY:
+        required: true
+      KEY_ALIAS:
+        required: true
+      KEY_PASSWORD:
+        required: true
+permissions:
+  contents: read
+jobs:
+  prepare:
+    uses: ./.github/workflows/release-prepare.yml
+    with:
+      tag: ${{ inputs.tag }}
+      channel: ${{ inputs.prerelease && 'prerelease' || 'stable' }}
+    secrets: inherit
+  publish:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RELEASE_TAG: ${{ inputs.tag }}
+      PRERELEASE: ${{ inputs.prerelease }}
+      EXPECTED_COMMIT: ${{ needs.prepare.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: lince-release-${{ inputs.tag }}
+          path: build/release
+      - name: Verify prepared assets and unchanged tag
+        run: |
+          cd build/release
+          python3 ../../tools/release.py verify . --tag "$RELEASE_TAG" --commit "$EXPECTED_COMMIT"
+          sha256sum --check SHA256SUMS
+          test "$(gh api "repos/$GH_REPO/commits/$RELEASE_TAG" --jq .sha)" = "$EXPECTED_COMMIT"
+      - name: Create draft with all assets, then publish
+        run: |
+          gh api "repos/$GH_REPO/releases" --paginate --jq '.[].tag_name' > build/release-tags.txt
+          if grep -Fxq "$RELEASE_TAG" build/release-tags.txt; then
+            echo 'Release already exists; refusing to replace assets.' >&2
+            exit 1
+          fi
+          gh release create "$RELEASE_TAG" build/release/* \
+            --verify-tag --draft --title "猞猁拼音 $RELEASE_TAG" \
+            --notes-file build/release/RELEASE_NOTES.md --generate-notes \
+            --prerelease="$PRERELEASE" --latest=false
+          latest=false
+          if [[ "$PRERELEASE" == false ]]; then latest=true; fi
+          gh release edit "$RELEASE_TAG" --verify-tag --draft=false \
+            --prerelease="$PRERELEASE" --latest="$latest"

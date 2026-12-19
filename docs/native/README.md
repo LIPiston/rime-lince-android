@@ -57,7 +57,7 @@ python3 -m unittest discover -s tools/lince -p 'test_*.py' -v
 python3 tools/check-junit-results.py
 ```
 
-其他改动的最低验证见 [规则总表](../RULES.zh-CN.md#构建与最低验证)。实际 CI 范围以 [ci.yml](../../.github/workflows/ci.yml) 为准；手动发行准备另见 [release-prepare.yml](../../.github/workflows/release-prepare.yml)。测试结果注明日期与适用版本，不以旧报告代表本次通过。
+其他改动的最低验证见 [规则总表](../RULES.zh-CN.md#构建与最低验证)。实际 CI 范围以 [ci.yml](../../.github/workflows/ci.yml) 为准；签名、四 ABI 准备、预发布及正式发布见[发行说明](../RELEASING.zh-CN.md)。测试结果注明日期与适用版本，不以旧报告代表本次通过。
 
 ## 升级、回退与开发 SDK
 

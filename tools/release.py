@@ -1,0 +1,240 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: LGPL-2.1-or-later
+"""Validate release identity and assemble the assets used by GitHub workflows."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[1]
+ABI_IDS = {'armeabi-v7a': 1, 'arm64-v8a': 2, 'x86': 3, 'x86_64': 4}
+TAG = re.compile(r'v((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(?:alpha|beta|rc)\.[1-9]\d*)?)')
+APPLICATION_ID = 'io.github.lipiston.rimelince'
+
+
+def run(*command):
+    return subprocess.check_output(command, cwd=ROOT, text=True).strip()
+
+
+def read(path):
+    return json.loads(path.read_text(encoding='utf-8'))
+
+
+def write(path, data):
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True) + '\n', encoding='utf-8')
+
+
+def digest(path):
+    with path.open('rb') as stream:
+        return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+
+def versions():
+    text = (ROOT / 'build-logic/convention/src/main/kotlin/Versions.kt').read_text()
+    def value(name):
+        match = re.search(r'const val ' + name + r' = (?:"([^"]+)"|(\d+))', text)
+        if match is None:
+            raise ValueError('Cannot read pinned build version: ' + name)
+        return match[1] or match[2]
+    return value
+
+
+def tag_version(tag, channel=None):
+    match = TAG.fullmatch(tag)
+    if match is None:
+        raise ValueError('Expected vX.Y.Z or vX.Y.Z-{alpha,beta,rc}.N')
+    version = match[1]
+    actual = 'prerelease' if '-' in version else 'stable'
+    if channel is not None and channel != actual:
+        raise ValueError('Tag does not match requested release channel')
+    if version.split('-')[0] != versions()('baseVersionName'):
+        raise ValueError('Tag does not match Versions.baseVersionName')
+    return version
+
+
+def identity(tag, channel, github_output):
+    version = tag_version(tag, channel)
+    commit = run('git', 'rev-parse', 'HEAD')
+    if run('git', 'rev-parse', f'refs/tags/{tag}^{{commit}}') != commit:
+        raise ValueError('Checkout is not the requested tag')
+    subprocess.run(['git', 'merge-base', '--is-ancestor', commit, 'refs/remotes/origin/main'], cwd=ROOT, check=True)
+    data = dict(version=version, commit=commit, timestamp=str(int(run('git', 'show', '-s', '--format=%ct', commit)) * 1000))
+    if github_output:
+        with github_output.open('a', encoding='utf-8') as stream:
+            stream.write(''.join(f'{key}={value}\n' for key, value in data.items()))
+    print(json.dumps(data))
+
+
+def normalized_certificate(value):
+    value = value.replace(':', '').lower()
+    if not re.fullmatch(r'[a-f0-9]{64}', value):
+        raise ValueError('RELEASE_CERT_SHA256 must be the 64-digit signing certificate SHA-256')
+    return value
+
+
+def stage_apk(abi, output):
+    version = os.environ['BUILD_VERSION_NAME']
+    tag_version('v' + version)
+    commit = os.environ['BUILD_COMMIT_HASH']
+    if run('git', 'rev-parse', 'HEAD') != commit:
+        raise ValueError('Build commit differs from checkout')
+    candidates = list((ROOT / 'app/build/outputs/apk/fx/release').glob('*.apk'))
+    if len(candidates) != 1:
+        raise ValueError('Expected exactly one Release APK per ABI job')
+    apk = candidates[0]
+    sdk = Path(os.environ['ANDROID_HOME']) / 'build-tools' / versions()('defaultBuildTools')
+    certificates = run(str(sdk / 'apksigner'), 'verify', '--verbose', '--print-certs', str(apk))
+    actual = re.findall(r'^Signer #\d+ certificate SHA-256 digest: ([a-fA-F0-9]+)$', certificates, re.M)
+    expected = normalized_certificate(os.environ['RELEASE_CERT_SHA256'])
+    if [normalized_certificate(item) for item in actual] != [expected] or 'CN=Android Debug' in certificates:
+        raise ValueError('APK certificate differs from the pinned release identity')
+    badging = run(str(sdk / 'aapt'), 'dump', 'badging', str(apk))
+    package = re.search(r"^package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'", badging, re.M)
+    code = int(versions()('baseVersionCode')) * 10 + ABI_IDS[abi]
+    if package is None or package.groups() != (APPLICATION_ID, str(code), version) or 'application-debuggable' in badging:
+        raise ValueError('APK package/version/debuggability differs from release inputs')
+    with zipfile.ZipFile(apk) as archive:
+        abis = {name.split('/')[1] for name in archive.namelist() if name.startswith('lib/') and name.endswith('.so')}
+        manifest_bytes = archive.read('assets/bundled/rime-lince/manifest.json')
+    if abis != {abi}:
+        raise ValueError('APK ABI differs from matrix entry')
+    manifest = json.loads(manifest_bytes)
+    if manifest['dirty']:
+        raise ValueError('APK contains dirty resource provenance')
+    output.mkdir(parents=True, exist_ok=True)
+    target = output / f'rime-lince-{version}-{abi}.apk'
+    shutil.copyfile(apk, target)
+    (output / f'resources-{abi}.json').write_bytes(manifest_bytes)
+    write(output / f'apk-{abi}.json', dict(abi=abi, version=version, versionCode=code, commit=commit,
+        applicationId=APPLICATION_ID, certificateSha256=expected, file=target.name, sha256=digest(target),
+        resourceManifestSha256=hashlib.sha256(manifest_bytes).hexdigest(),
+        resourceCommit=manifest['commit'], resourceContentSha256=manifest['contentSha256']))
+
+
+def pack(directory, target):
+    # These inputs are generated source-only directories, never the whole build tree.
+    with tarfile.open(target, 'w:gz') as archive:
+        archive.add(directory, arcname=directory.name)
+
+
+def source_materials(output):
+    output.mkdir(parents=True, exist_ok=True)
+    subprocess.run([sys.executable, '-B', str(ROOT / 'tools/lince/source_archive.py'), 'create',
+                    str(output / 'android-sources.tar.gz')], check=True, cwd=ROOT)
+    maven = ROOT / 'app/build/release-maven-sources'
+    native = ROOT / 'build/release-native-sources'
+    coverage = read(maven / 'manifest.json')
+    if not coverage['components'] or not (native / 'SOURCE_MATERIALS.json').is_file():
+        raise ValueError('Source collection did not produce an inventory')
+    pack(maven, output / 'maven-sources.tar.gz')
+    pack(native, output / 'native-sources.tar.gz')
+    missing = [item['coordinate'] for item in coverage['components'] if not item['sources']]
+    write(output / 'source-coverage.json', dict(commit=run('git', 'rev-parse', 'HEAD'),
+        mavenComponents=len(coverage['components']), missingPublishedMavenSources=missing,
+        scope='Android plus fixed expanded submodules, SDK sources/patches, available Maven source publications; '
+              'missing publications and source/relink obligations require review against docs/notices/SOURCE_DELIVERY.md'))
+
+
+def validate_assets(directory, tag, commit):
+    version = tag_version(tag)
+    reports = [read(directory / f'apk-{abi}.json') for abi in ABI_IDS]
+    certificates = set()
+    manifests = set()
+    for abi, report in zip(ABI_IDS, reports):
+        if report['abi'] != abi or report['version'] != version or report['commit'] != commit:
+            raise ValueError('APK matrix has inconsistent identity')
+        if report['versionCode'] != int(versions()('baseVersionCode')) * 10 + ABI_IDS[abi]:
+            raise ValueError('APK matrix has inconsistent version codes')
+        certificates.add(normalized_certificate(report['certificateSha256']))
+        expected_name = f'rime-lince-{version}-{abi}.apk'
+        if report['file'] != expected_name or digest(directory / expected_name) != report['sha256']:
+            raise ValueError('Staged APK changed')
+        manifest_path = directory / f'resources-{abi}.json'
+        if digest(manifest_path) != report['resourceManifestSha256']:
+            raise ValueError('Staged resource manifest changed')
+        manifests.add(report['resourceManifestSha256'])
+    if len(certificates) != 1 or len(manifests) != 1:
+        raise ValueError('ABIs have different signing certificates or resources')
+    for name in ('android-sources.tar.gz', 'native-sources.tar.gz', 'maven-sources.tar.gz'):
+        if not (directory / name).is_file() or (directory / name).stat().st_size == 0:
+            raise ValueError('Missing source asset: ' + name)
+    coverage = read(directory / 'source-coverage.json')
+    if coverage['commit'] != commit:
+        raise ValueError('Source materials do not match APK commit')
+    return reports, coverage
+
+
+def finalize(directory, tag):
+    commit = run('git', 'rev-parse', 'HEAD')
+    reports, coverage = validate_assets(directory, tag, commit)
+    write(directory / 'release-manifest.json', dict(tag=tag, commit=commit, apks=reports, sources=coverage))
+    notes = (f'猞猁拼音 {tag}，用于非商业自用与免费分享。\n\n'
+             f'源码提交：`{commit}`。按设备 ABI 选择 APK，使用 `SHA256SUMS` 核对附件。\n\n'
+             '随附 Android、固定资源子模块、SDK 原生源码／补丁及已取得的 Maven source JAR；'
+             '来源覆盖见 `source-coverage.json`，许可及交付说明见源码包 `docs/CREDITS.zh-CN.md`、'
+             '`docs/notices/SOURCE_DELIVERY.md`。自动构建不包含真实设备验收。\n')
+    (directory / 'RELEASE_NOTES.md').write_text(notes, encoding='utf-8')
+    assets = sorted(p for p in directory.iterdir() if p.name != 'SHA256SUMS')
+    if any(not p.is_file() or p.is_symlink() or p.stat().st_size >= 2**31 for p in assets):
+        raise ValueError('Release assets must be regular files smaller than 2 GiB')
+    (directory / 'SHA256SUMS').write_text(''.join(f'{digest(p)}  {p.name}\n' for p in assets), encoding='utf-8')
+
+
+def verify(directory, tag, commit):
+    reports, coverage = validate_assets(directory, tag, commit)
+    manifest = read(directory / 'release-manifest.json')
+    if manifest != dict(tag=tag, commit=commit, apks=reports, sources=coverage):
+        raise ValueError('Release manifest differs from staged assets')
+    records = {}
+    for line in (directory / 'SHA256SUMS').read_text().splitlines():
+        match = re.fullmatch(r'([a-f0-9]{64})  ([A-Za-z0-9_.-]+)', line)
+        if match is None or match[2] in records:
+            raise ValueError('Invalid checksum inventory')
+        records[match[2]] = match[1]
+    actual = {p.name: digest(p) for p in directory.iterdir() if p.name != 'SHA256SUMS' and p.is_file() and not p.is_symlink()}
+    if records != actual or len(actual) + 1 != len(list(directory.iterdir())):
+        raise ValueError('Release asset inventory/checksums differ')
+    print(f'Verified {tag} at {commit}: four signed APK records and source assets')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest='command', required=True)
+    command = commands.add_parser('identity')
+    command.add_argument('--tag', required=True)
+    command.add_argument('--channel', choices=('prerelease', 'stable'), required=True)
+    command.add_argument('--github-output', type=Path)
+    command = commands.add_parser('apk')
+    command.add_argument('--abi', choices=ABI_IDS, required=True)
+    command.add_argument('--output', type=Path, required=True)
+    command = commands.add_parser('sources')
+    command.add_argument('--output', type=Path, required=True)
+    command = commands.add_parser('finalize')
+    command.add_argument('--directory', type=Path, required=True)
+    command.add_argument('--tag', required=True)
+    command = commands.add_parser('verify')
+    command.add_argument('directory', type=Path)
+    command.add_argument('--tag', required=True)
+    command.add_argument('--commit', required=True)
+    args = parser.parse_args()
+    if args.command == 'identity':
+        identity(args.tag, args.channel, args.github_output)
+    elif args.command == 'apk':
+        stage_apk(args.abi, args.output)
+    elif args.command == 'sources':
+        source_materials(args.output.resolve())
+    elif args.command == 'finalize':
+        finalize(args.directory, args.tag)
+    else:
+        verify(args.directory, args.tag, args.commit)
+
+
+if __name__ == '__main__':
+    main()

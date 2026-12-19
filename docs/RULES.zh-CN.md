@@ -125,7 +125,7 @@ git remote -v
 | BUILD-06 | native 白名单、压缩、16 KiB 对齐及链接审计保留；`librime.a` 静态链接到 `libdirect-rime.so`。APK 门禁须匹配本次 APK、ABI、`.cxx` 构建输入和 SDK，不能审计旧包后替新包作结论。 |
 | CHECK-01 | 按下表选验证，不为纯说明改动重跑整套业务测试。JUnit 必须实际执行，失败／错误／跳过全零才记为通过；运行后用 `tools/check-junit-results.py` 核对。 |
 | CHECK-02 | 设备操作先核对目标、授权和数据影响，不自行卸载、清空、重置或恢复个人数据。真实授权、回填、触摸及窗口行为由设备验收。 |
-| CHECK-03 | CI 以 [ci.yml](../.github/workflows/ci.yml) 和 [release-prepare.yml](../.github/workflows/release-prepare.yml) 为准；普通 CI 不注入签名、不上传 APK，手动准备先过许可门禁，不自动创建 Release。现存但未被 workflow 调用的 action 不等于 CI 已覆盖。 |
+| CHECK-03 | CI 以 [ci.yml](../.github/workflows/ci.yml) 为准；普通 CI 不注入签名、不上传 APK。[发行准备](../.github/workflows/release-prepare.yml)先过资源分发门禁，构建并审计四 ABI 签名 APK；手动准备不创建 Release，标签推送或手动发布入口会公开预发布／正式版。入口、签名配置及交付范围见[发行说明](RELEASING.zh-CN.md)。现存但未被 workflow 调用的 action 不等于 CI 已覆盖。 |
 
 | 改动 | 最低验证 |
 | --- | --- |

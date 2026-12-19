@@ -1,70 +1,157 @@
-name: Prepare Lince release (manual)
+name: Prepare Lince release
 on:
   workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to build without publishing
+        type: string
+        required: true
+      channel:
+        type: choice
+        options: [prerelease, stable]
+        default: prerelease
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+      channel:
+        type: string
+        required: true
+    secrets:
+      SIGNING_KEY:
+        required: true
+      KEY_ALIAS:
+        required: true
+      KEY_PASSWORD:
+        required: true
+    outputs:
+      commit:
+        description: Verified source commit
+        value: ${{ jobs.identity.outputs.commit }}
 permissions:
   contents: read
 jobs:
-  prepare:
-    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+  identity:
     runs-on: ubuntu-24.04
-    env:
-      BUILD_ABI: arm64-v8a
+    outputs:
+      commit: ${{ steps.identity.outputs.commit }}
+      version: ${{ steps.identity.outputs.version }}
+      timestamp: ${{ steps.identity.outputs.timestamp }}
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ inputs.tag }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate tag, version and main ancestry
+        id: identity
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+          CHANNEL: ${{ inputs.channel }}
+        run: python3 tools/release.py identity --tag "$RELEASE_TAG" --channel "$CHANNEL" --github-output "$GITHUB_OUTPUT"
+  checks:
+    needs: identity
+    uses: ./.github/workflows/ci.yml
+    with:
+      source_ref: ${{ needs.identity.outputs.commit }}
+  apk:
+    needs: [identity, checks]
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: [armeabi-v7a, arm64-v8a, x86, x86_64]
+    env:
+      BUILD_ABI: ${{ matrix.abi }}
+      BUILD_VERSION_NAME: ${{ needs.identity.outputs.version }}
+      BUILD_COMMIT_HASH: ${{ needs.identity.outputs.commit }}
+      BUILD_TIMESTAMP: ${{ needs.identity.outputs.timestamp }}
+      RELEASE_CERT_SHA256: ${{ vars.RELEASE_CERT_SHA256 }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.identity.outputs.commit }}
           submodules: recursive
           persist-credentials: false
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '17'
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.12'
-      - uses: android-actions/setup-android@v4
-        with:
-          packages: platform-tools
-      - name: Install host Lua for generated statistics contracts
-        run: sudo apt-get update && sudo apt-get install -y lua5.4
-      - uses: gradle/actions/setup-gradle@v6
-      - name: Distribution license gate (currently blocked; see docs/RULES.zh-CN.md)
+      - uses: ./.github/actions/android-setup
+      - name: Distribution resource checks
         run: |
           python3 tools/lince/check_source.py --check-upstream --release
           python3 tools/lince/bundle.py generate --release
           python3 tools/lince/bundle.py audit app/build/generated/lince-assets/bundled/rime-lince --distribution
-      - name: Verify source and native contracts
-        run: |
-          python3 -B -m unittest discover -s tools/lince -p 'test_*.py' -v
-          python3 tools/prepare-ci-ndk.py
-          ./prepare_personal_build.sh
-          ./gradlew :app:testFxDebugUnitTest --tests '*LinceBundleInstallerTest' --tests '*DirectRimeEngineOperationsTest' --tests '*DirectRimeConfigTest'
-          python3 tools/check-junit-results.py
-          cmake -S direct-rime/src/main/cpp -B build/native-contract -DPREBUILT="$PWD/native/rime-sdk" -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_FLAGS='-pthread'
-          cmake --build build/native-contract --parallel 2
-          ctest --test-dir build/native-contract --output-on-failure
-      - name: Build signed release with maintainer key
+      - name: Build signed release
         env:
           SIGN_KEY_BASE64: ${{ secrets.SIGNING_KEY }}
           SIGN_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           SIGN_KEY_PWD: ${{ secrets.KEY_PASSWORD }}
         run: |
           test -n "$SIGN_KEY_BASE64" && test -n "$SIGN_KEY_ALIAS" && test -n "$SIGN_KEY_PWD"
+          test -n "$RELEASE_CERT_SHA256"
           ./gradlew :app:assembleFxRelease
-      - name: Audit signed APK and collect review materials
+      - name: Audit and stage signed APK
         run: |
           python3 tools/lince/bundle.py audit app/build/outputs/apk/fx/release/*.apk --distribution
           python3 tools/verify-direct-rime-apk.py app/build/outputs/apk/fx/release/*.apk
           python3 tools/audit-direct-rime-link.py app/build/outputs/apk/fx/release/*.apk --build-root app/.cxx --prebuilt native/rime-sdk
-          "$ANDROID_HOME/build-tools/36.1.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/fx/release/*.apk
-          mkdir -p build/release-review
-          python3 tools/lince/source_archive.py create build/release-review/android-sources.tar.gz
-          python3 tools/lince/collect_native_sources.py build/release-review/native-sources
-          cp app/build/outputs/apk/fx/release/*.apk build/release-review/
-          cp app/build/generated/lince-assets/bundled/rime-lince/manifest.json build/release-review/
-          sha256sum build/release-review/*.apk build/release-review/*.tar.gz > build/release-review/SHA256SUMS
-      # Review materials only: device acceptance and all source obligations in the
-      # rules precede any separately authorized public release.
+          python3 tools/release.py apk --abi "$BUILD_ABI" --output build/release-apk
       - uses: actions/upload-artifact@v7
         with:
-          name: lince-release-review-arm64
-          path: build/release-review/
+          name: lince-apk-${{ matrix.abi }}
+          path: build/release-apk/
+          if-no-files-found: error
+          compression-level: 0
+  sources:
+    needs: [identity, checks]
+    runs-on: ubuntu-24.04
+    env:
+      BUILD_ABI: arm64-v8a
+      BUILD_VERSION_NAME: ${{ needs.identity.outputs.version }}
+      BUILD_COMMIT_HASH: ${{ needs.identity.outputs.commit }}
+      BUILD_TIMESTAMP: ${{ needs.identity.outputs.timestamp }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.identity.outputs.commit }}
+          submodules: recursive
+          persist-credentials: false
+      - uses: ./.github/actions/android-setup
+      - name: Collect corresponding source materials
+        run: |
+          python3 tools/lince/check_source.py --check-upstream --release
+          ./gradlew :app:exportReleaseSources
+          python3 tools/lince/collect_native_sources.py build/release-native-sources
+          python3 tools/release.py sources --output build/release-sources
+      - uses: actions/upload-artifact@v7
+        with:
+          name: lince-sources
+          path: build/release-sources/
+          if-no-files-found: error
+          compression-level: 0
+  assemble:
+    needs: [identity, apk, sources]
+    runs-on: ubuntu-24.04
+    env:
+      RELEASE_TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.identity.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: lince-apk-*
+          path: build/release
+          merge-multiple: true
+      - uses: actions/download-artifact@v8
+        with:
+          name: lince-sources
+          path: build/release
+      - name: Verify complete matrix and create checksums
+        run: python3 tools/release.py finalize --directory build/release --tag "$RELEASE_TAG"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: lince-release-${{ inputs.tag }}
+          path: build/release/
+          if-no-files-found: error
+          compression-level: 0

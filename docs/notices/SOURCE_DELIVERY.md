@@ -10,11 +10,11 @@
 
 请从提供 APK 的同一发行渠道取得与该 APK 配套的来源材料，至少核对版本、Android 基线提交、未提交修改清单、资源／SDK 固定提交及 APK 和源码包 SHA-256。关于页显示版本与构建提交；提交号本身不能标识未提交改动。
 
-需要的材料包括 Android 工作树与两个展开的固定子模块、SDK 原生源码和补丁、构建输入与说明、实际随包 Maven 等组件的对应来源，以及按最终组合核实的安装／替换或重链接材料。当前 Android 归档器不包含全部 Maven source JAR；只有 Android 归档仍不足以证明材料完整。
+需要的材料包括 Android 工作树与两个展开的固定子模块、SDK 原生源码和补丁、构建输入与说明、实际随包 Maven 等组件的对应来源，以及按最终组合核实的安装／替换或重链接材料。Android 归档器本身不包含 Maven source JAR；发行准备另行调用 `:app:exportReleaseSources`，按实际 Release runtime 与 desugaring 组件收集可取得的 source JAR，记录二进制及源码 SHA-256，随 `maven-sources.tar.gz` 提供。未取得的组件列入 `source-coverage.json`，不以任务成功推定材料完整。本地本轮取得136／138项，缺少 desugaring 主库及配置包；其固定源码线索见 [desugaring 声明](desugar/NOTICE.md)。PSL 的源形式核验及最终安装／替换或重链接材料仍须按实际版本处理。
 
 Android 来源归档依据 `rime/bundle-policy.json` 的 `excludedFiles` 省略未随 APK 使用的搜狗热词 `cn_dicts/hotwords.dict.yaml`；`SOURCE_ARCHIVE.json` 中该子模块的 `omittedFiles` 记录原始文件路径、大小、SHA-256 及省略原因。归档不是固定子模块的完整镜像，其余展开文件仍按清单逐项核对。主词典保留固定源码原字节，资源生成器从副本移除对应导入，因此从配套来源包重建不需要取回该词库。
 
-归集工具为 [Android 来源归档器](../../tools/lince/source_archive.py)与 [SDK 原生来源收集器](../../tools/lince/collect_native_sources.py)，构建入口见[构建说明](../native/README.md)。从发行仓库取得源码后，应按该次 APK 和材料重新核对版本、固定子模块、清单和 hash。
+归集工具为 [Android 来源归档器](../../tools/lince/source_archive.py)、[SDK 原生来源收集器](../../tools/lince/collect_native_sources.py)及 [发行归档工具](../../tools/release.py)，构建入口见[构建说明](../native/README.md)，自动流程见[发行说明](../RELEASING.zh-CN.md)。从发行仓库取得源码后，应按该次 APK 和材料重新核对版本、固定子模块、清单和 hash。
 
 ## 包内链接
 

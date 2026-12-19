@@ -408,6 +408,54 @@ configurations.configureEach {
     }
 }
 
+// Resolve sources through the same repositories and exact component identities as
+// the Release runtime. Missing source publications remain explicit in the inventory.
+tasks.register("exportReleaseSources") {
+    group = "distribution"
+    description = "Collect published source JARs and hash the exact Release runtime artifacts"
+    val destination = layout.buildDirectory.dir("release-maven-sources")
+    outputs.dir(destination)
+    outputs.upToDateWhen { false }
+    doLast {
+        val output = destination.get().asFile
+        output.deleteRecursively()
+        check(output.mkdirs())
+        val runtime = listOf("fxReleaseRuntimeClasspath", "coreLibraryDesugaring")
+            .flatMap { mavenRuntimeArtifactViews.getValue(it).artifacts }
+        val components = runtime.mapNotNull { it.id.componentIdentifier as? ModuleComponentIdentifier }.toSet()
+        val result = dependencies.createArtifactResolutionQuery()
+            .forComponents(components)
+            .withArtifacts(org.gradle.jvm.JvmLibrary::class.java, org.gradle.language.base.artifact.SourcesArtifact::class.java)
+            .execute()
+        fun digest(file: File) = MessageDigest.getInstance("SHA-256").digest(file.readBytes())
+            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        val sources = result.resolvedComponents.associate { component ->
+            component.id to component.getArtifacts(org.gradle.language.base.artifact.SourcesArtifact::class.java)
+                .filterIsInstance<org.gradle.api.artifacts.result.ResolvedArtifactResult>()
+        }
+        val entries = components.sortedBy { it.displayName }.map { id ->
+            val directory = "${id.group}/${id.module}/${id.version}"
+            val published = sources[id].orEmpty().map { artifact ->
+                val target = output.resolve("$directory/${artifact.file.name}")
+                target.parentFile.mkdirs()
+                artifact.file.copyTo(target, overwrite = true)
+                mapOf("file" to target.relativeTo(output).invariantSeparatorsPath, "sha256" to digest(target))
+            }
+            val binaries = runtime.filter { it.id.componentIdentifier == id }.map { artifact ->
+                mapOf("file" to artifact.file.name, "sha256" to digest(artifact.file))
+            }.distinct()
+            mapOf("coordinate" to "${id.group}:${id.module}:${id.version}",
+                "binaries" to binaries, "sources" to published,
+                "status" to if (published.isEmpty()) "not-published-or-unresolved" else "collected")
+        }
+        output.resolve("manifest.json").writeText(JsonOutput.prettyPrint(JsonOutput.toJson(mapOf(
+            "formatVersion" to 1, "configuration" to "fxReleaseRuntimeClasspath + coreLibraryDesugaring",
+            "components" to entries
+        ))))
+        logger.lifecycle("Collected published sources for ${entries.count { it["status"] == "collected" }}/${entries.size} Release components")
+    }
+}
+
 // Git metadata is a small input, so changing Gitlink, HEAD or dirty status invalidates the
 // resource task even when file sizes are unchanged. Check upstream every build, keeping
 // the reviewed Gitlink as the only source of packaged bytes.

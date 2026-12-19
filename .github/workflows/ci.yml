@@ -1,8 +1,14 @@
 name: Lince Android CI
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      source_ref:
+        type: string
+        required: true
 permissions:
   contents: read
 concurrency:
@@ -16,33 +22,19 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ inputs.source_ref || github.sha }}
           submodules: recursive
           persist-credentials: false
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '17'
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.12'
-      - uses: android-actions/setup-android@v4
-        with:
-          packages: platform-tools
-      - name: Install host Lua for generated statistics contracts
-        run: sudo apt-get update && sudo apt-get install -y lua5.4
-      - uses: gradle/actions/setup-gradle@v6
-      - uses: actions/cache@v5
-        with:
-          path: ~/.gradle/caches/rime-sdk
-          key: lince-sdk-${{ runner.os }}-${{ hashFiles('native/rime-sdk.lock.json', 'gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties', 'rime/bundle-policy.json', 'rime/android/**', '.gitmodules') }}-${{ github.sha }}
-          restore-keys: |
-            lince-sdk-${{ runner.os }}-${{ hashFiles('native/rime-sdk.lock.json', 'gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties', 'rime/bundle-policy.json', 'rime/android/**', '.gitmodules') }}-
+      - uses: ./.github/actions/android-setup
       - name: Verify fixed sources and bundle contracts
         run: |
           python3 tools/lince/check_source.py --check-upstream
           python3 -B -m unittest discover -s tools/lince -p 'test_*.py' -v
-          python3 tools/prepare-ci-ndk.py
-          ./prepare_personal_build.sh
+          python3 -B -m unittest discover -s tools -p 'test_release.py' -v
+      - name: Test build conventions
+        run: |
+          ./gradlew --no-daemon -p build-logic :convention:test
+          python3 tools/check-junit-results.py build-logic/convention/build/test-results/test/
       - name: Test installer, lifecycle and affected settings
         run: |
           ./gradlew :app:testFxDebugUnitTest --tests '*LinceBundleInstallerTest' --tests '*DirectRimeEngineOperationsTest' --tests '*DirectRimeConfigTest' --tests '*DirectRimeStatusHintContractTest' --tests '*BundledPresetsUpgradeTest' --tests '*LegacyThemeFilenameTest' --tests '*ThemeBundleArchiveTest' --tests '*SettingsEntryNavigationTest' --tests '*CandidateBroadcastTest' --tests '*CandidateRenderingStateTest' --tests '*PickerPagesTest' --tests '*RetiredMacroTest' --tests '*InputViewFloatingTest' --tests '*OneHandGeometryTest' --tests '*InputWindowManagerTest' --tests '*AssistantClientTest' --tests '*UvvStatisticsTest' --tests '*InputStatsActivityTest' --tests '*LinceKeyboardRegressionTest' --tests '*SubModeSchemaLabelsTest'
@@ -54,7 +46,7 @@ jobs:
           ctest --test-dir build/native-contract --output-on-failure
       - name: Build and audit ARM64 Debug
         run: |
-          ./gradlew :app:assembleFxDebug
+          ./gradlew :app:assembleFxDebug :app:assembleFxDebugAndroidTest
           python3 tools/lince/bundle.py audit app/build/outputs/apk/fx/debug/*.apk
           python3 tools/verify-direct-rime-apk.py app/build/outputs/apk/fx/debug/*.apk
           python3 tools/audit-direct-rime-link.py app/build/outputs/apk/fx/debug/*.apk --build-root app/.cxx --prebuilt native/rime-sdk
@@ -67,4 +59,5 @@ jobs:
           path: |
             app/build/test-results/testFxDebugUnitTest/
             app/build/reports/tests/testFxDebugUnitTest/
+            build-logic/convention/build/test-results/test/
           if-no-files-found: ignore

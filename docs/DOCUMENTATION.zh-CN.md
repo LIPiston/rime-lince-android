@@ -11,6 +11,7 @@
 | AI 开始开发 | [AGENTS.md](../AGENTS.md) | 必读文件和现行职责类定位 |
 | 界面设计 | [DESIGN.md](development/DESIGN.md) | 唯一的界面颜色、尺寸、组件和视觉验收规范 |
 | 本地构建／开发引擎 | [native/README.md](native/README.md) | 环境与初始化、应用构建、固定 SDK、开发 SDK、打包和审计 |
+| GitHub CI／预发布／正式发布 | [RELEASING.zh-CN.md](RELEASING.zh-CN.md) | 签名配置、标签、四 ABI 准备、附件和失败处理 |
 | 核对署名与许可放置 | [CREDITS.zh-CN.md](CREDITS.zh-CN.md) | 作者、组件、条款及源码／APK 位置；分发待核实项 |
 | 查看本次许可审计 | [LICENSE_AUDIT.zh-CN.md](LICENSE_AUDIT.zh-CN.md) | 非词库组件的来源、APK 声明、当前修复及未解决的分发条件 |
 | 真实设备补验 | [MANUAL_TEST.zh-CN.md](testing/MANUAL_TEST.zh-CN.md) | 指定版本手测步骤，安装前核对实际包和签名 |
@@ -64,7 +65,7 @@
 
 工具版本由 [Wrapper](../gradle/wrapper/gradle-wrapper.properties)、[Versions.kt](../build-logic/convention/src/main/kotlin/Versions.kt)、[libs.versions.toml](../gradle/libs.versions.toml) 维护。SDK 来源见 [rime-sdk.lock.json](../native/rime-sdk.lock.json)，资源范围／许可分类见 [bundle-policy.json](../rime/bundle-policy.json)，子模块地址见 [.gitmodules](../.gitmodules)。`rime-lince` Gitlink 的当前版本和上游检查流程见 [本地构建说明](native/README.md)。
 
-CI 实际执行范围见 [ci.yml](../.github/workflows/ci.yml)，手动发行准备见 [release-prepare.yml](../.github/workflows/release-prepare.yml)。[JVM composite action](../.github/actions/jvm-checks/action.yml) 当前没有被这两个 workflow 引用，不能按它声称完整 build-logic／JVM 已由普通 CI 执行。Issue 表单见 [.github/ISSUE_TEMPLATE](../.github/ISSUE_TEMPLATE)，翻译路径见 [transifex.yml](../transifex.yml)。
+CI 实际执行范围见 [ci.yml](../.github/workflows/ci.yml)，发行入口及共用流程见[发行说明](RELEASING.zh-CN.md)。[Android 准备 action](../.github/actions/android-setup/action.yml)供 CI 和发行复用；[旧 JVM composite action](../.github/actions/jvm-checks/action.yml)仍未被 workflow 调用，普通 CI 的 JVM 范围以 workflow 中的命令为准。Issue 表单见 [.github/ISSUE_TEMPLATE](../.github/ISSUE_TEMPLATE)，翻译路径见 [transifex.yml](../transifex.yml)。
 
 [LICENSE](../LICENSE)、各组件的许可证正文、两个固定子模块自身的 Markdown 保留原位，不属于本项目可统一改写的规约；保留它们自己的语言、结构和署名。子模块文档须按 Gitlink 对应版本阅读。
 

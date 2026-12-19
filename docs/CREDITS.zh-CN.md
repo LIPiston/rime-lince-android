@@ -97,7 +97,7 @@ Android 资源序号为 **8**：英语主词库改为 SCOWL，排除搜狗热词
 
 ## 字体、图形与发行交付
 
-应用图标由维护者使用 Gemini 生成；[Google 条款及 Android 适配](branding/NOTICE.md)单独记录。另有八个用户提供／继承图形的来源待补，不能由 Gemini 条款替代授权。
+应用图标由维护者使用 Gemini 生成；[Google 条款及 Android 适配](branding/NOTICE.md)单独记录。另有八份继承的图形文件需补来源：中／英切换、Unicode、汉典、百度百科、Today、哔哩哔哩和有道图标，详见同页清单。部分文件头写有“用户提供”，未记录提供者身份；这些图形与 Gemini 应用图标无关。
 
 字体集成仍保留 Tigcitr 归属，原仓库与授权链尚未恢复；主题弹窗另有 TigerClaw Contributors 的 LGPL-2.1-or-later 文件头。当前未依赖用户提供的 lvyww/tigerclaw 引擎，也不能认定二者同源。此前决定的字体及主题相关清理尚未实施，详见[继承及适配来源](notices/FONT_ORIGIN.md)。
 

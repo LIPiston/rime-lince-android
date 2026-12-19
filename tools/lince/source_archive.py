@@ -18,7 +18,14 @@ NEW_ROOTS = ('tools/lince/', 'rime/android/', 'branding/', 'docs/notices/', 'app
              'app/src/main/res/mipmap-hdpi/', 'app/src/main/res/mipmap-xhdpi/',
              'app/src/main/res/mipmap-xxhdpi/', 'app/src/main/res/mipmap-xxxhdpi/')
 NEW_FILES = {
+    '.github/actions/android-setup/action.yml',
+    '.github/workflows/pre-release.yml',
+    '.github/workflows/release.yml',
+    '.github/workflows/release-publish.yml',
     '.github/workflows/release-prepare.yml',
+    'tools/release.py',
+    'tools/test_release.py',
+    'docs/RELEASING.zh-CN.md',
     'app/licenses/libraries/desugar_jdk_libs.json',
     'app/src/main/assets/bundled/themes/LIPiston.json',
     'app/src/main/java/org/fcitx/fcitx5/android/data/LinceBundleInstaller.kt',

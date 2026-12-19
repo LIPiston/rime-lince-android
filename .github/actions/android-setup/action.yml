@@ -1,0 +1,29 @@
+name: Prepare Lince Android build
+description: Install the repository's Java, Python, Lua and Android build prerequisites.
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-java@v5
+      with:
+        distribution: temurin
+        java-version: '17'
+    - uses: actions/setup-python@v6
+      with:
+        python-version: '3.12'
+    - uses: android-actions/setup-android@v4
+      with:
+        packages: platform-tools
+    - uses: gradle/actions/setup-gradle@v6
+    - name: Install host Lua and pinned NDK
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y lua5.4
+        python3 tools/prepare-ci-ndk.py
+    - uses: actions/cache@v5
+      with:
+        path: ~/.gradle/caches/rime-sdk
+        key: lince-sdk-${{ runner.os }}-${{ hashFiles('native/rime-sdk.lock.json') }}
+    - name: Prepare fixed sources and SDK
+      shell: bash
+      run: ./prepare_personal_build.sh
