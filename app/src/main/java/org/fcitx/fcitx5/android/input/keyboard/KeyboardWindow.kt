@@ -352,6 +352,12 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(KeyboardWin
                 super.onDetachedFromWindow()
             }
         }.apply { id = R.id.keyboard_view }
+        // Construct both built-in keyboard variants while the input view is being created.
+        // KeyboardWindow keeps them cached, so creating NumberKeyboard here moves its view-tree
+        // construction cost out of the first ?123 tap. This matches the upstream Fcitx5 Android
+        // strategy; picker windows remain lazy because upstream also creates those on demand.
+        getOrCreateKeyboard(TextKeyboard.Name)
+        getOrCreateKeyboard(NumberKeyboard.Name)
         attachLayout(TextKeyboard.Name, initialDisplayFrame)
         preloadFontsForKeyboard()
         Logx.i(LogTag.ColdStart, "KeyboardWindow.onCreateView duration=${SystemClock.elapsedRealtime() - startedAt}ms")
