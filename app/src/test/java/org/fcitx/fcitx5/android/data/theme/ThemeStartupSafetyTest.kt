@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: LGPL-2.1-or-later */
 package org.fcitx.fcitx5.android.data.theme
 
+import android.content.res.Configuration
 import android.os.Looper
 import android.os.UserManager
 import androidx.preference.PreferenceManager
@@ -34,6 +35,52 @@ class ThemeStartupSafetyTest {
         assertFalse(job.isCancelled)
     }
 
+    @Test fun freshPreferencesUseLIPistonBeforeAndAfterThemeScan() {
+        val prefs = ThemeManager.prefs
+        assertNull(prefs.normalModeTheme.storedName())
+        assertNull(prefs.lightModeTheme.storedName())
+        assertNull(prefs.darkModeTheme.storedName())
+        for (mode in listOf(Configuration.UI_MODE_NIGHT_NO, Configuration.UI_MODE_NIGHT_YES)) {
+            val config = Configuration(appContext.resources.configuration).apply {
+                uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or mode
+            }
+            val initialization = ThemeManager.init(config)
+            assertEquals("LIPiston", ThemeManager.activeTheme.name)
+            await(requireNotNull(initialization))
+            assertEquals("LIPiston", ThemeManager.activeTheme.name)
+        }
+        prefs.followSystemDayNightTheme.setValue(false)
+        assertEquals("LIPiston", ThemeManager.activeTheme.name)
+    }
+
+    @Test fun savedDayNightSelectionsSurviveDefaultThemeChange() {
+        val prefs = ThemeManager.prefs
+        prefs.followSystemDayNightTheme.setValue(true)
+        prefs.lightModeTheme.setValue(ThemePreset.PixelLight)
+        prefs.darkModeTheme.setValue(ThemePreset.PixelDark)
+        for ((mode, expected) in listOf(
+            Configuration.UI_MODE_NIGHT_NO to ThemePreset.PixelLight,
+            Configuration.UI_MODE_NIGHT_YES to ThemePreset.PixelDark,
+        )) {
+            val config = Configuration(appContext.resources.configuration).apply {
+                uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or mode
+            }
+            await(requireNotNull(ThemeManager.init(config)))
+            assertEquals(expected, ThemeManager.activeTheme)
+        }
+    }
+
+    @Test fun defaultThemeLoadsUserEditsWithoutWritingASelection() {
+        val edited = ThemeManager.DefaultTheme.copy(keyTextColor = -16777215)
+        ThemeFilesManager.saveThemeFiles(edited)
+        repeat(2) {
+            await(requireNotNull(ThemeManager.init(appContext.resources.configuration)))
+            assertEquals(edited, ThemeManager.activeTheme)
+            assertNull(ThemeManager.prefs.lightModeTheme.storedName())
+            assertNull(ThemeManager.prefs.darkModeTheme.storedName())
+        }
+    }
+
     @Test fun savedCustomThemesLoadWithoutGeneratingOrSwitchingTheme() {
         val theme = ThemePreset.PixelLight.deriveCustomNoBackground("startup-saved")
         ThemeFilesManager.saveThemeFiles(theme)
@@ -51,7 +98,7 @@ class ThemeStartupSafetyTest {
         shadowOf(users).setUserUnlocked(false)
         try {
             assertNull(ThemeManager.init(appContext.resources.configuration))
-            assertNotNull(ThemeManager.activeTheme)
+            assertEquals("LIPiston", ThemeManager.activeTheme.name)
         } finally { shadowOf(users).setUserUnlocked(true) }
     }
 

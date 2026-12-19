@@ -21,9 +21,7 @@ class ManagedThemePreference(
     }
 
     override fun getValue(): Theme =
-        sharedPreferences.getString(key, null)?.let { name ->
-            ThemeManager.getAllThemes().find { it.name == name }
-        } ?: defaultValue
+        ThemeManager.getTheme(sharedPreferences.getString(key, null) ?: defaultValue.name) ?: defaultValue
 
     /**
      * 保存的主题名原文。

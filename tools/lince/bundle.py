@@ -16,8 +16,8 @@ from urllib.parse import quote
 ROOT = Path(__file__).resolve().parents[2]
 INIT = 'git submodule update --init rime/rime-lince native/rime-prelude'
 USER_PRESETS = {
-    'assets/bundled/themes/MonetDark#ffccbdff.json':
-        '928d10737e16bcb9ab510af88249c0b18ec64446f824c28b2da3ef001dbf12ee',
+    'assets/bundled/themes/LIPiston.json':
+        '9b383709df94bf9bad7623ad8b5515160b4095df97d811e534504ff94a6211cd',
 }
 
 

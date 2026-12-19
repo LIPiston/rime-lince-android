@@ -58,7 +58,10 @@ object ThemeManager {
         ThemePreset.AMOLEDBlack,
     )
 
-    val DefaultTheme = ThemePreset.PixelDark
+    // APK assets are available before preset installation and during Direct Boot.
+    val DefaultTheme = appContext.assets.open("bundled/themes/LIPiston.json").bufferedReader().use {
+        ThemeFilesManager.decodeDefinition(it.readText()).first
+    }
 
     private var monetThemes = defaultMonetThemes()
 
@@ -107,6 +110,7 @@ object ThemeManager {
      * 主题列表刷新后把旧名迁到新名上，选择状态才不会失联。
      */
     private val legacyThemeNames = mapOf("水彩（浅色）" to "水彩", "蓝狐狸" to "普蓝") +
+        BundledPresets.renamedMonetThemes +
         BundledPresets.renamedCaramelThemes
 
     private fun migrateLegacyThemeNames() {

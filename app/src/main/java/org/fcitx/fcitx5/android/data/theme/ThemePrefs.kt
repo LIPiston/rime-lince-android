@@ -11,7 +11,6 @@ import android.os.Build
 import androidx.annotation.StringRes
 import androidx.core.content.edit
 import androidx.preference.Preference
-import org.fcitx.fcitx5.android.BuildConfig
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.prefs.ManagedPreference
 import org.fcitx.fcitx5.android.data.prefs.ManagedPreferenceCategory
@@ -422,7 +421,7 @@ class ThemePrefs(sharedPreferences: SharedPreferences) :
     val lightModeTheme = themePreference(
         R.string.light_mode_theme,
         "light_mode_theme",
-        if (BuildConfig.DEBUG) ThemePreset.MaterialLight else ThemePreset.PixelLight,
+        ThemeManager.DefaultTheme,
         enableUiOn = {
             followSystemDayNightTheme.getValue()
         })
@@ -430,7 +429,7 @@ class ThemePrefs(sharedPreferences: SharedPreferences) :
     val darkModeTheme = themePreference(
         R.string.dark_mode_theme,
         "dark_mode_theme",
-        if (BuildConfig.DEBUG) ThemePreset.MaterialDark else ThemePreset.PixelDark,
+        ThemeManager.DefaultTheme,
         enableUiOn = {
             followSystemDayNightTheme.getValue()
         })

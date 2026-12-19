@@ -14,6 +14,7 @@ import kotlinx.coroutines.launch
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.input.config.UserConfigFiles
 import org.fcitx.fcitx5.android.utils.appContext
+import org.fcitx.fcitx5.android.utils.readBounded
 import timber.log.Timber
 import java.io.File
 import java.util.zip.ZipInputStream
@@ -39,6 +40,9 @@ import java.util.zip.ZipInputStream
 object BundledPresets {
 
     private const val OPTIONAL_PRESETS_ENABLED = false
+    private const val LEGACY_MONET_THEME = "MonetDark#ffccbdff"
+    private const val CURRENT_MONET_THEME = "LIPiston"
+    internal val renamedMonetThemes = mapOf(LEGACY_MONET_THEME to CURRENT_MONET_THEME)
     private const val PREF_NAME = "bundled_presets"
     private const val KEY_INSTALLED = "installed"
 
@@ -85,6 +89,7 @@ object BundledPresets {
      * 资源则只在目标文件不存在时才写出。
      */
     private val assetSizes = mapOf(
+        "bundled/themes/$LEGACY_MONET_THEME.json" to setOf(707),
         // 符号表由 SymbolCatalogs 直接读取。这里只登记上一版 Git 和 Windows APK 的原始字节。
         "bundled/symbols/symbols.json" to setOf(34396, 34653),
         "bundled/symbols/emoji.json" to setOf(19622, 19803),
@@ -109,6 +114,7 @@ object BundledPresets {
      */
     // Match only bytes verified against Git blobs or a previously built APK.
     private val originalAssetDigests = mapOf(
+        "bundled/themes/$LEGACY_MONET_THEME.json" to setOf("928d10737e16bcb9ab510af88249c0b18ec64446f824c28b2da3ef001dbf12ee"),
         "bundled/symbols/symbols.json" to setOf(
             "aebdbb64523ada24e4149c9c80c1ac1c47294d113c84c047bd39a369f628dfae",
             "192825bdcf5134d7096c95e67e17d0d79989e424c664704a7a6d2df98dc30bcc"
@@ -212,8 +218,9 @@ object BundledPresets {
 
     private fun install() {
         val extDir = appContext.getExternalFilesDir(null) ?: return
-        installAsset("bundled/themes/MonetDark#ffccbdff.json",
-            File(extDir, "theme/MonetDark#ffccbdff.json"))
+        installAsset("bundled/themes/$CURRENT_MONET_THEME.json",
+            File(extDir, "theme/$CURRENT_MONET_THEME.json"))
+        retireRenamedMonetTheme(extDir)
         // Independent product: optional upstream presets await a complete license review.
         // Use the built-in 26-key layout; user imports remain available.
         if (!OPTIONAL_PRESETS_ENABLED) return
@@ -269,6 +276,21 @@ object BundledPresets {
 
         if (installedCount > 0) {
             Timber.i("Bundled presets installed %d file(s)", installedCount)
+        }
+    }
+
+    /** Retire the untouched old palette only after its replacement is installed intact. */
+    private fun retireRenamedMonetTheme(extDir: File) {
+        val replacement = File(extDir, "theme/$CURRENT_MONET_THEME.json")
+        val bytes = readAsset("bundled/themes/$CURRENT_MONET_THEME.json") ?: return
+        if (!runCatching {
+                replacement.inputStream().use { it.readBounded(bytes.size) }.contentEquals(bytes)
+            }.getOrDefault(false)
+        ) return
+        val legacy = File(extDir, "theme/$LEGACY_MONET_THEME.json")
+        val assetPath = "bundled/themes/$LEGACY_MONET_THEME.json"
+        if (knownOriginalDigest(assetPath, legacy, assetSizes[assetPath]) != null && legacy.delete()) {
+            Timber.i("Retired renamed bundled asset %s", legacy.name)
         }
     }
 

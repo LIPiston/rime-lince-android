@@ -288,6 +288,8 @@ class DirectRimeFrontendTest {
                 assertEquals(raw, first, candidates[0].text)
                 assertEquals(raw, expected, candidates[1].text)
                 assertTrue(candidates[1].comment.startsWith("纠错"))
+                assertTrue("$raw: extra corrections must start at slot 7",
+                    candidates.drop(2).take(4).none { it.isCorrection })
                 connection.runOnReady { assertTrue(selectGlobal(1)) }
                 assertEquals(raw, expected, withTimeout(10_000) { commits.receive() })
                 assertNull(withTimeoutOrNull(250) { commits.receive() })

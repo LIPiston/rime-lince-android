@@ -971,8 +971,9 @@ void testCorrectionMenu() {
     // the live editor. The Chinese fixture tests menu/selection contracts, not decoding.
     static std::map<RimeSessionId, std::string> inputs;
     static std::map<RimeSessionId, std::map<std::string, bool>> options;
-    static std::vector<std::string> originals{"原始首选", "原始次选", "原始三选", "原始四选", "原始五选"};
-    static std::map<std::string, std::string> decoded{{"nimenhao", "你们好"}, {"wojintianqulebeijing", "我今天去了北京"}};
+    static std::vector<std::string> originals{"原始首选", "原始次选", "原始三选", "原始四选", "原始五选", "原始六选", "原始七选"};
+    static std::map<std::string, std::string> decoded{{"nimenhao", "你们好"}, {"nimehhao", "你们号"},
+        {"nimenha", "你们哈"}, {"nimenma", "你们吗"}, {"nimenba", "你们吧"}, {"wojintianqulebeijing", "我今天去了北京"}};
     static std::string selectedInput;
     static bool rejectSelection;
     static bool middleCaret;
@@ -1001,12 +1002,12 @@ void testCorrectionMenu() {
         if (input == "wijinyianqulebeijinf") ctx->composition.sel_end = 1;
         if (confirmedPrefix) ctx->composition.sel_start = 1;
         ctx->menu.page_size = 3;
-        ctx->menu.num_candidates = input.empty() ? 0 : corrected ? 1 : 3;
+        ctx->menu.num_candidates = input.empty() ? 0 : corrected ? 1 : std::min(3, static_cast<int>(originals.size()));
         ctx->menu.is_last_page = corrected;
         for (int i = 0; i < ctx->menu.num_candidates; ++i)
             words[i] = {corrected ? found->second.data() : originals[i].data(), nullptr, nullptr};
         ctx->menu.candidates = words;
-        ctx->commit_text_preview = input.empty() ? nullptr : words[0].text;
+        ctx->commit_text_preview = ctx->menu.num_candidates ? words[0].text : nullptr;
         return true;
     };
     a.candidate_list_next = [](RimeCandidateListIterator* it) -> Bool {
@@ -1026,11 +1027,12 @@ void testCorrectionMenu() {
         CHECK(options[6 + f.created]["private_mode"] && options[6 + f.created]["_no_learning"]);
         CHECK(f.destroyed == f.created - 1);
     };
-    offer("numenhao", "nimenhao");
+    offer("numenhao", "nimenhao\nnimehhao");
     CHECK(value.candidates == std::vector<std::string>({originals[0], "你们好", originals[1]}));
     CHECK(value.labels == std::vector<std::string>({"1 ", "2 ", "3 "}) && value.highlighted == 0);
     CHECK(value.comments[1] == "纠错 · nimenhao");
     CHECK(engine.candidates(1, 1, 2) == std::vector<std::string>({"你们好", "纠错 · nimenhao", originals[1], ""}));
+    CHECK(engine.candidates(1, 1, 3) == std::vector<std::string>({"你们好", "纠错 · nimenhao", originals[1], "", originals[2], ""}));
     // A stale displayed revision cannot select any item.
     CHECK(engine.action(1, value.revision - 1, 1, 1, "").gate == Stale && selectedInput.empty());
     value = engine.action(1, value.revision, 1, 1, "");
@@ -1058,6 +1060,52 @@ void testCorrectionMenu() {
     offer("numenhao", "nimenhao");
     value = engine.action(1, value.revision, 20, 0, "");
     CHECK(value.candidates[1] == originals[1]);
+    // Only the best correction interrupts the first six slots. More than three
+    // corrections are allowed, with shared numbering across pages and expanded reads.
+    const std::string variants = "nimenhao\nnimehhao\nnimenha\nnimenma\nnimenba";
+    offer("numenhao", variants);
+    CHECK(engine.candidates(1, 0, 20) == std::vector<std::string>({
+        originals[0], "", "你们好", "纠错 · nimenhao", originals[1], "", originals[2], "",
+        originals[3], "", originals[4], "", "你们号", "纠错 · nimehhao", "你们哈", "纠错 · nimenha",
+        "你们吗", "纠错 · nimenma", "你们吧", "纠错 · nimenba", originals[5], "", originals[6], ""}));
+    CHECK(engine.candidates(1, 5, 3) == std::vector<std::string>({
+        originals[4], "", "你们号", "纠错 · nimehhao", "你们哈", "纠错 · nimenha"}));
+    value = engine.action(1, value.revision, 11, 9, "");
+    CHECK(selectedInput == "nimenba" && f.selectedGlobal == 0);
+    offer("numenhao", variants);
+    value = engine.action(1, value.revision, 2, 1, "");
+    CHECK(value.candidates == std::vector<std::string>({originals[2], originals[3], originals[4]}));
+    value = engine.action(1, value.revision, 2, 1, "");
+    CHECK(value.page == 2 && value.candidates == std::vector<std::string>({"你们号", "你们哈", "你们吗"}));
+    value = engine.key(1, '2', 0, false);
+    CHECK(selectedInput == "nimenha" && f.selectedGlobal == 0);
+    offer("numenhao", variants);
+    value = engine.action(1, value.revision, 11, 5, "");
+    CHECK(selectedInput == "numenhao" && f.selectedGlobal == 4);
+    offer("numenhao", variants);
+    value = engine.action(1, value.revision, 11, 10, "");
+    CHECK(selectedInput == "numenhao" && f.selectedGlobal == 5);
+    offer("numenhao", variants);
+    value = engine.action(1, value.revision, 12, 10, "");
+    CHECK(f.deletedGlobal == 5);
+    offer("numenhao", variants);
+    value = engine.action(1, value.revision, 12, 6, "");
+    CHECK(f.deletedGlobal == 5 && value.candidates[1] == "你们好"); // A synthetic correction cannot be forgotten.
+    const auto savedOriginals = originals;
+    originals.resize(2);
+    offer("numenhao", variants);
+    CHECK(engine.candidates(1, 0, 20) == std::vector<std::string>({originals[0], "", "你们好", "纠错 · nimenhao", originals[1], ""}));
+    CHECK(engine.candidates(1, 6, 3).empty());
+    originals.assign(savedOriginals.begin(), savedOriginals.begin() + 4);
+    offer("numenhao", variants);
+    CHECK(engine.candidates(1, 0, 20).size() == 10 && engine.candidates(1, 6, 3).empty());
+    originals.assign(savedOriginals.begin(), savedOriginals.begin() + 5);
+    offer("numenhao", variants);
+    CHECK(engine.candidates(1, 5, 6) == std::vector<std::string>({originals[4], "",
+        "你们号", "纠错 · nimehhao", "你们哈", "纠错 · nimenha", "你们吗", "纠错 · nimenma", "你们吧", "纠错 · nimenba"}));
+    CHECK(engine.candidates(1, 10, 3).empty());
+    originals = savedOriginals;
+    value = engine.action(1, value.revision, 20, 0, "");
     const int created = f.created;
     confirmedPrefix = true;
     value = engine.action(1, value.revision, 19, 0, "nimenhao");

@@ -121,6 +121,7 @@ private:
     void clearCorrection();
     void buildCorrection(const std::string& variants);
     bool correctionRootMatches() const;
+    int correctionIndex(int64_t global) const;
     std::vector<std::string> rawCandidates(int offset, int limit);
     std::vector<std::string> correctionCandidates(int offset, int limit);
     void presentCorrection(Snapshot& snapshot, int pageSize, const std::string& selectKeys);

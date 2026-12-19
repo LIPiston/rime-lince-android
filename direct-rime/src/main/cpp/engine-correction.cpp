@@ -8,6 +8,7 @@
 
 namespace direct_rime {
 namespace {
+constexpr int correctionTailInsert = 6; // Zero-based: additional corrections start at slot 7.
 std::string text(const char* value) { return value ? value : ""; }
 bool spelling(const std::string& value) {
     return value.size() >= 2 && value.size() <= 25 &&
@@ -102,7 +103,9 @@ void Engine::buildCorrection(const std::string& variants) {
                 corrections_.push_back({variant, word, "纠错 · " + variant});
         }
         api_->free_context(&ctx);
-        if (corrections_.size() >= 3) break;
+        // Keep slots 3–6 for original candidates. With fewer than five originals,
+        // there is no contiguous slot 7, so only the promoted correction is shown.
+        if (!corrections_.empty() && originals.size() / 2 < correctionTailInsert - 1) break;
     }
     if (!corrections_.empty()) {
         correctionInput_ = original;
@@ -110,18 +113,28 @@ void Engine::buildCorrection(const std::string& variants) {
         clearStroke();
     }
 }
+int Engine::correctionIndex(int64_t global) const {
+    if (global == correctionInsert_) return 0;
+    if (global >= correctionTailInsert && global < correctionTailInsert + static_cast<int64_t>(corrections_.size()) - 1)
+        return static_cast<int>(global - correctionTailInsert + 1);
+    return -1;
+}
 std::vector<std::string> Engine::correctionCandidates(int offset, int limit) {
     std::vector<std::string> result;
     if (!correctionRootMatches() || offset < 0 || limit <= 0 || offset > std::numeric_limits<int>::max() - limit) return result;
     const int fixes = static_cast<int>(corrections_.size());
     const int end = offset + limit;
     for (int i = offset; i < end;) {
-        if (i >= correctionInsert_ && i < correctionInsert_ + fixes) {
-            const auto& correction = corrections_[i++ - correctionInsert_];
+        const auto slot = correctionIndex(i);
+        if (slot >= 0) {
+            const auto& correction = corrections_[slot];
             result.insert(result.end(), {correction.text, correction.comment});
+            ++i;
         } else {
-            const int count = i < correctionInsert_ ? std::min(end, correctionInsert_) - i : end - i;
-            const auto words = rawCandidates(i < correctionInsert_ ? i : i - fixes, count);
+            const int boundary = i < correctionInsert_ ? correctionInsert_ : i < correctionTailInsert ? correctionTailInsert : end;
+            const int count = std::min(end, boundary) - i;
+            const int original = i - (i > correctionInsert_ ? 1 : 0) - (i >= correctionTailInsert ? fixes - 1 : 0);
+            const auto words = rawCandidates(original, count);
             result.insert(result.end(), words.begin(), words.end());
             if (static_cast<int>(words.size() / 2) < count) break;
             i += count;
@@ -154,9 +167,11 @@ void Engine::presentCorrection(Snapshot& s, int pageSize, const std::string& sel
 bool Engine::selectCorrection(int index, bool pageLocal, bool forget) {
     if (index < 0 || !correctionRootMatches() || (pageLocal && index >= correctionPageSize_)) return false;
     const int64_t global = index + (pageLocal ? static_cast<int64_t>(correctionPage_) * correctionPageSize_ : 0);
-    const int count = static_cast<int>(corrections_.size());
-    if (global < correctionInsert_ || global >= correctionInsert_ + count) {
-        const auto target = static_cast<size_t>(global < correctionInsert_ ? global : global - count);
+    const int slot = correctionIndex(global);
+    if (slot < 0) {
+        const auto extra = static_cast<int64_t>(corrections_.size()) - 1;
+        const auto target = static_cast<size_t>(global - (global > correctionInsert_ ? 1 : 0) -
+            (global >= correctionTailInsert ? extra : 0));
         clearCorrection();
         if (forget) return RIME_API_AVAILABLE(api_, delete_candidate) && api_->delete_candidate(session_, target);
         return api_->select_candidate(session_, target);
@@ -164,7 +179,7 @@ bool Engine::selectCorrection(int index, bool pageLocal, bool forget) {
     // A correction was queried in a private session. Recompose in the real session, verify the
     // displayed word again, then select it through librime so normal learning remains effective.
     if (forget) return false;
-    const auto correction = corrections_[static_cast<size_t>(global - correctionInsert_)];
+    const auto correction = corrections_[static_cast<size_t>(slot)];
     const auto original = correctionInput_;
     clearCorrection(); clearStroke();
     if (!api_->set_input(session_, correction.input.c_str())) { api_->set_input(session_, original.c_str()); return false; }

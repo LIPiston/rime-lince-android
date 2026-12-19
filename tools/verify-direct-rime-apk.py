@@ -56,7 +56,25 @@ def verify_stroke_data(apk, descriptor):
         "COPYING.project": root / "LICENSE",
     }
     for name, source in expected_files.items():
-        assert apk.read(notices + name) == source.read_bytes(), f"Stroke notice missing or altered: {name}"
+        packaged = apk.read(notices + name)
+        original = source.read_bytes()
+        if packaged != original and name == "NOTICE.md":
+            # Markdown links in maintained notices are resolved to APK-local or
+            # source-only targets during packaging. The link manifest records
+            # both the original and packaged hashes; validate that transformation
+            # instead of treating it as altered license content.
+            manifest_path = "assets/bundled/project-licenses/link-manifest.json"
+            assert manifest_path in apk.namelist(), "Missing packaged notice link manifest"
+            records = json.loads(apk.read(manifest_path))["files"]
+            record = next((item for item in records
+                           if item["source"] == "docs/tools/stroke-data/NOTICE.md"), None)
+            assert record is not None, "Missing stroke notice link-manifest record"
+            assert hashlib.sha256(original).hexdigest() == record["sourceSha256"], \
+                "Stroke notice source checksum mismatch"
+            assert hashlib.sha256(packaged).hexdigest() == record["sha256"], \
+                "Stroke notice packaged checksum mismatch"
+        else:
+            assert packaged == original, f"Stroke notice missing or altered: {name}"
     assert not any(name.startswith("bundled/stroke-licenses/") for name in descriptor["files"]), \
         "Host stroke notices must not be synchronized as Rime files"
     return {key: manifest[key] for key in ("sha256", "characters", "entries", "mainland_characters")}
@@ -180,7 +198,7 @@ def verify(path):
                           "assets/bundled/icon_themes/", "assets/assistants/rime/")
         assert not any(name.startswith(retired_assets) for name in names), "Removed feature assets remain"
         themes = {n for n in names if n.startswith("assets/bundled/themes/") and not n.endswith("/")}
-        assert themes == {"assets/bundled/themes/MonetDark#ffccbdff.json"}, f"Unexpected theme assets: {themes}"
+        assert themes == {"assets/bundled/themes/LIPiston.json"}, f"Unexpected theme assets: {themes}"
         libs = sorted(n for n in names if n.startswith("lib/") and n.endswith(".so"))
         assert libs, "APK has no native engine"
         assert not any(n.endswith(".so") and not n.startswith("lib/") for n in names), "Native libraries must not be hidden in assets"

@@ -90,20 +90,70 @@ class BundledPresetsUpgradeTest {
         assertEquals(oldSkin("ember"), ember.readText())
     }
 
-    @Test fun approvedMonetThemeInstallsAndPreservesSameNameEdits() {
+    @Test fun approvedLIPistonThemeInstallsAndPreservesSameNameEdits() {
         val ext = requireNotNull(appContext.getExternalFilesDir(null))
-        val file = File(ext, "theme/MonetDark#ffccbdff.json")
+        val file = File(ext, "theme/LIPiston.json")
         file.delete()
         ReflectionHelpers.callInstanceMethod<Unit>(BundledPresets, "install")
-        val original = appContext.assets.open("bundled/themes/MonetDark#ffccbdff.json").use { it.readBytes() }
+        val original = appContext.assets.open("bundled/themes/LIPiston.json").use { it.readBytes() }
         assertArrayEquals(original, file.readBytes())
         ThemeManager.refreshThemes(ThemeFilesManager.listThemes())
-        assertNotNull(ThemeManager.getTheme("MonetDark#ffccbdff"))
+        assertNotNull(ThemeManager.getTheme("LIPiston"))
         val edited = file.readText().replace("-16777216", "-16777215")
         file.writeText(edited)
         repeat(2) { ReflectionHelpers.callInstanceMethod<Unit>(BundledPresets, "install") }
         assertEquals(edited, file.readText())
         assertFalse(File(ext, "theme/森林集·write.json").exists())
+    }
+
+    private fun legacyMonetDefinition(): String = appContext.assets.open("bundled/themes/LIPiston.json")
+        .bufferedReader().use { it.readText() }
+        .replaceFirst("\"name\":\"LIPiston\"", "\"name\":\"MonetDark#ffccbdff\"")
+
+    @Test fun paletteRenameMigratesOriginalFileAndAllSelections() {
+        val themes = File(appContext.getExternalFilesDir(null), "theme").apply { mkdirs() }
+        File(themes, "LIPiston.json").delete()
+        val old = File(themes, "MonetDark#ffccbdff.json").apply { writeText(legacyMonetDefinition()) }
+        ThemeManager.refreshThemes(ThemeFilesManager.listThemes())
+        val prefs = ThemeManager.prefs
+        val selections = listOf(prefs.normalModeTheme, prefs.lightModeTheme, prefs.darkModeTheme)
+        selections.forEach { it.setValue(requireNotNull(ThemeManager.getTheme("MonetDark#ffccbdff"))) }
+
+        repeat(2) {
+            ReflectionHelpers.callInstanceMethod<Unit>(BundledPresets, "install")
+            ThemeManager.refreshThemes(ThemeFilesManager.listThemes())
+            assertFalse(old.exists())
+            assertNotNull(ThemeManager.getTheme("LIPiston"))
+            selections.forEach { assertEquals("LIPiston", it.storedName()) }
+        }
+    }
+
+    @Test fun paletteRenamePreservesSameLengthLegacyEditsAndSelection() {
+        val themes = File(appContext.getExternalFilesDir(null), "theme").apply { mkdirs() }
+        File(themes, "LIPiston.json").delete()
+        val edited = legacyMonetDefinition().replace("-16777216", "-16777215")
+        val old = File(themes, "MonetDark#ffccbdff.json").apply { writeText(edited) }
+        ThemeManager.refreshThemes(ThemeFilesManager.listThemes())
+        ThemeManager.prefs.normalModeTheme.setValue(requireNotNull(ThemeManager.getTheme("MonetDark#ffccbdff")))
+
+        repeat(2) {
+            ReflectionHelpers.callInstanceMethod<Unit>(BundledPresets, "install")
+            ThemeManager.refreshThemes(ThemeFilesManager.listThemes())
+            assertEquals(edited, old.readText())
+            assertEquals("MonetDark#ffccbdff", ThemeManager.prefs.normalModeTheme.storedName())
+            assertNotNull(ThemeManager.getTheme("LIPiston"))
+        }
+    }
+
+    @Test fun paletteRenameKeepsOriginalWhenReplacementNameIsOccupied() {
+        val themes = File(appContext.getExternalFilesDir(null), "theme").apply { mkdirs() }
+        val old = File(themes, "MonetDark#ffccbdff.json").apply { writeText(legacyMonetDefinition()) }
+        val replacement = File(themes, "LIPiston.json").apply { writeText("{broken") }
+
+        repeat(2) { ReflectionHelpers.callInstanceMethod<Unit>(BundledPresets, "install") }
+
+        assertEquals(legacyMonetDefinition(), old.readText())
+        assertEquals("{broken", replacement.readText())
     }
 
     @Test fun firstInstallUsesDefaultLayoutWithoutUnreviewedOptionalAssets() {

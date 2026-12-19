@@ -20,7 +20,7 @@ NEW_ROOTS = ('tools/lince/', 'rime/android/', 'branding/', 'docs/notices/', 'app
 NEW_FILES = {
     '.github/workflows/release-prepare.yml',
     'app/licenses/libraries/desugar_jdk_libs.json',
-    'app/src/main/assets/bundled/themes/MonetDark#ffccbdff.json',
+    'app/src/main/assets/bundled/themes/LIPiston.json',
     'app/src/main/java/org/fcitx/fcitx5/android/data/LinceBundleInstaller.kt',
     'app/src/main/java/org/fcitx/fcitx5/android/data/stats/UvvStatistics.kt',
     'app/src/main/java/org/fcitx/fcitx5/android/data/theme/DefaultIcons.kt',

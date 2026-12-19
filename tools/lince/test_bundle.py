@@ -111,8 +111,9 @@ class BundleTest(unittest.TestCase):
             self.assertIn(name, str(error.exception))
 
     def test_user_palette_is_exact_without_enabling_other_optional_presets(self):
-        path = 'assets/bundled/themes/MonetDark#ffccbdff.json'
+        path = 'assets/bundled/themes/LIPiston.json'
         content = (bundle.ROOT / 'app/src/main' / path).read_bytes()
+        self.assertEqual('LIPiston', json.loads(content)['name'])
         bundle.validate_optional_presets(lambda _: content, [path])
         with self.assertRaisesRegex(ValueError, 'digest mismatch'):
             bundle.validate_optional_presets(lambda _: content + b' ', [path])

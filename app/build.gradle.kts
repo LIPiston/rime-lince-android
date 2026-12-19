@@ -472,7 +472,7 @@ run {
         into(directAssets)
         from(linceAssets)
         from(noticeAssets)
-        from("src/main/assets") { include("bundled/themes/MonetDark#ffccbdff.json") }
+        from("src/main/assets") { include("bundled/themes/LIPiston.json") }
         from("src/main/assets") {
             exclude("usr/**", "descriptor.json", "assistants/rime/**", "bundled/themes/**",
                 "bundled/icon_themes/**", "bundled/fonts/**", "bundled/skins/**", "bundled/icon_sources/**")
