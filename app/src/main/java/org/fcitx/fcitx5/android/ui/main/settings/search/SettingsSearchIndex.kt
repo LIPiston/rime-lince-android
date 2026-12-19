@@ -137,6 +137,7 @@ object SettingsSearchIndex {
      * 登记了只会让界面莫名跳动。键名必须与 `AppPrefs`/`ThemePrefs` 完全一致。
      */
     private val PREFERENCE_KEYS: Map<Int, String> = mapOf(
+        R.string.pinyin_auto_correction to "pinyin_auto_correction",
         R.string.settings_ui_mode_title to "settings_ui_mode",
         R.string.settings_ui_pure_black to "settings_ui_pure_black",
         R.string.settings_ui_follow_keyboard to "settings_ui_follow_keyboard_theme",
@@ -987,6 +988,12 @@ object SettingsSearchIndex {
             R.string.web_editor_bridge_title, P_KEYBOARD,
             listOf("web editor", "在线编辑器", "网页编辑", "浏览器"),
             route = keyboard(EDITORS)
+        ),
+
+        SettingsSearchEntry(
+            R.string.pinyin_auto_correction, P_INPUT,
+            listOf("纠错", "自动纠错", "邻键", "漏字母", "双拼", "全拼", "autocorrect", "typo"),
+            route = groupRoute(SettingsGroupSpecs.ID_INPUT)
         ),
 
         /* ===== Android：候选窗口 ===== */

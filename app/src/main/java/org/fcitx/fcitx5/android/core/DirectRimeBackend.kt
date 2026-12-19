@@ -20,6 +20,7 @@ import org.fcitx.fcitx5.android.data.WanxiangAdvancedFiles
 import org.fcitx.fcitx5.android.data.RimeProfileImportTransaction
 import org.fcitx.fcitx5.android.data.RimeProfileUpdateInstaller
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
+import org.fcitx.fcitx5.android.data.prefs.ManagedPreference
 import org.fcitx.fcitx5.android.utils.LogTag
 import org.fcitx.fcitx5.android.utils.Logx
 import timber.log.Timber
@@ -37,6 +38,13 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
     override val interactiveDispatcher: CoroutineDispatcher get() = owner
     private val interactivePriority = InteractiveThreadPriority()
     private val engineScope = CoroutineScope(SupervisorJob() + owner)
+    private var correctionJob: Job? = null
+    private val correctionPreferenceListener = ManagedPreference.OnChangeListener<Boolean> { _, _ ->
+        engineScope.launch {
+            correctionJob?.cancel()
+            if (started && !maintenance) act(20)
+        }
+    }
     private val assetPrewarmer = DirectRimeAssetPrewarmer(this.context, engineScope)
     private val registry = FcitxLifecycleRegistry()
     override val lifecycle: FcitxLifecycle get() = registry
@@ -245,6 +253,9 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
     override fun frontendPublicationFrame() = publicationState.publicationFrame()
 
     init {
+        if (AppPrefs.isInitialized()) {
+            AppPrefs.getInstance().keyboard.autoCorrection.registerOnChangeListener(correctionPreferenceListener)
+        }
         // Emission is independent of the native owner. A slow UI never drops commits
         // and cannot deadlock the owner by requesting a candidate page while collecting.
         CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
@@ -453,6 +464,7 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
         begin(generation)
     }
     private fun clearBinding(generation: Long) {
+        correctionJob?.cancel()
         assetPrewarmer.invalidate()
         snapshot?.let { if (started) Native.end(it.generation) }
         snapshot = null
@@ -465,6 +477,7 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
         Logx.i(LogTag.RimeLifecycle, "binding_inactive generation=$generation native_create=false")
     }
     private fun act(action: Int, index: Int = 0, value: String = "", forceCandidates: Boolean = false): Snapshot? {
+        if (action != 19) correctionJob?.cancel()
         val previous = snapshot ?: return null
         if (!started || maintenance || previous.generation != inputSession) return null
         return interactivePriority.run {
@@ -578,6 +591,7 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
             if (result != null) {
                 publish(result, release = up)
             }
+            if (!up) scheduleCorrection()
             if (!up && result?.ready == true) {
                 bindingKeys++
                 if (BuildConfig.INPUT_DIAGNOSTICS && (bindingKeys <= 3 || nativeAt - queuedAt >= 100_000_000L))
@@ -594,6 +608,34 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
                 val event = FcitxEvent.KeyEvent(FcitxEvent.KeyEvent.Data(KeySym(sym), keyStates, unicode, up, timestamp))
                 event.inputSession = expected
                 events.offer(listOf(event))
+            }
+        }
+    }
+    private fun correctionAllowed(value: Snapshot): Boolean =
+        !directBootMode && started && !maintenance && value.ready && !value.ascii &&
+            value.generation == inputSession && !bypassesRime() && appliedNoLearning != true &&
+            flags.flags and CapabilityFlag.PasswordOrSensitive.flag == 0UL &&
+            value.strokeSequence.isEmpty() && value.page == 0 && value.highlighted <= 0 &&
+            value.preedit.isNotEmpty() && PinyinCorrection.supports(value.schema) &&
+            AppPrefs.isInitialized() && AppPrefs.getInstance().keyboard.autoCorrection.getValue()
+
+    /** Existing owner/scope only. A key release may advance native revision while this job waits. */
+    private fun scheduleCorrection() {
+        correctionJob?.cancel()
+        val current = snapshot ?: return
+        if (!correctionAllowed(current)) return
+        val generation = inputSession
+        correctionJob = engineScope.launch {
+            delay(PinyinCorrection.DELAY_MS)
+            val latest = snapshot ?: return@launch
+            if (generation != inputSession || !correctionAllowed(latest)) return@launch
+            val raw = Native.rawInput(latest.generation, latest.revision) ?: return@launch
+            if (raw.caretBytes != raw.text.length) return@launch // ASCII codes only; middle edits stay manual.
+            val variants = PinyinCorrection.variants(raw.text, latest.schema)
+            if (variants.isNotEmpty()) {
+                try { act(19, value = variants.joinToString("\n")) }
+                catch (cancelled: CancellationException) { throw cancelled }
+                catch (error: Exception) { Timber.w("Automatic correction lookup unavailable: %s", error.javaClass.simpleName) }
             }
         }
     }

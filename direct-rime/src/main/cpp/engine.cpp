@@ -625,9 +625,11 @@ void Engine::configureLog(bool enable) {
 void Engine::owner() const {
     if (owner_ != std::this_thread::get_id()) throw std::logic_error("librime thread owner violated");
 }
-void Engine::notification(void* context, RimeSessionId, const char* type, const char* value) {
+void Engine::notification(void* context, RimeSessionId session, const char* type, const char* value) {
     // librime can call this from its maintenance thread. Do not touch JNI/session state.
     auto* engine = static_cast<Engine*>(context);
+    if (session && session == engine->correctionProbe_.load() &&
+        (std::strcmp(type, "schema") == 0 || std::strcmp(type, "option") == 0)) return;
     if (std::strcmp(type, "schema") == 0 || std::strcmp(type, "option") == 0)
         ++engine->optionsRevision_;
     if (std::strcmp(type, "option") == 0) {
@@ -731,6 +733,8 @@ void Engine::initialize(bool fullCheck) {
 }
 void Engine::stop() {
     owner();
+    clearCorrection();
+    correctionSuppressedReleases_.clear();
     clearStroke();
     strokeSuppressedReleases_.clear();
     inputTypePreferences_.clear();
@@ -753,6 +757,8 @@ Gate Engine::gate(int64_t generation) const {
     return Ready;
 }
 void Engine::clearSession() {
+    clearCorrection();
+    correctionSuppressedReleases_.clear();
     clearStroke();
     strokeSuppressedReleases_.clear();
     invalidateStatusCache();
@@ -810,6 +816,8 @@ Snapshot Engine::begin(int64_t generation, const std::string& program, bool noLe
     owner();
     timing_.fill(0);
     if (generation <= generation_) { Snapshot s; s.generation = generation; s.gate = Stale; return s; }
+    clearCorrection();
+    correctionSuppressedReleases_.clear();
     if (noLearning) sessionNoLearning_ = true;
     clearStroke();
     strokeSuppressedReleases_.clear();
@@ -851,6 +859,16 @@ Snapshot Engine::key(int64_t generation, int sym, int mask, bool release, bool s
     timing_.fill(0);
     if (gate(generation) != Ready) return snapshot(generation);
     const auto inputStatistics = captureInputStatistics(statistics);
+    if (release && correctionSuppressedReleases_.erase(sym)) return snapshot(generation, false, inputStatistics);
+    if (release && !corrections_.empty()) return snapshot(generation, false, inputStatistics);
+    if (!release) {
+        correctionSuppressedReleases_.erase(sym);
+        if (correctionKey(sym, mask)) {
+            correctionSuppressedReleases_.insert(sym);
+            flushNotifiedSaveOptions();
+            return snapshot(generation, true, inputStatistics);
+        }
+    }
     // Check the root before suppressing releases: a stale filtered menu must be invalidated,
     // but a release must never be forwarded to the now-unfiltered schema as a side effect.
     if (!strokeSequence_.empty() && !strokeRootMatches()) {
@@ -913,6 +931,15 @@ Snapshot Engine::action(int64_t generation, int64_t revision, int action, int in
         return snapshot(generation);
     }
     const auto inputStatistics = captureInputStatistics(statistics);
+    if (action == 19 || action == 20) {
+        if (action == 19) buildCorrection(value);
+        else clearCorrection();
+        return snapshot(generation, true, inputStatistics);
+    }
+    if (correctionAction(action, index)) {
+        flushNotifiedSaveOptions();
+        return snapshot(generation, action != 13, inputStatistics);
+    }
     if (!strokeSequence_.empty() && !strokeRootMatches()) {
         clearStroke();
         return snapshot(generation, true, inputStatistics);
@@ -1021,6 +1048,8 @@ Snapshot Engine::action(int64_t generation, int64_t revision, int action, int in
             strokePage_ = strokeHighlight_ = 0;
         }
         break;
+    case 19: buildCorrection(value); break;
+    case 20: clearCorrection(); break;
     default: throw std::invalid_argument("unknown direct Rime action");
       } }
     flushNotifiedSaveOptions();
@@ -1130,6 +1159,7 @@ Snapshot Engine::snapshot(int64_t generation, bool handled, int64_t inputStatist
     if (s.gate == Stale) return s;
     s.revision = ++revision_;
     if (s.gate != Ready) {
+        clearCorrection();
         invalidateStatusCache();
         if (strokeRoot_ || !strokeSequence_.empty() || strokeAvailable_) clearStroke();
         s.strokeEpoch = strokeEpoch_;
@@ -1241,6 +1271,7 @@ Snapshot Engine::snapshot(int64_t generation, bool handled, int64_t inputStatist
         strokeAvailable_ = false;
     }
     presentStroke(s, menuPageSize, menuSelectKeys);
+    presentCorrection(s, menuPageSize, menuSelectKeys);
     return s;
 }
 bool Engine::deploy() {
@@ -2025,6 +2056,7 @@ std::vector<std::string> Engine::candidates(int64_t generation, int offset, int 
     owner();
     std::vector<std::string> result;
     if (gate(generation) != Ready || offset < 0 || limit <= 0 || limit > 256) return result;
+    if (!corrections_.empty()) return correctionCandidates(offset, limit);
     if (!strokeSequence_.empty()) {
         // Only snapshot() may change the published root identity; do not silently return raw items.
         if (!strokeAvailable_ || !strokeRootMatches()) return result;
@@ -2037,6 +2069,10 @@ std::vector<std::string> Engine::candidates(int64_t generation, int offset, int 
         }
         return result;
     }
+    return rawCandidates(offset, limit);
+}
+std::vector<std::string> Engine::rawCandidates(int offset, int limit) {
+    std::vector<std::string> result;
     RimeCandidateListIterator iter{};
     if (!api_->candidate_list_from_index(session_, &iter, offset)) return result;
     bool canEnd = true;

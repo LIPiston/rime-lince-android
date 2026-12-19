@@ -16,6 +16,7 @@ import androidx.preference.Preference
 import androidx.preference.PreferenceCategory
 import androidx.preference.PreferenceViewHolder
 import org.fcitx.fcitx5.android.R
+import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.ui.common.PaddingPreferenceFragment
 import org.fcitx.fcitx5.android.ui.main.MainViewModel
 import org.fcitx.fcitx5.android.ui.main.settings.SettingsRoute
@@ -54,6 +55,12 @@ class SettingsGroupFragment : PaddingPreferenceFragment() {
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         preferenceScreen = preferenceManager.createPreferenceScreen(requireContext()).apply {
             val spec = this@SettingsGroupFragment.spec ?: return@apply
+            if (spec.id == SettingsGroupSpecs.ID_INPUT) {
+                val keyboard = AppPrefs.getInstance().keyboard
+                addPreference(keyboard.managedPreferencesUi.single {
+                    it.key == keyboard.autoCorrection.key
+                }.createUi(context))
+            }
             var activeSection: Int? = null
             spec.entries(requireContext()).forEach { entry ->
                 if (entry.sectionTitle != null && entry.sectionTitle != activeSection) {

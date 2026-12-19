@@ -83,6 +83,9 @@ class AboutFragment : PaddingPreferenceFragment() {
                 addPreference("中州鹅作者 SandyYuR", "感谢中州鹅作者提供前端改进与 Rime 直连实现") {
                     open(Const.upstreamRepo)
                 }
+                addPreference("CyIME", "感谢作者与贡献者，自动纠错参考了其全拼纠错思路") {
+                    open("https://github.com/Cyletix/CyIME")
+                }
                 addPreference("所有社区维护者", "感谢相关项目的所有社区维护者、贡献者与用户")
             }
         }

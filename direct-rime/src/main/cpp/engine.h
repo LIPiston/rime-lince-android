@@ -117,6 +117,16 @@ private:
     void moveStrokePage(bool backward);
     // True means the key belongs to the filtered view and must never reach Rime's raw menu.
     bool strokeKey(int sym, int mask);
+    // Frontend correction menu. All queries and selections stay on this Engine's owner.
+    void clearCorrection();
+    void buildCorrection(const std::string& variants);
+    bool correctionRootMatches() const;
+    std::vector<std::string> rawCandidates(int offset, int limit);
+    std::vector<std::string> correctionCandidates(int offset, int limit);
+    void presentCorrection(Snapshot& snapshot, int pageSize, const std::string& selectKeys);
+    bool correctionAction(int action, int index);
+    bool correctionKey(int sym, int mask);
+    bool selectCorrection(int index, bool pageLocal, bool forget = false);
     void invalidateStatusCache();
     void readStatus(Snapshot& snapshot);
     int64_t captureInputStatistics(bool requested) const;
@@ -181,6 +191,14 @@ private:
     size_t strokeRootCaret_ = 0;
     // A key intercepted on press must not invoke a schema binding on its release either.
     std::set<int> strokeSuppressedReleases_;
+    struct CorrectionCandidate { std::string input, text, comment; };
+    std::vector<CorrectionCandidate> corrections_;
+    std::string correctionInput_, correctionSelectKeys_;
+    int64_t correctionOptions_ = 0;
+    int correctionInsert_ = 0, correctionPage_ = 0, correctionPageSize_ = 5, correctionHighlight_ = 0;
+    // Probe notifications must never invalidate/persist the real editor's options.
+    std::atomic<RimeSessionId> correctionProbe_{0};
+    std::set<int> correctionSuppressedReleases_;
     std::optional<StatusCache> statusCache_;
     bool saveOptionsLoaded_ = false;
     std::set<std::string> saveOptions_;
