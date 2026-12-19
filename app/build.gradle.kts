@@ -452,6 +452,8 @@ run {
             rootProject.fileTree("tools/settings-ui-palettes"),
             rootProject.file("native/rime-prelude/LICENSE"),
             rootProject.file("native/rime-sdk.lock.json"), rootProject.file("rime/bundle-policy.json"),
+            rootProject.file("rime/rime-lince/others/docs/Credits.md"),
+            rootProject.file("rime/rime-lince/others/docs/English-Dictionary.md"),
             rootProject.fileTree("rime/rime-lince/others/docs/licenses"),
             rootProject.file("artwork/material-symbols-LICENSE.txt"),
             rootProject.fileTree("app/src/main/assets/clearurls"),

@@ -19,6 +19,7 @@ USER_PRESETS = {
     'assets/bundled/themes/LIPiston.json':
         '9b383709df94bf9bad7623ad8b5515160b4095df97d811e534504ff94a6211cd',
 }
+RETIRED_RESOURCE_PATHS = {'en_dicts/en.dict.yaml', 'cn_dicts/hotwords.dict.yaml'}
 
 
 def sha(data):
@@ -40,7 +41,7 @@ def safe(path):
 
 
 def resource(path):
-    return safe(path) and not any(x.startswith('.') or x in ('build', 'sync') or x.endswith('.userdb')
+    return safe(path) and path not in RETIRED_RESOURCE_PATHS and not any(x.startswith('.') or x in ('build', 'sync') or x.endswith('.userdb')
                                   for x in path.split('/')) and not any(
         fnmatch.fnmatch(path, pattern) for pattern in ('*.custom.yaml', '*.log', '*.userdb*', '*.gram',
             '*.table.bin', '*.prism.bin', '*user.yaml', '*installation.yaml', '*t9.schema.yaml',
@@ -165,16 +166,36 @@ def statistics_privacy(content):
     return text.encode('utf-8')
 
 
-def credits_notice(source, commit):
-    """Adapt only links in the generated copy; preserve upstream attribution."""
+def without_sogou_hotwords(content):
+    # Only patch the generated dictionary header, never its word body or source.
+    header, separator, body = content.decode('utf-8').partition('\n...')
+    header, count = re.subn(r'(?m)^[ \t]+-[ \t]+cn_dicts/hotwords[ \t]*(?:#[^\n]*)?(?:\n|$)', '', header)
+    if not separator or count != 1:
+        raise ValueError('Cannot locate Sogou hotwords import overlay target')
+    return (header + separator + body).encode('utf-8')
+
+
+def wiki_dictionary_notice(path, content):
+    """Append attribution comments to the generated header, preserving all entries."""
+    header, separator, body = content.partition(b'\n---\n')
+    notice = (ROOT / 'rime/android/notices' / (PurePosixPath(path).name + '.inc')).read_bytes()
+    if not separator or not notice or any(not line.startswith(b'#') for line in notice.splitlines()):
+        raise ValueError('Invalid Wiki dictionary notice overlay: ' + path)
+    return header + b'\n' + notice.rstrip(b'\n') + b'\n' + separator + body
+
+
+def resource_doc_notice(source, commit):
+    """Adapt resource documentation links while preserving its text and attribution."""
     base = f'https://github.com/LIPiston/rime-lince/blob/{commit}/'
-    text = (source / 'others/docs/Credits.md').read_text(encoding='utf-8')
+    text = source.read_text(encoding='utf-8')
 
     def link(match):
         label, target = match.groups()
         if target.startswith(('https://', 'http://', '#')):
             return match.group(0)
-        if target == '../../LICENSE':
+        if target in ('Credits.md', 'English-Dictionary.md'):
+            target = posixpath.basename(target)
+        elif target == '../../LICENSE':
             target = 'COPYING.lince'
         elif target.startswith('licenses/'):
             target = target[len('licenses/'):]
@@ -183,9 +204,18 @@ def credits_notice(source, commit):
         return f'[{label}]({target})'
 
     text = re.sub(r'\[([^\]\n]+)\]\(([^)\n]+)\)', link, text)
+    return text.encode('utf-8')
+
+
+def credits_notice(source, commit):
+    """Adapt only links in the generated copy; preserve upstream attribution."""
+    base = f'https://github.com/LIPiston/rime-lince/blob/{commit}/'
+    text = resource_doc_notice(source / 'others/docs/Credits.md', commit).decode('utf-8')
     return (f'> Android 生成副本；资源提交 `{commit}`。原文：{base}others/docs/Credits.md\n'
             '> 仅调整链接以适配 APK：许可正文指向同目录，源文件指向固定提交。\n'
             '> Android 修改：限制默认方案列表；为统计 Lua 添加敏感输入保护和按需只读快照。\n'
+            '> Android 声明补充：萌娘和 Minecraft 词库头加入非商业用途、数据许可、修改说明和页面链接示例；示例不表示完整原页面映射。\n'
+            '> Android 排除：搜狗热词 cn_dicts/hotwords.dict.yaml 及其主词典引用；下方原始来源表仍保留上游记录，不表示 Android 包含该词库。\n'
             '> 本声明不表示全部资源已获公开分发授权。\n\n' + text).encode('utf-8')
 
 
@@ -199,8 +229,11 @@ def generate(destination, release=False):
     paths = list(policy['rootFiles']) + [s + '.schema.yaml' for s in policy['schemas'] + policy['dependencies']]
     for directory in policy['directories']:
         paths += [p.relative_to(source).as_posix() for p in (source / directory).rglob('*') if p.is_file()]
+    excluded = set(policy['excludedFiles'])
+    if excluded != {'cn_dicts/hotwords.dict.yaml'}:
+        raise ValueError('Unexpected Android resource exclusions')
     data = {}
-    for path in sorted(set(paths)):
+    for path in sorted(set(paths) - excluded):
         file = source / path
         if not resource(path) or file.is_symlink() or not file.is_file():
             raise ValueError('Missing/unsafe required file: ' + path)
@@ -211,7 +244,10 @@ def generate(destination, release=False):
     if count != 1:
         raise ValueError('Cannot locate schema_list overlay target')
     data['default.yaml'] = default.encode()
+    data['lince.dict.yaml'] = without_sogou_hotwords(data['lince.dict.yaml'])
     data['lua/input_statistics.lua'] = statistics_privacy(data['lua/input_statistics.lua'])
+    for path in ('cn_dicts/moegirl.dict.yaml', 'cn_dicts/minecraft-cn.dict.yaml'):
+        data[path] = wiki_dictionary_notice(path, data[path])
     validate(data, policy)
     records = []
     for path, content in sorted(data.items()):
@@ -219,7 +255,8 @@ def generate(destination, release=False):
             install='seed' if path in policy['seedOnly'] else 'managed',
             licenses=[r['id'] for r in policy['licenses'] if any(fnmatch.fnmatch(path, p) for p in r['patterns'])]))
     notices = {'COPYING.lince': (source / 'LICENSE').read_bytes(),
-               'Credits.md': credits_notice(source, head)}
+               'Credits.md': credits_notice(source, head),
+               'English-Dictionary.md': resource_doc_notice(source / 'others/docs/English-Dictionary.md', head)}
     for p in (source / 'others/docs/licenses').glob('*'):
         if p.is_file():
             notices[p.name] = p.read_bytes()

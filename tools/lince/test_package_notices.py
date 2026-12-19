@@ -28,6 +28,10 @@ class PackagedNoticesTest(unittest.TestCase):
         self.assertIn('[根 LICENSE](LICENSE)', credits)
         self.assertIn('[继承及适配来源](FONT_ORIGIN.md)', credits)
         self.assertIn('[资源 Credits](../rime-lince/licenses/Credits.md)', credits)
+        self.assertIn('[英语主词库说明](../rime-lince/licenses/English-Dictionary.md)', credits)
+        self.assertEqual(
+            'bundled/rime-lince/licenses/English-Dictionary.md',
+            notices.aliases(notices.ROOT, {}).get('rime/rime-lince/others/docs/English-Dictionary.md'))
         clearurls = (self.output / 'clearurls/NOTICE.md').read_text()
         self.assertIn('[LICENSE.LGPL-3.0.txt](LICENSE.LGPL-3.0.txt)', clearurls)
         branding = (self.output / notices.PROJECT / 'branding-NOTICE.md').read_text()

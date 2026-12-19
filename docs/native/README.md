@@ -14,7 +14,9 @@
 
 [rime-sdk.lock.json](../../native/rime-sdk.lock.json) 固定 [SandyYuR/librime](https://github.com/SandyYuR/librime) 的不可变 tag、源码提交及 SDK SHA-256。根任务 `prepareRimeSdk` 下载、校验并解包到忽略目录 `native/rime-sdk/`；原生配置和 OpenCC 资产准备自动依赖它，准备应用资产的 JVM 构建也可能触发下载。
 
-`native/rime-prelude` 提供共享标点及按键预设。另一个固定子模块 `rime/rime-lince` 通过生成包提供四个中文方案及词典／Lua／OpenCC，范围见 [bundle-policy.json](../../rime/bundle-policy.json)。
+`native/rime-prelude` 提供共享标点及按键预设。另一个固定子模块 `rime/rime-lince` 通过生成包提供四个中文方案及词典／Lua／OpenCC，范围见 [bundle-policy.json](../../rime/bundle-policy.json)。英语主词库由固定 SCOWL 输出生成，来源、参数、完整声明和重建命令见资源中的 [English-Dictionary.md](../../rime/rime-lince/others/docs/English-Dictionary.md)；该文档和 `SCOWL-Copyright.txt` 会进入 Android 包内 `bundled/rime-lince/licenses/`。
+
+Android 资源序号为 8。`excludedFiles` 明确排除搜狗热词数据，生成副本同时移除 `lince.dict.yaml` 对它的导入；上游目标变化时覆盖明确失败。[Wiki 词库注释](../../rime/android/notices)补充非商业用途、数据许可、修改说明和页面链接示例，只改生成文件头，保留词条、注音、权重及顺序。香港天文台在指定非商业用途及完整声明范围内已审查，Wiki 词库的来源链接覆盖仍由策略分别记录。Android 源码归档省略搜狗数据，并在 `SOURCE_ARCHIVE.json` 的 `omittedFiles` 记录路径、大小、摘要和原因；其余固定子模块文件保持原字节，归档另含覆盖脚本及注释，可重建相同资源。此范围不修改上游仓库或 Git 历史。
 
 每次构建都会先运行 `tools/lince/check_source.py --check-upstream`，使用 `git ls-remote` 查询 `rime-lince` 的 `main`。查询失败、返回无效或上游提交不同于当前 Gitlink 时，构建在资源打包前停止；构建不会自动拉取、切换子模块或更新策略文件。审查上游变更后，固定新的 Gitlink，按实际资源变化更新策略／`resourceEpoch`，再重新生成和审计资源。手动单独检查可从仓库根执行：
 

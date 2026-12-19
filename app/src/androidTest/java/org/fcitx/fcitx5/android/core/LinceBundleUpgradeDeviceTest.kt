@@ -89,8 +89,8 @@ class LinceBundleUpgradeDeviceTest {
                     assertTrue("Seed a real uvv record", statisticsTotal(snapshot) > 0)
                     choose("double_pinyin_abc")
                 } else {
-                    assertEquals(5, bundle.getInt("resourceEpoch"))
-                    assertEquals("57e8e5b29c424b462e6378223217457d1e98e747", bundle.getString("commit"))
+                    assertEquals(8, bundle.getInt("resourceEpoch"))
+                    assertEquals("d4ec98f902f4813b5923ce5811c5dacf906ed0b3", bundle.getString("commit"))
                     typeHello("lince", "nihao")
                     typeHello("double_pinyin", "nihk")
                     typeHello("double_pinyin_mspy", "nihk")
@@ -127,7 +127,7 @@ class LinceBundleUpgradeDeviceTest {
         } else {
             checkHashes(old!!.getJSONObject("personal"))
             val state = JSONObject(stateFile().readText())
-            assertEquals(5, state.getInt("epoch"))
+            assertEquals(7, state.getInt("epoch"))
             assertEquals(bundle.getString("contentSha256"), state.getString("version"))
             val files = bundle.getJSONArray("files")
             for (index in 0 until files.length()) {
@@ -137,6 +137,8 @@ class LinceBundleUpgradeDeviceTest {
                     assertEquals("Updated resource $path", file.getString("sha256"), hash(File(root, path)))
             }
             retired.forEach { assertFalse("Remove retired $it", File(root, "$it.schema.yaml").exists()) }
+            assertFalse("Remove unchanged retired hotwords", File(root, "cn_dicts/hotwords.dict.yaml").exists())
+            assertFalse(File(root, "lince.dict.yaml").readText().contains("cn_dicts/hotwords"))
             val conflict = File(stateFile().parentFile, "conflicts/${bundle.getString("contentSha256")}/$edited")
             assertEquals("Incoming Lua kept as a conflict copy", context.assets.open("bundled/rime-lince/data/$edited")
                 .use { it.readBytes().toList() }, conflict.readBytes().toList())

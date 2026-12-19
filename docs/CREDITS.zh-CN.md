@@ -2,15 +2,11 @@
 
 导航：[文档索引](DOCUMENTATION.zh-CN.md) · [许可审计](LICENSE_AUDIT.zh-CN.md) · [发行规则](RULES.zh-CN.md#许可签名与发行)
 
-更新日期：2026-12-19。本文按“组件、来源、许可、声明位置”组织，参考猞猁资源仓库的 [Credits.md](../rime/rime-lince/others/docs/Credits.md)。所参考文件与用户指定的独立猞猁工作区文件 SHA-256 相同；构建始终读取本仓库固定子模块，不读取维护者的本机路径。
+更新日期：2026-12-19。本文列出作者、许可、来源及包内声明；资源明细见固定子模块的 [Credits.md](../rime/rime-lince/others/docs/Credits.md)。
 
 ## 贡献者说明
 
-本仓库保留了上游项目的提交历史，因此 GitHub 贡献者列表也包含上游历史贡献者。感谢上游作者及贡献者的工作。
-
-本衍生项目的当前维护者与新增贡献者如下：
-
-- [LIPiston](https://github.com/LIPiston)：当前维护者，负责猞猁拼音 Android 的后续开发与维护。
+本项目由 [LIPiston](https://github.com/LIPiston) 维护。仓库保留上游提交历史，GitHub 贡献者列表包含上游贡献者。
 
 ## 许可范围与修改署名
 
@@ -22,12 +18,12 @@ Android 前端及其修改沿用 [LGPL-2.1-or-later](../LICENSE)。Android 侧�
 
 ## 声明放置
 
-本文及项目自维护声明集中在 `docs/`，许可证正文和固定子模块原件保留来源位置；构建复制到下表的既有包内路径。源码中的相对链接用于仓库内阅读；APK 路径以 `assets/` 为根。许可页通过“关于 → 开源软件许可 → 项目与资源声明”离线显示声明和可点击链接；笔画资料另有既有入口。运行依赖列出 SPDX 标识及已登记作者，可查看来源网址，并随包提供标准正文和解析到的 JAR／AAR 原始 LICENSE／NOTICE。以下是来源与放置索引，不是对所有组件的重新授权。
+“关于 → 开源软件许可 → 项目与资源声明”提供离线声明和链接。下表 APK 路径均相对 `assets/`；运行依赖另列作者、来源、SPDX 标识、许可正文及 JAR／AAR 原始 LICENSE／NOTICE。
 
 | 范围 | 来源、许可与完整声明 | APK 内位置 |
 | --- | --- | --- |
 | Android 前端 | [根 LICENSE](../LICENSE)，LGPL-2.1-or-later；源码版权头保留 Fcitx5 Android／中州鹅／其他贡献者 | `bundled/project-licenses/LICENSE`，本说明在同目录 |
-| 猞猁方案、词库、Lua、OpenCC 映射 | [资源 Credits](../rime/rime-lince/others/docs/Credits.md)、[GPLv3](../rime/rime-lince/LICENSE)、[补充条款正文](../rime/rime-lince/others/docs/licenses)；作者包括 LIPiston、Dvel 及其上游贡献者 | `bundled/rime-lince/licenses/`，清单为 `bundled/rime-lince/manifest.json` |
+| 猞猁方案、词库、Lua、OpenCC 映射 | [资源 Credits](../rime/rime-lince/others/docs/Credits.md)、[英语主词库说明](../rime/rime-lince/others/docs/English-Dictionary.md)、[GPLv3](../rime/rime-lince/LICENSE)、[补充条款正文](../rime/rime-lince/others/docs/licenses)；作者包括 LIPiston、Dvel 及其上游贡献者 | `bundled/rime-lince/licenses/`，清单为 `bundled/rime-lince/manifest.json` |
 | 共享标点、按键及符号预设 | [rime/rime-prelude](https://github.com/rime/rime-prelude)，[LGPL-3.0](../native/rime-prelude/LICENSE)，与 GPLv3 正文一并阅读 | `bundled/project-licenses/rime-prelude-LICENSE`；GPLv3 在 `bundled/rime-lince/licenses/COPYING.lince` |
 | librime、原生扩展和依赖 | [固定 SDK 锁](../native/rime-sdk.lock.json)、[原生说明](native/README.md)；实际版本、补丁和来源以 SDK 的 source-manifest 为准 | `bundled/rime-sdk-licenses/`、`bundled/rime-sdk-manifest.json`、`bundled/rime-sdk-sources/<ABI>/source-manifest.json` |
 | Darts Clone／RapidJSON 头文件实现 | [原始条款与使用位置](notices/native-headers/NOTICE.md)；librime 内 Darts 为 BSD 三条款，OpenCC 内 Darts 为 BSD 两条款，RapidJSON 运行代码为 MIT，保留 IBM URI 代码署名 | `bundled/project-licenses/native-headers/` |
@@ -46,9 +42,9 @@ Android 前端及其修改沿用 [LGPL-2.1-or-later](../LICENSE)。Android 侧�
 | 应用与工具栏图标 | 用户提供的 Gemini 生成图、SVG 转换及继承图形，[来源及未闭环条目](branding/NOTICE.md)；不套用历史图标的 CC0 声明 | 图标资源及 `bundled/project-licenses/branding-NOTICE.md` |
 | 本次修改对应源码 | [交付状态、获取与核对说明](notices/SOURCE_DELIVERY.md)；公开仓库为 [LIPiston/rime-lince-android](https://github.com/LIPiston/rime-lince-android) | `bundled/project-licenses/SOURCE_DELIVERY.md`；关于页“Android 修改源码” |
 
-资源生成副本只为声明调整相对链接：本地许可正文指向同目录，源文件及资源仓库文档指向 Gitlink 的固定提交。原始 Credits 和全部许可正文保存在子模块；许可正文逐字节复制。生成声明同时标明 Android 对方案列表和统计 Lua 的修改。声明材料留在宿主资产中，不复制进用户 Rime 数据目录。
+声明生成器只调整项目文档链接，第三方许可正文逐字节保留。`link-manifest.json` 记录生成摘要与链接映射；仅存在于源码包的文件用 `lince-source` 标明路径。声明保留在宿主资产中，不安装到用户 Rime 目录。
 
-Android 自维护声明由 `tools/lince/package_notices.py` 生成包内副本，包内已有文件的链接改为对应资产路径，尚只在源码树中的文件使用 `lince-source` 定位并显示源码包路径与交付说明，不冒充公开下载地址。`link-manifest.json` 记录源文件／生成文件摘要和链接映射，构建检查实际合并资产的目标。只有自维护声明调整链接；第三方 LICENSE／NOTICE／COPYING 原文保持字节不变。
+Android 资源序号为 **8**：英语主词库改为 SCOWL，排除搜狗热词及其导入，并补充 Wiki 词库头部声明。APK 和配套 Android 源码归档不含 `cn_dicts/hotwords.dict.yaml`；归档 `omittedFiles` 记录省略项。固定子模块不变。升级保护用户修改过的词典，个人保留的旧导入需自行合并。
 
 ## 原生组件
 
@@ -68,33 +64,43 @@ Android 自维护声明由 `tools/lince/package_notices.py` 生成包内副本�
 | [spdlog](https://github.com/gabime/spdlog) | MIT；当前 SDK 兼容归档不必然参与最终链接 | `spdlog/LICENSE` |
 | [Boost](https://www.boost.org/) | BSL-1.0；用于引擎构建 | `boost/LICENSE_1_0.txt` |
 
-## 资源的第三方条件
+## 资源许可与来源
 
-完整文件、作者、来源、转换方式及许可链接继续由资源 [Credits](../rime/rime-lince/others/docs/Credits.md) 维护，不在 Android 另抄一份易过期的词库全集。重点包括：
+方案和中文主词库从 [rime-ice](https://github.com/iDvel/rime-ice#license) 继承，保留 GPL-3.0-only、作者和修改记录。现有 `base`／`ext` 及 CPD 补充继续使用。独立数据、脚本及其改编遵循下列条款；项目总许可不替代第三方条件。
 
-- Unihan／Emoji 采用 Unicode License V3；pinyin-data、THUOCL、Shewer Lu 的相关内容保留 MIT 版权声明；腾讯词向量保留 CC BY 3.0 信息。
-- 简化字八股文、以词定字与数字金额大写原作保留 LGPLv3；CPD 转换和去重保留作者、CC BY-SA 4.0、来源及修改说明。
-- 萌娘百科及贡献者、中文 Minecraft Wiki 及贡献者与词库生成项目分别署名。生成代码的 MIT／Unlicense 不覆盖生成数据的 CC BY-NC-SA 条件。
-- 农历数据保留香港特别行政区政府／香港天文台的来源、知识产权公告、使用条件及指定免责声明；脚本的项目许可不替代数据条件。
-- Norvig 的 MIT 许可只覆盖其贡献；Google 英文语料更早来源和搜狗热词的再分发权仍须核实。
-
-## 补充来源与证据缺口
-
-下列内容记录已发现但尚未闭合的来源证据，不替代[猞猁资源 Credits](../rime/rime-lince/others/docs/Credits.md)，也不为未核实的数据或代码新增授权。
-
-| 影响内容 | 已核实信息 | 仍需补齐的材料 |
+| 内容 | 许可与来源 | 处理与披露 |
 | --- | --- | --- |
-| `cn_dicts/8105.dict.yaml`；维基词典贡献者、Dvel 及后续维护者 | [维基词典拼音索引](https://zh.wiktionary.org/wiki/Appendix:%E6%B1%89%E8%AF%AD%E6%8B%BC%E9%9F%B3%E7%B4%A2%E5%BC%95/%E9%80%9A%E7%94%A8%E8%A7%84%E8%8C%83%E6%B1%89%E5%AD%97%E8%A1%A8)当前页脚标示 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)；词表头说明增加、调整读音及权重 | 实际提取修订号／日期和当时条款、所取内容范围、贡献者历史及修改链；当前页脚不能证明原始提取时适用版本，应核对署名及共享条件 |
-| 同一字表的频率；北京语言大学相关语料整理者 | [25 亿字语料汉字字频表](https://faculty.blcu.edu.cn/xinghb/zh_CN/article/167473/content/1437.htm) | 原始发布文件、作者／权利人、数据使用和再分发条件；取得授权或使用独立授权的频率来源，并记录转换方式 |
-| `cn_dicts/base.dict.yaml` 中《现代汉语常用词表》；国家语言文字工作委员会、indiejoseph 整理，Dvel 等合并修订 | [indiejoseph 的 gist](https://gist.github.com/indiejoseph/eae09c673460aa0b56db)；现有 Credits 已署名 | 固定 gist 修订／原始出版来源、整理与底层内容各自的使用条件，以及合并条目的来源对应；不能把 gist 可下载或 base 的 GPL 声明当作全部底层数据的授权 |
-| 字体设置与存储集成；Tigcitr | 现有字体声明保留了 Tigcitr 归属；Android 历史记录了字体／主题导入提交 `92f2018915e8b76636a5ba766dcf646ff292bbf8` | Tigcitr 的确切仓库、源代码修订、原始版权声明及适用许可证仍待恢复；该归属名称和历史提交本身不构成授权证明 |
+| Unihan／Emoji | Unicode License V3 | 保留 Unicode 声明 |
+| pinyin-data、THUOCL、Shewer Lu | MIT；完整作者及来源见[资源 Credits](../rime/rime-lince/others/docs/Credits.md) | 保留版权与许可 |
+| 腾讯词向量 | CC BY 3.0 | 保留来源及修改说明 |
+| 简化字八股文、以词定字、数字金额大写 | LGPLv3 | 保留原作者及许可 |
+| CPD | CC BY-SA 4.0 | 保留作者、转换及去重说明 |
+| SCOWL 英语主词库 | SCOWL／ESDB 原始宽松条款；[生成参数与完整声明](../rime/rime-lince/others/docs/English-Dictionary.md) | 固定 size 35 美式词表；未拼回 Google/Norvig 或旧 rime-melt 主词库，不简写为 MIT |
+| 8105 字表 | [维基词典拼音索引](https://zh.wiktionary.org/w/index.php?title=Appendix:汉语拼音索引/通用规范汉字表&oldid=9937956)，CC BY-SA 4.0 | 署名维基词典贡献者、Dvel 及后续维护者，保留[贡献历史](https://zh.wiktionary.org/w/index.php?title=Appendix:汉语拼音索引/通用规范汉字表&action=history)、读音及权重修改说明。修订 9937956 是本次访问版本，非已恢复的原始提取版本 |
+| 北语字频 | [北京语言大学 25 亿字语料字频表](https://faculty.blcu.edu.cn/xinghb/zh_CN/article/167473/content/1437.htm) | 页面注明“仅供研究者进行汉字及相关研究之用”。保留现有字频；未找到单独授权与早期转换记录，不将其写成 CC／GPL。统计事实与受保护汇编的边界尚未确认，参见[著作权法第三、十五条](https://scjgj.cq.gov.cn/zt_225/cjscjz/zcfg/flv/202308/t20230822_12263666.html) |
+| `base` 合并词源 | 华宇野风、THUOCL、[indiejoseph gist](https://gist.github.com/indiejoseph/eae09c673460aa0b56db)、腾讯词向量等 | 保留上游来源；gist 取用修订、底层出版材料和逐词合并对应尚未完全恢复 |
+| 萌娘名称词库 | 萌娘百科及贡献者、outloudvi/mw2fcitx；[CC BY-NC-SA 4.0 及署名要求](https://zh.moegirl.org.cn/萌娘百科:著作权信息) | 非商业自用和免费分享；仅整理标题、模板链接名称及补充名称，未收录正文或图片。生成代码的 MIT 不覆盖数据 |
+| Minecraft 名称词库 | 中文 Minecraft Wiki 贡献者、oldherl、LIPiston；[上游数据声明](https://github.com/LIPiston/fcitx5-pinyin-minecraft/blob/375718a24abbec971bf936e8fd10817cee4c95d6/README.md)，CC BY-NC-SA 3.0 | 非商业自用和免费分享；仅整理页面标题。保留[附加条款](https://meta.weirdgloop.org/w/Licensing?oldid=1299)及无 Mojang／微软从属关系说明；工具 Unlicense 不覆盖数据 |
+| 香港天文台农历 | 香港特别行政区政府／香港天文台，[非商业使用条件](https://www.hko.gov.hk/tc/appweb/applink.htm) | [完整公告、条件和指定免责](../rime/rime-lince/others/docs/licenses/HKO-Data.txt)原样随包，Credits 记录数据修正。非商业用途已审查；商业用途须另审 |
 
-这些记录并不认定每个汉字、词语、事实、频率数值或代码片段必然受版权保护；仍需根据实际复制内容、编排方式及适用权利逐项判断。现有 `bundle-policy.json` 的发行门禁只自动覆盖五项既有数据阻塞，清除门禁报错不等于本节的来源审查已经完成。
+萌娘声明要求提供原页面完整 URL；Minecraft 附加条款允许页面链接、等效署名的稳定副本或作者名单。按维护者决定，两份名称词库采用整体署名、许可、修改说明和代表页面链接（[稗田阿求](https://zh.moegirl.org.cn/稗田阿求)、[钻石](https://zh.minecraft.wiki/w/钻石)），注释源见 [Android 覆盖](../rime/android/notices)。未保存逐词页面映射，示例不代表全量对应；上游有简繁转换、名称清理和补充。本次只补注释，不改词条、注音、权重或顺序。
 
-如任何作者、权利人或贡献者认为本项目包含不应使用、署名不完整或违反授权条件的内容，请立即通过[项目 Issue](https://github.com/LIPiston/rime-lince-android/issues)或[LIPiston 的 GitHub 主页](https://github.com/LIPiston)联系维护者。我们会核实相关主张，并在确认存在问题后立即删除或调整对应内容。
+当前[资源策略](../rime/bundle-policy.json)将萌娘、Minecraft 和天文台记为 `reviewed`，并记录上述用途和边界。这是维护者选定的分发处理方式，不是逐项署名的法律保证。北语字频及历史来源缺口如实披露，不据此直接认定禁止发行，也不推定已有授权。
 
-## 分发前仍须完成
+## 英语方案与 Lua
 
-本轮补齐声明位置、离线入口和生成链接，未取得新的授权。萌娘、Minecraft、香港天文台、Google 英文语料、搜狗热词五项仍由分发门禁阻止公开分发，状态以[资源策略](../rime/bundle-policy.json)为准。本页“补充来源与证据缺口”中的数据、字体来源、图标可分发依据、实际 Maven／原生组件的通知与对应源码、安装／重链接材料，以及组合方式仍需核查。保留文本和提供链接不自动满足全部分发义务。
+- **Easy English 骨架**：BlindingDark/rime-easy-en 可见历史始于 2019-05-17，最初提交已有 [LGPLv3](https://github.com/BlindingDark/rime-easy-en/blob/bc695f079f6e891ca49e6250cd7d71dbd961b9c1/LICENSE)；同日[首版方案](https://github.com/BlindingDark/rime-easy-en/blob/2eb2ef44e529bd811327c39fcb25765308bb0bd8/easy_en.schema.yaml)署名 Patrick，[README](https://github.com/BlindingDark/rime-easy-en/blob/54a4a07289412efc54134092c0d945f895a71ed3/README.md)感谢 Patricivs。保留 Patrick、BlindingDark、tumuyan、雾凇和猞猁署名。未找到更早个人仓库；此依据不自动覆盖其他分支新增内容或旧英语词库。
+- **后续方案**：[oh-my-rime 固定副本](https://github.com/Mintimate/oh-my-rime/blob/d5ebeef134b4fb7307e2b50837ef26995e9a5125/melt_eng.schema.yaml)的根许可为 GPLv3；[rime-melt README](https://github.com/tumuyan/rime-melt/blob/17fb3fa5e99a79daf8756b6daf78b65ecd1f3708/README.md)仅将明确由 tumuyan 制作的文件列为 Apache-2.0，不能将整份方案统称 Apache。
+- **长词过滤原作**：tumuyan 于 [2021-07-11](https://github.com/tumuyan/rime-melt/commit/8cfa2eb0bd768d5d1dd65646be7b3a78b0b3d5f0)引入 `long_word_filter`，[同期 README](https://github.com/tumuyan/rime-melt/blob/8cfa2eb0bd768d5d1dd65646be7b3a78b0b3d5f0/README.md)提供 Apache-2.0 依据；雾凇于 [2023-05-05](https://github.com/iDvel/rime-ice/commit/a34c46ad34673d535dc1df4ef208ad4c7e3baf80)拆分。原作保留 Apache-2.0 及署名，后续修改保留各自许可和记录。
 
-正式材料按 [发行规则](RULES.zh-CN.md#许可签名与发行) 配对实际 APK、源码、补丁、构建输入和 hash。已排除的皮肤、字体、旧布局、桌面配置、Foxy 相关资源和历史测试材料不因留在源码历史中就视为随 APK 发行；源码归档的内容和许可也须独立审核。
+以上补充固定资源 Credits 的早期查询结论；相关 [LGPLv3](../rime/rime-lince/others/docs/licenses/LGPL-3.0.txt)、[GPLv3](../rime/rime-lince/LICENSE) 和 [Apache-2.0](../rime/rime-lince/others/docs/licenses/Apache-2.0.txt) 正文随包提供。
+
+## 字体、图形与发行交付
+
+应用图标由维护者使用 Gemini 生成；[Google 条款及 Android 适配](branding/NOTICE.md)单独记录。另有八个用户提供／继承图形的来源待补，不能由 Gemini 条款替代授权。
+
+字体集成仍保留 Tigcitr 归属，原仓库与授权链尚未恢复；主题弹窗另有 TigerClaw Contributors 的 LGPL-2.1-or-later 文件头。当前未依赖用户提供的 lvyww/tigerclaw 引擎，也不能认定二者同源。此前决定的字体及主题相关清理尚未实施，详见[继承及适配来源](notices/FONT_ORIGIN.md)。
+
+维护者决定继续准备非商业发行。每次发行须配对实际签名 APK、Android 与固定子模块源码、SDK 原生源码／补丁和构建输入、适用的 LGPL 替换或重链接材料，以及 PSL 的 MPL 源形式；交付状态见[源码说明](notices/SOURCE_DELIVERY.md)，检查入口见[发行规则](RULES.zh-CN.md#许可签名与发行)。资源审计已通过；正式签名、计划发行 ABI 及设备验收按实际包记录，不以 ARM64 Debug 结果代替。
+
+如有来源、署名或授权异议，请通过[项目 Issue](https://github.com/LIPiston/rime-lince-android/issues)联系维护者；核实后删除或调整。

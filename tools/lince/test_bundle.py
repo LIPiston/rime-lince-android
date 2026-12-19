@@ -56,6 +56,37 @@ class BundleTest(unittest.TestCase):
         self.assertTrue(all(r['licenses'] for r in self.manifest['files']))
         self.assertNotIn('custom_phrase_double.txt', self.data)
 
+    def test_scowl_dictionary_replaces_retired_google_path_and_keeps_notice(self):
+        self.assertIn('en_dicts/scowl.dict.yaml', self.data)
+        self.assertNotIn('en_dicts/en.dict.yaml', self.data)
+        self.assertEqual('scowl', re.search(
+            rb'^name:\s*(\S+)', self.data['en_dicts/scowl.dict.yaml'], re.MULTILINE).group(1).decode())
+        record = next(r for r in self.manifest['files'] if r['path'] == 'en_dicts/scowl.dict.yaml')
+        self.assertEqual(['lince', 'english-scowl'], record['licenses'])
+        notice = next(n for n in self.manifest['notices'] if n['path'] == 'SCOWL-Copyright.txt')
+        self.assertEqual((bundle.ROOT / 'rime/rime-lince/others/docs/licenses/SCOWL-Copyright.txt').read_bytes(),
+                         (self.output / 'licenses/SCOWL-Copyright.txt').read_bytes())
+        self.assertEqual(7178, notice['size'])
+
+    def test_sogou_hotwords_data_and_import_are_excluded(self):
+        path = 'cn_dicts/hotwords.dict.yaml'
+        self.assertNotIn(path, self.data)
+        self.assertNotIn(b'cn_dicts/hotwords', self.data['lince.dict.yaml'])
+        self.assertNotIn('sogou-hotwords', {r['id'] for r in self.manifest['licenses']})
+        self.assertIn('Android 排除：搜狗热词', (self.output / 'licenses/Credits.md').read_text())
+        source = bundle.ROOT / 'rime/rime-lince'
+        self.assertIn(b'cn_dicts/hotwords', (source / 'lince.dict.yaml').read_bytes())
+        restored_import = dict(self.data)
+        restored_import['lince.dict.yaml'] = (source / 'lince.dict.yaml').read_bytes()
+        with self.assertRaisesRegex(ValueError, 'Missing resource dependency: cn_dicts/hotwords'):
+            bundle.validate(restored_import, self.manifest)
+        with self.assertRaisesRegex(ValueError, 'Excluded or unsafe'):
+            bundle.validate({**self.data, path: b'retired data'}, self.manifest)
+        for content in (b'---\nimport_tables:\n  - other\n...\n',
+                        b'---\nimport_tables:\n  - cn_dicts/hotwords\n  - cn_dicts/hotwords\n...\n'):
+            with self.assertRaisesRegex(ValueError, 'Sogou hotwords import overlay target'):
+                bundle.without_sogou_hotwords(content)
+
     def test_credits_links_and_verbatim_license_notices(self):
         source = bundle.ROOT / 'rime/rime-lince'
         credits = (self.output / 'licenses/Credits.md').read_text()
@@ -71,6 +102,21 @@ class BundleTest(unittest.TestCase):
                 self.assertEqual(file.read_bytes(), (self.output / 'licenses' / file.name).read_bytes())
         self.assertEqual((source / 'LICENSE').read_bytes(),
                          (self.output / 'licenses/COPYING.lince').read_bytes())
+
+    def test_wiki_notices_preserve_entries_and_do_not_claim_complete_attribution(self):
+        source = bundle.ROOT / 'rime/rime-lince'
+        for path in ('cn_dicts/moegirl.dict.yaml', 'cn_dicts/minecraft-cn.dict.yaml'):
+            with self.subTest(path=path):
+                original = (source / path).read_bytes()
+                annotated = self.data[path]
+                self.assertEqual(original.partition(b'\n---\n')[2], annotated.partition(b'\n---\n')[2])
+                header = annotated.partition(b'\n---\n')[0].decode()
+                self.assertIn('非商业', header)
+                self.assertIn('示例仅说明链接写法，不代表全词库已逐条匹配原页面', header)
+                self.assertIn('未修改原有词条、注音、权重或顺序', header)
+        self.assertIn(b'https://meta.weirdgloop.org/w/Licensing', self.data['cn_dicts/minecraft-cn.dict.yaml'])
+        with self.assertRaisesRegex(ValueError, 'notice overlay'):
+            bundle.wiki_dictionary_notice('cn_dicts/moegirl.dict.yaml', b'missing dictionary header')
 
     def test_every_declared_schema_dependency_is_required(self):
         for path in ('melt_eng.schema.yaml', 'radical_pinyin.schema.yaml', 'melt_eng.dict.yaml',
@@ -104,11 +150,26 @@ class BundleTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             bundle.audit(read, self.names + ['data/user.yaml'])
 
-    def test_distribution_has_specific_unresolved_license_failures(self):
-        with self.assertRaisesRegex(ValueError, 'Distribution blocked') as error:
-            bundle.audit(lambda p: (self.output / p).read_bytes(), self.names, distribution=True)
-        for name in ('moegirl', 'minecraft', 'hko', 'english-corpus', 'sogou-hotwords'):
-            self.assertIn(name, str(error.exception))
+    def test_distribution_review_accepts_disclosed_noncommercial_data_sources(self):
+        self.assertEqual(set(),
+                         {r['id'] for r in self.manifest['licenses'] if r['status'] != 'reviewed'})
+        bundle.audit(lambda p: (self.output / p).read_bytes(), self.names, distribution=True)
+        reviewed = {r['id']: r['status'] for r in self.manifest['licenses']}
+        self.assertTrue(all(reviewed[name] == 'reviewed' for name in ('moegirl', 'minecraft', 'hko')))
+        self.assertEqual((bundle.ROOT / 'rime/rime-lince/others/docs/licenses/HKO-Data.txt').read_bytes(),
+                         (self.output / 'licenses/HKO-Data.txt').read_bytes())
+
+    def test_distribution_still_rejects_a_source_that_requires_review(self):
+        pending = json.loads((self.output / 'manifest.json').read_bytes())
+        next(r for r in pending['licenses'] if r['id'] == 'minecraft')['status'] = 'restricted'
+        pending.pop('contentSha256')
+        pending['contentSha256'] = bundle.sha(bundle.encoded(pending))
+
+        def read(path):
+            return bundle.encoded(pending) if path == 'manifest.json' else (self.output / path).read_bytes()
+
+        with self.assertRaisesRegex(ValueError, 'Distribution blocked:\nminecraft: CC-BY-NC-SA-3.0'):
+            bundle.audit(read, self.names, distribution=True)
 
     def test_user_palette_is_exact_without_enabling_other_optional_presets(self):
         path = 'assets/bundled/themes/LIPiston.json'
@@ -147,7 +208,8 @@ class BundleTest(unittest.TestCase):
     def test_protected_and_escaping_paths_never_enter_resources(self):
         for path in ('../escape', '/absolute', 'a/../b', '.git/config', 'user.yaml', 'installation.yaml',
                      'default.custom.yaml', 'lince.userdb/data', 'build/lince.table.bin',
-                     'sync/data', 't9.schema.yaml', 'lince_14jian.schema.yaml', 'foo.gram'):
+                     'sync/data', 't9.schema.yaml', 'lince_14jian.schema.yaml', 'foo.gram',
+                     'en_dicts/en.dict.yaml', 'cn_dicts/hotwords.dict.yaml'):
             self.assertFalse(bundle.resource(path), path)
 
     def test_shared_opencc_dictionary_closure(self):

@@ -1,6 +1,6 @@
 {
-  "version": 4,
-  "description": "Rewrite schema_list, guard sensitive uvv recording, and expose an on-demand read-only uvv snapshot in generated copies. No personal custom.yaml or database is installed.",
+  "version": 6,
+  "description": "Rewrite schema_list, remove the Sogou hotwords import, append Wiki dictionary attribution comments and link examples, guard sensitive uvv recording, and expose an on-demand read-only uvv snapshot in generated copies. The bundle and Android source archive exclude cn_dicts/hotwords.dict.yaml; the fixed upstream submodule is unchanged. No personal custom.yaml or database is installed.",
   "defaultSchema": "lince",
   "excludedSchemas": [
     "t9",

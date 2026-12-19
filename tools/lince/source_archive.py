@@ -118,6 +118,7 @@ def create(output):
     provenance(True)
     contents = {}
     submodules = {}
+    excluded = set(json.loads((ROOT / 'rime/bundle-policy.json').read_bytes())['excludedFiles'])
     for entry in git('ls-files', '--stage').splitlines():
         mode, commit, rest = entry.split(' ', 2)
         path = rest.split('\t', 1)[1]
@@ -126,11 +127,15 @@ def create(output):
         source = ROOT / path
         if git('rev-parse', 'HEAD', cwd=source) != commit or git('status', '--porcelain', '--untracked-files=all', cwd=source):
             raise ValueError('Source archive requires clean, fixed submodule: ' + path)
-        submodules[path] = dict(commit=commit, files={})
+        submodules[path] = dict(commit=commit, files={}, omittedFiles={})
         for relative in paths(source):
             file = source / relative
             if file.is_symlink() or not file.is_file():
                 raise ValueError('Unsupported submodule source: ' + str(file))
+            if path == 'rime/rime-lince' and relative in excluded:
+                submodules[path]['omittedFiles'][relative] = dict(sha256=sha(file.read_bytes()), size=file.stat().st_size,
+                    reason='Excluded from Android distribution by rime/bundle-policy.json')
+                continue
             target = path + '/' + relative
             contents[target] = file.read_bytes()
             submodules[path]['files'][relative] = sha(contents[target])
@@ -154,7 +159,7 @@ def create(output):
         contents[path] = file.read_bytes()
     manifest = dict(formatVersion=1, androidHead=git('rev-parse', 'HEAD'),
         androidDirty=bool(git('status', '--porcelain')), submodules=submodules,
-        scope='Android working tree plus expanded submodules; SDK and Maven sources are separate materials',
+        scope='Android working tree plus expanded submodules, omitting policy-excluded dictionary data listed in omittedFiles; SDK and Maven sources are separate materials',
         files={path: dict(sha256=sha(content), size=len(content),
                          mode=0o755 if os.access(ROOT / path, os.X_OK) else 0o644)
                for path, content in sorted(contents.items())})

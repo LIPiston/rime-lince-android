@@ -100,6 +100,23 @@ class LinceBundleInstallerTest {
         assertNotEquals(before, state(user, meta))
     }
 
+    @Test fun retiringSogouHotwordsRemovesOnlyUnmodifiedManagedData() {
+        val path = "cn_dicts/hotwords.dict.yaml"
+        for (edited in listOf(false, true)) {
+            val user = temp.newFolder(); val meta = temp.newFolder()
+            install(bundle(user, meta, 6, mapOf("lince.dict.yaml" to "import_tables:\n  - cn_dicts/hotwords\n",
+                path to "old bundled hotwords")))
+            if (edited) put(user, path, "personal dictionary edits")
+            put(user, "lince.userdb/data", "learning")
+            val replacement = "import_tables:\n  - cn_dicts/base\n"
+            assertTrue(install(bundle(user, meta, 7, mapOf("lince.dict.yaml" to replacement))))
+            assertEquals(replacement, File(user, "lince.dict.yaml").readText())
+            assertEquals(edited, File(user, path).exists())
+            if (edited) assertEquals("personal dictionary edits", File(user, path).readText())
+            assertEquals("learning", File(user, "lince.userdb/data").readText())
+        }
+    }
+
     @Test fun changedOrDeletedFilesDoNotReappearWhenRemovedThenReintroduced() {
         val user = temp.newFolder(); val meta = temp.newFolder()
         install(bundle(user, meta, 1, mapOf("keep.txt" to "a", "deleted.txt" to "x")))

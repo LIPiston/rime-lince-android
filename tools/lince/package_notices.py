@@ -60,6 +60,8 @@ def aliases(root, files):
     result = dict(files)
     result['rime/rime-lince/LICENSE'] = 'bundled/rime-lince/licenses/COPYING.lince'
     result['rime/rime-lince/others/docs/Credits.md'] = 'bundled/rime-lince/licenses/Credits.md'
+    result['rime/rime-lince/others/docs/English-Dictionary.md'] = \
+        'bundled/rime-lince/licenses/English-Dictionary.md'
     for file in (root / 'rime/rime-lince/others/docs/licenses').iterdir():
         if file.is_file():
             result[file.relative_to(root).as_posix()] = 'bundled/rime-lince/licenses/' + file.name
