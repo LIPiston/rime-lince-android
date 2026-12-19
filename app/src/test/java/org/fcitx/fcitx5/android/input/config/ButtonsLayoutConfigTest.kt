@@ -34,9 +34,22 @@ class ButtonsLayoutConfigTest {
         val button = ConfigurableButton("undo")
         val inner = ConfigurableButton("group_2", members = listOf(button))
         val folder = ConfigurableButton("group_1", members = listOf(inner, ConfigurableButton("hide_keyboard"),
-            ConfigurableButton("input_method_options"), button, button))
+            ConfigurableButton("toolbar_toggle"), ConfigurableButton("more"), button, button))
         assertEquals(listOf(button), listOf(folder).visibleButtons().single().members)
         assertTrue(listOf(folder.copy(members = listOf(inner))).visibleButtons().isEmpty())
+    }
+
+    @Test fun inputMethodOptionsIsHiddenByDefaultAndRetainsExplicitFolderBinding() {
+        val defaults = ButtonsLayoutConfig.default()
+        assertFalse((defaults.kawaiiBarButtons + defaults.statusAreaButtons).any { it.id == "input_method_options" })
+        val options = ConfigurableButton("input_method_options", text = "设")
+        val folder = ConfigurableButton("group_1", members = listOf(options, ConfigurableButton("undo")), tapFirst = true)
+        val config = ButtonsLayoutConfig(listOf(folder), emptyList())
+        val restored = Json.decodeFromString<ButtonsLayoutConfig>(Json.encodeToString(config))
+        assertEquals(listOf(folder), restored.displayedKawaiiBarButtons())
+        assertEquals(listOf(folder), restored.displayedKawaiiBarButtons(password = true))
+        assertEquals(listOf(folder), restored.copy(kawaiiBarButtons = emptyList(), statusAreaButtons = listOf(folder))
+            .statusAreaButtons.visibleButtons())
     }
 
     @Test fun removingTheDayNightControlSurvivesSavingAndReloading() {

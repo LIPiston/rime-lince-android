@@ -2,6 +2,7 @@
 package org.fcitx.fcitx5.android.input.floating
 
 import android.os.Looper
+import android.app.Activity
 import android.app.Dialog
 import android.inputmethodservice.InputMethodService
 import android.graphics.Rect
@@ -46,10 +47,11 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.android.controller.ActivityController
 import org.robolectric.util.ReflectionHelpers
 import splitties.dimensions.dp
 
-/** These tests construct the real InputView without creating the platform IME window. */
+/** Real InputView, with an Activity window where attachment or dispatch is relevant. */
 @Implements(InputMethodService::class)
 class FloatingServiceShadow {
     @Implementation fun updateFullscreenMode() = Unit
@@ -88,12 +90,14 @@ class InputViewFloatingTest {
         override fun runIfReady(block: suspend FcitxAPI.() -> Unit) = Unit
     }
     private lateinit var input: InputView
+    private var host: ActivityController<Activity>? = null
     private val chrome get() = ReflectionHelpers.getField<FloatingKeyboardChrome>(input, "floatingChrome")
     private val wm get() = ReflectionHelpers.getField<InputWindowManager>(input, "windowManager")
     private val prefs get() = AppPrefs.getInstance().internal
 
     @After fun tearDown() {
-        if (::input.isInitialized) ReflectionHelpers.callInstanceMethod<Unit>(input, "onDetachedFromWindow")
+        if (host != null) host!!.pause().stop().destroy()
+        else if (::input.isInitialized) ReflectionHelpers.callInstanceMethod<Unit>(input, "onDetachedFromWindow")
         scope.cancel()
     }
 
@@ -157,6 +161,104 @@ class InputViewFloatingTest {
         assertFalse(input.keyboardView.isLayoutRequested)
         assertFalse(wm.view.isLayoutRequested)
         assertFalse(ReflectionHelpers.getField(input, "floatingGestureActive"))
+    }
+
+    @Test fun delayedWindowFitDoesNotEndAnActiveGripDrag() {
+        create()
+        attachToWindow()
+        val oldX = input.keyboardView.translationX
+        val oldY = input.keyboardView.translationY
+        val (x, y) = gripScreenPosition()
+        // Schedule the same callback as window show / insets, then begin before it runs.
+        input.onFloatingWindowShown()
+        touchInput(MotionEvent.ACTION_DOWN, x, y)
+        touchInput(MotionEvent.ACTION_MOVE, x + 40, y - 60)
+        flush()
+        assertEquals(oldX + 40, input.keyboardView.translationX)
+        assertEquals(oldY - 60, input.keyboardView.translationY)
+        assertTrue(ReflectionHelpers.getField(input, "floatingGestureActive"))
+
+        runWindowFit()
+
+        assertTrue("A queued window fit must not terminate the active drag",
+            ReflectionHelpers.getField(input, "floatingGestureActive"))
+        touchInput(MotionEvent.ACTION_MOVE, x + 80, y - 120)
+        flush()
+        assertEquals(oldX + 80, input.keyboardView.translationX)
+        assertEquals(oldY - 120, input.keyboardView.translationY)
+        touchInput(MotionEvent.ACTION_UP, x + 80, y - 120)
+        assertFalse(ReflectionHelpers.getField(input, "floatingGestureActive"))
+        assertTrue(ReflectionHelpers.getField(input, "floatingWindowFitScheduled"))
+        runWindowFit()
+        assertFalse(ReflectionHelpers.getField(input, "floatingWindowFitDeferred"))
+        assertEquals(oldX + 80, input.keyboardView.translationX)
+        assertEquals(oldY - 120, input.keyboardView.translationY)
+    }
+
+    @Test fun gripKeepsFollowingAcrossFramesAndCanReverseDirectionWithoutLifting() {
+        create()
+        attachToWindow()
+        val oldX = input.keyboardView.translationX
+        val oldY = input.keyboardView.translationY
+        val width = input.keyboardView.width
+        val height = input.keyboardView.height
+        val (x, y) = gripScreenPosition()
+        touchInput(MotionEvent.ACTION_DOWN, x, y)
+        for ((dx, dy) in listOf(40 to -60, 80 to -120, 20 to -160, 0 to -80)) {
+            touchInput(MotionEvent.ACTION_MOVE, x + dx, y + dy)
+            flush()
+            layout()
+            assertEquals(oldX + dx, input.keyboardView.translationX)
+            assertEquals(oldY + dy, input.keyboardView.translationY)
+            assertEquals(width, input.keyboardView.width)
+            assertEquals(height, input.keyboardView.height)
+            assertTrue(ReflectionHelpers.getField(input, "floatingGestureActive"))
+        }
+        touchInput(MotionEvent.ACTION_UP, x, y - 80)
+        assertFalse(ReflectionHelpers.getField(input, "floatingGestureActive"))
+        assertEquals(oldX / input.resources.displayMetrics.widthPixels,
+            prefs.floatingKeyboardXPortraitRatio.getValue(), .002f)
+        assertEquals((oldY - 80) / input.resources.displayMetrics.heightPixels,
+            prefs.floatingKeyboardYPortraitRatio.getValue(), .002f)
+    }
+
+    @Test fun delayedWindowFitWaitsForResizeCancelBeforeUsingTheFinalSize() {
+        create()
+        attachToWindow()
+        val x = input.keyboardView.translationX
+        val y = input.keyboardView.translationY
+        val width = input.keyboardView.width
+        val height = wm.view.height
+        down(x + 2, y + 2)
+        move(x + 32, y + 42)
+        flush()
+        runWindowFit()
+        assertTrue(ReflectionHelpers.getField(input, "floatingGestureActive"))
+        move(x + 52, y + 62)
+        touch(chrome.frame, MotionEvent.ACTION_CANCEL, x + 52, y + 62)
+        layout()
+        assertFalse(ReflectionHelpers.getField(input, "floatingGestureActive"))
+        assertTrue(ReflectionHelpers.getField(input, "floatingWindowFitScheduled"))
+        runWindowFit()
+        assertEquals(width - 50, input.keyboardView.layoutParams.width)
+        assertEquals(height - 60, wm.view.layoutParams.height)
+        assertEquals(x + 50, input.keyboardView.translationX)
+        assertEquals(y + 60, input.keyboardView.translationY)
+    }
+
+    @Test fun hidingTheWindowDiscardsAFitDeferredDuringDragging() {
+        create()
+        attachToWindow()
+        val (x, y) = gripScreenPosition()
+        touchInput(MotionEvent.ACTION_DOWN, x, y)
+        touchInput(MotionEvent.ACTION_MOVE, x + 40, y - 60)
+        runWindowFit()
+        assertTrue(ReflectionHelpers.getField(input, "floatingWindowFitDeferred"))
+        input.onFloatingWindowHidden()
+        assertFalse(ReflectionHelpers.getField(input, "floatingWindowFitDeferred"))
+        assertFalse(ReflectionHelpers.getField(input, "floatingWindowFitScheduled"))
+        assertFalse(ReflectionHelpers.getField(input, "floatingGestureActive"))
+        assertFalse(ReflectionHelpers.getField(input, "sizeCommitScheduled"))
     }
 
     @Test fun resetKeepsTopLeftAndOnlyChangesCurrentOrientation() {
@@ -373,6 +475,30 @@ class InputViewFloatingTest {
                 View.MeasureSpec.makeMeasureSpec(input.resources.displayMetrics.heightPixels, View.MeasureSpec.EXACTLY))
             input.layout(0, 0, input.measuredWidth, input.measuredHeight)
         }
+    }
+    private fun attachToWindow() {
+        host = Robolectric.buildActivity(Activity::class.java).setup().visible()
+        host!!.get().setContentView(input)
+        shadowOf(Looper.getMainLooper()).idle()
+        layout()
+        assertTrue(input.isAttachedToWindow)
+    }
+    private fun gripScreenPosition(): Pair<Float, Float> {
+        val location = IntArray(2)
+        chrome.dragHandle.getLocationOnScreen(location)
+        return location[0] + chrome.dragHandle.width / 2f to location[1] + chrome.dragHandle.height / 2f
+    }
+    private fun runWindowFit() {
+        val fit = ReflectionHelpers.getField<Runnable>(input, "floatingWindowFitRunnable")
+        input.removeCallbacks(fit)
+        fit.run()
+    }
+    private fun touchInput(action: Int, screenX: Float, screenY: Float) {
+        val location = IntArray(2)
+        input.getLocationOnScreen(location)
+        val event = MotionEvent.obtain(100L, 150L, action, screenX, screenY, 0)
+        event.offsetLocation(-location[0].toFloat(), -location[1].toFloat())
+        try { assertTrue(input.dispatchTouchEvent(event)) } finally { event.recycle() }
     }
     private fun down(x: Float, y: Float) = touch(chrome.frame, MotionEvent.ACTION_DOWN, x, y)
     private fun move(x: Float, y: Float) = touch(chrome.frame, MotionEvent.ACTION_MOVE, x, y)

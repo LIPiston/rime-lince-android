@@ -1,8 +1,77 @@
 # 猞猁拼音 Android 实施状态
 
+## 2026-12-19：输入法设置按钮默认隐藏并支持自定义（0.1.5-dev）
+
+本节记录基于 `a96b63071c42826d9e1bbeb813176eb1a208965f` 工作树的实现与构建，包含下节已验证的悬浮拖动修复；按用户后续授权，两项改动一并纳入本次本地提交，未推送或发布。应用仍为 **0.1.5-dev／162（ARM64 Debug）**，工具链、SDK、依赖与两个子模块均未变更。
+
+- 移除状态区末尾强制追加的 `input_method_options`，默认顶行和状态区均不显示“输入法设置”。
+- 自定义页面的“可用按钮”和两处添加菜单共用既有动作目录，现已开放该按钮；可添加到顶行／状态区、编辑文字或图标、排序、跨区移动、加入文件夹和移除。
+- 移除运行时固定按钮过滤和编辑器保留ID限制。配置文件明确保存该按钮时尊重其位置与外观；没有迁移或重置个人布局，移除保存后不会自动补回。点击沿用当前方案设置入口。
+- README、手测步骤同步。设备由用户手测，未连接、安装或清理设备。目标JVM覆盖默认隐藏、文件夹首项绑定、真实自定义Activity中的添加／编辑／排序／跨区移动／移除和多次保存重开。既有日夜按钮测试改为先显式配置该按钮，再验证移除，避免依赖已改变的默认布局。
+
+### 验证与产物
+
+本轮证据目录为 `build/lince-optional-input-settings/evidence/`。沿既有Java17、单worker、Kotlin in-process和ARM64配置执行 `:app:testFxDebugUnitTest --tests '*ButtonsLayoutConfigTest' --tests '*ButtonsCustomizerPersistenceTest' :app:assembleFxDebug`，**1分26秒成功**。悬浮拖动的50项测试证据保留在下节，未作为本次按钮测试的执行数。
+
+| 检查 | 结果与证据 |
+| --- | --- |
+| 目标JVM | **2类14项通过，失败／错误／跳过均0**；Activity测试在API23／35执行，覆盖默认隐藏、添加菜单、编辑确认、排序、跨区移动、移除与保存重开。`build-and-tests.log`、`final-junit.zip`、`test-summary.json`、`junit-check.log` |
+| ARM64 Debug | 成功；实际包名 `io.github.lipiston.rimelince.debug`、versionName `0.1.5-dev`、versionCode `162`，仅 `arm64-v8a`。`build-and-tests.log`、`apk-badging.log` |
+| APK与链接 | 资源、DEX／native白名单、16KiB对齐、SDK链接审计均通过。方案仍为72项、67,031,799字节，资源摘要 `9ab67cb5f1bb45cccb16c312de0b67fe8ceeff2ab6a8f92be511d42bf77daa5b`。`apk-resource-audit.log`、`apk-gate.log`、`apk-link-audit.log` |
+| 签名 | v1／v2验证通过；Debug证书SHA-256仍为 `9f3ddb3ab5104cded877b71c189a51f02c27b432199f4dd8d450ebbc2f41fc6f`。`apk-signature.log` |
+| 对应来源 | 展开固定子模块后1943个文件，独立解包逐文件摘要核对通过；无Git重新生成和审计72项资源通过，资源摘要一致。`source-roundtrip.log` |
+| 分发门禁 | 按预期拒绝原五项未解决的数据许可：`moegirl`、`minecraft`、`hko`、`english-corpus`、`sogou-hotwords`。`apk-distribution-gate.log` |
+
+- 当前手测APK：`app/build/outputs/apk/fx/debug/io.github.lipiston.rimelince-0.1.5-dev-fx-arm64-v8a-debug.apk`，**52,089,887字节**；SHA-256 **`605c633ca2d2ba6f9d1b6b63cdf2691720b1dd56a94b98f93277aed9c6a14666`**。包含本次按钮改动与下节悬浮拖动修复。
+- 对应Android来源：`build/lince-optional-input-settings/android-sources.tar.gz`，**32,168,019字节**；SHA-256 **`37fcd2a090ba3a71c1de69d49081c2374d430e4d5e1f6ce0e86f53ebb7906a29`**。报告独立保留以免摘要自引用；SDK及依赖来源沿用历史固定材料。
+- 摘要另存 `build/lince-optional-input-settings/SHA256SUMS`，版本与许可门禁状态另见 `evidence/artifacts.json`。
+
+公开分发仍受原五项词库许可核实阻塞；未更改或裁剪词库。真实IME点击／触摸与视觉、覆盖升级、Release、其他ABI、全量JVM、AndroidTest和远端CI未验证。
+
+---
+
+## 2026-12-19：悬浮键盘连续拖动修复（0.1.5-dev）
+
+本节为加入可选按钮之前的构建证据。原APK已另存下述历史目录；当前输出路径由上节新构建使用。
+
+上一批工具栏、主题、候选与关于页改动已按用户授权提交为 `a96b63071`（`feat(app): refine toolbar, themes, candidates and about page`）。本节对应此提交之上的悬浮拖动修复工作树，按用户后续授权与上节按钮改动一并本地提交；未推送或发布，未操作其他 worktree。应用版本递增为 **0.1.5-dev／162（ARM64 Debug）**，工具链、SDK、依赖和两个子模块 Gitlink 保持不变。
+
+### 定位与实现
+
+- `onFloatingWindowShown()`、布局变化及 `onApplyWindowInsets()` 会按帧安排窗口适配。旧回调直接调用 `fitFloatingKeyboardToWindow()`，其中的 `finishFloatingGesture()` 会清除 `floatingGestureActive`。如果回调在拖动开始后执行，第一次位置已经提交，后续 MOVE 则被 `onMove()` 拒绝，与“移动一小段后停住，再次拖动还能移动”一致。
+- 挂到 Activity 窗口的真实 `InputView` 回归在旧生产代码上复现此问题：Android 9／15 两环境都在“排队适配不能终止拖动”处失败；见 `build/lince-floating-drag/evidence/baseline-regression.log`、`baseline-junit.zip`。不以未附着窗口的早期测试代替该证据。
+- 修复后，回调遇到拖动／缩放中的手势时只登记待适配请求；UP／CANCEL 刷入最终几何并完成既有保存后，再安排一次适配。正常平移仍只按帧提交 translation，不重建键盘或刷新工具栏。隐藏、切回停靠和 detach 会清除待适配状态，防止旧回调残留。
+- 手测入口与覆盖安装说明更新到 `rime/android/MANUAL_TEST.zh-CN.md`，重点包括初次显示即拖动、长距离与反向拖动、缩放、窗口变化、取消／隐藏和重新显示。
+
+### 本轮验证与产物
+
+证据目录：`build/lince-floating-drag/evidence/`。
+
+| 检查 | 结果与证据 |
+| --- | --- |
+| 修复前回归 | 旧生产代码下，两项测试均在延迟适配终止手势处失败；分别为 API28、35。`baseline-regression.log`、`baseline-junit.zip` |
+| 修复后目标 JVM | **3类、50项通过，失败／错误／跳过均0**。真实窗口附着后的多帧拖动与反向、延迟适配、缩放取消和隐藏清理通过；另保留原有移动、尺寸、重置及控件契约。`build-and-tests.log`、`final-junit.zip`、`test-summary.json`、`junit-check.log` |
+| ARM64 Debug | `:app:assembleFxDebug` 通过；实际包名 `io.github.lipiston.rimelince.debug`、versionName `0.1.5-dev`、versionCode `162`，仅 `arm64-v8a`。`build-and-tests.log`、`apk-badging.log` |
+| APK资源与链接 | `bundle.py audit`、`verify-direct-rime-apk.py`、`audit-direct-rime-link.py` 均通过，含72项方案资源、DEX／native白名单与16KiB对齐；native摘要与上一包一致。MonetDark摘要保持用户提供的原始值。`apk-resource-audit.log`、`apk-gate.log`、`apk-link-audit.log` |
+| 签名 | v1／v2验证通过，Debug证书SHA-256仍为 `9f3ddb3ab5104cded877b71c189a51f02c27b432199f4dd8d450ebbc2f41fc6f`。`apk-signature.log` |
+| 分发门禁 | 本次APK仍按预期报告原五项数据许可阻塞，未绕过。`apk-distribution-gate.log` |
+| 对应来源 | **1943文件**，独立解包逐项摘要核对通过；展开固定子模块后，无Git重建72项方案资源并审计通过，资源摘要仍为 `9ab67cb5f1bb45cccb16c312de0b67fe8ceeff2ab6a8f92be511d42bf77daa5b`。`source-roundtrip.log` |
+
+- 当时手测APK：`build/lince-floating-drag/io.github.lipiston.rimelince-0.1.5-dev-fx-arm64-v8a-debug.apk`，**52,090,132字节**；SHA-256 **`05b684f6e292cb224c151d9204c3613a54c14a5136b06afd134f407dd9a3533c`**。
+- 对应 Android 来源归档：`build/lince-floating-drag/android-sources.tar.gz`，**32,167,294字节**，SHA-256 **`a257845ceed769bd5844f8fd724e36984be160355c432b21a6f131a3d7306eb0`**。状态报告单独保留以免摘要自引用；未改SDK，对应来源沿用历史材料。
+- 摘要集中保存在 `build/lince-floating-drag/SHA256SUMS`，版本、ABI和许可门禁状态见 `evidence/artifacts.json`。
+
+构建沿既有 Java17、ARM64、单worker及Kotlin in-process配置。最初的测试触摸未超过系统slop，随后补足触摸距离；进一步发现早期用例未附着窗口，已替换为实际附着的 `InputView`。以上“修复前／后”只采用附着窗口后的最终回归证据，没有把早期44项结果当成本次最终验收。
+
+设备由用户手动测试。本轮未连接设备／模拟器，未安装、卸载、清数据或修改个人配置。Robolectric 窗口回归不代替真实 IME 触摸验收；Release、其他 ABI、全量 JVM、AndroidTest 与远端 CI 未验证，未修改JNI或重跑原生契约测试。完整词库未裁剪，原五项公开分发许可阻塞仍适用，见下方历史记录。
+
+---
+
 ## 2026-12-19：工具栏、主题清理、候选侧栏与关于页
 
-当前版本 **0.1.4-dev／152（ARM64 Debug）**。本轮基于 `6531bc1cfa08278b0f46cdffc9834e1f1ca808f0` 加未提交工作树修改；尚未提交、推送、建立远端或发布。本轮未操作其他 worktree，两个固定子模块保持原 Gitlink。使用既有 Java17、Gradle／Kotlin／AGP／SDK／NDK，仅递增应用版本；资源序号保持3。
+以下为已提交 `a96b63071` 的0.1.4历史构建记录；其中“本轮／当前／未提交”指当时状态。旧APK另存 `build/lince-toolbar-theme-cleanup/io.github.lipiston.rimelince-0.1.4-dev-fx-arm64-v8a-debug.apk`，避免后续构建清理输出目录后丢失历史产物。
+
+当时版本 **0.1.4-dev／152（ARM64 Debug）**。本轮基于 `6531bc1cfa08278b0f46cdffc9834e1f1ca808f0` 加未提交工作树修改；尚未提交、推送、建立远端或发布。本轮未操作其他 worktree，两个固定子模块保持原 Gitlink。使用既有 Java17、Gradle／Kotlin／AGP／SDK／NDK，仅递增应用版本；资源序号保持3。
 
 ### 实际修改
 

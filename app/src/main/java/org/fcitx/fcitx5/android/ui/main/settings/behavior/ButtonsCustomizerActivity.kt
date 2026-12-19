@@ -173,9 +173,7 @@ class ButtonsCustomizerActivity : SettingsUiActivity() {
     }
 
     // Share the runtime catalog so new actions appear in both settings add controls.
-    // input_method_options remains fixed at the end of Status Area.
     private val availableButtons = ButtonAction.allConfigurableActions
-        .filterNot { it.id == "input_method_options" }
         .map { ButtonDefinition(it.id, it.defaultIcon, it.defaultLabelRes) }
 
     /**
@@ -946,7 +944,7 @@ class ButtonsCustomizerActivity : SettingsUiActivity() {
 
                 val newId = idInput?.text?.toString()?.trim()?.takeIf { it.isNotEmpty() } ?: button.id
                 // Validate ID
-                val reservedIds = setOf("more", "input_method_options")
+                val reservedIds = setOf("more")
                 if (newId.isEmpty()) {
                     Toast.makeText(this@ButtonsCustomizerActivity, R.string.edit_button_id_empty, Toast.LENGTH_SHORT).show()
                     return@setPositiveButton

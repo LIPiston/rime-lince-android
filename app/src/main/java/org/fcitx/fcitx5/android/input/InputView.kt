@@ -1918,9 +1918,15 @@ class InputView(
     private var floatingGestureExtraHeight = 0
     private var navBarBottomInset = 0
     private var floatingWindowFitScheduled = false
+    private var floatingWindowFitDeferred = false
     private val floatingWindowFitRunnable = Runnable {
         floatingWindowFitScheduled = false
-        if (isEffectiveFloating && isAttachedToWindow) fitFloatingKeyboardToWindow()
+        if (isEffectiveFloating && isAttachedToWindow) {
+            // A window-show, layout or insets callback may arrive after DOWN.
+            // Fitting finishes the gesture; preserve it until UP/CANCEL instead.
+            if (floatingGestureActive) floatingWindowFitDeferred = true
+            else fitFloatingKeyboardToWindow()
+        }
     }
 
     private fun ensureFloatingChrome(): FloatingKeyboardChrome {
@@ -1966,6 +1972,7 @@ class InputView(
 
                 override fun onEnd(cancelled: Boolean) {
                     finishFloatingGesture()
+                    if (floatingWindowFitDeferred) scheduleFloatingWindowFit()
                     scheduleFloatingMoveHandleAutoHide()
                     requestFloatingTouchableRegionUpdate()
                 }
@@ -2011,6 +2018,7 @@ class InputView(
         removeCallbacks(floatingMoveHandleAutoHideRunnable)
         removeCallbacks(floatingWindowFitRunnable)
         floatingWindowFitScheduled = false
+        floatingWindowFitDeferred = false
         floatingChrome?.stop()
     }
 
@@ -2052,10 +2060,12 @@ class InputView(
             chrome?.stop()
             removeCallbacks(floatingWindowFitRunnable)
             floatingWindowFitScheduled = false
+            floatingWindowFitDeferred = false
         }
     }
 
     private fun fitFloatingKeyboardToWindow() {
+        floatingWindowFitDeferred = false
         finishFloatingGesture()
         updateFloatingArea()
         val w = resolveFloatingWidth().coerceAtMost(floatingArea.width.coerceAtLeast(1))
@@ -3973,6 +3983,7 @@ class InputView(
         popup.onTouchableRegionChanged = null
         removeCallbacks(floatingWindowFitRunnable)
         floatingWindowFitScheduled = false
+        floatingWindowFitDeferred = false
         if (ClipboardSearchController.isActive) {
             service.stopClipboardSearch()
         }

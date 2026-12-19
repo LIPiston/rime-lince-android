@@ -99,18 +99,8 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(Statu
     }
 
     private fun staticEntries(): Array<StatusAreaEntry> {
-        val configurableEntries = currentButtonsConfig.visibleButtons(service.isPasswordEditor).mapNotNull(::entryFor)
-
-        // Always add input_method_options at the end (fixed, not configurable)
-        val inputMethodOptionsAction = ButtonAction.allActions.find { it.id == "input_method_options" }!!
-        val inputMethodOptionsEntry = StatusAreaEntry.ActionEntry(
-            inputMethodOptionsAction,
-            context.getString(inputMethodOptionsAction.defaultLabelRes),
-            inputMethodOptionsAction.defaultIcon,
-            active = false
-        )
-
-        return (configurableEntries + inputMethodOptionsEntry).toTypedArray()
+        return currentButtonsConfig.visibleButtons(service.isPasswordEditor)
+            .mapNotNull(::entryFor).toTypedArray()
     }
 
     private fun renderEntries(actions: Array<Action>) {

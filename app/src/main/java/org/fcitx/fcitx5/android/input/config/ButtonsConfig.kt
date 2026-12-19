@@ -80,7 +80,7 @@ data class ConfigurableButton(
 
 internal fun List<ConfigurableButton>.includingMembers() = flatMap { listOf(it) + it.members }
 
-private val fixedButtonIds = setOf("toolbar_toggle", "hide_keyboard", "more", "input_method_options")
+private val fixedButtonIds = setOf("toolbar_toggle", "hide_keyboard", "more")
 
 /** Keep old flat layouts intact. Never expose a nested folder or a fixed control as an action. */
 internal fun List<ConfigurableButton>.visibleButtons(password: Boolean = false): List<ConfigurableButton> {
@@ -115,7 +115,7 @@ data class ButtonsLayoutConfig(
     /**
      * List of buttons to display in Status Area, in order.
      * Displayed in a 4-column grid layout.
-     * Note: 'input_method_options' button is always added automatically at the end and should not be in this list.
+     * Optional actions, including 'input_method_options', appear only when configured here.
      */
     @SerialName("statusAreaButtons")
     val statusAreaButtons: List<ConfigurableButton>,
@@ -150,7 +150,6 @@ data class ButtonsLayoutConfig(
                 ConfigurableButton("cursor_move"),
                 ConfigurableButton("clipboard"),
             ),
-            // Note: input_method_options is always added automatically at the end of Status Area
             statusAreaButtons = listOf(
                 ConfigurableButton("theme"),
                 ConfigurableButton("floating_toggle"),
@@ -224,7 +223,6 @@ data class StatusAreaButtonsConfig(
         @Deprecated("Use ButtonsLayoutConfig.default() instead")
         @Suppress("DEPRECATION")
         fun default(): StatusAreaButtonsConfig = StatusAreaButtonsConfig(
-            // Note: input_method_options is always added automatically at the end of Status Area
             buttons = ButtonsLayoutConfig.default().statusAreaButtons
         )
     }
