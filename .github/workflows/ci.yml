@@ -39,6 +39,7 @@ jobs:
             lince-sdk-${{ runner.os }}-${{ hashFiles('native/rime-sdk.lock.json', 'gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties', 'rime/bundle-policy.json', 'rime/android/**', '.gitmodules') }}-
       - name: Verify fixed sources and bundle contracts
         run: |
+          python3 tools/lince/check_source.py --check-upstream
           python3 -B -m unittest discover -s tools/lince -p 'test_*.py' -v
           python3 tools/prepare-ci-ndk.py
           ./prepare_personal_build.sh

@@ -1223,9 +1223,7 @@ Snapshot Engine::snapshot(int64_t generation, bool handled, int64_t inputStatist
     // spelling in preedit and reverse lookup through real candidates, without
     // a second selectable ni'hao sidebar. Keep the extension for imported schemas.
     const bool lincePinyin = s.schema == "lince" || s.schema == "double_pinyin" ||
-        s.schema == "double_pinyin_abc" || s.schema == "double_pinyin_mspy" ||
-        s.schema == "double_pinyin_sogou" || s.schema == "double_pinyin_flypy" ||
-        s.schema == "double_pinyin_ziguang" || s.schema == "double_pinyin_jiajia";
+        s.schema == "double_pinyin_mspy" || s.schema == "double_pinyin_flypy";
     std::vector<Tab> nextTabs;
     for (const auto& [tab, source] : collectedTabs) {
         if (lincePinyin) continue;

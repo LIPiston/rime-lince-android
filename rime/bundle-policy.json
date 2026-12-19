@@ -1,18 +1,14 @@
 {
   "formatVersion": 1,
   "policyVersion": 1,
-  "resourceEpoch": 4,
+  "resourceEpoch": 5,
   "repository": "https://github.com/LIPiston/rime-lince.git",
   "androidUpstreamCommit": "8c724066c963fcf5399062450066ae16a4d46f5b",
   "schemas": [
     "lince",
     "double_pinyin",
-    "double_pinyin_abc",
     "double_pinyin_mspy",
-    "double_pinyin_sogou",
-    "double_pinyin_flypy",
-    "double_pinyin_ziguang",
-    "double_pinyin_jiajia"
+    "double_pinyin_flypy"
   ],
   "dependencies": [
     "melt_eng",
@@ -25,6 +21,7 @@
     "radical_pinyin.dict.yaml",
     "symbols_v.yaml",
     "symbols_caps_v.yaml",
+    "lince_prediction.yaml",
     "custom_phrase.txt"
   ],
   "directories": [

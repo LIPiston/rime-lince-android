@@ -46,9 +46,9 @@ git remote -v
 | --- | --- |
 | APP-01 | 产品名为“猞猁拼音”，applicationId 为 `io.github.lipiston.rimelince`，Debug 保留 `.debug`。Fcitx 源码 namespace、类名、IPC/AIDL、布局字段及必要资源标识用于兼容，不进行无关重命名。 |
 | APP-02 | 仅保留 `fx` flavor，架构为 Kotlin → 单一 owner → JNI → librime；不恢复旧 Fcitx 原生后端／子模块、`app/src/main/cpp`、`mainline` 或后端开关。 |
-| APP-03 | `rime/rime-lince` 的固定 Gitlink 是资源版本依据。默认全拼 `lince` 加七种双拼，`melt_eng`、`radical_pinyin` 只作依赖；完整 ID 和范围以 [bundle-policy.json](../rime/bundle-policy.json) 为准。 |
+| APP-03 | `rime/rime-lince` 的固定 Gitlink 是资源版本依据。默认全拼 `lince` 加自然码、微软、小鹤三种双拼，`melt_eng`、`radical_pinyin` 只作依赖；完整 ID 和范围以 [bundle-policy.json](../rime/bundle-policy.json) 为准。 |
 | APP-04 | 首版不纳入 CyIME 九键 `t9` 和 `lince_14jian` 方案。现有布局辅助栏／T9 兼容字段的保留，不表示内置九键方案已适配。 |
-| APP-05 | Android 覆盖只写 `app/build/generated/lince-assets/`；不直接改资源子模块，不执行 CyIME 打包脚本，不自动 `pull` 或 `submodule update --remote`。资源更新与 Android 上游更新分开审查。 |
+| APP-05 | Android 覆盖只写 `app/build/generated/lince-assets/`；不直接改资源子模块，不执行 CyIME 打包脚本，构建先联网检查 `rime-lince` 的 `main` 是否与固定提交一致，落后、响应无效或检查失败时停止；不自动 `pull` 或 `submodule update --remote`。资源更新与 Android 上游更新分开审查。 |
 | APP-06 | 保留通用导入、备份、恢复、主题／布局编辑、重新部署、外部 Android 语音服务及原生布局助手；普通中文输入不依赖网络。 |
 | APP-07 | JS 宿主、插件管理、QuickJS、独立图标主题、Foxy 专用功能及随机主题生成已经移除；旧插件宏整条拒绝，默认图标仍兼容既有槽名。不得根据上游手册恢复这些入口。 |
 | APP-08 | 万象专用管理首版禁用；通用“中州韵设置”名称表示 Rime 功能，不是中州鹅品牌残留。自有 Android 发行仓库建立前关闭应用自动更新入口，不编造下载、隐私政策或问题反馈网址。 |
@@ -77,7 +77,7 @@ git remote -v
 
 | 编号 | 规则 |
 | --- | --- |
-| DATA-01 | 资源包按八方案及依赖闭包生成；检查 schema、词典、Lua 数据和 OpenCC 引用，不能只凭 Lua 名称搜索裁数据。必需文件／子模块缺失明确失败，Release 拒绝 dirty 子模块。 |
+| DATA-01 | 资源包按四方案及依赖闭包生成；检查 schema、词典、Lua 数据和 OpenCC 引用，不能只凭 Lua 名称搜索裁数据。必需文件／子模块缺失明确失败，Release 拒绝 dirty 子模块。 |
 | DATA-02 | 生成清单逐文件记录路径、字节数、SHA-256、来源、安装策略和许可；内容摘要稳定排序，不含宿主绝对路径、mtime 或自引用 hash。APK 以实际清单核验资源和排除项。 |
 | DATA-03 | 不打入桌面配置、CyIME 副本、个人 custom、userdb、模型、日志、缓存、sync 或宿主路径；用户种子文件另按策略一次补种。生成输出由任务独占，构建依赖不依赖配置阶段的未生成文件。 |
 | DATA-04 | 首次只自动接管空的内部默认 profile；第三方、外部、未追踪非空目录和 Direct Boot 临时 profile 不自动混入资源。管理状态绑定真实目录，放在 Rime 扫描目录之外。 |

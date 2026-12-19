@@ -409,7 +409,8 @@ configurations.configureEach {
 }
 
 // Git metadata is a small input, so changing Gitlink, HEAD or dirty status invalidates the
-// resource task even when file sizes are unchanged. No build fetches a moving branch.
+// resource task even when file sizes are unchanged. Check upstream every build, keeping
+// the reviewed Gitlink as the only source of packaged bytes.
 val linceAssets = layout.buildDirectory.dir("generated/lince-assets")
 val linceProvenance = layout.buildDirectory.file("lince/source.json")
 val validateLinceSource = tasks.register<Exec>("validateLinceSource") {
@@ -417,7 +418,7 @@ val validateLinceSource = tasks.register<Exec>("validateLinceSource") {
     outputs.upToDateWhen { false }
     workingDir(rootProject.projectDir)
     commandLine(providers.gradleProperty("pythonExecutable").getOrElse("python3"),
-        "tools/lince/check_source.py", "--stamp", linceProvenance.get().asFile.absolutePath)
+        "tools/lince/check_source.py", "--check-upstream", "--stamp", linceProvenance.get().asFile.absolutePath)
 }
 val prepareLinceBundle = tasks.register<Exec>("prepareLinceBundle") {
     dependsOn(validateLinceSource)
@@ -438,7 +439,7 @@ tasks.matching { it.name.contains("Release") && it.name.startsWith("merge") }.co
 tasks.register<Exec>("validateLinceReleaseSource") {
     workingDir(rootProject.projectDir)
     commandLine(providers.gradleProperty("pythonExecutable").getOrElse("python3"),
-        "tools/lince/check_source.py", "--release")
+        "tools/lince/check_source.py", "--release", "--check-upstream")
 }
 
 run {

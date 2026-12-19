@@ -14,7 +14,15 @@
 
 [rime-sdk.lock.json](../../native/rime-sdk.lock.json) 固定 [SandyYuR/librime](https://github.com/SandyYuR/librime) 的不可变 tag、源码提交及 SDK SHA-256。根任务 `prepareRimeSdk` 下载、校验并解包到忽略目录 `native/rime-sdk/`；原生配置和 OpenCC 资产准备自动依赖它，准备应用资产的 JVM 构建也可能触发下载。
 
-`native/rime-prelude` 提供共享标点及按键预设。另一个固定子模块 `rime/rime-lince` 通过生成包提供八个中文方案及词典／Lua／OpenCC，范围见 [bundle-policy.json](../../rime/bundle-policy.json)。
+`native/rime-prelude` 提供共享标点及按键预设。另一个固定子模块 `rime/rime-lince` 通过生成包提供四个中文方案及词典／Lua／OpenCC，范围见 [bundle-policy.json](../../rime/bundle-policy.json)。
+
+每次构建都会先运行 `tools/lince/check_source.py --check-upstream`，使用 `git ls-remote` 查询 `rime-lince` 的 `main`。查询失败、返回无效或上游提交不同于当前 Gitlink 时，构建在资源打包前停止；构建不会自动拉取、切换子模块或更新策略文件。审查上游变更后，固定新的 Gitlink，按实际资源变化更新策略／`resourceEpoch`，再重新生成和审计资源。手动单独检查可从仓库根执行：
+
+```sh
+python3 tools/lince/check_source.py --check-upstream
+```
+
+`prepare_personal_build.sh`、Gradle 的 `validateLinceSource` 以及 CI 和手动发行 workflow 都执行同一检查。这样网络不可用时会明确失败，避免在未确认上游状态下产出旧资源包。
 
 从仓库根使用 Java 17 执行：
 
@@ -35,7 +43,7 @@ SDK 提供四 ABI 的 librime、Lua／octagram／predict、依赖静态库、公
 
 applicationId 为 `io.github.lipiston.rimelince`，Debug 为 `io.github.lipiston.rimelince.debug`，与中州鹅数据独立。启用并选中“猞猁拼音”后，首次解锁会为新的空白内部默认 profile 离线安装、部署内置方案。准备状态及失败原因保留在面板／日志，可经通用引擎设置重新部署。
 
-设备安装前核对包名、签名、目标及数据影响；升级保留个人数据，不用卸载或清数据处理问题。八方案输入、升级保护及界面验收见 [手测清单](../testing/MANUAL_TEST.zh-CN.md)，当前发行条件见 [规则总表](../RULES.zh-CN.md#许可签名与发行)与[许可审计](../LICENSE_AUDIT.zh-CN.md)。
+设备安装前核对包名、签名、目标及数据影响；升级保留个人数据，不用卸载或清数据处理问题。四方案输入、升级保护及界面验收见 [手测清单](../testing/MANUAL_TEST.zh-CN.md)，当前发行条件见 [规则总表](../RULES.zh-CN.md#许可签名与发行)与[许可审计](../LICENSE_AUDIT.zh-CN.md)。
 
 ## 资源与 JVM 验证
 

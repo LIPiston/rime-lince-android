@@ -56,6 +56,9 @@ class PinyinCorrectionTest {
 
     @Test fun `unsupported schema and partial cursor input are ignored`() {
         assertTrue(PinyinCorrection.variants("nihao", "t9").isEmpty())
+        listOf("abc", "sogou", "ziguang", "pyjj").forEach {
+            assertTrue(PinyinCorrection.variants("nh", "double_pinyin_$it").isEmpty())
+        }
         assertTrue(PinyinCorrection.variants("ni'", "lince").isEmpty())
         assertTrue(PinyinCorrection.variants("ni;hao", "lince").isEmpty())
         for (raw in listOf("'nihao", "ni''hao", "ni2hao", "nIhao", "ni hao", "你hao", "a".repeat(25))) {

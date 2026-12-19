@@ -14,8 +14,8 @@ bool spelling(const std::string& value) {
         std::all_of(value.begin(), value.end(), [](char c) { return (c >= 'a' && c <= 'z') || c == '\'' || c == ';'; });
 }
 bool supported(const std::string& schema) {
-    static const std::set<std::string> schemas{"lince", "double_pinyin", "double_pinyin_abc",
-        "double_pinyin_mspy", "double_pinyin_sogou", "double_pinyin_flypy", "double_pinyin_ziguang", "double_pinyin_jiajia"};
+    static const std::set<std::string> schemas{"lince", "double_pinyin",
+        "double_pinyin_mspy", "double_pinyin_flypy"};
     return schemas.count(schema);
 }
 // Only a candidate covering the entire, unconfirmed input may replace the whole spelling.

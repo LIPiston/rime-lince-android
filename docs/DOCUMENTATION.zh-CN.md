@@ -61,7 +61,7 @@
 
 ## 可执行配置与第三方资料
 
-工具版本由 [Wrapper](../gradle/wrapper/gradle-wrapper.properties)、[Versions.kt](../build-logic/convention/src/main/kotlin/Versions.kt)、[libs.versions.toml](../gradle/libs.versions.toml) 维护。SDK 来源见 [rime-sdk.lock.json](../native/rime-sdk.lock.json)，资源范围／许可分类见 [bundle-policy.json](../rime/bundle-policy.json)，子模块地址见 [.gitmodules](../.gitmodules)。
+工具版本由 [Wrapper](../gradle/wrapper/gradle-wrapper.properties)、[Versions.kt](../build-logic/convention/src/main/kotlin/Versions.kt)、[libs.versions.toml](../gradle/libs.versions.toml) 维护。SDK 来源见 [rime-sdk.lock.json](../native/rime-sdk.lock.json)，资源范围／许可分类见 [bundle-policy.json](../rime/bundle-policy.json)，子模块地址见 [.gitmodules](../.gitmodules)。`rime-lince` Gitlink 的当前版本和上游检查流程见 [本地构建说明](native/README.md)。
 
 CI 实际执行范围见 [ci.yml](../.github/workflows/ci.yml)，手动发行准备见 [release-prepare.yml](../.github/workflows/release-prepare.yml)。[JVM composite action](../.github/actions/jvm-checks/action.yml) 当前没有被这两个 workflow 引用，不能按它声称完整 build-logic／JVM 已由普通 CI 执行。Issue 表单见 [.github/ISSUE_TEMPLATE](../.github/ISSUE_TEMPLATE)，翻译路径见 [transifex.yml](../transifex.yml)。
 

@@ -9,8 +9,7 @@ internal object PinyinCorrection {
     // Prefer a nearby key completing one syllable over splitting it into several fragments.
     private const val SYLLABLE_COST = 1.25
     private val schemas = setOf(
-        "lince", "double_pinyin", "double_pinyin_abc", "double_pinyin_mspy",
-        "double_pinyin_sogou", "double_pinyin_flypy", "double_pinyin_ziguang", "double_pinyin_jiajia",
+        "lince", "double_pinyin", "double_pinyin_mspy", "double_pinyin_flypy",
     )
     fun supports(schema: String) = schema in schemas
 
@@ -30,7 +29,7 @@ internal object PinyinCorrection {
         if (!supports(schema) || raw.length !in (if (schema == "lince") 3 else 2)..24 || raw.any { it !in 'a'..'z' && it != '\'' && it != ';' } ||
             raw.first() == '\'' || raw.last() == '\'' || "''" in raw) return emptyList()
         val double = schema != "lince"
-        val semicolon = schema in setOf("double_pinyin_mspy", "double_pinyin_sogou", "double_pinyin_ziguang")
+        val semicolon = schema == "double_pinyin_mspy"
         if (!semicolon && ';' in raw) return emptyList()
         val alphabet = if (semicolon) "abcdefghijklmnopqrstuvwxyz;" else "abcdefghijklmnopqrstuvwxyz"
         if (!double) return fullPinyinVariants(raw, alphabet)

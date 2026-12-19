@@ -46,8 +46,10 @@ class BundleTest(unittest.TestCase):
         bundle.audit(lambda p: (self.output / p).read_bytes(), self.names)
 
     def test_exact_schema_inventory_and_seeds(self):
-        self.assertEqual(8, len(self.manifest['schemas']))
-        self.assertEqual(10, len([p for p in self.data if p.endswith('.schema.yaml')]))
+        self.assertEqual(['lince', 'double_pinyin', 'double_pinyin_mspy', 'double_pinyin_flypy'],
+                         self.manifest['schemas'])
+        self.assertEqual(6, len([p for p in self.data if p.endswith('.schema.yaml')]))
+        self.assertIn('lince_prediction.yaml', self.data)
         self.assertEqual({'custom_phrase.txt', 'lua/cold_word_drop/drop_words.lua',
                          'lua/cold_word_drop/hide_words.lua', 'lua/cold_word_drop/reduce_freq_words.lua'},
                          {r['path'] for r in self.manifest['files'] if r['install'] == 'seed'})

@@ -29,6 +29,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
       - name: Distribution license gate (currently blocked; see docs/RULES.zh-CN.md)
         run: |
+          python3 tools/lince/check_source.py --check-upstream --release
           python3 tools/lince/bundle.py generate --release
           python3 tools/lince/bundle.py audit app/build/generated/lince-assets/bundled/rime-lince --distribution
       - name: Verify source and native contracts
