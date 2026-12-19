@@ -18,6 +18,9 @@ NEW_ROOTS = ('tools/lince/', 'rime/android/', 'branding/', 'app/src/main/java/or
              'app/src/main/res/mipmap-hdpi/', 'app/src/main/res/mipmap-xhdpi/',
              'app/src/main/res/mipmap-xxhdpi/', 'app/src/main/res/mipmap-xxxhdpi/')
 NEW_FILES = {'IMPLEMENTATION_PLAN.zh-CN.md',
+             'app/src/main/assets/bundled/themes/MonetDark#ffccbdff.json',
+             'app/src/main/java/org/fcitx/fcitx5/android/data/theme/LegacyThemeMigration.kt',
+             'app/src/main/res/layout/preference_about_header.xml',
              'app/src/main/res/layout/preference_settings_category_summary.xml',
              'app/src/main/java/org/fcitx/fcitx5/android/data/stats/UvvStatistics.kt',
              'app/src/main/java/org/fcitx/fcitx5/android/input/editing/TextEditingDefaults.kt',

@@ -491,7 +491,6 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         return newCandidatesView
     }
 
-
     private fun replaceInputViews(theme: Theme) {
         window.window?.let {
             navbarMgr.evaluate(it, inputDeviceManager.isVirtualKeyboard)
@@ -1436,8 +1435,6 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         lastKnownConfig = uiConfig
     }
 
-    private var randomThemeSession: EditorSessionTracker.Token? = null
-
     override fun onWindowShown() {
         super.onWindowShown()
         FcitxDaemon.setKeyboardWindowVisible(true)
@@ -2089,7 +2086,6 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         // Android may show a retained keyboard window for a non-editor too.
         // TYPE_NULL terminals are promoted by their first actual key/action.
         try {
-            maybeRandomizeThemeOnShow(restarting)
             val inputSessionGeneration = this.inputSessionGeneration
             Timber.d("onStartInputView: restarting=$restarting")
             MainService.startSyncService(this, "ime-start-input-view", imeSyncActive = true)
@@ -2130,12 +2126,6 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
             }
             updateStatusIcon()
         }
-    }
-
-    private fun maybeRandomizeThemeOnShow(restarting: Boolean) {
-        if (restarting || !ThemeManager.prefs.randomThemeOnShow.getValue() || randomThemeSession?.isCurrent() == true) return
-        randomThemeSession = editorSession.capture() ?: return
-        ThemeManager.pickRandomThemeFromLibrary()
     }
 
     private fun ensurePreferredVoiceInputProviderAvailable() {

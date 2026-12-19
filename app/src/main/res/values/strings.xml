@@ -168,12 +168,6 @@
     <string name="reload_config">重载配置</string>
     <string name="input_method_options">输入法设置</string>
     <string name="theme">主题</string>
-    <string name="random_theme">随机主题</string>
-    <string name="random_theme_score">美学评分：%1$d/100（对比度 %2$d，色相 %3$d，饱和度 %4$d，明度 %5$d）</string>
-    <string name="random_theme_score_short">评分 %1$d/100</string>
-    <string name="random_theme_copy">复制为自定义主题</string>
-    <string name="random_theme_generate">重新随机</string>
-    <string name="random_theme_toast">随机主题：%1$d/100（对比度 %2$d，色相 %3$d，饱和度 %4$d，明度 %5$d）</string>
     <string name="toggle_day_night_theme">亮色/暗色主题</string>
     <string name="key_ripple_mode">按键水波纹</string>
     <string name="key_ripple_spread">扩散水波纹</string>
@@ -267,8 +261,6 @@
     <string name="config_protocol_not_supported_summary">此插件要求应用协议 v%1$d，而当前应用最高支持 v%2$d。请升级应用。</string>
     <string name="follow_system_day_night_theme">跟随系统夜间模式</string>
     <string name="follow_system_day_night_theme_summary">覆盖手动主题选择</string>
-    <string name="random_theme_on_show">随机选主题</string>
-    <string name="random_theme_on_show_summary">每次键盘升起时，从主题库随机挑一个主题设为当前主题</string>
     <string name="light_mode_theme">亮色模式主题</string>
     <string name="dark_mode_theme">暗色模式主题</string>
 
@@ -358,7 +350,6 @@
     <string name="theme_copy_short_name">主题副本</string>
     <string name="theme_name_in_use">已有名为“%1$s”的主题</string>
     <string name="theme_name_empty">主题名称不能为空</string>
-    <string name="random_theme_name_reserved">此名称保留给随机主题使用</string>
     <string name="monet_editor_select_color_resource">选择颜色资源</string>
     <string name="monet_editor_select">选择</string>
     <string name="monet_editor_color_mapping_title">颜色映射</string>

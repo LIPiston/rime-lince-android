@@ -1,5 +1,57 @@
 # 猞猁拼音 Android 实施状态
 
+## 2026-12-19：工具栏、主题清理、候选侧栏与关于页
+
+当前版本 **0.1.4-dev／152（ARM64 Debug）**。本轮基于 `6531bc1cfa08278b0f46cdffc9834e1f1ca808f0` 加未提交工作树修改；尚未提交、推送、建立远端或发布。本轮未操作其他 worktree，两个固定子模块保持原 Gitlink。使用既有 Java17、Gradle／Kotlin／AGP／SDK／NDK，仅递增应用版本；资源序号保持3。
+
+### 实际修改
+
+- 去掉 Debug 启动器图标蓝点，与正式图标共用用户提供的 Gemini 图案；仍保留 `.debug` 包名和兼容资源名。原图与 README 的 Gemini 来源声明保留。
+- 新默认工具栏为“撤销、重做、文本编辑、剪贴板”，按现有均分规则排列；状态区为“主题、浮动键盘、单手键盘、重新载入配置”，原自动追加的输入法选项继续保留。不会覆盖已保存的个人按钮顺序。
+- 内置八个 schema 不再发布 SDK 提供的额外拼音／编码 tab，包含 source0 的音节和 source1 的词典编码。上轮只过滤 source1，仍可能露出可选 `ni’hao`。SDK 的 `get_input_tabs` 是本次定位到的扩展来源；拆字表 `radical_pinyin.dict.yaml:16087` 也有 `𱙜 ni'hao 1`，collector 绕过 translator tag 会误收。未证实这是万象 Lua 在修改候选，因此没有按“万象”名称删除共用事务或配置类。正常预编辑分隔、普通候选与 `uU` 反查保留；第三方方案的有效侧栏保留。内置方案的 `uU` 也不再显示额外侧栏，通过普通候选选择。
+- 新增用户提供的 `MonetDark#ffccbdff.json`，从构建 staging 到 APK、解锁后安装与主题刷新完整接入。仅白名单纳入这一个配色，不启用旧可选主题／字体／布局包；安装沿既有不覆盖个人文件的规则，升级不自动切换当前主题。原文件与 APK 内主题已核对逐字节一致，SHA-256 为 `928d10737e16bcb9ab510af88249c0b18ec64446f824c28b2da3ef001dbf12ee`；来源为用户指定的 Downloads 文件，不推定其采用旧素材许可。
+- 完整移除随机主题生成器、评分、工具栏动作、宏／布局助手选项、编辑器特殊模式和每次唤起换肤开关。普通主题编辑、配色、背景、明暗配对、字体、导入导出、重命名与删除保持。旧按钮隐藏且文件夹点击不重定向；旧最后配色在解锁后一次性保留为名为“随机主题”的普通自定义主题，同名用户文件不覆盖，删除后不复活，异常原始偏好保留供恢复。
+- 关于页采用88dp彩色图标，输入引擎摘要新增一行说明前往 librime GitHub 仓库；作者 LIPiston 链接主页。移除使用手册、常见问题与相关搜索入口，猞猁拼音与雾凇／rime-ice 源码分行；隐私政策显示“维护中”，暂时指向 `LIPiston/rime-lince`。独立致谢组包括 Fcitx5Android、fxliang、中州鹅作者 SandyYuR 和所有相关社区维护者。未虚构尚不存在的 Android 发行仓库地址。
+- README、手测步骤、APK 门禁和来源归档清单同步。新主题校验精确字节摘要，其他待审可选素材仍拒绝打包；移除功能的类和资源继续由 APK 门禁核查。
+
+### 本轮验证
+
+证据目录为 `build/lince-toolbar-theme-cleanup/evidence/`。以下为本轮实际执行结果，不替代设备验收。
+
+| 检查 | 结果与证据 |
+| --- | --- |
+| 目标 JVM | **18类、166项通过，失败／错误／跳过均0**。覆盖旧主题迁移和普通主题编辑、工具栏、关于页跳转、候选分发与目标校验。`final-build.log`、`final-junit.zip`、`test-summary.json`、`junit-check.log` |
+| ARM64 Debug | `:app:assembleFxDebug` 通过。修正 `gradle.properties` 的旧版本名覆盖后再次出包，实际包名 `io.github.lipiston.rimelince.debug`、versionName `0.1.4-dev`、versionCode `152`，仅 `arm64-v8a`。`versioned-build.log`、`apk-badging.log` |
+| 原生契约 | **3/3通过**，含八方案所有来源tab隐藏、无效索引拒绝、第三方侧栏保留及统计／笔画契约；使用 fake API，未声称真实输入通过。`native-tests.log` |
+| Python资源与材料 | **15项通过**，含隐私统计Lua快照、完整依赖、生成确定性、来源边界，以及仅允许用户主题的摘要门禁。`python-tests.log` |
+| APK与链接 | 资源清单、DEX／native白名单、16KiB对齐与实际链接审计均通过。72项方案资源摘要仍为 `9ab67cb5f1bb45cccb16c312de0b67fe8ceeff2ab6a8f92be511d42bf77daa5b`；native仅 `libdirect-rime.so` 和 `libc++_shared.so`，移除功能类检查无残留。`apk-resource-audit.log`、`apk-gate.log`、`apk-link-audit.log` |
+| 签名 | v1／v2验证通过，Debug证书SHA-256为 `9f3ddb3ab5104cded877b71c189a51f02c27b432199f4dd8d450ebbc2f41fc6f`，与初版一致。`apk-signature.log` |
+| 公开分发门禁 | 按预期拒绝，准确报告下述五项数据许可阻塞；未裁剪词库或绕过检查。`apk-distribution-gate.log` |
+| 图标 | 本地静态预览已检查，无蓝点；`icon-preview.png`。真实启动器和设备遮罩待手测 |
+| 对应来源 | 1943文件，两个子模块已展开；独立解包逐文件hash通过，含新主题／迁移／关于布局；无Git重建72项方案资源，摘要仍为 `9ab67cb5f1bb45cccb16c312de0b67fe8ceeff2ab6a8f92be511d42bf77daa5b`。`source-roundtrip.log` |
+
+保留了中间失败与修复记录：布局助手动作文档摘要更新后同步 manifest；清理遗留Kotlin／测试引用后重新编译；native测试修正无效操作后的revision推进。源码归档首次校验因执行提取脚本自动生成 `__pycache__` 而触发严格清单拒绝，重提取并用 `python3 -B` 校验通过，没有放宽清单。首次成功构建仍被 `gradle.properties` 覆盖为旧版本名，统一为0.1.4-dev后再次构建并重新核验对应来源归档。早期失败日志在 `gradle.log` 及 `source-roundtrip.log`，最终验收以随后成功结果为准。
+
+### 产物
+
+- 手测APK：`app/build/outputs/apk/fx/debug/io.github.lipiston.rimelince-0.1.4-dev-fx-arm64-v8a-debug.apk`，**52,089,837字节**；SHA-256 **`46dfb27339f626e28fea78c20e3f2735433463725974a48f9086b1bf92a89591`**。
+- 对应Android源码：`build/lince-toolbar-theme-cleanup/android-sources.tar.gz`，**32,166,128字节**，SHA-256 **`af37fd732797471e0f34550ebef1e9bb1ab39c7a11e41e726ae6b75d76bd77cf`**。报告另交付以免摘要自引用；SDK及依赖对应来源沿用下方固定版本材料，本轮未升级。
+- 产物摘要另存 `build/lince-toolbar-theme-cleanup/SHA256SUMS`；版本、ABI与主题摘要见 `evidence/artifacts.json`。
+
+复验入口沿根 `AGENTS.md`，本机使用 `/tmp/lince-toolchain/jdk-17.0.21.1+2` 和 `/home/lipiston/Android/Sdk`。JVM按类单独进程、最多一个worker，隔离脚本为 `evidence/test-targets.init.gradle`；完整测试类见最终JUnit归档。源码归档在独立临时目录解包后执行 `python3 -B tools/lince/source_archive.py verify`，再执行 `python3 -B tools/lince/bundle.py generate --release --output <临时目录>` 及资源审计，避免在清单目录内生成缓存文件。
+
+### 许可与未验证范围
+
+原有五项公开分发阻塞仍为 `moegirl`、`minecraft`、`hko`、`english-corpus`、`sogou-hotwords`，本轮未获得新的数据授权结论；完整词库未裁剪。新增配色为用户指定输入，不替旧素材补作授权。完整记录与依据见下方历史记录和根发行检查单。
+
+未连接设备或模拟器，未安装、卸载、清数据或改个人目录；设备输入、升级保护、主题视觉／触摸、工具栏排布和关于页跳转交由用户按 `rime/android/MANUAL_TEST.zh-CN.md` 手测。构建与fake API测试不能证明真实SDK下八方案输入／`uU`候选均已通过。本轮未跑全量JVM、AndroidTest、Release、其他ABI或远端CI，也未做设备性能采样。
+
+---
+
+## 0.1.3-dev 历史记录
+
+以下为上一轮原文，其中“当前／本轮”与蓝点描述仅适用于当时的0.1.3；该轮已提交为 `6531bc1cf`，不代表上方0.1.4的工作区或验证状态。
+
 ## 2026-12-19：独立滑动方向、中州韵分组与 Gemini 图标
 
 当前版本 **0.1.3-dev／142（ARM64 Debug）**，本轮构建及来源归档基于本地提交 `717a7ab2fe20c8167f0f0b0fc4a709034b21e52f` 加本轮工作树修改。上一轮工作已提交为 `feat(app): build standalone Lince Pinyin Android app`；本轮已获用户授权本地提交，未创建远端、推送或发布。两个固定子模块保持干净。

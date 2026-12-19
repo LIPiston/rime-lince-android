@@ -565,22 +565,28 @@ void testInputContract() {
     f.tabSource = 1;
     auto thirdPartyTabs = engine.key(1, 'x', 0, true);
     CHECK(thirdPartyTabs.tabs.size() == 1);
-    // Only the product pinyin schemas hide the unrelated radical table codes.
-    engine.action(1, thirdPartyTabs.revision, 3, 0, "lince");
-    // A vanished display index cannot select a syllable.
-    f.tabSource = 1;
-    auto tableTabs = engine.key(1, 'x', 0, true);
-    CHECK(tableTabs.tabs.empty() && tableTabs.tabsRevision > changedTabs.tabsRevision);
-    engine.action(1, tableTabs.revision, 4, 0, ""); CHECK(f.selectedSpan == 4);
-    f.rawInput = "uUnihao";
-    auto radicalTabs = engine.key(1, 'x', 0, true);
-    CHECK(radicalTabs.tabs.size() == 1);
+    // All built-in pinyin schemas omit the extra spelling/code sidebar, including
+    // reverse lookup. Stale/vanished tab actions must not reach the SDK.
+    const std::vector<std::string> schemas = {"lince", "double_pinyin", "double_pinyin_abc",
+        "double_pinyin_mspy", "double_pinyin_sogou", "double_pinyin_flypy",
+        "double_pinyin_ziguang", "double_pinyin_jiajia"};
+    auto before = thirdPartyTabs;
+    for (const auto& schema : schemas) {
+        before = engine.action(1, before.revision, 3, 0, schema);
+        for (const int source : {-1, 0, 1}) {
+            f.tabSource = source;
+            f.tabLabel = "ni'hao";
+            f.rawInput = source == 1 ? "uUnihao" : "nihao";
+            before = engine.key(1, 'x', 0, true);
+            CHECK(before.tabs.empty());
+            before = engine.action(1, before.revision, 4, 0, "");
+            CHECK(f.selectedSpan == 4);
+        }
+    }
     f.rawInput.clear();
-    f.tabSource = 0;
-    f.tabSpan = 5;
-    auto syllableTabs = engine.key(1, 'x', 0, true);
-    CHECK(syllableTabs.tabs.size() == 1 && syllableTabs.tabs[0] == "ni");
-    engine.action(1, syllableTabs.revision, 4, 0, ""); CHECK(f.selectedSpan == 5);
+    before = engine.action(1, before.revision, 3, 0, "third_party");
+    auto importedTabs = engine.key(1, 'x', 0, true);
+    CHECK(importedTabs.tabs.size() == 1 && importedTabs.tabsRevision > changedTabs.tabsRevision);
     const int processedKeys = f.keys;
     engine.begin(2, "editor.two"); CHECK(f.destroyed == 1);
     f.commit = "must not drain";

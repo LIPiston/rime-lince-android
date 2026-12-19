@@ -64,7 +64,7 @@ class ThemeSettingsFragment : ManagedPreferenceFragment(ThemeManager.prefs) {
         with(prefs) {
             addCategory(
                 R.string.theme_style_skin_appearance,
-                followSystemDayNightTheme, lightModeTheme, darkModeTheme, randomThemeOnShow,
+                followSystemDayNightTheme, lightModeTheme, darkModeTheme,
             )
             addCategory(
                 R.string.theme_style_key_shapes,

@@ -146,6 +146,12 @@ object ThemeFilesManager {
         FileUtil.writeAtomically(themeFile(theme), Json.encodeToString(CustomThemeSerializer, portableTheme(theme)))
     }
 
+    @Synchronized
+    internal fun preserveLegacyTheme(theme: Theme.Custom) {
+        if (installedThemeNames().any { it.equals(theme.name, ignoreCase = true) }) return
+        saveThemeFiles(theme)
+    }
+
     private fun portableTheme(theme: Theme.Custom): Theme.Custom {
         // Normalize background paths to portable relative form (relative to theme dir)
         // so the persisted JSON survives export/import across build variants with

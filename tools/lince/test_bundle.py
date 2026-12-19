@@ -91,6 +91,18 @@ class BundleTest(unittest.TestCase):
         for name in ('moegirl', 'minecraft', 'hko', 'english-corpus', 'sogou-hotwords'):
             self.assertIn(name, str(error.exception))
 
+    def test_user_palette_is_exact_without_enabling_other_optional_presets(self):
+        path = 'assets/bundled/themes/MonetDark#ffccbdff.json'
+        content = (bundle.ROOT / 'app/src/main' / path).read_bytes()
+        bundle.validate_optional_presets(lambda _: content, [path])
+        with self.assertRaisesRegex(ValueError, 'digest mismatch'):
+            bundle.validate_optional_presets(lambda _: content + b' ', [path])
+        for other in ('themes/other.json', 'icon_themes/other.json', 'fonts/font.ttf',
+                      'skins/other.tgskin', 'icon_sources/icons.svg',
+                      'keyboard_layouts/TextKeyboardLayout.other.json'):
+            with self.subTest(other=other), self.assertRaisesRegex(ValueError, 'Unreviewed optional'):
+                bundle.validate_optional_presets(lambda _: content, [path, 'assets/bundled/' + other])
+
     def test_gitlink_mismatch_and_dirty_release_cannot_be_built(self):
         def fake(*args, **kwargs):
             if args[0] == 'ls-files': return '160000 ' + 'a' * 40 + ' 0 rime/rime-lince'

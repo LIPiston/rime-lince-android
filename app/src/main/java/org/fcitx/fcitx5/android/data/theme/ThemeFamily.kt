@@ -25,8 +25,6 @@ data class ThemeFamily(
 
     val isCustom: Boolean get() = light is Theme.Custom || dark is Theme.Custom
 
-    val isRandom: Boolean get() = primaryTheme.name == RANDOM_THEME_NAME
-
     /** 由「皮肤配对」功能生成的双模对（两块都带 pairedFrom 标记），可解散回到单独皮肤。 */
     val isPairGenerated: Boolean
         get() = isDualMode &&
@@ -34,7 +32,7 @@ data class ThemeFamily(
             (dark as? Theme.Custom)?.pairedFrom != null
 
     val deletableThemes: List<Theme.Custom>
-        get() = if (isRandom) emptyList() else listOfNotNull(light as? Theme.Custom, dark as? Theme.Custom)
+        get() = listOfNotNull(light as? Theme.Custom, dark as? Theme.Custom)
 
     fun themeFor(preferDark: Boolean): Theme = if (preferDark) {
         dark ?: light!!
@@ -53,14 +51,12 @@ data class ThemeFamily(
     }
 
     fun subtitle(): String = when {
-        isRandom -> "随机生成"
         isDualMode -> if (isBuiltin) "内置 · 亮/暗双模" else "亮/暗双模"
         light != null -> if (isBuiltin) "内置 · 浅色" else "浅色"
         else -> if (isBuiltin) "内置 · 深色" else "深色"
     }
 
     companion object {
-        private const val RANDOM_THEME_NAME = "随机主题"
         internal const val DEFAULT_PAIR_NAME = "双模皮肤"
 
         private val LIGHT_SUFFIXES = listOf(
@@ -83,7 +79,6 @@ data class ThemeFamily(
 
         private fun parseBase(name: String, isDark: Boolean): Pair<String, String> {
             val raw = name.trim()
-            if (raw == RANDOM_THEME_NAME) return raw to raw.lowercase()
             val suffixes = if (isDark) DARK_SUFFIXES else LIGHT_SUFFIXES
             var base = raw
             for (suffix in suffixes) {
@@ -102,7 +97,7 @@ data class ThemeFamily(
 
         internal fun validatePairName(name: String): String {
             val base = ThemeStoragePaths.requireName(name.trim().ifEmpty { DEFAULT_PAIR_NAME })
-            require(base != RANDOM_THEME_NAME && normalizeKey(base).isNotEmpty()) { "Invalid pair name" }
+            require(normalizeKey(base).isNotEmpty()) { "Invalid pair name" }
             pairNames(base)
             return base
         }
@@ -162,18 +157,7 @@ data class ThemeFamily(
             val extras = mutableListOf<ThemeFamily>()
 
             for (theme in themes) {
-                if (theme.name == RANDOM_THEME_NAME) {
-                    val key = "__random__"
-                    if (key !in buckets) {
-                        buckets[key] = Bucket(
-                            key = key,
-                            displayName = theme.name,
-                            light = if (!theme.isDark) theme else null,
-                            dark = if (theme.isDark) theme else null,
-                        )
-                    }
-                    continue
-                }
+
                 val (base, key) = parseBase(theme)
                 val existing = buckets[key]
                 if (existing == null) {

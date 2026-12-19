@@ -55,7 +55,6 @@ internal fun getDefaultIconResForSlot(slot: String): Int = when (slot) {
     "toolbar.language_switch_ascii" -> R.drawable.ic_language_switch_ascii
     "toolbar.theme" -> R.drawable.ic_baseline_palette_24
     "toolbar.theme_toggle" -> R.drawable.ic_theme_light_dark_24
-    "toolbar.random_theme" -> R.drawable.ic_random_theme_24
     "toolbar.input_method_options" -> R.drawable.ic_baseline_language_24
     "toolbar.switch_input_method" -> R.drawable.ic_baseline_keyboard_24
     "toolbar.rime_schema_menu" -> R.drawable.ic_baseline_library_books_24

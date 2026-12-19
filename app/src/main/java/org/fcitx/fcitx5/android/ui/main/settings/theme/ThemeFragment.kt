@@ -532,26 +532,9 @@ class ThemeFragment : Fragment() {
     }
 
     private fun onFamilySelected(family: ThemeFamily) {
-        if (family.isRandom) {
-            randomizeTheme()
-            return
-        }
+
         ThemeManager.selectThemeFamily(family)
         refreshPreviewAndSelection(family)
-    }
-
-    private fun randomizeTheme() {
-        val ctx = requireContext()
-        lifecycleScope.withLoadingDialog(ctx) {
-            val result = ThemeManager.randomizeTheme()
-            ThemeManager.selectThemeFamily(
-                ThemeFamily("__random__", result.theme.name,
-                    light = if (!result.theme.isDark) result.theme else null,
-                    dark = if (result.theme.isDark) result.theme else null)
-            )
-            refreshFamilies()
-            ctx.toast("已生成随机主题（评分 ${result.score.total}）")
-        }
     }
 
     private fun showAllThemesDialog() {
@@ -723,20 +706,6 @@ class ThemeFragment : Fragment() {
             }
         }
         when {
-            family.isRandom -> {
-                options += ThemeActionSheetDialog.Option(
-                    title = "随机换一套配色",
-                    subtitle = "生成新的随机键盘主题",
-                    iconRes = R.drawable.ic_baseline_palette_24,
-                ) { randomizeTheme() }
-                (family.primaryTheme as? Theme.Custom)?.let { custom ->
-                    options += ThemeActionSheetDialog.Option(
-                        title = "编辑当前随机主题",
-                        subtitle = "微调颜色、背景与外观绑定",
-                        iconRes = R.drawable.ic_baseline_edit_24,
-                    ) { customEditorLauncher.launch(EditorInput.Existing(custom)) }
-                }
-            }
             lightMonet != null || darkMonet != null -> {
                 lightMonet?.let { m ->
                     options += ThemeActionSheetDialog.Option(
@@ -978,10 +947,9 @@ class ThemeFragment : Fragment() {
 
     private fun showPairDialog() {
         val ctx = requireContext()
-        // 只列出已导入的自定义皮肤作为配对素材；排除随机主题
+        // 只列出已导入的自定义皮肤作为配对素材
         val sources = ThemeManager.getAllThemes()
             .filterIsInstance<Theme.Custom>()
-            .filter { !ThemeManager.isRandomTheme(it) }
             .distinctBy { it.name }
         if (sources.size < 2) {
             ctx.toast("至少需要两个已导入的皮肤才能配对")

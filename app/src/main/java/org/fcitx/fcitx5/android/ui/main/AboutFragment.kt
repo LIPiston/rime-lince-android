@@ -32,16 +32,17 @@ class AboutFragment : PaddingPreferenceFragment() {
 
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         preferenceScreen = preferenceManager.createPreferenceScreen(requireContext()).apply {
-            addPreference(R.string.direct_rime_app_name, R.string.direct_rime_about_description,
-                R.drawable.ic_brand_goose)
+            addPreference(Preference(context).apply {
+                setup(getString(R.string.direct_rime_app_name), getString(R.string.direct_rime_about_description))
+                layoutResource = R.layout.preference_about_header
+                setIcon(R.mipmap.ic_launcher_round)
+                isSelectable = false
+            })
             addPreference(R.string.direct_rime_about_engine, R.string.direct_rime_about_engine_summary) {
-                open(Const.directRimeMaintainerUrl)
+                open("https://github.com/rime/librime")
             }
-            addPreference(R.string.direct_rime_about_guide, R.string.direct_rime_about_guide_summary) {
-                open(Const.directRimeGuideUrl)
-            }
-            addPreference(R.string.faq) {
-                open(Const.faqUrl)
+            addPreference("作者", "LIPiston · 点击前往 GitHub 主页") {
+                open("https://github.com/LIPiston")
             }
             if (Const.appUpdatesEnabled) addPreference(R.string.direct_rime_about_builds, R.string.direct_rime_about_builds_summary) {
                 openUpdater()
@@ -58,7 +59,10 @@ class AboutFragment : PaddingPreferenceFragment() {
                 addPreference(R.string.build_time, formatDateTime(BuildConfig.BUILD_TIME))
             }
             addCategory(R.string.source_code) {
-                addPreference("猞猁拼音 / 雾凇拼音", "LIPiston/rime-lince · iDvel/rime-ice · GPL-3.0-only 与逐项数据许可") { open(Const.githubRepo) }
+                addPreference("猞猁拼音", "LIPiston/rime-lince · GPL-3.0-only 与逐项数据许可") { open(Const.githubRepo) }
+                addPreference("雾凇拼音 / rime-ice", "iDvel/rime-ice · GPL-3.0-only 与逐项数据许可") {
+                    open("https://github.com/iDvel/rime-ice")
+                }
                 addPreference("Android 前端来源", "Fcitx5 for Android · fxliang · 中州鹅 · LGPL-2.1-or-later") { open(Const.upstreamRepo) }
                 addPreference("Android 修改源码", "本地 rime-lince-android；随构建提供展开子模块的对应来源归档")
                 addPreference(R.string.privacy_policy, R.string.direct_rime_about_privacy_summary) {
@@ -68,9 +72,18 @@ class AboutFragment : PaddingPreferenceFragment() {
                 addPreference(R.string.open_source_licenses, R.string.licenses_of_third_party_libraries) {
                     navigateWithAnim(SettingsRoute.License)
                 }
-                addPreference(R.string.direct_rime_about_credits, R.string.direct_rime_about_credits_summary) {
-                    open(Const.githubRepo)
+            }
+            addCategory(R.string.direct_rime_about_credits) {
+                addPreference("Fcitx5Android", "感谢 Fcitx5 for Android 作者与贡献者提供 Android 前端") {
+                    open("https://github.com/fcitx5-android/fcitx5-android")
                 }
+                addPreference("fxliang", "感谢 fxliang 对 Android 前端的开发与维护") {
+                    open("https://github.com/fxliang/fcitx5-android")
+                }
+                addPreference("中州鹅作者 SandyYuR", "感谢中州鹅作者提供前端改进与 Rime 直连实现") {
+                    open(Const.upstreamRepo)
+                }
+                addPreference("所有社区维护者", "感谢相关项目的所有社区维护者、贡献者与用户")
             }
         }
     }

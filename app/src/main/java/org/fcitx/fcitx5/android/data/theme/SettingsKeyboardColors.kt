@@ -45,7 +45,7 @@ object SettingsKeyboardColors {
 
     fun current(context: Context, selection: Selection): Palette? {
         if (!SettingsUiPreferences.usesKeyboardColors(selection)) return null
-        // ThemeManager resolves system day/night, random slots and custom Monet mappings for us.
+        // ThemeManager resolves system day/night and custom Monet mappings for us.
         val theme = ThemeManager.activeTheme
         val backdrop = ColorUtils.compositeColors(theme.backgroundColor,
             if (theme.isDark) Color.BLACK else Color.WHITE)

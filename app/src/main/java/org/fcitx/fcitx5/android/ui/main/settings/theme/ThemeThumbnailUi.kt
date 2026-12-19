@@ -152,20 +152,6 @@ class ThemeThumbnailUi(override val ctx: Context) : Ui {
         visibility = View.GONE
     }
 
-    val randomButton = imageView {
-        setPaddingDp(14, 6, 14, 6)
-        scaleType = ImageView.ScaleType.FIT_CENTER
-        imageResource = R.drawable.ic_random_theme_24
-    }
-
-    val scoreText = textView {
-        textSize = 11f
-        maxLines = 1
-        gravity = Gravity.CENTER
-        isClickable = false
-        isFocusable = false
-    }
-
     val thumbnailView = constraintLayout {
         add(bkg, lParams(matchParent, matchParent))
         add(bar, lParams(matchParent, dp(14)))
@@ -194,10 +180,6 @@ class ThemeThumbnailUi(override val ctx: Context) : Ui {
             goneStartMargin = dp(6)
             horizontalBias = 1f
         })
-        add(scoreText, lParams(matchParent, wrapContent) {
-            centerHorizontally()
-            bottomOfParent(dp(22))
-        })
     }
 
     override val root = object : MaterialCardView(ctx) {
@@ -224,12 +206,11 @@ class ThemeThumbnailUi(override val ctx: Context) : Ui {
         addView(LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             addView(thumbnailView, LinearLayout.LayoutParams(-1, dp(88)))
-            addView(ThemeCardDetails(ctx, listOf(randomButton, exportButton, editButton)).apply {
+            addView(ThemeCardDetails(ctx, listOf(exportButton, editButton)).apply {
                 addView(themeNameText, LinearLayout.LayoutParams(-1, themeCardNameHeight(ctx)))
                 addView(LinearLayout(ctx).apply {
                     gravity = Gravity.END or Gravity.CENTER_VERTICAL
                     setPaddingDp(4, 0, 4, 0)
-                    addView(randomButton, LinearLayout.LayoutParams(dp(48), dp(32)))
                     addView(exportButton, LinearLayout.LayoutParams(dp(48), dp(32)))
                     addView(editButton, LinearLayout.LayoutParams(dp(48), dp(32)))
                 }, LinearLayout.LayoutParams(-1, dp(32)))
@@ -252,13 +233,7 @@ class ThemeThumbnailUi(override val ctx: Context) : Ui {
             setTextColor(ctx.settingsColor(com.google.android.material.R.attr.colorOnSurface))
             TooltipCompat.setTooltipText(this, theme.name)
         }
-        scoreText.apply {
-            val score = if (ThemeManager.isRandomTheme(theme)) ThemeManager.randomThemeScore else null
-            text = score?.let { ctx.getString(R.string.random_theme_score_short, it.total) } ?: ""
-            setTextColor(theme.altKeyTextColor)
-            visibility = if (score == null) View.GONE else View.VISIBLE
-            swatches.isVisible = score == null
-        }
+
         spaceBar.background = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = ctx.dp(2f)
@@ -270,14 +245,14 @@ class ThemeThumbnailUi(override val ctx: Context) : Ui {
         val foregroundTint = ColorStateList.valueOf(ctx.settingsColor(androidx.appcompat.R.attr.colorPrimary))
         val supportsMonetMapping = theme is Theme.Monet && ThemeMonet.supportsCustomMappingEditor(ctx)
         editButton.apply {
-            visibility = if (ThemeManager.isRandomTheme(theme) || theme is Theme.Custom || supportsMonetMapping)
+            visibility = if (theme is Theme.Custom || supportsMonetMapping)
                 View.VISIBLE else View.GONE
             background = rippleDrawable(ctx.settingsColor(com.google.android.material.R.attr.colorOutlineVariant))
             imageTintList = foregroundTint
             TooltipCompat.setTooltipText(this, contentDescription)
         }
         exportButton.apply {
-            visibility = if ((theme is Theme.Custom && !ThemeManager.isRandomTheme(theme)) || theme is Theme.Monet)
+            visibility = if (theme is Theme.Custom || theme is Theme.Monet)
                 View.VISIBLE else View.GONE
             background = rippleDrawable(ctx.settingsColor(com.google.android.material.R.attr.colorOutlineVariant))
             imageTintList = foregroundTint
@@ -289,13 +264,7 @@ class ThemeThumbnailUi(override val ctx: Context) : Ui {
             isVisible = supportsMonetMapping || ThemeKits.kitOf(theme) != null
             imageTintList = ColorStateList.valueOf(theme.altKeyTextColor)
         }
-        randomButton.apply {
-            visibility = if (ThemeManager.isRandomTheme(theme)) {
-                View.VISIBLE
-            } else View.GONE
-            imageTintList = foregroundTint
-            background = rippleDrawable(ctx.settingsColor(com.google.android.material.R.attr.colorOutlineVariant))
-        }
+
         checkMark.imageTintList = ColorStateList.valueOf(ctx.settingsColor(com.google.android.material.R.attr.colorOnSecondaryContainer))
 
         loadBackgroundAsync(theme, ++loadGeneration)
@@ -372,11 +341,6 @@ class ThemeThumbnailUi(override val ctx: Context) : Ui {
         loadJob?.cancel()
         loadGeneration++
         bkg.imageDrawable = null
-    }
-
-    fun setRandomAction(onClick: (() -> Unit)?) {
-        randomButton.setOnClickListener(onClick?.let { listener -> View.OnClickListener { listener() } })
-        randomButton.contentDescription = if (onClick == null) null else ctx.getString(R.string.random_theme)
     }
 
 }

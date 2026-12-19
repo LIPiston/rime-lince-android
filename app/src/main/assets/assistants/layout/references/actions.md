@@ -71,7 +71,6 @@ TO 的 Symbol、Emoji、Kaomoji 是内置选择窗口特殊目标，OSL 不走�
 
 ## App 动作 ID
 
-常用精确 ID：undo、redo、cursor_move、floating_toggle、split_keyboard、clipboard、voice_input、theme_toggle、random_theme、language_switch、theme、input_method_options、switch_input_method、rime_schema_menu、reload_config、virtual_keyboard、one_handed_keyboard、edit_text_keyboard_layout、text_keyboard_layout_file_select、text_keyboard_layout_profiles。
 
 设置入口：browse_user_data_dir、settings_global_options、settings_input_methods、settings_candidates_window、settings_clipboard、settings_symbol、settings_scheme_updates、settings_data_backup、settings_advanced、settings_developer、settings_about、settings_license、edit_fontset。more 是历史兼容 ID，不能据此推导新的任意命令。只使用已列出的原生动作和已存在的工具栏文件夹。([P9](<sources.md#p9>))
 

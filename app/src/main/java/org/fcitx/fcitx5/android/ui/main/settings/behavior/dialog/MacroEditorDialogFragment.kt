@@ -277,7 +277,6 @@ class MacroEditorDialogFragment : DialogFragment() {
         val APP_ACTION_IDS = arrayOf(
             "theme",
             "theme_toggle",
-            "random_theme",
             "virtual_keyboard",
             "more",
             "browse_user_data_dir",

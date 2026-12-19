@@ -86,7 +86,7 @@ class SettingsUiPolishTest {
     @Test fun themeSelectionDialogsHideActionsWhileKeepingThemeSelection() {
         val (activity, context) = host()
         val themes = listOf(ThemeMonet.getLight(), ThemeMonet.getDark(),
-            ThemePreset.MaterialDark.deriveCustomNoBackground(org.fcitx.fcitx5.android.data.theme.ThemeManager.RANDOM_THEME_NAME),
+            ThemePreset.MaterialDark.deriveCustomNoBackground("custom-palette"),
             ThemePreset.PixelLight.deriveCustomNoBackground("静态主题"), ThemePreset.MaterialDark)
         val selected = mutableListOf<Theme>()
         val adapter = object : SimpleThemeListAdapter<Theme>(themes) {
@@ -98,7 +98,7 @@ class SettingsUiPolishTest {
             for ((position, theme) in themes.withIndex()) {
                 val holder = checkNotNull(grid.findViewHolderForAdapterPosition(position)) as SimpleThemeListAdapter.ViewHolder
                 val ui = holder.ui as ThemeThumbnailUi
-                for (action in listOf(ui.randomButton, ui.editButton, ui.exportButton)) {
+                for (action in listOf(ui.editButton, ui.exportButton)) {
                     assertEquals("Selection dialogs must not expose theme-management actions", View.GONE, action.visibility)
                 }
                 ui.root.performClick()

@@ -48,8 +48,10 @@ def main():
     readme_icon = Image.new('RGBA', (SIZE, SIZE), BACKGROUND)
     readme_icon.alpha_composite(foreground)
     readme_icon.crop((72, 72, SIZE - 72, SIZE - 72)).save(ROOT / 'branding/lince-icon.png', optimize=True)
+    # Debug and release use the same artwork. Keep the debug resource names for
+    # package/resource compatibility, but do not add a visual build marker to
+    # the user's launcher icon.
     debug = foreground.copy()
-    ImageDraw.Draw(debug).ellipse((286, 280, 322, 316), fill='#2676cd', outline='white', width=3)
     mono = Image.new('RGBA', foreground.size, 'black')
     mono.putalpha(foreground.getchannel('A'))
     mono_debug = Image.new('RGBA', debug.size, 'black')
@@ -88,7 +90,7 @@ def main():
         mask = Image.new('L', (224, 224))
         ImageDraw.Draw(mask).ellipse((0, 0, 224, 224), fill=255)
         preview.paste(tile, (16 + index * 256, 28), mask)
-    evidence = ROOT / 'build/lince-independent-swipes/evidence'
+    evidence = ROOT / 'build/lince-toolbar-theme-cleanup/evidence'
     evidence.mkdir(parents=True, exist_ok=True)
     preview.save(evidence / 'icon-preview.png')
 

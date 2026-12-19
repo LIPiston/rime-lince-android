@@ -299,24 +299,29 @@ class SettingsEntryNavigationTest {
         assertFalse(more.entries().any { it.title == activity.getString(R.string.faq) || it.title == activity.getString(R.string.developer) })
     }
 
-    @Test fun aboutOpensFromHomeAndFaqFollowsTheGuideAndOpensItsUrl() = page { activity, current ->
-        val home = current()
-        home.preferenceScreen.find(activity.getString(R.string.about)).performClick()
+    @Test fun aboutExplainsDestinationsAndSeparatesSourcesWithoutRetiredHelpEntries() = page { activity, current ->
+        current().preferenceScreen.find(activity.getString(R.string.about)).performClick()
         val about = current() as AboutFragment
         val entries = about.preferenceScreen.entries()
-        val guide = entries.indexOfFirst { it.title == activity.getString(R.string.direct_rime_about_guide) }
-        val faq = entries[guide + 1]
-        assertEquals(activity.getString(R.string.faq), faq.title)
-        faq.performClick()
-        val intent = shadowOf(activity).nextStartedActivity
-        assertEquals(Intent.ACTION_VIEW, intent.action)
-        assertEquals(Const.faqUrl, intent.data.toString())
-        val indexed = SettingsSearchIndex.entries(activity).single { it.titleRes == R.string.faq }
-        assertEquals(SettingsRoute.About, indexed.route)
-        assertEquals(listOf(R.string.about), indexed.pathRes)
+        assertFalse(entries.any { it.title == activity.getString(R.string.direct_rime_about_guide) ||
+            it.title == activity.getString(R.string.faq) })
+        val engine = about.preferenceScreen.find(activity.getString(R.string.direct_rime_about_engine))
+        assertTrue(engine.summary.toString().contains("librime"))
+        engine.performClick()
+        assertEquals("https://github.com/rime/librime", shadowOf(activity).nextStartedActivity.data.toString())
+        about.preferenceScreen.find("作者").performClick()
+        assertEquals("https://github.com/LIPiston", shadowOf(activity).nextStartedActivity.data.toString())
+        val sources = about.preferenceScreen.find(activity.getString(R.string.source_code)) as PreferenceGroup
+        sources.find("猞猁拼音").performClick()
+        assertEquals(Const.githubRepo, shadowOf(activity).nextStartedActivity.data.toString())
+        sources.find("雾凇拼音 / rime-ice").performClick()
+        assertEquals("https://github.com/iDvel/rime-ice", shadowOf(activity).nextStartedActivity.data.toString())
+        val privacy = sources.find(activity.getString(R.string.privacy_policy))
+        assertTrue(privacy.summary.toString().contains("维护中"))
+        privacy.performClick()
+        assertEquals(Const.githubRepo, shadowOf(activity).nextStartedActivity.data.toString())
+        assertFalse(SettingsSearchIndex.entries(activity).any { it.titleRes == R.string.faq })
     }
-
-
 
     @Test fun developerOpensFromAdvanced() = page { activity, current ->
         current().preferenceScreen.find(activity.getString(R.string.settings_group_advanced)).performClick()

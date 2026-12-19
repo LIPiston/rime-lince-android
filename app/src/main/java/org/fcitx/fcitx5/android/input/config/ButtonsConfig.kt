@@ -148,16 +148,14 @@ data class ButtonsLayoutConfig(
                 ConfigurableButton("undo"),
                 ConfigurableButton("redo"),
                 ConfigurableButton("cursor_move"),
-                ConfigurableButton("floating_toggle"),
                 ConfigurableButton("clipboard"),
-                ConfigurableButton("theme_toggle")
             ),
             // Note: input_method_options is always added automatically at the end of Status Area
             statusAreaButtons = listOf(
                 ConfigurableButton("theme"),
-                ConfigurableButton("reload_config"),
-                ConfigurableButton("virtual_keyboard"),
-                ConfigurableButton("one_handed_keyboard")
+                ConfigurableButton("floating_toggle"),
+                ConfigurableButton("one_handed_keyboard"),
+                ConfigurableButton("reload_config")
             )
         )
     }
@@ -200,13 +198,7 @@ data class KawaiiBarButtonsConfig(
         @Deprecated("Use ButtonsLayoutConfig.default() instead")
         @Suppress("DEPRECATION")
         fun default(): KawaiiBarButtonsConfig = KawaiiBarButtonsConfig(
-            buttons = listOf(
-                ConfigurableButton("undo"),
-                ConfigurableButton("redo"),
-                ConfigurableButton("cursor_move"),
-                ConfigurableButton("floating_toggle"),
-                ConfigurableButton("clipboard")
-            )
+            buttons = ButtonsLayoutConfig.default().kawaiiBarButtons
         )
     }
 }
@@ -233,17 +225,12 @@ data class StatusAreaButtonsConfig(
         @Suppress("DEPRECATION")
         fun default(): StatusAreaButtonsConfig = StatusAreaButtonsConfig(
             // Note: input_method_options is always added automatically at the end of Status Area
-            buttons = listOf(
-                ConfigurableButton("theme"),
-                ConfigurableButton("reload_config"),
-                ConfigurableButton("virtual_keyboard"),
-                ConfigurableButton("one_handed_keyboard")
-            )
+            buttons = ButtonsLayoutConfig.default().statusAreaButtons
         )
     }
 }
 
 /** Removed built-ins and script targets cannot reactivate through an old toolbar backup. */
 internal fun isRetiredButtonId(id: String): Boolean = id in setOf(
-    "icon_theme", "ai_assistant", "js_tools", "text_processing", "settings_js_plugins"
+    "random_theme", "icon_theme", "ai_assistant", "js_tools", "text_processing", "settings_js_plugins"
 ) || id.startsWith("js.") || id.startsWith("js_app:") || id.startsWith("js_service:") || id.startsWith("js_service_mode:")

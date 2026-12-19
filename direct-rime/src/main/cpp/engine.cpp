@@ -1189,24 +1189,16 @@ Snapshot Engine::snapshot(int64_t generation, bool handled, int64_t inputStatist
             }
       } }
     { TimedTrace statusTrace("rime.direct.read_status", timing_[3]); readStatus(s); }
-    // The SDK tab collector bypasses translator tags. Lince's prefix-only radical
-    // table can therefore leak codes (e.g. ni'hao) into ordinary pinyin tabs.
+    // SDK spelling/code tabs are an upstream frontend extension. Lince presents
+    // spelling in preedit and reverse lookup through real candidates, without
+    // a second selectable ni'hao sidebar. Keep the extension for imported schemas.
     const bool lincePinyin = s.schema == "lince" || s.schema == "double_pinyin" ||
         s.schema == "double_pinyin_abc" || s.schema == "double_pinyin_mspy" ||
         s.schema == "double_pinyin_sogou" || s.schema == "double_pinyin_flypy" ||
         s.schema == "double_pinyin_ziguang" || s.schema == "double_pinyin_jiajia";
     std::vector<Tab> nextTabs;
-    std::optional<bool> radicalInput;
     for (const auto& [tab, source] : collectedTabs) {
-        if (lincePinyin && source == 1) { // RimeTranslator::kTableCode
-            // Only inspect raw input if the SDK actually returned a table tab.
-            // Keep the prefix-triggered radical lookup's own code selection.
-            if (!radicalInput) {
-                const auto* raw = api_->get_input ? api_->get_input(session_) : nullptr;
-                radicalInput = raw && std::strncmp(raw, "uU", 2) == 0;
-            }
-            if (!*radicalInput) continue;
-        }
+        if (lincePinyin) continue;
         nextTabs.push_back(tab);
         s.tabs.push_back(tab.label);
     }

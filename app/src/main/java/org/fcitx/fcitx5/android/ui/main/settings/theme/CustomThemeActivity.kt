@@ -349,7 +349,6 @@ class CustomThemeActivity : SettingsUiActivity() {
     private lateinit var dividerPreview: View
     private lateinit var clipboardPreview: TextView
     private lateinit var genericActivePreview: TextView
-    private lateinit var scorePreview: TextView
 
     private fun updateSupplementColorPreview(themeForPreview: Theme.Custom) {
         candidateTextPreview.background = themeForPreview.surfaceDrawable(
@@ -394,41 +393,12 @@ class CustomThemeActivity : SettingsUiActivity() {
 
     private fun applyThemePreview(
         themeForPreview: Theme.Custom,
-        background: BitmapDrawable? = currentBackgroundDrawable(themeForPreview),
-        persistRandomTheme: Boolean = true
+        background: BitmapDrawable? = currentBackgroundDrawable(themeForPreview)
     ) {
-        if (persistRandomTheme && ThemeManager.isRandomTheme(themeForPreview) &&
-            ThemeManager.currentRandomTheme != themeForPreview
-        ) {
-            ThemeManager.updateRandomTheme(themeForPreview)
-        }
+
         bindFloatingCandidatePreview(floatingPreview, themeForPreview)
         previewUi.setTheme(themeForPreview, background)
         updateSupplementColorPreview(themeForPreview)
-        updateScorePreview(themeForPreview)
-    }
-
-    private fun updateScorePreview(themeForPreview: Theme.Custom = theme) {
-        if (!::scorePreview.isInitialized) return
-        if (!ThemeManager.isRandomTheme(themeForPreview)) {
-            scorePreview.visibility = View.GONE
-            return
-        }
-        val score = if (ThemeManager.currentRandomTheme == themeForPreview) {
-            ThemeManager.randomThemeScore ?: ThemeManager.scoreTheme(themeForPreview)
-        } else {
-            ThemeManager.scoreTheme(themeForPreview)
-        }
-        scorePreview.visibility = View.VISIBLE
-        scorePreview.text = getString(
-            R.string.random_theme_score,
-            score.total,
-            score.contrast,
-            score.hue,
-            score.sat,
-            score.light
-        )
-        scorePreview.setTextColor(themeForPreview.altKeyTextColor)
     }
 
     private fun refreshColorPreviews() {
@@ -807,12 +777,6 @@ class CustomThemeActivity : SettingsUiActivity() {
                     setPadding(hp, vp, hp, vp)
                 }
 
-                scorePreview = TextView(this@CustomThemeActivity).apply {
-                    textSize = 12f
-                    gravity = Gravity.CENTER
-                    setPadding(0, dp(4), 0, dp(4))
-                }
-
                 addView(candidateTextPreview)
                 addGap()
                 addView(candidateLabelPreview)
@@ -827,7 +791,6 @@ class CustomThemeActivity : SettingsUiActivity() {
                 addGap()
                 addView(genericActivePreview)
                 addGap()
-                addView(scorePreview)
             }
 
             val scroll = android.widget.HorizontalScrollView(this@CustomThemeActivity).apply {
@@ -955,8 +918,7 @@ class CustomThemeActivity : SettingsUiActivity() {
                                 val tmpTheme = item.setter(theme, c)
                                 applyThemePreview(
                                     tmpTheme,
-                                    currentBackgroundDrawable(originalTheme),
-                                    persistRandomTheme = false
+                                    currentBackgroundDrawable(originalTheme)
                                 )
                             } else if (inlinePreviewDirty) {
                                 inlinePreviewDirty = false
@@ -1114,9 +1076,6 @@ class CustomThemeActivity : SettingsUiActivity() {
     private var backgroundLoadJob: Job? = null
     private var waitingForCrop = false
 
-    private val isRandomMode: Boolean
-        get() = ThemeManager.isRandomTheme(theme)
-
     private fun effectiveThemeForDirtyCheck(): Theme.Custom {
         val bg = theme.backgroundImage ?: return theme
         return theme.copy(
@@ -1227,11 +1186,11 @@ class CustomThemeActivity : SettingsUiActivity() {
 
     private fun updateBackgroundEditorVisibility() {
         val hasBackground = theme.backgroundImage != null
-        chooseImageLabel.visibility = if (isRandomMode) View.GONE else View.VISIBLE
+        chooseImageLabel.visibility = View.VISIBLE
         chooseImageLabel.setText(
             if (hasBackground) R.string.change_background_image else R.string.add_background_image
         )
-        val visibility = if (!isRandomMode && hasBackground) View.VISIBLE else View.GONE
+        val visibility = if (hasBackground) View.VISIBLE else View.GONE
         cropLabel.visibility = visibility
         variantLabel.visibility = visibility
         variantSwitch.visibility = visibility
@@ -1490,7 +1449,7 @@ class CustomThemeActivity : SettingsUiActivity() {
 
     private fun attemptExit() {
         if (saving) return
-        if (!hasUnsavedChanges() || isRandomMode) { cancel(); return }
+        if (!hasUnsavedChanges()) { cancel(); return }
         MaterialAlertDialogBuilder(this)
             .setTitle(R.string.theme_unsaved_title)
             .setMessage(R.string.theme_unsaved_message)
@@ -1586,89 +1545,21 @@ class CustomThemeActivity : SettingsUiActivity() {
             .show()
     }
 
-    private fun randomizeInEditor() {
-        lifecycleScope.launch {
-            val result = ThemeManager.randomizeTheme()
-            theme = result.theme
-            initialThemeSnapshot = theme
-            refreshColorPreviews()
-            applyThemePreview(theme)
-            toast(
-                getString(
-                    R.string.random_theme_toast,
-                    result.total,
-                    result.contrast,
-                    result.hue,
-                    result.sat,
-                    result.light
-                )
-            )
-            refreshSaveButtonState()
-        }
-    }
-
-    private fun promptCopyAsCustomTheme() {
-        val input = TextInputEditText(this).apply {
-            setText("")
-            hint = getString(R.string.theme_name)
-            isSingleLine = true
-        }
-        val dialog = MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.random_theme_copy)
-            .setView(input)
-            .setPositiveButton(android.R.string.ok, null)
-            .setNegativeButton(android.R.string.cancel, null)
-            .create()
-        dialog.setOnShowListener {
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val name = input.text?.toString()?.trim().orEmpty()
-                if (name.isEmpty()) {
-                    toast(R.string.theme_name_empty)
-                    return@setOnClickListener
-                }
-                if (name == ThemeManager.RANDOM_THEME_NAME) {
-                    toast(R.string.random_theme_name_reserved)
-                    return@setOnClickListener
-                }
-                if (ThemeManager.getTheme(name) != null) {
-                    toast(R.string.exception_theme_name_clash)
-                    return@setOnClickListener
-                }
-                theme = theme.copy(name = name)
-                newCreated = true
-                originalThemeName = null
-                dialog.dismiss()
-                done()
-            }
-        }
-        dialog.show()
-    }
-
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
         val iconTint = settingsColor(android.R.attr.colorControlNormal)
-        if (isRandomMode) {
-            menu.item(R.string.random_theme_generate, R.drawable.ic_random_theme_24, iconTint, true) {
-                randomizeInEditor()
-            }
-            menu.item(R.string.random_theme_copy, R.drawable.ic_baseline_content_copy_24, iconTint, true) {
-                promptCopyAsCustomTheme()
-            }
-        } else {
-            if (!newCreated) {
-                val deleteTint = color(R.color.red_400)
-                menu.item(R.string.delete, R.drawable.ic_baseline_delete_24, deleteTint, true) {
-                    promptDelete()
-                }
-            }
-            menu.item(R.string.theme_name, R.drawable.ic_baseline_edit_24, iconTint, true) {
-                promptRenameTheme()
-            }
-            saveMenuItem = menu.item(R.string.save, R.drawable.ic_baseline_check_24, iconTint, true) {
-                done()
+        if (!newCreated) {
+            val deleteTint = color(R.color.red_400)
+            menu.item(R.string.delete, R.drawable.ic_baseline_delete_24, deleteTint, true) {
+                promptDelete()
             }
         }
+        menu.item(R.string.theme_name, R.drawable.ic_baseline_edit_24, iconTint, true) {
+            promptRenameTheme()
+        }
+        saveMenuItem = menu.item(R.string.save, R.drawable.ic_baseline_check_24, iconTint, true) {
+            done()
+        }
         refreshSaveButtonState()
-        updateScorePreview()
         return true
     }
 

@@ -60,7 +60,7 @@ class ThemeFamilyTest {
 
     @Test
     fun pairValidationRejectsBadPathsAndUnwritableVariantNames() {
-        for (name in listOf("A/B", "A:B", "随机主题", "字".repeat(100))) {
+        for (name in listOf("A/B", "A:B", "字".repeat(100))) {
             assertThrows(IllegalArgumentException::class.java) { ThemeFamily.validatePairName(name) }
         }
     }

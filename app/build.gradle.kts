@@ -191,6 +191,7 @@ run {
         dependsOn(verifyAssistantAssets, prepareLinceBundle, rootProject.tasks.named("prepareRimeSdk"))
         into(directAssets)
         from(linceAssets)
+        from("src/main/assets") { include("bundled/themes/MonetDark#ffccbdff.json") }
         from("src/main/assets") {
             exclude("usr/**", "descriptor.json", "assistants/rime/**", "bundled/themes/**",
                 "bundled/icon_themes/**", "bundled/fonts/**", "bundled/skins/**", "bundled/icon_sources/**")

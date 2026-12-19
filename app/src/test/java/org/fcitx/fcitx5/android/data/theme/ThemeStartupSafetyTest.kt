@@ -3,7 +3,11 @@ package org.fcitx.fcitx5.android.data.theme
 
 import android.os.Looper
 import android.os.UserManager
-import kotlinx.coroutines.sync.Mutex
+import androidx.preference.PreferenceManager
+import kotlinx.coroutines.Job
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.fcitx.fcitx5.android.FcitxApplication
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.editor.EditorApplicationShadow
 import org.fcitx.fcitx5.android.utils.appContext
@@ -17,25 +21,32 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = FcitxApplication::class, shadows = [EditorApplicationShadow::class])
 class ThemeStartupSafetyTest {
-    @Test fun savedCustomThemesArePublishedWhileRandomGenerationIsWaiting() {
-        val theme = ThemePreset.PixelLight.deriveCustomNoBackground("startup-saved")
-        ThemeFilesManager.saveThemeFiles(theme)
-        val mutex = ThemeManager.javaClass.getDeclaredField("randomSlotMutex").apply { isAccessible = true }
-            .get(ThemeManager) as Mutex
-        assertTrue(mutex.tryLock())
-        val job = ThemeManager.init(appContext.resources.configuration)!!
-        try {
-            val deadline = System.nanoTime() + 5_000_000_000L
-            while (ThemeManager.getTheme(theme.name) == null && System.nanoTime() < deadline) {
-                shadowOf(Looper.getMainLooper()).idle()
-                Thread.sleep(10)
-            }
-            assertNotNull(ThemeManager.getTheme(theme.name))
-            assertFalse("Random-slot work is still waiting", job.isCompleted)
-        } finally { job.cancel(); mutex.unlock() }
+    private val legacyPrefs get() = PreferenceManager.getDefaultSharedPreferences(
+        FcitxApplication.getInstance().directBootAwareContext)
+
+    private fun await(job: Job) {
+        val deadline = System.nanoTime() + 5_000_000_000L
+        while (!job.isCompleted && System.nanoTime() < deadline) {
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(10)
+        }
+        assertTrue("Theme initialization completed", job.isCompleted)
+        assertFalse(job.isCancelled)
     }
 
-    @Test fun lockedStartupDoesNotLoadOrGenerateCredentialProtectedThemes() {
+    @Test fun savedCustomThemesLoadWithoutGeneratingOrSwitchingTheme() {
+        val theme = ThemePreset.PixelLight.deriveCustomNoBackground("startup-saved")
+        ThemeFilesManager.saveThemeFiles(theme)
+        ThemeManager.prefs.followSystemDayNightTheme.setValue(false)
+        ThemeManager.prefs.normalModeTheme.setValue(ThemePreset.PixelDark)
+        await(ThemeManager.init(appContext.resources.configuration)!!)
+        assertNotNull(ThemeManager.getTheme(theme.name))
+        assertEquals(ThemePreset.PixelDark.name, ThemeManager.activeTheme.name)
+        assertNull(ThemeManager.getTheme("随机主题"))
+        assertFalse(legacyPrefs.contains("theme_random_slot"))
+    }
+
+    @Test fun lockedStartupDoesNotLoadCredentialProtectedThemes() {
         val users = appContext.getSystemService(UserManager::class.java)
         shadowOf(users).setUserUnlocked(false)
         try {
@@ -44,20 +55,44 @@ class ThemeStartupSafetyTest {
         } finally { shadowOf(users).setUserUnlocked(true) }
     }
 
-    @Test fun asynchronousSeedingPreservesTheSelectedThemeAndCachesItsScore() {
+    private fun saveLegacy(theme: Theme.Custom) {
+        legacyPrefs.edit().putString("theme_random_slot", buildJsonObject {
+            put("themeJson", Json.encodeToString(CustomThemeSerializer, theme))
+            put("attempts", 18)
+        }.toString()).commit()
+    }
+
+    @Test fun legacyPaletteBecomesOrdinarySelectedThemeAndStaysDeleted() {
+        val saved = ThemePreset.MaterialLight.deriveCustomNoBackground("随机主题")
+        saveLegacy(saved)
         ThemeManager.prefs.followSystemDayNightTheme.setValue(false)
-        ThemeManager.prefs.normalModeTheme.setValue(ThemePreset.PixelLight)
-        val initialization = ThemeManager.init(appContext.resources.configuration)!!
-        val deadline = System.nanoTime() + 20_000_000_000L
-        while (!initialization.isCompleted && System.nanoTime() < deadline) {
-            shadowOf(Looper.getMainLooper()).idle()
-            Thread.sleep(10)
-        }
-        assertTrue(initialization.isCompleted)
-        assertFalse(initialization.isCancelled)
-        assertEquals(ThemePreset.PixelLight.name, ThemeManager.activeTheme.name)
-        assertTrue(ThemeManager.getAllThemes().any { it.name == ThemeManager.RANDOM_THEME_NAME })
-        val score = ThemeManager.currentRandomResult!!.score
-        assertSame(score, ThemeManager.currentRandomResult!!.score)
+        ThemeManager.prefs.normalModeTheme.sharedPreferences.edit()
+            .putString("normal_mode_theme", saved.name).commit()
+        await(ThemeManager.init(appContext.resources.configuration)!!)
+        assertEquals(saved, ThemeManager.getTheme(saved.name))
+        assertEquals(saved, ThemeManager.activeTheme)
+        assertEquals(listOf(saved), ThemeManager.getAllThemeFamilies().single { it.contains(saved) }.deletableThemes)
+        ThemeManager.deleteTheme(saved.name)
+        await(ThemeManager.init(appContext.resources.configuration)!!)
+        assertNull(ThemeManager.getTheme(saved.name))
+    }
+
+    @Test fun legacyPaletteNeverOverwritesAnExistingUserTheme() {
+        val legacy = ThemePreset.MaterialLight.deriveCustomNoBackground("随机主题")
+        val user = ThemePreset.PixelDark.deriveCustomNoBackground(legacy.name)
+        ThemeFilesManager.saveThemeFiles(user)
+        saveLegacy(legacy)
+        await(ThemeManager.init(appContext.resources.configuration)!!)
+        assertEquals(user, ThemeManager.getTheme(user.name))
+        assertTrue(legacyPrefs.contains("theme_random_slot"))
+    }
+
+    @Test fun malformedLegacyDataIsRetainedWithoutBlockingSavedThemes() {
+        val saved = ThemePreset.PixelDark.deriveCustomNoBackground("saved")
+        ThemeFilesManager.saveThemeFiles(saved)
+        legacyPrefs.edit().putString("theme_random_slot", "{broken").commit()
+        await(ThemeManager.init(appContext.resources.configuration)!!)
+        assertEquals(saved, ThemeManager.getTheme(saved.name))
+        assertEquals("{broken", legacyPrefs.getString("theme_random_slot", null))
     }
 }

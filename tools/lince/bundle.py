@@ -13,6 +13,10 @@ from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parents[2]
 INIT = 'git submodule update --init rime/rime-lince native/rime-prelude'
+USER_PRESETS = {
+    'assets/bundled/themes/MonetDark#ffccbdff.json':
+        '928d10737e16bcb9ab510af88249c0b18ec64446f824c28b2da3ef001dbf12ee',
+}
 
 
 def sha(data):
@@ -256,6 +260,19 @@ def audit(read, names, distribution=False):
     print(f'Verified bundle {digest}: {len(data)} resources')
 
 
+def validate_optional_presets(read, names):
+    """Only the exact user-supplied palette bypasses the upstream preset exclusion."""
+    for path in names:
+        if path in USER_PRESETS:
+            if sha(read(path)) != USER_PRESETS[path]:
+                raise ValueError('User preset digest mismatch: ' + path)
+            continue
+        if any(path.startswith('assets/bundled/' + directory + '/') for directory in
+               ('themes', 'icon_themes', 'fonts', 'skins', 'icon_sources')) or path.startswith(
+                   'assets/bundled/keyboard_layouts/TextKeyboardLayout.'):
+            raise ValueError('Unreviewed optional preset in APK: ' + path)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest='command', required=True)
@@ -272,11 +289,7 @@ def main():
         with zipfile.ZipFile(args.target) as apk:
             if any('assistants/rime/' in p for p in apk.namelist()):
                 raise ValueError('Excluded Rime assistant material in APK')
-            for path in apk.namelist():
-                if any(path.startswith('assets/bundled/' + directory + '/') for directory in
-                       ('themes', 'icon_themes', 'fonts', 'skins', 'icon_sources')) or path.startswith(
-                           'assets/bundled/keyboard_layouts/TextKeyboardLayout.'):
-                    raise ValueError('Unreviewed optional preset in APK: ' + path)
+            validate_optional_presets(apk.read, apk.namelist())
             prefix = 'assets/bundled/rime-lince/'
             if len(apk.namelist()) != len(set(apk.namelist())):
                 raise ValueError('Duplicate APK entries')

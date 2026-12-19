@@ -90,6 +90,22 @@ class BundledPresetsUpgradeTest {
         assertEquals(oldSkin("ember"), ember.readText())
     }
 
+    @Test fun approvedMonetThemeInstallsAndPreservesSameNameEdits() {
+        val ext = requireNotNull(appContext.getExternalFilesDir(null))
+        val file = File(ext, "theme/MonetDark#ffccbdff.json")
+        file.delete()
+        ReflectionHelpers.callInstanceMethod<Unit>(BundledPresets, "install")
+        val original = appContext.assets.open("bundled/themes/MonetDark#ffccbdff.json").use { it.readBytes() }
+        assertArrayEquals(original, file.readBytes())
+        ThemeManager.refreshThemes(ThemeFilesManager.listThemes())
+        assertNotNull(ThemeManager.getTheme("MonetDark#ffccbdff"))
+        val edited = file.readText().replace("-16777216", "-16777215")
+        file.writeText(edited)
+        repeat(2) { ReflectionHelpers.callInstanceMethod<Unit>(BundledPresets, "install") }
+        assertEquals(edited, file.readText())
+        assertFalse(File(ext, "theme/森林集·write.json").exists())
+    }
+
     @Test fun firstInstallUsesDefaultLayoutWithoutUnreviewedOptionalAssets() {
         val ext = requireNotNull(appContext.getExternalFilesDir(null))
         val profile = AppPrefs.getInstance().keyboard.textKeyboardLayoutProfile

@@ -44,7 +44,7 @@ class ButtonsLayoutConfigTest {
             original.copy(kawaiiBarButtons = original.kawaiiBarButtons.filterNot { it.id == "theme_toggle" })
         }
         val restored = Json.decodeFromString<ButtonsLayoutConfig>(Json.encodeToString(config))
-        assertEquals(listOf("undo", "redo", "cursor_move", "floating_toggle", "clipboard"),
+        assertEquals(listOf("undo", "redo", "cursor_move", "clipboard"),
             restored.displayedKawaiiBarButtons().map { it.id })
     }
 
@@ -59,15 +59,19 @@ class ButtonsLayoutConfigTest {
         assertEquals("☀", restored.statusAreaButtons.last().text)
     }
 
-    @Test fun newDefaultsIncludeTheControlAndLegacyMoreDoesNotReplaceSavedButtons() {
-        assertEquals(1, ButtonsLayoutConfig.default().displayedKawaiiBarButtons().count { it.id == "theme_toggle" })
+    @Test fun defaultsMatchProductToolbarAndLegacyMoreDoesNotReplaceSavedButtons() {
+        assertEquals(listOf("undo", "redo", "cursor_move", "clipboard"),
+            ButtonsLayoutConfig.default().displayedKawaiiBarButtons().map { it.id })
+        assertEquals(listOf("theme", "floating_toggle", "one_handed_keyboard", "reload_config"),
+            ButtonsLayoutConfig.default().statusAreaButtons.map { it.id })
+        assertNull(ButtonsLayoutConfig.default().kawaiiBarPosition)
         val configured = listOf(ConfigurableButton("clipboard", text = "剪"), ConfigurableButton("theme_toggle", text = "☀"))
         val config = ButtonsLayoutConfig(configured + ConfigurableButton("more"), emptyList())
         assertEquals(configured, config.displayedKawaiiBarButtons())
         assertTrue(config.copy(kawaiiBarButtons = emptyList()).displayedKawaiiBarButtons().isEmpty())
     }
     @Test fun retiredButtonsDisappearWithoutRedirectingFolderTapOrRewritingSavedData() {
-        val old = ConfigurableButton("js_app:js:example/tool")
+        val old = ConfigurableButton("random_theme")
         val native = ConfigurableButton("clipboard")
         val folder = ConfigurableButton("group_1", members = listOf(old, native), tapFirst = true)
         val saved = ButtonsLayoutConfig(listOf(folder), emptyList())

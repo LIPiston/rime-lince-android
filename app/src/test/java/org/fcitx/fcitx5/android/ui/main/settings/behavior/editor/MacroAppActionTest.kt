@@ -52,7 +52,7 @@ class MacroAppActionTest {
     @Test fun newlyOfferedActionsResolveThroughTheKeyboardExecutor() {
         val pickerIds = MacroEditorDialogFragment.APP_ACTION_IDS.toSet()
         val addedIds = listOf("voice_input", "split_keyboard",
-            "theme_toggle", "random_theme", "text_keyboard_layout_profiles",
+            "theme_toggle", "text_keyboard_layout_profiles",
             "settings_scheme_updates", "settings_data_backup")
         addedIds.forEach { id ->
             assertTrue("The app action picker must offer $id", id in pickerIds)

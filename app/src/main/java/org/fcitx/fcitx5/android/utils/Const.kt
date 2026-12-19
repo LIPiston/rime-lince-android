@@ -15,12 +15,8 @@ object Const {
     const val upstreamRepo = "https://github.com/SandyYuR/Zhongzhou-Goose"
     const val licenseSpdxId = "LGPL-2.1-or-later"
     const val licenseUrl = "https://www.gnu.org/licenses/old-licenses/lgpl-2.1"
-    // Manuals below describe the Android upstream; local product differences are in README.
     val sourceRevision = BuildConfig.BUILD_GIT_HASH.substringBefore('-')
     val sourceUrl = githubRepo // Android repository is local until the maintainer configures its origin.
-    const val directRimeGuideUrl = "$upstreamRepo/blob/docs/docs/manual/DIRECT_RIME_USER_GUIDE_zh-CN.md"
-    const val directRimeMaintainerUrl = "$upstreamRepo/blob/docs/docs/maintainer/DIRECT_RIME_MAINTAINER_GUIDE_zh-CN.md"
     const val releasesUrl = "$githubRepo/releases"
-    val privacyPolicyUrl = "$directRimeGuideUrl#隐私与数据"
-    val faqUrl = "$directRimeGuideUrl#常见问题"
+    const val privacyPolicyUrl = githubRepo
 }

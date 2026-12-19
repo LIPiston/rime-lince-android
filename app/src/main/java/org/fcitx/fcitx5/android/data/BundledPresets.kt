@@ -211,10 +211,12 @@ object BundledPresets {
     }
 
     private fun install() {
+        val extDir = appContext.getExternalFilesDir(null) ?: return
+        installAsset("bundled/themes/MonetDark#ffccbdff.json",
+            File(extDir, "theme/MonetDark#ffccbdff.json"))
         // Independent product: optional upstream presets await a complete license review.
         // Use the built-in 26-key layout; user imports remain available.
         if (!OPTIONAL_PRESETS_ENABLED) return
-        val extDir = appContext.getExternalFilesDir(null) ?: return
         var installedCount = 0
 
         // 键盘布局：安装到 config/

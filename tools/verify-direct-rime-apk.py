@@ -168,6 +168,9 @@ def verify(path):
             "Lorg/fcitx/fcitx5/android/ui/main/settings/icon/",
             "Lorg/fcitx/fcitx5/android/ui/main/settings/assistant/rime/",
             "Lorg/fcitx/fcitx5/android/data/theme/IconTheme",
+            "Lorg/fcitx/fcitx5/android/data/theme/ThemeRandomizer",
+            "Lorg/fcitx/fcitx5/android/data/theme/ThemeAestheticScore",
+            "Lorg/fcitx/fcitx5/android/input/action/RandomThemeAction",
             "Lorg/fcitx/fcitx5/android/input/editing/Foxy",
             "Lorg/fcitx/fcitx5/android/input/picker/SymbolPanel",
         )
@@ -176,6 +179,8 @@ def verify(path):
         retired_assets = ("assets/bundled/js-apps/", "assets/bundled/js-voice/",
                           "assets/bundled/icon_themes/", "assets/assistants/rime/")
         assert not any(name.startswith(retired_assets) for name in names), "Removed feature assets remain"
+        themes = {n for n in names if n.startswith("assets/bundled/themes/") and not n.endswith("/")}
+        assert themes == {"assets/bundled/themes/MonetDark#ffccbdff.json"}, f"Unexpected theme assets: {themes}"
         libs = sorted(n for n in names if n.startswith("lib/") and n.endswith(".so"))
         assert libs, "APK has no native engine"
         assert not any(n.endswith(".so") and not n.startswith("lib/") for n in names), "Native libraries must not be hidden in assets"
