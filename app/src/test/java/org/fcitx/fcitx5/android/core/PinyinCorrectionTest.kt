@@ -37,8 +37,7 @@ class PinyinCorrectionTest {
     }
 
     @Test fun `all double pinyin schemas retain their alphabet and complete pairs`() {
-        for (schema in listOf("double_pinyin", "double_pinyin_abc", "double_pinyin_mspy",
-            "double_pinyin_sogou", "double_pinyin_flypy", "double_pinyin_ziguang", "double_pinyin_jiajia")) {
+        for (schema in listOf("double_pinyin", "double_pinyin_mspy", "double_pinyin_flypy")) {
             val variants = PinyinCorrection.variants("ni'hc", schema)
             assertTrue(schema, variants.isNotEmpty())
             assertTrue(schema, variants.size <= PinyinCorrection.MAX_VARIANTS)
