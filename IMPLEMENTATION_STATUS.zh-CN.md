@@ -1,6 +1,47 @@
 # 猞猁拼音 Android 实施状态
 
+## 2026-12-19：合入 feat/userdb-importer（0.1.5-dev）
+
+按用户授权，将 `feat/userdb-importer` 的独立提交 `cf328c059` 应用到 `main` 的 `5780999d8450dd1329ce8a58273ae3888e9e75cd` 之上，以一条英文前缀提交保持线性历史。三处文档冲突已合并，保留近期工具栏、主题、关于页、候选侧栏和悬浮拖动改动；版本保持 **0.1.5-dev／162（ARM64 Debug）**。未改依赖、工具链、SDK 锁和两个子模块，未操作其他 worktree，未推送或发布。
+
+### 合入内容与数据边界
+
+- “数据备份与词库同步 → 用户词库同步”新增“userdb.txt导入”，位于 WebDAV 前；设置搜索可直达。选择 Rime 同步快照后展示词库、词条数和工作目录，确认后才合并，旋转保留当前选择。
+- 文件先有界复制到私有缓存，限制128MiB／单行64Ki字符，严格检查UTF-8、元数据、词条和词库名称，拒绝导出的TSV、空词库与路径名称。导入前重新检查文件和选定的profile／真实目录，防止切换工作目录后导入到新目标。
+- 使用既有唯一 native owner 与维护协调器；JNI 调用 librime levers 的 `restore_user_dict`。释放会话和Lua持有的数据库后合并，恢复当前输入绑定，旧输入票据保持失效。Android 不直接打开运行中的LevelDB，不删除数据库或LOCK。
+- 进入原生合并后等待其返回，**不提供中途取消或整库回滚**；合并规则沿用Rime。操作结束清理私有暂存，备份／恢复和Direct Boot边界保持。真实存储耗尽、进程被杀及设备输入仍须手测。
+- README与手测清单已同步。下方来源分支的0.1.3模拟器记录仅为历史证据，没有计入本次合入后的设备验证。
+
+### 本次实际验证
+
+证据目录：`build/lince-userdb-merge/evidence/`。沿用Java17、ARM64、单worker、Kotlin in-process；最终构建用本地init脚本按类隔离测试，将Java临时目录放到 `build/lince-userdb-merge/tmp/`。
+
+| 检查 | 结果与证据 |
+| --- | --- |
+| 目标JVM | **6类100项通过，失败／错误／跳过均0**。覆盖快照校验／清理、维护门控与恢复、协调器、设置导航／关于页、工具栏配置和保存重开。`final-junit.zip`、`test-summary.json`、`junit-check.log` |
+| ARM64构建 | `:app:assembleFxDebug`、`:app:assembleFxDebugAndroidTest` 均通过；最终Gradle执行5分33秒。AndroidTest仅编译，未在设备执行。`build-and-tests.log` |
+| 原生契约 | CMake以 `-Wall -Wextra -Werror` 构建；CTest **3/3通过**，包含userdb释放／恢复／API兼容以及现有候选、统计、笔画契约。使用fake API，不替代真实SDK输入。`native-configure.log`、`native-build.log`、`native-tests.log` |
+| APK资源与链接 | 资源清单、DEX／native白名单、16KiB对齐、链接输入与实际APK匹配审计均通过；仍为72项、67,031,799字节，资源摘要 `9ab67cb5f1bb45cccb16c312de0b67fe8ceeff2ab6a8f92be511d42bf77daa5b`。`apk-resource-audit.log`、`apk-gate.log`、`apk-link-audit.log` |
+| 版本与签名 | 实际包名 `io.github.lipiston.rimelince.debug`、版本0.1.5-dev／162、仅arm64-v8a；v1／v2签名通过，Debug证书SHA-256仍为 `9f3ddb3ab5104cded877b71c189a51f02c27b432199f4dd8d450ebbc2f41fc6f`。`apk-badging.log`、`apk-signature.log` |
+| 对应来源 | 展开两个固定子模块后 **1948文件**，包含5个新增导入源文件／测试；独立解包逐文件校验通过，无Git重建并审计72项方案资源，摘要不变。`source-create.log`、`source-roundtrip.log` |
+| 公开分发门禁 | 按预期拒绝原五项许可阻塞：`moegirl`、`minecraft`、`hko`、`english-corpus`、`sogou-hotwords`；完整词库未裁剪，未放宽门禁。`apk-distribution-gate.log` |
+
+首轮执行100项测试时有3项工具栏界面用例失败，日志包含Robolectric加载字体与创建测试文件时的 `Disk quota exceeded`。保留 `build-and-tests-initial.log` 和 `initial-junit.zip`；将临时文件放到仓库构建目录并按类隔离后，完整复跑上述100项全部通过，没有修改业务或测试断言规避失败。
+
+### 本地产物与未验证范围
+
+- 手测APK：`app/build/outputs/apk/fx/debug/io.github.lipiston.rimelince-0.1.5-dev-fx-arm64-v8a-debug.apk`，**52,110,877字节**；SHA-256 **`2e7bed2a53931b73e65e6b8b14fc135dbcf0a671ca3360e1e836f5f0cc19b85d`**。
+- 对应Android来源：`build/lince-userdb-merge/android-sources.tar.gz`，**32,174,859字节**；SHA-256 **`6f1f42b0e5127024b017cdb374cd00e947cf4ec8d1ecc64e0e576fff6e0f03b0`**。归档记录main基线及实际工作树内容，报告单独保留以免摘要自引用；SDK及依赖来源沿用历史固定材料。
+- 摘要另存 `build/lince-userdb-merge/SHA256SUMS`；输入提交、版本、测试与产物元数据见 `evidence/merge-inputs.json`、`artifacts.json`、`audit-exits.json`。
+- 合入前的0.1.5 APK已保存在 `build/lince-optional-input-settings/`，其原始hash见下节，避免覆盖历史证据。
+
+本次未连接设备／模拟器，未安装、卸载、清数据或修改个人profile。真实导入、重复导入、候选排序、升级保护、文件提供方和界面／触摸交给用户按 `rime/android/MANUAL_TEST.zh-CN.md` 验收；构建成功不代表设备通过。本次未重跑全量JVM、Release、其他ABI、远端CI或性能采样。公开分发仍有上述五项许可阻塞。
+
+---
+
 ## 2026-12-19：输入法设置按钮默认隐藏并支持自定义（0.1.5-dev）
+
+本节为合入词库导入分支前的历史验证，产物已备份。
 
 本节记录基于 `a96b63071c42826d9e1bbeb813176eb1a208965f` 工作树的实现与构建，包含下节已验证的悬浮拖动修复；按用户后续授权，两项改动一并纳入本次本地提交，未推送或发布。应用仍为 **0.1.5-dev／162（ARM64 Debug）**，工具链、SDK、依赖与两个子模块均未变更。
 
@@ -22,7 +63,7 @@
 | 对应来源 | 展开固定子模块后1943个文件，独立解包逐文件摘要核对通过；无Git重新生成和审计72项资源通过，资源摘要一致。`source-roundtrip.log` |
 | 分发门禁 | 按预期拒绝原五项未解决的数据许可：`moegirl`、`minecraft`、`hko`、`english-corpus`、`sogou-hotwords`。`apk-distribution-gate.log` |
 
-- 当前手测APK：`app/build/outputs/apk/fx/debug/io.github.lipiston.rimelince-0.1.5-dev-fx-arm64-v8a-debug.apk`，**52,089,887字节**；SHA-256 **`605c633ca2d2ba6f9d1b6b63cdf2691720b1dd56a94b98f93277aed9c6a14666`**。包含本次按钮改动与下节悬浮拖动修复。
+- 当时手测APK（合入导入分支前的备份）：`build/lince-optional-input-settings/io.github.lipiston.rimelince-0.1.5-dev-fx-arm64-v8a-debug.apk`，**52,089,887字节**；SHA-256 **`605c633ca2d2ba6f9d1b6b63cdf2691720b1dd56a94b98f93277aed9c6a14666`**。包含本次按钮改动与下节悬浮拖动修复。
 - 对应Android来源：`build/lince-optional-input-settings/android-sources.tar.gz`，**32,168,019字节**；SHA-256 **`37fcd2a090ba3a71c1de69d49081c2374d430e4d5e1f6ce0e86f53ebb7906a29`**。报告独立保留以免摘要自引用；SDK及依赖来源沿用历史固定材料。
 - 摘要另存 `build/lince-optional-input-settings/SHA256SUMS`，版本与许可门禁状态另见 `evidence/artifacts.json`。
 
@@ -117,9 +158,38 @@
 
 ---
 
+## 2026-12-19：userdb.txt 单独导入分支历史记录
+
+以下为 `feat/userdb-importer` 的来源提交 `cf328c059` 原始验证记录，基于0.1.3。其“本轮／最终／未提交”均指当时状态；模拟器测试未在本次合入后重跑。历史证据和产物位于该分支独立 worktree 的 `build/userdb-import/`，不是本次主工作区产物。
+
+源码基于 `6531bc1cfa08278b0f46cdffc9834e1f1ca808f0` 加本轮工作树修改，未提交／推送。沿用 Java 17、固定 SDK 与两个资源 Gitlink，未修改依赖、SDK 锁或子模块内容。
+
+- “数据备份与词库同步 → 用户词库同步”新增“userdb.txt导入”，位于 WebDAV 前，支持设置搜索直达。单独页面选择文件，展示词库名、文件词条数和目标工作目录，明确点击后才导入；状态跨旋转保留。
+- 文档提供方文件先复制到私有缓存，限制 128 MiB／单行 64 Ki 字符，检查 UTF-8、同步快照元数据、词频记录和目标词库名；拒绝导出 TSV、空词库、路径及保留临时库名。保留原始字节，真正导入前再次检查；完成或失败后清理暂存文件。
+- 由现有 owner／维护协调器调用 librime levers 的 `restore_user_dict`，按快照元数据合并同名用户词库。先释放含 Lua 引用的引擎会话与数据库，再由维护路径恢复当前绑定；不从 Android 打开运行中的 LevelDB。导入时阻止旧输入票据，工作目录改变时要求重新选择，控制面租约排除备份／恢复并发。进入原生合并后操作继续至返回，不提供中途取消或整库回滚；合并规则沿用 Rime。
+
+本轮验证：
+
+| 检查 | 结果 |
+| --- | --- |
+| JVM | 4 类 **86 项通过**，失败／错误／跳过均 0；覆盖快照格式与缓存清理、目录变化、导入成功／失败后的门控与会话恢复、维护协调器、设置导航和搜索 |
+| 原生契约 | CMake／CTest **3 项通过**，覆盖 Lua 持有数据库的释放、旧会话失效、恢复失败与不支持该 API 的引擎 |
+| Debug 构建 | ARM64、x86_64 应用与 AndroidTest 编译通过；版本仍为 `0.1.3-dev`／142 |
+| APK／资源／链接 | 两种 ABI 的资源审计、APK 白名单和链接审计全部通过；72 项方案资源的摘要仍为 `9ab67cb5f1bb45cccb16c312de0b67fe8ceeff2ab6a8f92be511d42bf77daa5b` |
+| 模拟器功能 | 新建 API 36／x86_64 隔离模拟器，导入用例通过；使用专用 UUID 工作目录，验证原有学习记录保留、导入影响候选排序、重复导入不累加词频、旋转保留选择和实际按钮触发。结束恢复原工作目录并删除测试工作目录；未操作用户已有设备或数据 |
+| 页面检查 | 最终 APK 在浅色常规尺寸、深色 320 dp 窄屏／1.3 倍字号下各执行一次导入用例并通过；截图检查浅色就绪态、深色读取态，窄屏操作区正常换行 |
+
+证据位于 `build/userdb-import/evidence/`，包括最终构建日志、JUnit、原生日志、两种 ABI 的 APK 审计和模拟器日志。复现主机验证使用 `:app:testFxDebugUnitTest` 的 `RimeUserDictionarySnapshotTest`、`MaintenanceSaveTest`、`DirectRimeMaintenanceCoordinatorTest`、`SettingsEntryNavigationTest`，随后运行 `tools/check-junit-results.py`。设备用例为 `org.fcitx.fcitx5.android.core.UserDictionaryImportTest`。
+
+最终 ARM64 Debug APK：`app/build/outputs/apk/fx/debug/io.github.lipiston.rimelince-0.1.3-dev-fx-arm64-v8a-debug.apk`，52,149,045 字节，SHA-256 `b63d84cdd96470ff4c8f39a62e4b4a8d937841922a2cf660960233b3de743ded`。x86_64 APK SHA-256 为 `63345aee1b65c162aa646c9941b22bd10857ba693fbc0108710a8d508ebddd9c`。
+
+未验证物理设备、第三方云文档提供方、存储耗尽、进程被系统杀死、RTL／横屏完整视觉、全量 JVM／Release／其余 ABI 和远端 CI；真实设备补验步骤已加入 `rime/android/MANUAL_TEST.zh-CN.md`。本记录不扩展历史功能的设备验收结论。
+
+---
+
 ## 0.1.3-dev 历史记录
 
-以下为上一轮原文，其中“当前／本轮”与蓝点描述仅适用于当时的0.1.3；该轮已提交为 `6531bc1cf`，不代表上方0.1.4的工作区或验证状态。
+以下为已提交 `6531bc1cf` 的历史记录，其中“当前／本轮”仅适用于当时版本。
 
 ## 2026-12-19：独立滑动方向、中州韵分组与 Gemini 图标
 

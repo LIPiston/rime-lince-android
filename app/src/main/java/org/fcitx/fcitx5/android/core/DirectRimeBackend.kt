@@ -938,6 +938,11 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
     )
     override suspend fun setAddonState(name: Array<String>, state: BooleanArray) { require(state.all { it }) { "Rime 引擎不可关闭" } }
     override suspend fun getAddonSubConfig(addon: String, path: String): RawConfig {
+        if (addon == "rime" && path == "userdb-import") return onOwner {
+            org.fcitx.fcitx5.android.daemon.FcitxDaemon.requireUserDataAvailable()
+            check(started && !directBootMode) { "Rime 引擎不可用" }
+            RawConfig(arrayOf(RawConfig("Profile", config.current), RawConfig("Path", config.user.canonicalPath)))
+        }
         if (addon == "rime" && path == "lince-statistics") return onOwner {
             org.fcitx.fcitx5.android.daemon.FcitxDaemon.requireUserDataAvailable()
             check(started && !directBootMode) { "Rime engine is unavailable" }
@@ -1021,6 +1026,35 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
             } }
             "deploy" -> redeploy()
             "sync" -> synchronize()
+            "userdb-import" -> {
+                val profile = config.findByName("Profile")?.value.orEmpty()
+                val target = config.findByName("Path")?.value.orEmpty()
+                fun requireTarget() {
+                    org.fcitx.fcitx5.android.daemon.FcitxDaemon.requireNotShuttingDown()
+                    org.fcitx.fcitx5.android.daemon.FcitxDaemon.requireUserDataAvailable()
+                    check(started && !directBootMode) { "Rime 引擎不可用" }
+                    require(this.config.current == profile && this.config.user.canonicalPath == target) {
+                        "当前 Rime 工作目录已改变，请重新选择词库文件"
+                    }
+                }
+                maintenanceCoordinator.runStaged(
+                    controlPlaneLease = { org.fcitx.fcitx5.android.daemon.FcitxDaemon.controlPlaneLease() },
+                    prologue = {
+                        requireTarget()
+                        org.fcitx.fcitx5.android.data.RimeUserDictionarySnapshot.cachedFile(
+                            context.cacheDir, config.findByName("Snapshot")?.value.orEmpty())
+                    },
+                    stage = { file ->
+                        org.fcitx.fcitx5.android.data.RimeUserDictionarySnapshot.inspect(file) {
+                            if (Thread.currentThread().isInterrupted) throw java.io.InterruptedIOException()
+                        }
+                    },
+                    revalidate = { _, _ -> requireTarget() },
+                    commit = { file, _ ->
+                        check(Native.restoreUserDictionary(file.absolutePath)) { "用户词库导入失败，请检查文件格式及词库是否可用" }
+                    },
+                )
+            }
             "schema-selector" -> maintain {
                 val command = DirectRimeManagementCommands.schemaSelection(config)
                 check(Native.selectSchemas(command.ids.toTypedArray())) { "无法保存输入方案选择" }

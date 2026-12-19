@@ -44,6 +44,7 @@ import org.fcitx.fcitx5.android.ui.main.settings.group.SettingsGroupFragment
 import org.fcitx.fcitx5.android.ui.main.settings.group.SettingsGroupSpecs
 import org.fcitx.fcitx5.android.ui.main.settings.im.InputMethodConfigFragment
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.webdav.WebDavSyncActivity
+import org.fcitx.fcitx5.android.ui.main.settings.behavior.UserDictionaryImportActivity
 import org.fcitx.fcitx5.android.ui.main.settings.im.RimeEngineManagerActivity
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.editor.EditorApplicationShadow
 import org.fcitx.fcitx5.android.ui.main.settings.search.SettingsSearchIndex
@@ -444,11 +445,21 @@ class SettingsEntryNavigationTest {
         }
     }
 
-    @Test fun webDavSyncEntryLivesUnderDataBackupAndSearchUsesThatPath() = page { activity, current ->
+    @Test fun userDictionarySyncEntriesLiveUnderDataBackupAndSearchUsesThatPath() = page { activity, current ->
         current().preferenceScreen.find(activity.getString(R.string.settings_group_data)).performClick()
         val backup = current() as DataBackupFragment
         val categories = backup.preferenceScreen.entries().filterIsInstance<PreferenceGroup>()
         assertEquals(activity.getString(R.string.webdav_sync_category), categories.last().title)
+        assertEquals(listOf("userdb_import", "webdav_sync"), categories.last().entries().map { it.key })
+        val importer = backup.preferenceScreen.findPreference<Preference>("userdb_import")!!
+        assertEquals("userdb.txt导入", importer.title)
+        importer.performClick()
+        assertEquals(UserDictionaryImportActivity::class.java.name,
+            shadowOf(activity).nextStartedActivity.component?.className)
+        val importIndex = SettingsSearchIndex.entries(activity).single { it.titleRes == R.string.userdb_import_title }
+        assertEquals(UserDictionaryImportActivity::class.java, importIndex.activityClass)
+        assertEquals(listOf(R.string.settings_search_group_android, R.string.settings_group_data,
+            R.string.webdav_sync_category), importIndex.pathRes)
         val webdav = backup.preferenceScreen.findPreference<Preference>("webdav_sync")!!
         assertEquals(activity.getString(R.string.webdav_sync_title), webdav.title)
         webdav.performClick()

@@ -87,6 +87,7 @@ public:
                          int64_t expectedGeneration = -1);
     bool selectSchemas(const std::vector<std::string>& ids);
     bool sync();
+    bool restoreUserDictionary(const std::string& snapshot);
     std::string syncDir() const;
     std::vector<std::string> candidates(int64_t generation, int offset, int limit);
     std::vector<int64_t> sessionStats() const;

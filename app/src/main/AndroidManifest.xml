@@ -96,6 +96,10 @@
             android:exported="false"
             android:label="@string/webdav_sync_title" />
         <activity
+            android:name=".ui.main.settings.behavior.UserDictionaryImportActivity"
+            android:exported="false"
+            android:label="@string/userdb_import_title" />
+        <activity
             android:name=".ui.main.settings.behavior.webdav.WebDavScheduleActivity"
             android:exported="false"
             android:label="@string/webdav_sync_schedule_open" />

@@ -1724,10 +1724,13 @@ void Engine::rememberOption(const std::string& option, bool value) {
     }
 }
 namespace {
-RimeLeversApi* levers(RimeApi* api) {
+RimeLeversApi* leversApi(RimeApi* api) {
     if (!RIME_API_AVAILABLE(api, find_module)) return nullptr;
     auto* module = api->find_module("levers");
-    auto* result = module && module->get_api ? reinterpret_cast<RimeLeversApi*>(module->get_api()) : nullptr;
+    return module && module->get_api ? reinterpret_cast<RimeLeversApi*>(module->get_api()) : nullptr;
+}
+RimeLeversApi* levers(RimeApi* api) {
+    auto* result = leversApi(api);
     if (!result || !RIME_STRUCT_HAS_MEMBER(*result, result->select_schemas) ||
         !result->switcher_settings_init || !result->load_settings || !result->save_settings ||
         !result->select_schemas || !result->get_available_schema_list ||
@@ -1952,6 +1955,20 @@ bool Engine::selectSchemas(const std::vector<std::string>& ids) {
     if (ok) clearStroke();
     return ok;
 }
+bool Engine::restoreUserDictionary(const std::string& snapshot) {
+    owner();
+    if (!started_ || api_->is_maintenance_mode()) return false;
+    auto* api = leversApi(api_);
+    if (!api || !RIME_STRUCT_HAS_MEMBER(*api, api->restore_user_dict) || !api->restore_user_dict)
+        throw std::runtime_error("当前引擎不支持 userdb.txt 导入");
+    // As with sync, destroying sessions alone leaves Lua-owned databases locked.
+    // Finalize before restoring; the maintenance coordinator creates a fresh binding afterwards.
+    stop();
+    initialize(false);
+    if (deployFailed_.load()) return false;
+    return api->restore_user_dict(snapshot.c_str());
+}
+
 bool Engine::sync() {
     owner();
     if (!started_ || api_->is_maintenance_mode()) return false;

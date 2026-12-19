@@ -5,6 +5,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import org.fcitx.directrime.Snapshot
 import org.fcitx.fcitx5.android.FcitxApplication
+import org.fcitx.fcitx5.android.data.RimeUserDictionarySnapshot
 import org.fcitx.fcitx5.android.input.status.activateStatusAreaAction
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.editor.EditorApplicationShadow
 import org.junit.After
@@ -85,6 +86,99 @@ class MaintenanceSaveTest {
     @Test fun unavailableEngineDoesNotBlockExportingExistingFiles() = runBlocking {
         ReflectionHelpers.setField(backend, "started", false)
         backend.save() // The default delegate throws if any native API is reached.
+    }
+
+    private suspend fun importRequest(): RawConfig {
+        ReflectionHelpers.getField<DirectRimeConfig>(backend, "config").load()
+        val target = backend.getAddonSubConfig("rime", "userdb-import")
+        val snapshot = RimeUserDictionarySnapshot.prepare(
+            "#@/db_type\tuserdb\n#@/db_name\tfixture\nni \t你\tc=2 d=1 t=1\n".byteInputStream(),
+            RuntimeEnvironment.getApplication().cacheDir)
+        return RawConfig(arrayOf(RawConfig("Profile", target["Profile"].value),
+            RawConfig("Path", target["Path"].value), RawConfig("Snapshot", snapshot.file.absolutePath)))
+    }
+
+    @Test fun userDictionaryImportBlocksOldInputAndRecoversTheCurrentBinding() = runBlocking {
+        val request = importRequest()
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        var restoredGeneration = -1L
+        NativeTestShadow.delegate = object : NativeTestDelegate {
+            override fun end(value: Long) = before
+            override fun restoreUserDictionary(snapshot: String): Boolean {
+                assertEquals(request["Snapshot"].value, snapshot)
+                assertTrue(ReflectionHelpers.getField<Boolean>(backend, "maintenance"))
+                entered.countDown()
+                check(release.await(5, TimeUnit.SECONDS))
+                return true
+            }
+            override fun schemaEntries(): Array<String> = emptyArray()
+            override fun sessionStats() = longArrayOf(0, 0)
+            override fun beginInput(value: Long, program: String, sensitive: Boolean): Snapshot {
+                restoredGeneration = value
+                return ready(value)
+            }
+            override fun options(): Array<String> = emptyArray()
+        }
+        val ticket = requireNotNull(backend.captureInputKey())
+        val importing = async(Dispatchers.Default) { backend.setAddonSubConfig("rime", "userdb-import", request) }
+        try {
+            check(entered.await(5, TimeUnit.SECONDS))
+            assertFalse(backend.canDeliverInputKey(ticket))
+            assertNull(backend.captureInputKey())
+            release.countDown()
+            withTimeout(5_000) { importing.await() }
+            assertTrue(restoredGeneration > before.generation)
+            assertFalse(backend.canDeliverInputKey(ticket))
+            assertTrue(backend.acceptsInput)
+            assertFalse(ReflectionHelpers.getField<Boolean>(backend, "maintenance"))
+        } finally {
+            release.countDown()
+            importing.cancelAndJoin()
+            backend.releaseInputKey(ticket)
+            File(request["Snapshot"].value).delete()
+        }
+    }
+
+    @Test fun failedUserDictionaryMergeRestoresAUsableSessionAndReportsFailure() = runBlocking {
+        val request = importRequest()
+        NativeTestShadow.delegate = object : NativeTestDelegate {
+            override fun end(value: Long) = before
+            override fun restoreUserDictionary(snapshot: String) = false
+            override fun sessionStats() = longArrayOf(0, 0)
+            override fun beginInput(value: Long, program: String, sensitive: Boolean) = ready(value)
+            override fun options(): Array<String> = emptyArray()
+        }
+        try {
+            val error = runCatching { backend.setAddonSubConfig("rime", "userdb-import", request) }.exceptionOrNull()
+            assertTrue(error is IllegalStateException)
+            assertTrue(error?.message.orEmpty().contains("用户词库导入失败"))
+            assertTrue(backend.acceptsInput)
+            assertFalse(ReflectionHelpers.getField<Boolean>(backend, "maintenance"))
+        } finally { File(request["Snapshot"].value).delete() }
+    }
+
+    @Test fun changedDestinationAndInvalidSnapshotNeverReachNativeMaintenance() = runBlocking {
+        val request = importRequest()
+        val ticket = requireNotNull(backend.captureInputKey())
+        try {
+            for (key in arrayOf("Profile", "Path")) {
+                val changed = RawConfig(arrayOf(RawConfig("Profile", request["Profile"].value),
+                    RawConfig("Path", request["Path"].value), RawConfig("Snapshot", request["Snapshot"].value)))
+                changed[key].value = "changed-destination"
+                val error = runCatching { backend.setAddonSubConfig("rime", "userdb-import", changed) }.exceptionOrNull()
+                assertTrue(error is IllegalArgumentException)
+                assertTrue(error?.message.orEmpty().contains("工作目录已改变"))
+            }
+            File(request["Snapshot"].value).writeText("not a snapshot")
+            assertTrue(runCatching { backend.setAddonSubConfig("rime", "userdb-import", request) }
+                .exceptionOrNull() is IllegalArgumentException)
+            assertTrue(backend.canDeliverInputKey(ticket))
+            assertFalse(ReflectionHelpers.getField<Boolean>(backend, "maintenance"))
+        } finally {
+            backend.releaseInputKey(ticket)
+            File(request["Snapshot"].value).delete()
+        }
     }
 
     @Test fun advancedSettingsReadNeverEntersMaintenanceOrInvalidatesPendingInput() = runBlocking {

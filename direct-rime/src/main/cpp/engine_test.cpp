@@ -1,4 +1,5 @@
 #include "engine.h"
+#include <rime_levers_api.h>
 #include <algorithm>
 #include <cstdio>
 #include <cstddef>
@@ -1095,6 +1096,42 @@ void testSyncCompletion() {
     f.maintenance = true; CHECK(!engine.sync() && f.syncCalls == calls); f.maintenance = false;
     engine.stop(); CHECK(!engine.sync() && f.syncCalls == calls);
 }
+RimeLeversApi userDictApi{};
+RimeModule userDictModule{};
+void testUserDictionaryRestore() {
+    f = {}; auto a = api();
+    RIME_STRUCT_INIT(RimeLeversApi, userDictApi);
+    userDictModule.get_api = [] { return reinterpret_cast<RimeCustomApi*>(&userDictApi); };
+    a.find_module = [](const char* name) -> RimeModule* {
+        return std::strcmp(name, "levers") == 0 ? &userDictModule : nullptr;
+    };
+    // Only restore is provided: unrelated schema selection APIs must not be required.
+    userDictApi.restore_user_dict = [](const char* path) -> Bool {
+        CHECK(!f.userDbHeld && f.destroyed == f.created);
+        CHECK(std::string(path) == "snapshot.userdb.txt");
+        return true;
+    };
+    Engine engine(&a); engine.start("shared", "user"); engine.begin(1, "editor");
+    f.userDbHeld = true;
+    CHECK(engine.restoreUserDictionary("snapshot.userdb.txt"));
+    CHECK(f.setups == 1 && f.initialized == 2 && f.finalized == 1);
+    CHECK(engine.key(1, 'n', 0, false).gate == NoSession && f.keys == 0);
+    CHECK(engine.begin(2, "editor").gate == Ready);
+    userDictApi.restore_user_dict = [](const char*) -> Bool { return false; };
+    CHECK(!engine.restoreUserDictionary("bad.userdb.txt"));
+    CHECK(engine.begin(3, "editor").gate == Ready);
+    userDictApi.restore_user_dict = [](const char*) -> Bool { throw std::runtime_error("restore failure"); };
+    bool threw = false;
+    try { engine.restoreUserDictionary("snapshot.userdb.txt"); } catch (const std::runtime_error&) { threw = true; }
+    CHECK(threw && engine.begin(4, "editor").gate == Ready);
+    userDictApi.data_size = offsetof(RimeLeversApi, restore_user_dict) - sizeof(userDictApi.data_size);
+    const int finalized = f.finalized;
+    threw = false;
+    try { engine.restoreUserDictionary("snapshot.userdb.txt"); } catch (const std::runtime_error&) { threw = true; }
+    CHECK(threw && f.finalized == finalized); // A shorter external API is rejected before stopping.
+    f.maintenance = true; CHECK(!engine.restoreUserDictionary("snapshot.userdb.txt")); f.maintenance = false;
+    engine.stop(); CHECK(!engine.restoreUserDictionary("snapshot.userdb.txt"));
+}
 void testSyncDirectoryIsReadFromRime() {
     f = {};
     f.syncDirectory = "/storage/emulated/0/rime/external-sync";
@@ -1967,7 +2004,7 @@ int main(int argc, char** argv) {
         if (argc != 1) { std::cerr << "usage: engine-test [--statistics|--stroke]\n"; return 2; }
         testSchemaPrivacySurvivesOrdinaryEditors(); testStartInChineseResetsRestoredAscii();
         testStrokeContract();
-        testInputContract(); testUvvStatisticsIsReadOnly(); testEngineLogLevel(); testMaintenanceAndAbi(); testFrontendExtensions(); testCandidateSequenceKeys(); testCandidateSequence(); testCandidateDeleteKeys(); testReadOnlyRefresh(); testOptionalInputStatistics(); testInputStatisticsUnicodeAndPresentationReuse(); testSyncCompletion(); testSyncDirectoryIsReadFromRime(); testPresentationReuse(); testUnicode(); testOptionInvalidation(); testStatusCache(); testCandidateIteratorFailureDoesNotReclosePartialApiState(); testFrontendWritesOnlySaveableOptions(); testAsciiToggleSharesSavedOptionRule(); testSavedOptionsFlushUserYamlAtomically(); testSavedOptionsFlushFailsClosedForUnaddressableKeys(); testSavedOptionsFlushRetriesAfterWriteFailure(); testDirtyPrimeStillFlushesPendingSaveOption(); testDirtyPrimeFlushFailureKeepsBaselineUnknown(); testInternalSwitcherSaveOptionFlushesUserYaml(); testSessionReuseAndEditorIsolation(); testCrossApplicationSessionReuse(); testLearningPolicyChangesReplaceNativeSession(); testGeneratedConfigInvalidation(); testUsableDeploymentWarning(); testEvoPrismResolution(); testInputTypeSelection(); testCurrentSchemaPreference(); std::cout << "engine contract: passed\n";
+        testInputContract(); testUvvStatisticsIsReadOnly(); testEngineLogLevel(); testMaintenanceAndAbi(); testFrontendExtensions(); testCandidateSequenceKeys(); testCandidateSequence(); testCandidateDeleteKeys(); testReadOnlyRefresh(); testOptionalInputStatistics(); testInputStatisticsUnicodeAndPresentationReuse(); testSyncCompletion(); testUserDictionaryRestore(); testSyncDirectoryIsReadFromRime(); testPresentationReuse(); testUnicode(); testOptionInvalidation(); testStatusCache(); testCandidateIteratorFailureDoesNotReclosePartialApiState(); testFrontendWritesOnlySaveableOptions(); testAsciiToggleSharesSavedOptionRule(); testSavedOptionsFlushUserYamlAtomically(); testSavedOptionsFlushFailsClosedForUnaddressableKeys(); testSavedOptionsFlushRetriesAfterWriteFailure(); testDirtyPrimeStillFlushesPendingSaveOption(); testDirtyPrimeFlushFailureKeepsBaselineUnknown(); testInternalSwitcherSaveOptionFlushesUserYaml(); testSessionReuseAndEditorIsolation(); testCrossApplicationSessionReuse(); testLearningPolicyChangesReplaceNativeSession(); testGeneratedConfigInvalidation(); testUsableDeploymentWarning(); testEvoPrismResolution(); testInputTypeSelection(); testCurrentSchemaPreference(); std::cout << "engine contract: passed\n";
     }
     catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
 }

@@ -1405,6 +1405,16 @@
     <string name="webdav_sync_title">同步到 WebDAV 服务器</string>
     <string name="webdav_sync_summary">将 Rime 用户词库同步目录与 WebDAV 服务器双向同步</string>
     <string name="webdav_sync_category">用户词库同步</string>
+    <string name="userdb_import_title">userdb.txt导入</string>
+    <string name="userdb_import_summary">导入 Rime 用户词库快照，合并已有词条与学习记录</string>
+    <string name="userdb_import_description">选择 Rime 同步生成的 *.userdb.txt 文件。导入会按文件中记录的词库名，将词条与学习记录合并到当前工作目录的同名用户词库。请使用与当前输入方案匹配的词库。</string>
+    <string name="userdb_import_choose">选择 userdb.txt 文件</string>
+    <string name="userdb_import_start">导入词库</string>
+    <string name="userdb_import_reading">正在读取并检查词库…</string>
+    <string name="userdb_import_ready">词库已就绪，点击导入</string>
+    <string name="userdb_import_working">正在导入用户词库…</string>
+    <string name="userdb_import_success">用户词库导入完成</string>
+    <string name="userdb_import_details">词库：%1$s\n文件词条数：%2$d\n目标工作目录：%3$s</string>
     <string name="webdav_sync_description">将 WebDAV 目录与 Rime 实际使用的同步根目录双向镜像。整个目录及其中所有设备 ID 子目录都会同步，两侧都改过的文件按修改时间处理。</string>
     <string name="webdav_sync_directory_title">当前 Rime 用户词库同步目录</string>
     <string name="webdav_sync_directory_loading">正在读取 Rime 当前使用的目录…</string>

@@ -32,6 +32,7 @@ internal interface NativeTestDelegate {
     fun start(shared: String, user: String, version: String, fullCheck: Boolean, minLogLevel: Int): Unit = error("Unexpected native start")
     fun stop(): Unit = error("Unexpected native stop")
     fun sync(): Boolean = error("Unexpected native sync")
+    fun restoreUserDictionary(snapshot: String): Boolean = error("Unexpected native restoreUserDictionary")
 }
 
 @Implements(Native::class, isInAndroidSdk = false)
@@ -61,4 +62,5 @@ internal class NativeTestShadow {
         delegate.start(shared, user, version, fullCheck, minLogLevel)
     @Implementation fun stop() = delegate.stop()
     @Implementation fun sync() = delegate.sync()
+    @Implementation fun restoreUserDictionary(snapshot: String) = delegate.restoreUserDictionary(snapshot)
 }

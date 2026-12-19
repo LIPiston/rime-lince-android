@@ -379,6 +379,18 @@ class DataBackupFragment : PaddingPreferenceFragment() {
             }
             addPreference(webDavCategory)
             webDavCategory.addPreference(Preference(ctx).apply {
+                key = "userdb_import"
+                setTitle(R.string.userdb_import_title)
+                setSummary(R.string.userdb_import_summary)
+                isIconSpaceReserved = false
+                isSingleLineTitle = false
+                widgetLayoutResource = R.layout.preference_settings_navigation
+                setOnPreferenceClickListener {
+                    startActivity(android.content.Intent(ctx, UserDictionaryImportActivity::class.java))
+                    true
+                }
+            })
+            webDavCategory.addPreference(Preference(ctx).apply {
                 key = "webdav_sync"
                 setTitle(R.string.webdav_sync_title)
                 setSummary(R.string.webdav_sync_summary)

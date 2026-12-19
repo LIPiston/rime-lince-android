@@ -435,6 +435,12 @@ extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(sync)(JNIEnv* env, jobject) {
     try { const bool ok = instance().sync(); clearSnapshotCache(env); return ok; }
     catch (const std::exception& e) { error(env, e); return false; }
 }
+extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(restoreUserDictionary)(JNIEnv* env, jobject, jstring path) {
+    try {
+        clearSnapshotCache(env);
+        return instance().restoreUserDictionary(string(env, path));
+    } catch (const std::exception& e) { error(env, e); return false; }
+}
 extern "C" JNIEXPORT jstring JNICALL JNI_METHOD(syncDir)(JNIEnv* env, jobject) {
     try { return string(env, instance().syncDir()); }
     catch (const std::exception& e) { error(env, e); return nullptr; }
