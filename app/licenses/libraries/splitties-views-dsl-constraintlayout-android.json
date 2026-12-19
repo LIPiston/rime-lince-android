@@ -1,0 +1,10 @@
+{
+    "uniqueId": "com.louiscad.splitties:splitties-views-dsl-constraintlayout-android",
+    "artifactVersion": "3.0.0",
+    "name": "splitties-views-dsl-constraintlayout",
+    "description": "A collection of light, general purpose Android libraries in Kotlin.",
+    "website": "https://github.com/LouisCAD/Splitties",
+    "licenses": [
+        "Apache-2.0"
+    ]
+}

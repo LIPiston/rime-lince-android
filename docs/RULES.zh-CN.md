@@ -166,6 +166,7 @@ git remote -v
 | RELEASE-07 | 手动准备材料不等于发布；公开上传、Release、远端和 CI 触发按实际授权执行。设备验收、来源义务和许可门禁缺一不可。 |
 | RELEASE-08 | 每轮按发行检查单记录设备／API／ABI、源码与 APK hash、SDK／资源／证书、断网条件、耗时及错误。仅构建、模拟器、fake API、旧版结果分别标注，不扩大保证范围。 |
 | RELEASE-09 | 作者、组件、许可范围和源码／APK 放置由 [CREDITS.zh-CN.md](CREDITS.zh-CN.md) 统一索引，原始条款在各自来源维护；生成副本保留署名、来源、修改说明和有效链接，不改许可正文。声明保持离线可读，展示元数据匹配锁定 SDK；升级时同步核对，不将根 LICENSE 当作第三方资源授权。 |
+| RELEASE-10 | 所有应用运行时 Maven 组件（包括特殊 configuration 中的 Core Library Desugaring）须有可识别许可；构建对照实际依赖坐标／版本与 AboutLibraries 清单，严格模式只接受已审查 SPDX ID，SPDX 标准正文按固定版本随包离线可读，JAR／AAR 内原始 LICENSE／NOTICE 随 APK 并按组件展示。新增未登记依赖、版本漂移或未知许可时构建失败。 |
 
 ## 文档维护
 
@@ -195,7 +196,7 @@ git remote -v
 | LAYOUT | [布局技能](assistants/layout/SKILL.md)、[宿主协议](assistants/layout/system.md)及其引用 | 精确字段／限制改相应随包文件，并更新资产摘要 |
 | BUILD／CHECK | 原 AGENTS、[原生说明](native/README.md)、实际构建配置与 workflow | 通用规则在本表，工具版本和 CI 范围以可执行配置为准 |
 | PERF | 原 AGENTS、[P4 协议](tools/input-perf/P4_PROTOCOL.md)及各历史工具 README | 通用证据要求在本表，完整采样字段和阈值在 P4／专项文件 |
-| RELEASE | 初始任务书、[发行检查单](RELEASE_CHECKLIST.zh-CN.md)、[资源 Credits](../rime/rime-lince/others/docs/Credits.md) | 本表维护边界；待办在检查单，署名及放置在 [许可总览](CREDITS.zh-CN.md) |
+| RELEASE | 初始任务书、[发行检查单](RELEASE_CHECKLIST.zh-CN.md)、[资源 Credits](../rime/rime-lince/others/docs/Credits.md) | 本表维护边界；待办在检查单，署名及放置在 [许可总览](CREDITS.zh-CN.md)，实证与限制见[许可审计](LICENSE_AUDIT.zh-CN.md) |
 | DOC | 原 AGENTS 的文档约定和本轮索引／现行与历史划分 | 本表维护规范，[文档索引](DOCUMENTATION.zh-CN.md) 维护目录 |
 
 ## 要精确修改时

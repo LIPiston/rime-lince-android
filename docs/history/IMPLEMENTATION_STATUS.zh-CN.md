@@ -484,3 +484,15 @@ rime/rime-lince 168e44e1459f8a357e8c1b0739c4725c9b29039b
 重新生成 `build/lince-review/2026-12-19-readme-cleanup/android-sources.tar.gz`，32,193,537字节，SHA-256 `c11863a02ed02907a1d5e01623160ed8f185f92e01812cc2abba33731e4d3673`。1947个来源文件由解包内校验器独立核验通过，并逐项比对本次工作树内容；仍以 `7fcd589ac2585b021f1834085b78609c15e999b3` 加未提交覆盖标识来源，状态报告另交付以避免自引用。两个固定子模块不变；本归档保留本轮工作树的实际范围，不含现场已删除的 IDE 配置。
 
 用户已授权本地提交整组文档、许可及构建适配。`.idea/` 五份配置及 `.vscode/tasks.json` 的既有删除不纳入提交，保留工作区现场；未推送、发布或触发远端 CI。
+
+## 非词库许可证审计与 IDE 清理 2026-12-19
+
+按用户明确要求删除 `.idea/` 五份项目配置及 `.vscode/tasks.json`，忽略规则同步覆盖 `.idea/`、`.vscode/`、`*.iml`、`*.ipr`、`*.iws`。完整审计细节、证据和未闭环义务见[许可审计](../LICENSE_AUDIT.zh-CN.md)。本次没有复查 Rime 词库，既有五项发行阻塞不变。
+
+- Java 17 Gradle runtime 的 `:app:verifyMavenLicenseCatalog`、ARM64 `:app:assembleFxDebug` 和 common POM 生成通过；Debug／Release 各核对139个 artifact 记录，Maven 原始文本共64份。AboutLibraries 包内名为 `License.class` 的字节码曾被误收，本次排除并重建，最终 APK 不含该项。
+- 两项离线 `LicensesFragmentTest` 通过；JUnit 失败／错误／跳过均为0。AboutLibraries 的 JVM 类为 class file 65，单独将测试 worker 设为系统 Java 25；Gradle 和编译仍为 Java 17。Build logic convention 测试24项通过，失败／错误／跳过均为0。
+- APK 门禁及 native 链接审计通过。10份 SPDX／Classpath 文本、64份 Maven 原始声明、14份本次项目 notice 与本地原文逐字节一致。ARM64 APK `app/build/outputs/apk/fx/debug/io.github.lipiston.rimelince-0.1.5-dev-fx-arm64-v8a-debug.apk` SHA-256 `ac88fa3beb5da6b210d54aca3314d20bf42f3b36bbe6c33262257fc35ea75757`；native ELF build ID `950ec7938f5eb70a1643aef2866b4d7d23c10a84`。
+- 43份 Markdown 的531个本地链接、101条规则编号、索引覆盖、元数据 JSON、`git diff --check` 和源码归档器2项目标测试通过。外部链接未请求。
+- 最终来源归档 `build/lince-review/2026-12-19-license-audit/android-sources.tar.gz`：1990个源码文件、32,263,953字节，SHA-256 `46684c39d42ea4d61f4e7df91eba53fe8efa9ce2d34b9e3a0526e45778c6dfc5`。解包清单校验及与当前工作树逐文件摘要比对通过。此状态文件按归档器规则排除，避免自引用。
+
+没有设备／模拟器、四 ABI Release、正式签名／发行、远端 CI 或外链可达性验证。测试通过不代表图形权利、对应源码交付、LGPL 安装／重链接条件或整体公开发行义务已闭环。

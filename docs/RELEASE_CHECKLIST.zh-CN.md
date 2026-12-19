@@ -1,17 +1,19 @@
 # 发行准备与设备验收
 
-导航：[文档索引](DOCUMENTATION.zh-CN.md) · [许可来源](CREDITS.zh-CN.md) · [手测清单](testing/MANUAL_TEST.zh-CN.md)
+导航：[文档索引](DOCUMENTATION.zh-CN.md) · [许可来源](CREDITS.zh-CN.md) · [许可审计](LICENSE_AUDIT.zh-CN.md) · [手测清单](testing/MANUAL_TEST.zh-CN.md)
 
 更新日期：2026-12-19。本文件维护当前发行待办与操作说明，勾选必须有实际证据。本文件本身不授予创建远端、提交、推送、CI 触发、上传或公开发行的权限；按当前用户授权执行。通用规则见 [规则总表](RULES.zh-CN.md)，历次实测见 [状态记录](history/IMPLEMENTATION_STATUS.zh-CN.md)。
 
 ## 分发阻塞
 
 - [ ] 按 [致谢与许可](CREDITS.zh-CN.md) 核对实际 APK 的声明、许可正文与离线查看入口；图标的可分发依据和组合方式一并核对。
+- [ ] 对照 [本次许可审计](LICENSE_AUDIT.zh-CN.md) 的 APK、依赖和原生链接证据复核本次发行产物；审计未覆盖词库权利，也不代替完整对应源码、安装／重链接材料及法律判断。
 - [ ] 核实萌娘 CC-BY-NC-SA-4.0、Minecraft CC-BY-NC-SA-3.0 对最终发行场景的条件，并完整履行署名、修改及相同方式共享义务。
 - [ ] 核实香港天文台农历数据库的非商业与指定声明条件。
 - [ ] 取得 Google Web Trillion Word Corpus 英文子集和搜狗网络新词的实际再分发依据。
 - [ ] 对实际 APK 的所有组件、资源和组合方式完成最终许可／对应源码核查。不得直接把这些记录改为 reviewed 来跳过问题；若选裁剪发行范围，要显式改策略、依赖、说明并重做部署测试。
 - [ ] Maven 及其他实际随包组件的 source JAR、原生源码、补丁和构建材料完成归集，逐一核对版本与条款。QuickJS 已从本轮应用移除。
+- [ ] 单独核对 [desugaring](notices/desugar/NOTICE.md) 的 GPLv2＋Classpath 例外来源义务和 [Public Suffix List](notices/okhttp/NOTICE.md) 的 MPL 2.0 源形式／交付通知；补齐[图形来源记录](branding/NOTICE.md)中的待核实素材授权或经验证替换方案。
 - [ ] 建立并授权自己的 Android 发行仓库、版本策略与签名保管；更新应用内来源／更新地址后重新验证。
 
 `python3 tools/lince/bundle.py audit APK --distribution` 当前应列出五项数据阻塞。Foxy 专用知识已移除；额外主题／字体／皮肤／布局仍排除，若恢复需另行核查。

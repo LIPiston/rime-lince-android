@@ -19,24 +19,16 @@ val gitVersion = extra["gitVersion"] as groovy.lang.Closure<*>
 version = gitVersion()
 
 publishing {
-    repositories {
-        maven {
-            name = "GitHubPackages"
-            url = uri("https://maven.pkg.github.com/sandyyur/Zhongzhou-Goose")
-            credentials {
-                username = System.getenv("GITHUB_ACTOR")
-                password = System.getenv("GITHUB_TOKEN")
-            }
-        }
-    }
     publications {
         register<MavenPublication>("release") {
             groupId = "org.fcitx.fcitx5.android.lib"
             artifactId = "common"
             pom {
                 licenses {
-                    name.set("LGPL-2.1")
-                    url.set("https://spdx.org/licenses/LGPL-2.1.html")
+                    license {
+                        name.set("LGPL-2.1-or-later")
+                        url.set("https://spdx.org/licenses/LGPL-2.1-or-later.html")
+                    }
                 }
             }
             afterEvaluate {

@@ -1,0 +1,10 @@
+{
+    "uniqueId": "okhttp/public-suffix-list",
+    "artifactVersion": "4.12.0",
+    "name": "Public Suffix List bundled with OkHttp",
+    "description": "Domain suffix data in okhttp3/internal/publicsuffix/publicsuffixes.gz; original NOTICE is packaged with OkHttp",
+    "website": "https://github.com/square/okhttp/tree/4984568367caaf359b82c452bd28b5e192824d1c/okhttp/src/main/resources/okhttp3/internal/publicsuffix",
+    "licenses": [
+        "MPL-2.0"
+    ]
+}

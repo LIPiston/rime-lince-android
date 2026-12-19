@@ -1,6 +1,6 @@
 # 猞猁拼音 Android 文档索引
 
-更新日期：2026-12-19。全部34份专项自维护文档集中在本目录，随代码在 `main` 维护；仓库根目录保留 [AGENTS.md](../AGENTS.md) 引导工作和 [README.md](../README.md) 项目入口。没有独立的猞猁文档站或本地 `docs` 分支。中州鹅手册只供理解继承实现，现行功能以本仓库代码、规则和本次验证为准。
+更新日期：2026-12-19。全部41份专项自维护文档集中在本目录，随代码在 `main` 维护；仓库根目录保留 [AGENTS.md](../AGENTS.md) 引导工作和 [README.md](../README.md) 项目入口。没有独立的猞猁文档站或本地 `docs` 分支。中州鹅手册只供理解继承实现，现行功能以本仓库代码、规则和本次验证为准。
 
 ## 先读哪里
 
@@ -13,6 +13,7 @@
 | 本地构建／开发引擎 | [native/README.md](native/README.md) | 环境与初始化、应用构建、固定 SDK、开发 SDK、打包和审计 |
 | 外部 Android 语音接入 | [ASR_VOICE_INPUT_AIDL_INTEGRATION.md](development/ASR_VOICE_INPUT_AIDL_INTEGRATION.md) | 猞猁宿主 Action、AIDL、回调和浮窗令牌 |
 | 核对署名与许可放置 | [CREDITS.zh-CN.md](CREDITS.zh-CN.md) | 作者、组件、条款及源码／APK 位置；分发待核实项 |
+| 查看本次许可审计 | [LICENSE_AUDIT.zh-CN.md](LICENSE_AUDIT.zh-CN.md) | 非词库组件的来源、APK 声明、当前修复及未解决的分发条件 |
 | 审查发行准备 | [RELEASE_CHECKLIST.zh-CN.md](RELEASE_CHECKLIST.zh-CN.md) | 当前许可阻塞、来源归档、签名、设备验收 |
 | 真实设备补验 | [MANUAL_TEST.zh-CN.md](testing/MANUAL_TEST.zh-CN.md) | 指定版本手测步骤，安装前核对实际包和签名 |
 | 查实测证据 | [IMPLEMENTATION_STATUS.zh-CN.md](history/IMPLEMENTATION_STATUS.zh-CN.md) | 按日期记录当时源码、产物、通过／失败和未测；不是当前状态的自动证明 |
@@ -52,6 +53,12 @@
 | [tools/stroke-data/VALIDATION.md](tools/stroke-data/VALIDATION.md) | 笔画数据、候选映射、触摸与专项验证 |
 | [tools/stroke-data/NOTICE.md](tools/stroke-data/NOTICE.md) | 笔画来源和条款 |
 | [branding/NOTICE.md](branding/NOTICE.md) | Gemini 图标、Android 适配和历史素材出处 |
+| [notices/material-icons/NOTICE.md](notices/material-icons/NOTICE.md) | 随包旧版 Material Icons 电话图形的 CC BY 4.0 署名及许可 |
+| [notices/ndk/NOTICE.md](notices/ndk/NOTICE.md) | NDK C++／编译运行库的实际链接范围和原始 NOTICE |
+| [notices/spdx/README.md](notices/spdx/README.md) | APK 离线许可正文的固定来源和 SHA-256 |
+| [notices/desugar/NOTICE.md](notices/desugar/NOTICE.md) | Java API desugaring 的 GPLv2、Classpath 例外及固定来源 |
+| [notices/native-headers/NOTICE.md](notices/native-headers/NOTICE.md) | Darts Clone／RapidJSON 头文件代码的原始声明 |
+| [notices/okhttp/NOTICE.md](notices/okhttp/NOTICE.md) | OkHttp 内 Public Suffix List 的 MPL 2.0 范围及待办 |
 | [FONT_ORIGIN.md](notices/FONT_ORIGIN.md) | 字体模块继承来源，旧品牌表示历史实现 |
 | [clearurls/NOTICE.md](notices/clearurls/NOTICE.md) | ClearURLs 随包数据来源与许可 |
 | [BUNDLED_FIXTURES.md](testing/BUNDLED_FIXTURES.md) | 历史升级夹具的固定字节和摘要约束 |

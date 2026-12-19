@@ -1,0 +1,63 @@
+# 非词库许可证审计
+
+导航：[文档索引](DOCUMENTATION.zh-CN.md) · [致谢与许可位置](CREDITS.zh-CN.md) · [发行待办](RELEASE_CHECKLIST.zh-CN.md) · [规则 RELEASE-01–10](RULES.zh-CN.md)
+
+审计日期：2026-12-19。范围为 Android 前端及历史素材、实际 Android 运行时 Maven／desugaring 依赖、固定原生 SDK、NDK 链接运行库和 APK 随包声明。按用户要求，没有重新检查 Rime 词库及其来源权利；原有五项词库再分发阻塞保持不变。
+
+结论：本次已补齐发现的许可分类、署名和离线文本遗漏，并增加构建期清单校验；**尚不能判定最终 APK 已满足公开分发条件**。图形权利凭证、准确对应源码及其交付方式、LGPL 的安装／替换或重链接材料仍未闭环。以下结论以本次实际工作树和 ARM64 Debug 为限。
+
+## 检查基线与证据
+
+- Git 基线为 `1778ff6037e465e0a2bb3c8a0a8ada4e14905d52`。本次没有改变依赖版本、SDK 锁或两个固定子模块：prelude `082425ea0684bca36474415d4a0e8db9b016487e`、猞猁资源 `168e44e1459f8a357e8c1b0739c4725c9b29039b`。
+- 本次 APK：`app/build/outputs/apk/fx/debug/io.github.lipiston.rimelince-0.1.5-dev-fx-arm64-v8a-debug.apk`，SHA-256 `ac88fa3beb5da6b210d54aca3314d20bf42f3b36bbe6c33262257fc35ea75757`。这是本地 ARM64 Debug 包。
+- Debug／Release 各实际解析136个 runtime Maven 坐标、139个 artifact 记录。AboutLibraries 各有149条：137条 Maven 坐标元数据、11条原生／共享预设及1条单列的 Public Suffix List 数据声明。特殊 configuration 的 desugaring 主库另行登记，configuration 元数据不算产品组件。
+- `verifyMavenLicenseCatalog` 对照两个变体的真实坐标、版本、许可和离线文本；严格模式接受经过本次登记的许可标识。当前提供九份 SPDX 标准正文和一份含 Classpath 例外的上游完整 LICENSE。
+- `packageMavenLicenseNotices` 从两变体及 desugaring 合计149个不同 artifact 中保留64份原始 LICENSE／NOTICE／COPYING／版权文本。清单记录坐标、版本、archive／entry、目标路径与 SHA-256；同一组件字节相同的文件去重。首次检查发现 AboutLibraries 有一个名为 `License.class` 的字节码被宽泛文件名模式误收；现已排除 `.class` 并重建，最终 APK 的清单没有字节码条目。它保留原文，不把标准 SPDX 文本当作组件署名替代品。
+- 原生链接与 APK 门禁针对上述同一包执行。实际静态库为 librime、LevelDB、Lua、Marisa、OpenCC、yaml-cpp；NDK 有 libunwind 和 compiler-rt 输入，APK 另含 `libc++_shared.so`。头文件实现另按固定来源检查，不能以 linkmap 无独立 archive 为由排除。
+
+## 已修正的缺口
+
+| 对象 | 本次处理及证据 |
+| --- | --- |
+| AboutLibraries 元数据 | 恢复开发者、组织、SCM 字段，打开严格许可模式；仍排除重复 `content`，许可正文来自仓库固定副本。在线抓取不作为声明完整的前提。 |
+| 运行库清单遗漏与版本偏差 | 补录12个 Splitties Android 变体；按实际解析结果将 `androidx.annotation:annotation-experimental` 的旧缓存 `1.4.1` 更正为 `1.5.0`。`lifecycle-viewmodel:2.11.1` 仅在 AAR 不含 `.class` 且真实 `lifecycle-viewmodel-android` 同版本已登记时允许作为空兼容别名；其原始 LICENSE 仍收集。 |
+| Java API desugaring | POM 明确为 GPLv2＋Classpath 例外，修正为 `GPL-2.0-only WITH Classpath-exception-2.0`。从版本文件为2.1.5的固定上游提交保留 LICENSE、ADDITIONAL_LICENSE_INFO、ASSEMBLY_EXCEPTION，并离线显示完整例外。见[原文与来源](notices/desugar/NOTICE.md)。不能将其误标为 Apache-2.0，也不能忽略库自身的源码义务。 |
+| OkHttp 内 Public Suffix List | 原始 NOTICE 明确 MPL-2.0；单列数据声明并补入完整 MPL 正文，保留原 NOTICE。它独立于 OkHttp 代码的 Apache-2.0。源码源形式／交付通知仍是待办，见[范围说明](notices/okhttp/NOTICE.md)。 |
+| 原生头文件实现 | librime `prism.h` 使用 Darts，OpenCC `DartsDict.cpp` 使用另一版本 Darts；补齐两份不同 BSD 原文。OpenCC `Config.cpp` 使用 RapidJSON，补齐完整上游文本及后加入 URI 头的 IBM 2021 署名。见[固定来源与使用位置](notices/native-headers/NOTICE.md)。 |
+| Marisa 许可选择 | 原文为 BSD-2-Clause **或** LGPL-2.1-or-later，本发行采用 BSD 两条款选项，许可目录不再暗示必须同时接受两种；完整双许可文本仍保留。 |
+| NDK 运行库 | 从本次 NDK `28.0.13004108` 原样保留 LLVM NOTICE，覆盖实际链接的 libc++／libunwind／compiler-rt 范围。见[说明](notices/ndk/NOTICE.md)。这不表示 NDK 所有开发工具随 APK 发行。 |
+| 旧电话图形 | `ic_baseline_call_24.xml` 有 Google 2014／CC-BY-4.0 文件头；补齐单独署名、适配说明和完整 CC BY 4.0 正文。该图形仍用于剪贴板拨号菜单。见[声明](notices/material-icons/NOTICE.md)。 |
+| 应用内许可页 | 组件许可正文和对应 JAR／AAR 原始 NOTICE 均可离线打开；保留已有项目、native、资源声明入口。 |
+| 发布配置 | common module 的 POM 正确生成 LGPL-2.1-or-later license 节点；移除 common 与 build-logic 指向中州鹅 GitHub Packages 的发布目标。未执行发布。 |
+| IDE 配置 | 删除原6份 IntelliJ／VS Code 项目文件；忽略 `.idea/`、`.vscode/`、`*.iml`、`*.ipr`、`*.iws`，避免再次提交。 |
+
+## 其他范围判断
+
+前端及修改保留 LGPL-2.1-or-later 和原版权头；ClearURLs／共享预设继续保留各自 LGPLv3 与 GPLv3 条款。SDK 既有 librime、插件和各库完整声明随包保留；Boost 头代码由其 Boost 1.0 正文覆盖。固定 OpenCC 归档内的 googletest、benchmark、pybind11、Jieba 等源码不因存在就全部算作 Android 运行组件。测试、Python、命令行和未启用插件范围应按实际构建区分；本次没有改动它们的源码或条款。
+
+当前 Debug APK 没有 TTF／OTF／WOFF 字体二进制；可选皮肤、字体及源 SVG 目录仍被构建排除。不过源 SVG 排除不等于其已转换 drawable 被排除。中／英切换、Unicode 标志和继承的汉典／百科／今日／哔哩哔哩／有道图形仍缺充分的来源授权凭据，具体文件和使用状况已写入[图形声明](branding/NOTICE.md)。旧服务图形无直接生产引用，但 Debug 仍携带，且用户布局能够按资源名使用；本次未擅自删除兼容资源。
+
+Emoji 和笔画数据的既有版权声明保持原样，未重复审核其数据来源权利，也未借此改变 Rime 词库的五项阻塞。
+
+## 尚未闭环的分发条件
+
+- [ ] 按[发行检查单](RELEASE_CHECKLIST.zh-CN.md)保留原有五项词库／外部数据阻塞，本审计未复核也未解除。
+- [ ] 为前端、ClearURLs、共享预设、desugaring 等实际随包组件准备准确对应源码、下游修改、构建说明，并按适用条款提供可用的源码交付／通知。现有 Android 与 SDK 来源归档尚不包含全部 Maven source JAR，不能宣称对应源码已经齐全。
+- [ ] 为 MPL Public Suffix List 确认源形式、转换输入与 APK 实际字节的对应关系及其交付方式；原始 NOTICE 的上游链接不自动证明发行方已经履行通知义务。
+- [ ] 按最终组合和分发方式核实 LGPL 前端及其他 LGPL 组件的安装／替换或重链接条件。Marisa 已选 BSD 选项，不再将其当作强制 LGPL 组件。
+- [ ] 补齐上述用户提供／继承图形的来源、权利人及适用授权，或明确替换／移除方案并验证兼容性；Gemini 图标的适用平台条款和拟发行场景也未仅凭仓库资料确认。
+- [ ] 对正式签名、实际 Release 产物及其他 ABI 重复声明、源代码和链接检查。本次没有设备实测、四 ABI Release 或公开发行证据。
+- [ ] SDK／NDK 或依赖升级时重新核对声明；当前 NDK NOTICE 只对应记录的固定版本，不能沿用为未来版本的证明。
+
+## 本轮验证
+
+验证结果：
+
+- Java 17 Gradle runtime 执行 `verifyMavenLicenseCatalog`、`:app:assembleFxDebug` 和 `:lib:common:generatePomFileForReleasePublication` 成功；清单覆盖 Debug／Release 各139个解析 artifact 记录，Maven 文本收集结果64份。
+- 两项 `LicensesFragmentTest` 通过，JUnit 为2项、失败／错误／跳过均为0；覆盖 desugaring 完整 GPLv2 Classpath 例外、OkHttp 原始 Public Suffix NOTICE、独立 MPL 正文及离线显示。AboutLibraries 14.2.1 的 JVM 类为 class file 65（Java 21），因此本次仅把测试 worker 临时设为系统 Java 25；Gradle、Kotlin／Java 编译仍使用 Java 17。直接以 Java 17 启动测试 worker 会因该依赖字节码版本失败，此限制已保留记录。
+- `python3 tools/check-junit-results.py app/build/test-results/testFxDebugUnitTest/` 确认上述测试实际执行且无失败、错误或跳过。Build logic convention 全量测试24项同样通过且无失败／错误／跳过。
+- APK 白名单、16 KiB 对齐和链接审计通过。最终 APK 中10份 SPDX／Classpath 文本、64份 Maven 原始声明及14份本次项目 notice 与仓库来源逐字节一致；不存在 `License.class` 许可条目。静态链接审计匹配本次 ELF build ID `950ec7938f5eb70a1643aef2866b4d7d23c10a84` 与 linkmap SHA-256 `f0294f657c8739adedcc41c55ecac04785eb08f81ab832c410028cca895a0763`。
+- 源码归档器的2项相关测试、43份 Markdown 的531个本地链接／索引覆盖、101条规则编号及 `git diff --check` 通过。外链未请求；没有设备／模拟器、四 ABI Release、正式签名／公开发行验证。
+- 本次没有修改 Rime 词库，也未复核其来源权利；原发行检查单所列五项词库分发阻塞保持原样。
+
+声明原文、来源定位、构建通过与发行许可条件分别记录。后续只有补齐对应证据后才能勾选待办，不因测试成功、许可宽松或存在一个源码网址就记为全部完成。

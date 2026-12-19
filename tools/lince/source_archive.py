@@ -13,12 +13,13 @@ from pathlib import Path
 from bundle import ROOT, encoded, git, provenance, safe, sha
 
 MARKER = 'SOURCE_ARCHIVE.json'
-NEW_ROOTS = ('tools/lince/', 'rime/android/', 'branding/', 'app/src/main/java/org/fcitx/fcitx5/android/input/panel/',
+NEW_ROOTS = ('tools/lince/', 'rime/android/', 'branding/', 'docs/notices/', 'app/licenses/libraries/', 'app/licenses/licenses/', 'app/src/main/java/org/fcitx/fcitx5/android/input/panel/',
              'app/src/main/res/drawable-xxxhdpi/', 'app/src/main/res/mipmap-mdpi/',
              'app/src/main/res/mipmap-hdpi/', 'app/src/main/res/mipmap-xhdpi/',
              'app/src/main/res/mipmap-xxhdpi/', 'app/src/main/res/mipmap-xxxhdpi/')
 NEW_FILES = {
     '.github/workflows/release-prepare.yml',
+    'app/licenses/libraries/desugar_jdk_libs.json',
     'app/src/main/assets/bundled/themes/MonetDark#ffccbdff.json',
     'app/src/main/java/org/fcitx/fcitx5/android/data/LinceBundleInstaller.kt',
     'app/src/main/java/org/fcitx/fcitx5/android/data/stats/UvvStatistics.kt',
@@ -57,6 +58,7 @@ NEW_FILES = {
     'app/src/test/java/org/fcitx/fcitx5/android/input/action/RetiredMacroTest.kt',
     'app/src/test/java/org/fcitx/fcitx5/android/input/keyboard/LinceKeyboardRegressionTest.kt',
     'app/src/test/java/org/fcitx/fcitx5/android/input/picker/PickerPagesTest.kt',
+    'app/src/test/java/org/fcitx/fcitx5/android/ui/main/LicensesFragmentTest.kt',
     'docs/CREDITS.zh-CN.md',
     'docs/DOCUMENTATION.zh-CN.md',
     'docs/RELEASE_CHECKLIST.zh-CN.md',
@@ -86,6 +88,11 @@ NEW_FILES = {
     'docs/native/README.md',
     'docs/notices/FONT_ORIGIN.md',
     'docs/notices/clearurls/NOTICE.md',
+    'docs/notices/material-icons/CC-BY-4.0.txt',
+    'docs/notices/material-icons/NOTICE.md',
+    'docs/notices/ndk/NOTICE-LLVM-NDK-28.0.13004108.txt',
+    'docs/notices/ndk/NOTICE.md',
+    'docs/LICENSE_AUDIT.zh-CN.md',
     'docs/testing/BUNDLED_FIXTURES.md',
     'docs/testing/MANUAL_TEST.zh-CN.md',
     'docs/tools/candidate-perf/README.md',

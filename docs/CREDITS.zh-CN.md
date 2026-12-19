@@ -1,6 +1,6 @@
 # 猞猁拼音 Android 致谢与许可
 
-导航：[文档索引](DOCUMENTATION.zh-CN.md) · [发行待办](RELEASE_CHECKLIST.zh-CN.md)
+导航：[文档索引](DOCUMENTATION.zh-CN.md) · [许可审计](LICENSE_AUDIT.zh-CN.md) · [发行待办](RELEASE_CHECKLIST.zh-CN.md)
 
 更新日期：2026-12-19。本文按“组件、来源、许可、声明位置”组织，参考猞猁资源仓库的 [Credits.md](../rime/rime-lince/others/docs/Credits.md)。所参考文件与用户指定的独立猞猁工作区文件 SHA-256 相同；构建始终读取本仓库固定子模块，不读取维护者的本机路径。
 
@@ -12,7 +12,7 @@ Android 前端及其修改沿用 [LGPL-2.1-or-later](../LICENSE)。Android 侧�
 
 ## 声明放置
 
-本文及项目自维护声明集中在 `docs/`，许可证正文和固定子模块原件保留来源位置；构建复制到下表的既有包内路径。源码中的相对链接用于仓库内阅读；APK 路径以 `assets/` 为根。许可页通过“关于 → 开源软件许可 → 项目与资源声明”离线显示原文；笔画资料另有既有入口。Maven 组件继续使用生成的第三方库列表。以下是来源与放置索引，不是对所有组件的重新授权。
+本文及项目自维护声明集中在 `docs/`，许可证正文和固定子模块原件保留来源位置；构建复制到下表的既有包内路径。源码中的相对链接用于仓库内阅读；APK 路径以 `assets/` 为根。许可页通过“关于 → 开源软件许可 → 项目与资源声明”离线显示原文；笔画资料另有既有入口。运行依赖列出 SPDX 标识，并随包提供对应标准正文；解析到的 JAR／AAR 原始 LICENSE／NOTICE 按组件随包离线显示。以下是来源与放置索引，不是对所有组件的重新授权。
 
 | 范围 | 来源、许可与完整声明 | APK 内位置 |
 | --- | --- | --- |
@@ -20,13 +20,20 @@ Android 前端及其修改沿用 [LGPL-2.1-or-later](../LICENSE)。Android 侧�
 | 猞猁方案、词库、Lua、OpenCC 映射 | [资源 Credits](../rime/rime-lince/others/docs/Credits.md)、[GPLv3](../rime/rime-lince/LICENSE)、[补充条款正文](../rime/rime-lince/others/docs/licenses)；作者包括 LIPiston、Dvel 及其上游贡献者 | `bundled/rime-lince/licenses/`，清单为 `bundled/rime-lince/manifest.json` |
 | 共享标点、按键及符号预设 | [rime/rime-prelude](https://github.com/rime/rime-prelude)，[LGPL-3.0](../native/rime-prelude/LICENSE)，与 GPLv3 正文一并阅读 | `bundled/project-licenses/rime-prelude-LICENSE`；GPLv3 在 `bundled/rime-lince/licenses/COPYING.lince` |
 | librime、原生扩展和依赖 | [固定 SDK 锁](../native/rime-sdk.lock.json)、[原生说明](native/README.md)；实际版本、补丁和来源以 SDK 的 source-manifest 为准 | `bundled/rime-sdk-licenses/`、`bundled/rime-sdk-manifest.json`、`bundled/rime-sdk-sources/<ABI>/source-manifest.json` |
+| Darts Clone／RapidJSON 头文件实现 | [原始条款与使用位置](notices/native-headers/NOTICE.md)；librime 内 Darts 为 BSD 三条款，OpenCC 内 Darts 为 BSD 两条款，RapidJSON 运行代码为 MIT，保留 IBM URI 代码署名 | `bundled/project-licenses/native-headers/` |
+| Android NDK 运行库 | 当前链接产物中的 `libc++_shared.so`、`libunwind.a`、`libclang_rt.builtins-aarch64-android.a`；[来源与范围](notices/ndk/NOTICE.md) | `bundled/project-licenses/ndk-runtime-NOTICE.md`、`bundled/project-licenses/NOTICE-LLVM-NDK-28.0.13004108.txt` |
 | 笔画资料与轨迹识别 | [完整来源、修改和专利提示](tools/stroke-data/NOTICE.md)；rime-stroke 为 LGPL-3.0-only，Youmo/cnchar 数据保留 MIT 声明，识别代码沿用 LGPL-2.1-or-later | `bundled/stroke-licenses/`，运行数据在 `usr/share/rime-data/stroke-filter.tsv` |
 | Emoji 搜索数据 | [Unicode License V3](../app/src/main/assets/bundled/symbols/emoji-search-LICENSE.txt)，保留 Unicode 版权声明 | `bundled/symbols/emoji-search-LICENSE.txt` |
 | ClearURLs 规则 | [固定来源与完整声明](notices/clearurls/NOTICE.md)，LGPLv3 与 GPLv3 正文 | `clearurls/NOTICE.md`、`clearurls/LICENSE.LGPL-3.0.txt`、`clearurls/COPYING.GPL-3.0.txt` |
 | Material Symbols 图形 | Google [Material Symbols](https://github.com/google/material-design-icons)，[Apache-2.0 正文](../artwork/material-symbols-LICENSE.txt)；保留资源中的来源说明 | `bundled/project-licenses/material-symbols-LICENSE.txt` |
+| 旧版 Material Icons 电话图形 | 文件头标明 Google 2014、CC-BY-4.0；[署名、适配说明与原文](notices/material-icons/NOTICE.md) | `bundled/project-licenses/material-icons-call-NOTICE.md`、`bundled/project-licenses/CC-BY-4.0.txt` |
+| Maven 运行时组件 | 当前变体实际解析的 AboutLibraries 清单；保留 SPDX 标识、开发者／来源元数据和每个 JAR／AAR 内的原始许可文件 | `aboutlibraries.json`、`bundled/maven-licenses/<group>/<artifact>/<version>/` |
+| 离线许可正文 | 九份 SPDX 标准文本和一份 desugaring 上游完整许可；固定来源及 SHA-256 见 [正文索引](notices/spdx/README.md) | `bundled/spdx-licenses/<SPDX-ID或表达式>.txt`；许可页离线显示 |
+| Core library desugaring | `com.android.tools:desugar_jdk_libs:2.1.5`，GPL-2.0-only WITH Classpath-exception-2.0；[固定来源与原文](notices/desugar/NOTICE.md) | `aboutlibraries.json`、`bundled/project-licenses/desugar/`，完整许可另供组件页离线显示 |
+| OkHttp 内 Public Suffix List | [原始 NOTICE、MPL-2.0 与来源待办](notices/okhttp/NOTICE.md)；独立于 OkHttp 的 Apache-2.0 代码许可 | `bundled/maven-licenses/com/squareup/okhttp3/okhttp/4.12.0/`、`bundled/spdx-licenses/MPL-2.0.txt` |
 | 设置配色生成 | Google Material Color Utilities，[固定来源、参数](tools/settings-ui-palettes/README.md)及 [Apache-2.0 正文](../tools/settings-ui-palettes/LICENSE-Material-Color-Utilities.txt)；普通构建不运行生成器 | `bundled/project-licenses/LICENSE-Material-Color-Utilities.txt` |
 | 字体模块 | [继承及适配来源](notices/FONT_ORIGIN.md)，LGPL-2.1-or-later；未内置第三方字体二进制 | 模块在应用中；用户导入字体遵循各自条款 |
-| 应用图标 | 用户提供的 Gemini 生成图和 Android 适配，[来源说明](branding/NOTICE.md)；不套用历史图标的 CC0 声明 | 图标资源及 `bundled/project-licenses/branding-NOTICE.md` |
+| 应用与工具栏图标 | 用户提供的 Gemini 生成图、SVG 转换及继承图形，[来源及未闭环条目](branding/NOTICE.md)；不套用历史图标的 CC0 声明 | 图标资源及 `bundled/project-licenses/branding-NOTICE.md` |
 
 资源生成副本只为声明调整相对链接：本地许可正文指向同目录，源文件及资源仓库文档指向 Gitlink 的固定提交。原始 Credits 和全部许可正文保存在子模块；许可正文逐字节复制。生成声明同时标明 Android 对方案列表和统计 Lua 的修改。声明材料留在宿主资产中，不复制进用户 Rime 数据目录。
 
@@ -42,7 +49,7 @@ Android 前端及其修改沿用 [LGPL-2.1-or-later](../LICENSE)。Android 侧�
 | [librime-predict-leveldb](https://github.com/fxliang/librime-predict-leveldb) | BSD-3-Clause | `librime-predict/LICENSE` |
 | [LevelDB](https://github.com/google/leveldb) | BSD-3-Clause | `leveldb/LICENSE` |
 | [Lua](https://www.lua.org/) | MIT | `lua/Lua-license.html`，含完整版权及 MIT 声明，许可页显示可读正文 |
-| [Marisa](https://github.com/s-yata/marisa-trie) | BSD-2-Clause 或 LGPL-2.1-or-later，按原文可选择 | `marisa/COPYING.md` |
+| [Marisa](https://github.com/s-yata/marisa-trie) | 原文为 BSD-2-Clause 或 LGPL-2.1-or-later；本发行采用 BSD-2-Clause | `marisa/COPYING.md`，保留完整原文 |
 | [OpenCC](https://github.com/BYVoid/OpenCC) | Apache-2.0 | `opencc/LICENSE` |
 | [yaml-cpp](https://github.com/jbeder/yaml-cpp) | MIT | `yaml-cpp/LICENSE` |
 | [spdlog](https://github.com/gabime/spdlog) | MIT；当前 SDK 兼容归档不必然参与最终链接 | `spdlog/LICENSE` |

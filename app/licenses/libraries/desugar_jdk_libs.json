@@ -1,0 +1,10 @@
+{
+    "uniqueId": "com.android.tools:desugar_jdk_libs",
+    "artifactVersion": "2.1.5",
+    "name": "Android Core Library Desugaring",
+    "description": "Java API desugaring library packaged with the Android application",
+    "website": "https://github.com/google/desugar_jdk_libs/tree/73170c345e6a762fc6a1f0301bb15218850023ef",
+    "licenses": [
+        "GPL-2.0-only WITH Classpath-exception-2.0"
+    ]
+}

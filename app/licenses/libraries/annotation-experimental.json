@@ -1,0 +1,15 @@
+{
+    "uniqueId": "androidx.annotation:annotation-experimental",
+    "artifactVersion": "1.5.0",
+    "name": "Experimental annotation",
+    "description": "Java annotation for use on unstable Android API surfaces.",
+    "website": "https://developer.android.com/jetpack/androidx/releases/annotation#1.5.0",
+    "developers": [
+        {
+            "name": "The Android Open Source Project"
+        }
+    ],
+    "licenses": [
+        "Apache-2.0"
+    ]
+}

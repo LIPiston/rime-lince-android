@@ -99,3 +99,9 @@ git fetch --no-recurse-submodules "$(git rev-parse --git-common-dir)/branch-arch
 根 README 精简为项目简介、主要功能、文档入口与许可链接。初始化、Windows、构建及审计命令统一移至[构建说明](../native/README.md)，规则与索引同步修正引用；README 不再承载维护流程、实现细节或日期测试报告。
 
 本次文档、许可及构建适配按用户授权一并本地提交；现场 `.idea/` 五份配置及 `.vscode/tasks.json` 的删除来源未确认，保留工作区状态并排除在本次提交之外。没有推送授权。
+
+## 2026-12-19 后续：IDE 配置与非词库许可审计
+
+用户明确要求删除 IDE 配置后，将上述5份 `.idea/` 文件及 `.vscode/tasks.json` 一并删除；`.gitignore` 忽略 `.idea/`、`.vscode/`、`*.iml`、`*.ipr`、`*.iws`。此前“保留工作区现场”的状态仅描述 README 清理提交，不代表当前仍保留这些文件。
+
+非词库许可证审计与来源、实际 APK 摘要、未闭环分发义务及逐项验证见[许可审计](../LICENSE_AUDIT.zh-CN.md)。审计没有重新检查 Rime 词库，也没有改变已有五项分发阻塞。清理后的本地分支与引用以 Git 现场为准：保留 `main` 及占用其他 worktree 的功能分支；中州鹅遗留引用此前已本地归档并清理，没有删除远端服务器分支，也未推送。

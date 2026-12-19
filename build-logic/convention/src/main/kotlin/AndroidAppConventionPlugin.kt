@@ -116,7 +116,22 @@ class AndroidAppConventionPlugin : AndroidBaseConventionPlugin() {
             }
             export {
                 excludeFields.set(
-                    setOf("generated", "developers", "organization", "scm", "funding", "content")
+                    setOf("generated", "funding", "content")
+                )
+            }
+            license {
+                strictMode.set(com.mikepenz.aboutlibraries.plugin.StrictMode.FAIL)
+                allowedLicenses.addAll(
+                    "0BSD",
+                    "Apache-2.0",
+                    "BSD-2-Clause",
+                    "BSD-3-Clause",
+                    "GPL-2.0-only WITH Classpath-exception-2.0",
+                    "LGPL-2.1-or-later",
+                    "LGPL-3.0-only",
+                    "MIT",
+                    "MPL-2.0",
+                    "WTFPL"
                 )
             }
         }

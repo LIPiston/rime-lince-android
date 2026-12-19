@@ -2,4 +2,5 @@
 <resources>
     <string name="project_resource_licenses">项目与资源声明</string>
     <string name="project_resource_licenses_summary">离线查看项目、词库、原生引擎及数据的署名和许可</string>
+    <string name="license_text_unavailable">此组件未提供离线许可正文。</string>
 </resources>

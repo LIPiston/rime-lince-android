@@ -59,7 +59,7 @@ class LicensesFragment : PaddingPreferenceFragment() {
                             title = "${it.uniqueId}:${it.artifactVersion}",
                             summary = it.licenses.joinToString { l -> l.spdxId ?: l.name }
                         ) {
-                            showLicenseDialog(it.uniqueId, it.licenses)
+                            showLicenseDialog(it.uniqueId, it.artifactVersion, it.licenses)
                         }
                     }
             }
@@ -93,29 +93,80 @@ class LicensesFragment : PaddingPreferenceFragment() {
             .setPositiveButton(android.R.string.cancel, null).show()
     }
 
-    private fun showLicenseDialog(uniqueId: String, licenses: Set<License>): Boolean {
-        when (licenses.size) {
-            0 -> {}
-            1 -> showLicenseContent(licenses.first())
-            else -> {
-                val licenseArray = licenses.toTypedArray()
-                val licenseNames = licenseArray.map { it.spdxId ?: it.name }.toTypedArray()
-                MaterialAlertDialogBuilder(requireContext())
-                    .setTitle(uniqueId)
-                    .setItems(licenseNames) { _, idx ->
-                        showLicenseContent(licenseArray[idx])
-                    }
-                    .setPositiveButton(android.R.string.cancel, null)
-                    .show()
-            }
+    private fun showLicenseDialog(
+        uniqueId: String,
+        artifactVersion: String?,
+        licenses: Set<License>
+    ): Boolean {
+        val licenseList = licenses.sortedBy { it.spdxId ?: it.name }
+        val noticePaths = dependencyNoticePaths(uniqueId, artifactVersion)
+        val choices = licenseList.map { it.spdxId ?: it.name } + noticePaths.map { it.substringAfterLast('/') }
+        if (licenseList.size == 1 && noticePaths.isEmpty()) {
+            showLicenseContent(licenseList.single())
+        } else if (choices.isNotEmpty()) {
+            MaterialAlertDialogBuilder(requireContext())
+                .setTitle(uniqueId)
+                .setItems(choices.toTypedArray()) { _, index ->
+                    if (index < licenseList.size) showLicenseContent(licenseList[index])
+                    else showBundledNotice(noticePaths[index - licenseList.size])
+                }
+                .setPositiveButton(android.R.string.cancel, null)
+                .show()
         }
         return true
     }
 
     private fun showLicenseContent(license: License) {
-        if (license.url?.isNotBlank() == true) {
+        val bundledContent = license.spdxId
+            ?.takeIf { it.matches(Regex("[A-Za-z0-9.+-]+(?: WITH [A-Za-z0-9.+-]+)?")) }
+            ?.let { id ->
+                runCatching {
+                    requireContext().assets.open("bundled/spdx-licenses/$id.txt")
+                        .bufferedReader().use { it.readText() }
+                }.getOrNull()
+            }
+        val content = bundledContent ?: license.licenseContent?.takeIf { it.isNotBlank() }
+        if (content != null) {
+            MaterialAlertDialogBuilder(requireContext())
+                .setTitle(license.spdxId ?: license.name)
+                .setMessage(
+                    if (bundledContent != null) content
+                    else HtmlCompat.fromHtml(content, HtmlCompat.FROM_HTML_MODE_LEGACY)
+                )
+                .setPositiveButton(android.R.string.ok, null)
+                .show()
+        } else if (license.url?.isNotBlank() == true) {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(license.url)))
+        } else {
+            MaterialAlertDialogBuilder(requireContext())
+                .setTitle(license.spdxId ?: license.name)
+                .setMessage(R.string.license_text_unavailable)
+                .setPositiveButton(android.R.string.ok, null)
+                .show()
         }
+    }
+
+    private fun dependencyNoticePaths(uniqueId: String, artifactVersion: String?): List<String> {
+        val parts = uniqueId.split(':', limit = 2)
+        if (parts.size != 2 || artifactVersion == null) return emptyList()
+        val safePart = Regex("[^A-Za-z0-9_.+-]")
+        val groupPath = parts[0].replace('.', '/')
+        val artifactPath = parts[1].replace(safePart, "_")
+        val versionPath = artifactVersion.replace(safePart, "_")
+        val directory = "bundled/maven-licenses/$groupPath/$artifactPath/$versionPath"
+        return requireContext().assets.list(directory).orEmpty()
+            .filterNot { it == "manifest.json" }
+            .sorted()
+            .map { "$directory/$it" }
+    }
+
+    private fun showBundledNotice(path: String) {
+        val text = requireContext().assets.open(path).bufferedReader().use { it.readText() }
+        MaterialAlertDialogBuilder(requireContext())
+            .setTitle(path.substringAfterLast('/'))
+            .setMessage(text)
+            .setPositiveButton(android.R.string.ok, null)
+            .show()
     }
 
 }

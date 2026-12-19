@@ -1,8 +1,13 @@
+import groovy.json.JsonOutput
 import groovy.json.JsonSlurper
+import java.io.ByteArrayInputStream
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipFile
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 import org.gradle.api.tasks.testing.Test
 
 plugins {
@@ -152,6 +157,257 @@ val verifyAssistantAssets = tasks.register("verifyAssistantAssets") {
 }
 tasks.named("preBuild") { dependsOn(verifyAssistantAssets) }
 
+// Preserve license and notice files from the exact resolved runtime artifacts. Android Gradle
+// normally strips META-INF license resources, and the legacy packaging exclusion also removed
+// AndroidX's per-artifact LICENSE.txt files.
+val mavenLicenseAssets = layout.buildDirectory.dir("generated/maven-license-notices")
+val mavenRuntimeArtifactViews = mutableMapOf<String, org.gradle.api.artifacts.ArtifactCollection>()
+val aboutLibrariesJson = mapOf(
+    "fxDebugRuntimeClasspath" to layout.buildDirectory.file("generated/aboutLibraries/fxDebug/res/raw/aboutlibraries.json"),
+    "fxReleaseRuntimeClasspath" to layout.buildDirectory.file("generated/aboutLibraries/fxRelease/res/raw/aboutlibraries.json")
+)
+fun reconcileAboutLibrariesVersions(configurationName: String, metadataFile: File) {
+    val versions = mavenRuntimeArtifactViews[configurationName]?.artifacts.orEmpty()
+        .mapNotNull { artifact ->
+            val id = artifact.id.componentIdentifier as? ModuleComponentIdentifier ?: return@mapNotNull null
+            if (id.module == "desugar_jdk_libs_configuration") return@mapNotNull null
+            "${id.group}:${id.module}" to id.version
+        }.toMap()
+    val desugaring = mavenRuntimeArtifactViews["coreLibraryDesugaring"]?.artifacts.orEmpty()
+        .mapNotNull { artifact ->
+            val id = artifact.id.componentIdentifier as? ModuleComponentIdentifier ?: return@mapNotNull null
+            "${id.group}:${id.module}" to id.version
+        }.toMap()
+    val root = JsonSlurper().parse(metadataFile) as? MutableMap<*, *>
+        ?: error("Invalid AboutLibraries metadata: $metadataFile")
+    @Suppress("UNCHECKED_CAST")
+    val libraries = root["libraries"] as? List<MutableMap<String, Any?>>
+        ?: error("Missing AboutLibraries libraries: $metadataFile")
+    libraries.forEach { library ->
+        val coordinate = library["uniqueId"] as? String ?: return@forEach
+        val version = versions[coordinate] ?: desugaring[coordinate]
+        if (version != null) library["artifactVersion"] = version
+    }
+    metadataFile.writeText(JsonOutput.prettyPrint(JsonOutput.toJson(root)))
+}
+tasks.configureEach {
+    val configurationName = when (name) {
+        "prepareLibraryDefinitionsFxDebug" -> "fxDebugRuntimeClasspath"
+        "prepareLibraryDefinitionsFxRelease" -> "fxReleaseRuntimeClasspath"
+        else -> null
+    }
+    if (configurationName != null) {
+        doLast {
+            reconcileAboutLibrariesVersions(configurationName, aboutLibrariesJson.getValue(configurationName).get().asFile)
+        }
+    }
+}
+val verifyMavenLicenseCatalog = tasks.register("verifyMavenLicenseCatalog") {
+    group = "verification"
+    description = "Verify every resolved Maven runtime module is represented in the offline license catalog"
+    dependsOn("prepareLibraryDefinitionsFxDebug", "prepareLibraryDefinitionsFxRelease")
+    aboutLibrariesJson.values.forEach { inputs.file(it) }
+    val manualMetadata = layout.projectDirectory.dir("licenses/libraries")
+    inputs.dir(manualMetadata)
+    inputs.dir(rootProject.file("docs/notices/spdx"))
+    doLast {
+        val standardLicenses = rootProject.file("docs/notices/spdx")
+        aboutLibrariesJson.forEach { (configurationName, metadataFile) ->
+            val catalog = JsonSlurper().parse(metadataFile.get().asFile) as? Map<*, *>
+                ?: error("Invalid AboutLibraries metadata for $configurationName")
+            val libraries = catalog["libraries"] as? List<*>
+                ?: error("Missing AboutLibraries libraries for $configurationName")
+            val byCoordinate = libraries.mapNotNull { item ->
+                val library = item as? Map<*, *> ?: return@mapNotNull null
+                (library["uniqueId"] as? String)?.takeIf { ':' in it }?.let { it to library }
+            }.toMap()
+            val runtimeArtifacts = mavenRuntimeArtifactViews[configurationName]?.artifacts.orEmpty()
+                .mapNotNull { artifact ->
+                    val id = artifact.id.componentIdentifier as? ModuleComponentIdentifier ?: return@mapNotNull null
+                    if (id.module == "desugar_jdk_libs_configuration") return@mapNotNull null
+                    Triple("${id.group}:${id.module}", id.version, artifact.file)
+                }
+            val metadataOnlyAliases = mapOf(
+                "androidx.lifecycle:lifecycle-viewmodel" to "androidx.lifecycle:lifecycle-viewmodel-android"
+            )
+            val missing = runtimeArtifacts.map { it.first }.toSet() - byCoordinate.keys
+            val unresolved = missing.filterNot { coordinate ->
+                val alias = metadataOnlyAliases[coordinate] ?: return@filterNot false
+                if (alias !in byCoordinate) return@filterNot false
+                val artifacts = runtimeArtifacts.filter { it.first == coordinate }
+                artifacts.isNotEmpty() && artifacts.all { (_, _, file) ->
+                    if (!file.name.endsWith(".aar", ignoreCase = true)) return@all false
+                    ZipFile(file).use { aar ->
+                        val classes = aar.getEntry("classes.jar") ?: return@use true
+                        ZipInputStream(aar.getInputStream(classes)).use { jar ->
+                            var hasClass = false
+                            while (true) {
+                                val entry = jar.nextEntry ?: break
+                                if (!entry.isDirectory && entry.name.endsWith(".class")) {
+                                    hasClass = true
+                                    break
+                                }
+                            }
+                            !hasClass
+                        }
+                    }
+                }
+            }
+            check(unresolved.isEmpty()) {
+                "$configurationName has non-empty runtime artifacts missing from AboutLibraries: ${unresolved.sorted()}"
+            }
+            runtimeArtifacts.forEach { (coordinate, version, _) ->
+                val listed = byCoordinate[coordinate]
+                    ?: byCoordinate[metadataOnlyAliases[coordinate]]
+                    ?: error("No AboutLibraries version entry for $coordinate")
+                check(listed["artifactVersion"] == version) {
+                    "AboutLibraries version differs for $coordinate: ${listed["artifactVersion"]} != $version"
+                }
+            }
+            libraries.forEach { item ->
+                val library = item as? Map<*, *> ?: error("Invalid library entry in $configurationName")
+                val uniqueId = library["uniqueId"] as? String ?: error("Library without uniqueId in $configurationName")
+                val licenses = library["licenses"] as? List<*> ?: error("Library without licenses: $uniqueId")
+                check(licenses.isNotEmpty()) { "Library without a declared license: $uniqueId" }
+                licenses.forEach { value ->
+                    val id = value as? String ?: error("Invalid license identifier for $uniqueId")
+                    check(standardLicenses.resolve("$id.txt").isFile) {
+                        "No bundled standard license text for $uniqueId: $id"
+                    }
+                }
+            }
+            logger.lifecycle("Verified ${runtimeArtifacts.size} resolved runtime artifacts against ${byCoordinate.size} license entries for $configurationName")
+        }
+
+        val resolvedVersions = mavenRuntimeArtifactViews.values.flatMap { it.artifacts }
+            .mapNotNull { artifact ->
+                val id = artifact.id.componentIdentifier as? ModuleComponentIdentifier ?: return@mapNotNull null
+                "${id.group}:${id.module}" to id.version
+            }.groupBy({ it.first }, { it.second }).mapValues { it.value.toSet() }
+        manualMetadata.asFile.listFiles().orEmpty().filter { it.extension == "json" }.forEach { file ->
+            val custom = JsonSlurper().parse(file) as? Map<*, *>
+                ?: error("Invalid manual license metadata: $file")
+            val coordinate = custom["uniqueId"] as? String ?: error("Missing uniqueId in $file")
+            if (':' in coordinate) {
+                val expectedVersion = custom["artifactVersion"] as? String
+                    ?: error("Missing artifactVersion in $file")
+                check(resolvedVersions[coordinate] == setOf(expectedVersion)) {
+                    "Manual license metadata is stale: expected $coordinate:$expectedVersion, resolved=${resolvedVersions[coordinate]}"
+                }
+            }
+        }
+    }
+}
+val packageMavenLicenseNotices = tasks.register("packageMavenLicenseNotices") {
+    group = "verification"
+    description = "Package original license and notice files from resolved Maven runtime artifacts"
+    dependsOn(verifyMavenLicenseCatalog)
+    outputs.dir(mavenLicenseAssets)
+    doLast {
+        val outputRoot = mavenLicenseAssets.get().asFile
+        outputRoot.deleteRecursively()
+        check(outputRoot.mkdirs()) { "Could not create Maven license output directory" }
+
+        val artifacts = mavenRuntimeArtifactViews.values.flatMap { artifactView -> artifactView.artifacts }
+            .filter { artifact ->
+                val id = artifact.id.componentIdentifier as? ModuleComponentIdentifier ?: return@filter false
+                // This is desugaring build metadata, not a library embedded in the application.
+                id.module != "desugar_jdk_libs_configuration"
+            }.distinctBy { artifact ->
+            val id = artifact.id.componentIdentifier as ModuleComponentIdentifier
+            "${id.group}:${id.module}:${id.version}:${artifact.file.name}"
+        }.sortedBy { artifact -> artifact.id.componentIdentifier.displayName }
+
+        val licenseName = Regex("(?i)^(license|licence|copying|notice|copyright)(?:[._-].*)?$")
+        val manifestEntries = mutableListOf<Map<String, String>>()
+        val assetHashes = mutableMapOf<String, String>()
+
+        fun safeSegment(value: String) = value.replace(Regex("[^A-Za-z0-9_.+-]"), "_")
+
+        fun collectArchive(
+            bytes: ByteArray,
+            archivePath: String,
+            outputDirectory: File,
+            coordinate: String,
+            version: String,
+            nesting: Int = 0
+        ) {
+            ZipInputStream(ByteArrayInputStream(bytes)).use { archive ->
+                while (true) {
+                    val entry = archive.nextEntry ?: break
+                    if (entry.isDirectory) continue
+                    val content = archive.readBytes()
+                    val basename = entry.name.substringAfterLast('/')
+                    if (licenseName.matches(basename) && !basename.endsWith(".class", ignoreCase = true)) {
+                        val digest = MessageDigest.getInstance("SHA-256").digest(content)
+                            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+                        val group = coordinate.substringBefore(':').replace('.', '/')
+                        val artifact = safeSegment(coordinate.substringAfter(':'))
+                        val relativePath = "$group/$artifact/${safeSegment(version)}/${digest.take(16)}-${safeSegment(basename)}"
+                        val previousHash = assetHashes.putIfAbsent(relativePath, digest)
+                        check(previousHash == null || previousHash == digest) {
+                            "License asset path collision: $relativePath"
+                        }
+                        if (previousHash == null) {
+                            val destination = outputDirectory.resolve(relativePath)
+                            check(destination.parentFile.mkdirs() || destination.parentFile.isDirectory)
+                            destination.writeBytes(content)
+                            manifestEntries += mapOf(
+                                "coordinate" to coordinate,
+                                "version" to version,
+                                "archive" to archivePath,
+                                "entry" to entry.name,
+                                "asset" to relativePath,
+                                "sha256" to digest
+                            )
+                        }
+                    } else if (nesting < 2 && basename.endsWith(".jar", ignoreCase = true)) {
+                        collectArchive(
+                            content,
+                            "$archivePath!/${entry.name}",
+                            outputDirectory,
+                            coordinate,
+                            version,
+                            nesting + 1
+                        )
+                    }
+                }
+            }
+        }
+
+        artifacts.forEach { artifact ->
+            val id = artifact.id.componentIdentifier as ModuleComponentIdentifier
+            val archive = artifact.file
+            if (!archive.isFile || !archive.name.endsWith(".aar", ignoreCase = true) &&
+                !archive.name.endsWith(".jar", ignoreCase = true)) return@forEach
+            collectArchive(
+                archive.readBytes(), archive.name, outputRoot,
+                "${id.group}:${id.module}", id.version
+            )
+        }
+
+        val manifest = mapOf(
+            "schemaVersion" to 1,
+            "artifacts" to manifestEntries.sortedWith(compareBy({ it["coordinate"] }, { it["version"] }, { it["entry"] }))
+        )
+        outputRoot.resolve("manifest.json").writeText(JsonOutput.prettyPrint(JsonOutput.toJson(manifest)))
+        logger.lifecycle(
+            "Packaged ${manifestEntries.size} original Maven license/notice files from ${artifacts.size} resolved artifacts"
+        )
+    }
+}
+configurations.configureEach {
+    if (name in setOf("fxDebugRuntimeClasspath", "fxReleaseRuntimeClasspath", "coreLibraryDesugaring")) {
+        val artifactView = incoming.artifactView {
+            componentFilter { component -> component is ModuleComponentIdentifier }
+        }.artifacts
+        mavenRuntimeArtifactViews[name] = artifactView
+        packageMavenLicenseNotices.configure {
+            inputs.files(artifactView.artifactFiles)
+        }
+    }
+}
+
 // Git metadata is a small input, so changing Gitlink, HEAD or dirty status invalidates the
 // resource task even when file sizes are unchanged. No build fetches a moving branch.
 val linceAssets = layout.buildDirectory.dir("generated/lince-assets")
@@ -188,7 +444,12 @@ tasks.register<Exec>("validateLinceReleaseSource") {
 run {
     val directAssets = layout.buildDirectory.dir("generated/direct-assets")
     val prepareDirectRimeAssets = tasks.register<Sync>("prepareDirectRimeAssets") {
-        dependsOn(verifyAssistantAssets, prepareLinceBundle, rootProject.tasks.named("prepareRimeSdk"))
+        dependsOn(
+            verifyAssistantAssets,
+            prepareLinceBundle,
+            rootProject.tasks.named("prepareRimeSdk"),
+            packageMavenLicenseNotices
+        )
         into(directAssets)
         from(linceAssets)
         from("src/main/assets") { include("bundled/themes/MonetDark#ffccbdff.json") }
@@ -224,6 +485,23 @@ run {
             from(rootProject.file("docs/branding/NOTICE.md")) { rename { "branding-NOTICE.md" } }
             from(rootProject.file("artwork/material-symbols-LICENSE.txt"))
             from(rootProject.file("tools/settings-ui-palettes/LICENSE-Material-Color-Utilities.txt"))
+            from(rootProject.file("docs/notices/material-icons/NOTICE.md")) {
+                rename { "material-icons-call-NOTICE.md" }
+            }
+            from(rootProject.file("docs/notices/material-icons/CC-BY-4.0.txt"))
+            from(rootProject.file("docs/notices/ndk/NOTICE.md")) {
+                rename { "ndk-runtime-NOTICE.md" }
+            }
+            from(rootProject.file("docs/notices/ndk/NOTICE-LLVM-NDK-28.0.13004108.txt"))
+            into("desugar") { from(rootProject.file("docs/notices/desugar")) }
+            into("native-headers") { from(rootProject.file("docs/notices/native-headers")) }
+            into("okhttp") { from(rootProject.file("docs/notices/okhttp")) }
+        }
+        into("bundled/maven-licenses") {
+            from(mavenLicenseAssets)
+        }
+        into("bundled/spdx-licenses") {
+            from(rootProject.file("docs/notices/spdx")) { include("*.txt") }
         }
         listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64").forEach { abi ->
             into("bundled/rime-sdk-sources/$abi") {

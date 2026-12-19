@@ -14,6 +14,15 @@ app/src/main/assets/bundled/keyboard_layouts/TextKeyboardLayout.Z-新万象9键+
 docs/**/*.md text eol=lf
 docs/assistants/layout/**/*.json text eol=lf
 
+# License copies must preserve their original upstream bytes on every checkout.
+docs/notices/**/*.txt -text -whitespace
+docs/notices/desugar/LICENSE -text -whitespace
+docs/notices/desugar/ADDITIONAL_LICENSE_INFO -text -whitespace
+docs/notices/desugar/ASSEMBLY_EXCEPTION -text -whitespace
+docs/notices/native-headers/COPYING.* -text -whitespace
+docs/notices/native-headers/LICENSE.* -text -whitespace
+docs/notices/native-headers/COPYRIGHT.* -text -whitespace
+
 # Preserve the exact source bytes of vendored Foxy Rime knowledge.
 app/src/main/assets/assistants/rime/foxy/** -text
 app/src/main/assets/assistants/rime/*.md text eol=lf
