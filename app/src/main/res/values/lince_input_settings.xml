@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lince_input_style">样式</string>
+    <string name="lince_input_correction">纠错</string>
+    <string name="lince_fuzzy_initials">声母模糊音</string>
+    <string name="lince_fuzzy_finals">韵母模糊音</string>
+    <string name="lince_fuzzy_syllables">音节模糊音</string>
+    <string name="lince_fuzzy_legacy">旧时拼写</string>
+    <string name="lince_fuzzy_direction">左侧为原读音，右侧为允许输入的拼写。两种方向可分别开启；保存后重新部署。</string>
+    <string name="lince_input_scope">当前方案配置</string>
+    <string name="lince_input_scope_summary">工作目录：%1$s。修改仅作用于所选方案，保留其他 custom 设置。模糊音会保存当前完整拼写列表，可能增加重码。</string>
+    <string name="lince_input_schema">输入方案</string>
+    <string name="lince_input_no_schemas">当前工作目录没有可配置的猞猁全拼或双拼方案。</string>
+    <string name="lince_input_saving">正在保存并重新部署…</string>
+    <string name="lince_input_saved">已保存并部署，请测试实际输入效果。</string>
+    <string name="lince_model_title">Qwen 长句模型</string>
+    <string name="lince_model_download">下载 Qwen 蒸馏模型</string>
+    <string name="lince_model_download_summary">qwen-zh-hans.gram（约20.45 MiB）。离线搭配模型，单独下载，不随应用打包；下载后会校验文件大小和 SHA-256。</string>
+    <string name="lince_model_downloaded">下载任务已完成，可在模型就绪后为所选方案启用。</string>
+    <string name="lince_model_waiting_other_download">另一个方案更新任务正在使用下载队列，请完成后再下载。</string>
+    <string name="lince_model_cancel">取消当前下载任务</string>
+    <string name="lince_model_enabled">为此方案启用 Qwen 模型</string>
+    <string name="lince_model_enabled_summary">开启后暂用推荐参数；关闭会恢复切换前的值，启用期间另行改过的参数会保留。</string>
+    <string name="lince_model_missing">请先下载模型，再为此方案启用。下载过程可离开此页。</string>
+    <string name="lince_model_license">模型来源与许可</string>
+    <string name="lince_model_license_summary">LufsX/rime 提供的 Qwen 蒸馏模型；上游仓库声明 GPL 第3版，教师模型与语料保留各自条款。查看来源说明、摘要和离线许可全文。</string>
+    <string name="lince_model_network_notice">从 LufsX/rime 固定版本下载 Qwen 蒸馏模型（约20.45 MiB），保存到当前 Rime 工作目录并部署；已有同名模型会被替换。模型离线运行，输入内容不会上传。下载完成后请开启本页的方案开关。
+
+应用固定校验文件大小和 SHA-256。源站为 raw.githubusercontent.com，镜像由 gh-proxy.org 提供，所选服务可看到下载请求。模型来源和许可范围见“模型来源与许可”。</string>
+    <string name="lince_model_github">GitHub 源站下载</string>
+    <string name="lince_model_mirror">镜像下载</string>
+</resources>

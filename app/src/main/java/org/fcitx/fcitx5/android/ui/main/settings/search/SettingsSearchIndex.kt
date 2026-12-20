@@ -996,6 +996,32 @@ object SettingsSearchIndex {
             route = groupRoute(SettingsGroupSpecs.ID_INPUT)
         ),
 
+        SettingsSearchEntry(
+            R.string.lince_model_title, P_INPUT,
+            listOf("长句", "模型", "qwen", "千问", "蒸馏", "grammar", "ngram", "下载"),
+            route = SettingsRoute.LinceInputSettings("grammar")
+        ),
+        SettingsSearchEntry(
+            R.string.lince_fuzzy_initials, P_INPUT,
+            listOf("模糊音", "声母", "平翘舌", "zh", "ch", "sh", "fuzzy"),
+            route = SettingsRoute.LinceInputSettings("initials")
+        ),
+        SettingsSearchEntry(
+            R.string.lince_fuzzy_finals, P_INPUT,
+            listOf("模糊音", "韵母", "前后鼻音", "ang", "eng", "ing"),
+            route = SettingsRoute.LinceInputSettings("finals")
+        ),
+        SettingsSearchEntry(
+            R.string.lince_fuzzy_syllables, P_INPUT,
+            listOf("模糊音", "音节", "fei", "hui", "wang", "huang"),
+            route = SettingsRoute.LinceInputSettings("syllables")
+        ),
+        SettingsSearchEntry(
+            R.string.lince_fuzzy_legacy, P_INPUT,
+            listOf("旧拼写", "uen", "uei", "iou"),
+            route = SettingsRoute.LinceInputSettings("legacy")
+        ),
+
         /* ===== Android：候选窗口 ===== */
         SettingsSearchEntry(
             R.string.candidates_window, P_ANDROID,

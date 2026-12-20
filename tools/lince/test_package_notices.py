@@ -44,6 +44,18 @@ class PackagedNoticesTest(unittest.TestCase):
                 with self.subTest(source=source):
                     self.assertEqual((notices.ROOT / source).read_bytes(), (self.output / asset).read_bytes())
 
+    def test_qwen_model_notice_and_upstream_gpl_license_are_packaged(self):
+        notice = (self.output / notices.PROJECT / 'long-sentence-model/NOTICE.md').read_text()
+        self.assertIn('qwen-zh-hans.gram', notice)
+        self.assertIn('a8f3b5ca80dd1754b103bb760b24472a022bf45bc6d2f5f3f9bd60c1726ab173', notice)
+        self.assertIn('raw.githubusercontent.com/LufsX/rime/01f2125a13f0d8feb22c2582d2e2582c133ba320', notice)
+        self.assertIn('GNU General Public License', notice)
+        self.assertIn('[离线原文](LICENSE)', notice)
+        license_text = notices.ROOT / 'docs/notices/long-sentence-model/LICENSE'
+        self.assertTrue(license_text.is_file())
+        self.assertEqual('3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986',
+                         notices.sha(license_text.read_bytes()))
+
     def test_merged_asset_verifier_rejects_missing_targets_and_tampering(self):
         contents = {p.relative_to(self.output).as_posix(): p.read_bytes()
                     for p in self.output.rglob('*') if p.is_file()}

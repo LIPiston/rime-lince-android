@@ -114,7 +114,8 @@ class RimeSchemeUpdateWorker internal constructor(context: Context, parameters: 
                             label, WanxiangDownloadProgress.percent(progress.bytes, progress.total), false)) }
                     }
                     try {
-                        if (retryable) ResumableAssetDownload.run(client, task.source, ReleaseAsset(task.fileName, task.source, 0, null), files, publish)
+                        if (retryable) ResumableAssetDownload.run(client, task.source,
+                            ReleaseAsset(task.fileName, task.source, task.expectedSizeBytes, task.expectedSha256), files, publish)
                         else copyLocal(task, files, publish)
                     } finally { withContext(NonCancellable) { pending?.get() } }
                     retryable = false

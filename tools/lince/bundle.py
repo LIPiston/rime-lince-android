@@ -197,7 +197,7 @@ def resource_doc_notice(source, commit):
             target = posixpath.basename(target)
         elif target == '../../LICENSE':
             target = 'COPYING.lince'
-        elif target.startswith('licenses/'):
+        elif target.startswith('licenses/') and not target.endswith('.md'):
             target = target[len('licenses/'):]
         else:
             target = base + quote(posixpath.normpath('others/docs/' + target), safe='/')

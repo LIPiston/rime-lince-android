@@ -55,12 +55,6 @@ class SettingsGroupFragment : PaddingPreferenceFragment() {
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         preferenceScreen = preferenceManager.createPreferenceScreen(requireContext()).apply {
             val spec = this@SettingsGroupFragment.spec ?: return@apply
-            if (spec.id == SettingsGroupSpecs.ID_INPUT) {
-                val keyboard = AppPrefs.getInstance().keyboard
-                addPreference(keyboard.managedPreferencesUi.single {
-                    it.key == keyboard.autoCorrection.key
-                }.createUi(context))
-            }
             var activeSection: Int? = null
             spec.entries(requireContext()).forEach { entry ->
                 if (entry.sectionTitle != null && entry.sectionTitle != activeSection) {
@@ -68,6 +62,12 @@ class SettingsGroupFragment : PaddingPreferenceFragment() {
                         title = getString(entry.sectionTitle)
                         isIconSpaceReserved = false
                     })
+                    if (spec.id == SettingsGroupSpecs.ID_INPUT && entry.sectionTitle == R.string.lince_input_correction) {
+                        val keyboard = AppPrefs.getInstance().keyboard
+                        addPreference(keyboard.managedPreferencesUi.single {
+                            it.key == keyboard.autoCorrection.key
+                        }.createUi(context))
+                    }
                     activeSection = entry.sectionTitle
                 }
                 addPreference(EntryPreference(context, entry.singleLineSummary).apply {

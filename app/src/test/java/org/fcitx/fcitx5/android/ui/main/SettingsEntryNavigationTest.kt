@@ -127,6 +127,30 @@ class SettingsEntryNavigationTest {
         assertFalse(entries.any { it.title == R.string.icon_theme })
     }
 
+    @Test fun inputAndCandidatesShowsStyleCorrectionAndModelGroupsWithSearchableSubpages() = page { activity, current ->
+        val host = activity.supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as NavHostFragment
+        host.navController.navigate(SettingsRoute.SettingsGroup(SettingsGroupSpecs.ID_INPUT))
+        val fragment = current()
+        val preferences = fragment.preferenceScreen.entries()
+        val categories = preferences.withIndex().filter { it.value is PreferenceCategory }
+        assertEquals(listOf(R.string.lince_input_style, R.string.lince_input_correction, R.string.lince_model_title)
+            .map(activity::getString), categories.map { it.value.title.toString() })
+        val correctionIndex = categories[1].index
+        assertEquals(R.string.pinyin_auto_correction,
+            preferences[correctionIndex + 1].title.let { title ->
+                if (title == activity.getString(R.string.pinyin_auto_correction)) R.string.pinyin_auto_correction else 0
+            })
+        assertTrue(preferences[correctionIndex + 2].title.toString().contains("声母模糊音"))
+
+        val routes = SettingsSearchIndex.entries(activity).mapNotNull { it.route }
+            .filterIsInstance<SettingsRoute.LinceInputSettings>().map { it.section }.toSet()
+        assertEquals(setOf("grammar", "initials", "finals", "syllables", "legacy"), routes)
+        for (query in listOf("Qwen", "千问")) {
+            val results = SettingsSearchIndex.entries(activity).filter { it.matches(activity, query) }
+            assertTrue(results.any { it.route == SettingsRoute.LinceInputSettings("grammar") })
+        }
+    }
+
     @Test fun textEditingEntryTargetsCompletePanelAndStatisticsIsInConvenience() = page { activity, current ->
         current().preferenceScreen.find(activity.getString(R.string.settings_group_convenience)).performClick()
         val stats = current().preferenceScreen.find(activity.getString(R.string.stats_title))

@@ -27,6 +27,7 @@ def inventory(root):
         'docs/notices/SOURCE_DELIVERY.md': PROJECT + 'SOURCE_DELIVERY.md',
         'docs/notices/material-icons/NOTICE.md': PROJECT + 'material-icons-call-NOTICE.md',
         'docs/notices/ndk/NOTICE.md': PROJECT + 'ndk-runtime-NOTICE.md',
+        'docs/notices/long-sentence-model/NOTICE.md': PROJECT + 'long-sentence-model/NOTICE.md',
         'docs/notices/spdx/README.md': PROJECT + 'spdx-README.md',
         'docs/notices/clearurls/NOTICE.md': 'clearurls/NOTICE.md',
         'docs/tools/stroke-data/NOTICE.md': 'bundled/stroke-licenses/NOTICE.md',
@@ -44,7 +45,7 @@ def inventory(root):
         'docs/notices/ndk/NOTICE-LLVM-NDK-28.0.13004108.txt': PROJECT + 'NOTICE-LLVM-NDK-28.0.13004108.txt',
         'tools/stroke-data/manifest.json': 'bundled/stroke-licenses/manifest.json',
     })
-    for directory in ('desugar', 'native-headers', 'okhttp'):
+    for directory in ('desugar', 'native-headers', 'okhttp', 'long-sentence-model'):
         for file in sorted((root / 'docs/notices' / directory).iterdir()):
             if file.is_file():
                 source = file.relative_to(root).as_posix()
@@ -93,6 +94,17 @@ def resolve_link(root, source, asset, target, locations):
     return 'lince-source:///' + quote(path, safe='/.-_') + suffix
 
 
+def render_declaration(root, source, asset, original, locations):
+    """Apply only the documented link conversion, also used by the APK auditor."""
+    links = []
+    def replace(match):
+        target = resolve_link(root, source, asset, match[2], locations)
+        links.append(dict(original=match[2], target=target))
+        return f'[{match[1]}]({target})'
+    content = MARKDOWN_LINK.sub(replace, original.decode()).encode()
+    return content, links
+
+
 def generate(output, root=ROOT):
     declarations, files = inventory(root)
     locations = aliases(root, files)
@@ -102,11 +114,7 @@ def generate(output, root=ROOT):
         content = original
         links = []
         if source in declarations:
-            def replace(match):
-                target = resolve_link(root, source, asset, match[2], locations)
-                links.append(dict(original=match[2], target=target))
-                return f'[{match[1]}]({target})'
-            content = MARKDOWN_LINK.sub(replace, original.decode()).encode()
+            content, links = render_declaration(root, source, asset, original, locations)
         contents[asset] = content
         records.append(dict(source=source, asset=asset, sourceSha256=sha(original),
                             sha256=sha(content), links=links))

@@ -25,6 +25,7 @@ import org.fcitx.fcitx5.android.ui.main.settings.behavior.AdvancedSettingsFragme
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.CandidatesSettingsFragment
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.ClipboardSettingsFragment
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.DataBackupFragment
+import org.fcitx.fcitx5.android.ui.main.settings.behavior.LinceInputSettingsFragment
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.KeyboardGroupFragment
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.KeyboardModesFragment
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.KeyboardSettingsFragment
@@ -89,6 +90,9 @@ sealed class SettingsRoute : Parcelable {
 
     @Serializable
     data class KeyboardGroup(val group: Int) : SettingsRoute()
+
+    @Serializable
+    data class LinceInputSettings(val section: String) : SettingsRoute()
 
     @Serializable
     data object CandidatesWindow : SettingsRoute()
@@ -217,6 +221,7 @@ sealed class SettingsRoute : Parcelable {
                 label = ctx.getString(R.string.virtual_keyboard)
             }
             fragment<KeyboardGroupFragment, KeyboardGroup>()
+            fragment<LinceInputSettingsFragment, LinceInputSettings>()
             fragment<KeyboardModesFragment, KeyboardModes> {
                 label = ctx.getString(R.string.keyboard_modes_title)
             }

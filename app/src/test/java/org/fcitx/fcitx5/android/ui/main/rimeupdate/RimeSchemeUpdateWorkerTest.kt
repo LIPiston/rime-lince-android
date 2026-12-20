@@ -169,6 +169,17 @@ class RimeSchemeUpdateWorkerTest {
         assertEquals("old", File(user, "ice.schema.yaml").readText())
     }
 
+    @Test fun pinnedAssetDigestMismatchNeverInstallsTheDownloadedModel() = runBlocking {
+        server.enqueue(MockResponse().setBody("model"))
+        val task = RimeSchemeTask(name = "Pinned model", source = server.url("/model").toString(),
+            fileName = "essay.gram", unpack = false, excludes = "", expectedSizeBytes = 5,
+            expectedSha256 = "0".repeat(64))
+        val result = worker(listOf(task)).doWork()
+        assertTrue(result.toString(), result is ListenableWorker.Result.Failure)
+        assertEquals(0, installs)
+        assertFalse(File(user, "essay.gram").exists())
+    }
+
     @Test fun aRunningWanxiangUpdateBlocksCustomSubmissionWithoutChangingTheSavedTasks() = runBlocking {
         val manager = WorkManager.getInstance(context)
         manager.enqueueUniqueWork("wanxiang-update", ExistingWorkPolicy.KEEP,

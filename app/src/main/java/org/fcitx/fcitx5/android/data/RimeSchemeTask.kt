@@ -17,7 +17,9 @@ internal data class RimeSchemeTask(
     val stripRoot: Boolean = true,
     val destinations: List<String> = listOf(""),
     val excludes: String = DEFAULT_EXCLUDES,
-    val selected: Boolean = true
+    val selected: Boolean = true,
+    val expectedSizeBytes: Long = 0,
+    val expectedSha256: String? = null
 ) {
     val remote: Boolean get() = source.toHttpUrlOrNull() != null
     fun validated(): RimeSchemeTask {
@@ -37,6 +39,8 @@ internal data class RimeSchemeTask(
             RimeSchemePayload.resource(fileName)) { "请填写有效的文件名，不能使用用户词典或运行数据的名称" }
         require(destinations.size in 1..16 && destinations.distinct().size == destinations.size) { "目标子目录不能重复，最多16个" }
         destinations.forEach { if (it.isNotEmpty()) require(RimeSchemePayload.resource(it)) { "目标必须是当前 Rime 工作目录内的相对子目录" } }
+        require(expectedSizeBytes in 0..512L * 1024 * 1024) { "预期文件大小无效" }
+        expectedSha256?.let { require(it.matches(Regex("[0-9a-fA-F]{64}"))) { "预期 SHA-256 无效" } }
         rules()
         return this
     }

@@ -5,8 +5,12 @@ import hashlib
 import json
 import re
 import struct
+import sys
 import zipfile
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "lince"))
+import package_notices
 
 
 def verify_clipboard_rules(apk, descriptor):
@@ -49,32 +53,20 @@ def verify_stroke_data(apk, descriptor):
     bundled_manifest = json.loads(apk.read(notices + "manifest.json"))
     assert bundled_manifest == manifest, "Stroke provenance manifest mismatch"
     expected_files = {
-        "NOTICE.md": root / "docs/tools/stroke-data/NOTICE.md",
         "LICENSE.rime-stroke": root / "tools/stroke-data/sources/LICENSE.rime-stroke",
         "COPYING.GPL-3.0": root / "tools/stroke-data/sources/COPYING.GPL-3.0",
         "stroke-order.tsv": root / "tools/stroke-data/sources/stroke-order.tsv",
         "COPYING.project": root / "LICENSE",
     }
     for name, source in expected_files.items():
-        packaged = apk.read(notices + name)
-        original = source.read_bytes()
-        if packaged != original and name == "NOTICE.md":
-            # Markdown links in maintained notices are resolved to APK-local or
-            # source-only targets during packaging. The link manifest records
-            # both the original and packaged hashes; validate that transformation
-            # instead of treating it as altered license content.
-            manifest_path = "assets/bundled/project-licenses/link-manifest.json"
-            assert manifest_path in apk.namelist(), "Missing packaged notice link manifest"
-            records = json.loads(apk.read(manifest_path))["files"]
-            record = next((item for item in records
-                           if item["source"] == "docs/tools/stroke-data/NOTICE.md"), None)
-            assert record is not None, "Missing stroke notice link-manifest record"
-            assert hashlib.sha256(original).hexdigest() == record["sourceSha256"], \
-                "Stroke notice source checksum mismatch"
-            assert hashlib.sha256(packaged).hexdigest() == record["sha256"], \
-                "Stroke notice packaged checksum mismatch"
-        else:
-            assert packaged == original, f"Stroke notice missing or altered: {name}"
+        assert apk.read(notices + name) == source.read_bytes(), f"Stroke notice missing or altered: {name}"
+    # Maintained Markdown has APK-local links; derive its exact expected bytes
+    # from the source, rather than trusting a potentially altered APK manifest.
+    source = "docs/tools/stroke-data/NOTICE.md"
+    declarations, files = package_notices.inventory(root)
+    expected_notice, _ = package_notices.render_declaration(root, source, declarations[source],
+        (root / source).read_bytes(), package_notices.aliases(root, files))
+    assert apk.read(notices + "NOTICE.md") == expected_notice, "Stroke notice missing or altered: NOTICE.md"
     assert not any(name.startswith("bundled/stroke-licenses/") for name in descriptor["files"]), \
         "Host stroke notices must not be synchronized as Rime files"
     return {key: manifest[key] for key in ("sha256", "characters", "entries", "mainland_characters")}

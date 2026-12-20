@@ -25,6 +25,11 @@ class PackagedStrokeAssetsTest(unittest.TestCase):
         }
         for name in ('LICENSE.rime-stroke', 'COPYING.GPL-3.0', 'stroke-order.tsv'):
             cls.payload['assets/bundled/stroke-licenses/' + name] = (ROOT / 'tools/stroke-data/sources' / name).read_bytes()
+        source = 'docs/tools/stroke-data/NOTICE.md'
+        declarations, files = verify.package_notices.inventory(ROOT)
+        cls.payload['assets/bundled/stroke-licenses/NOTICE.md'], _ = verify.package_notices.render_declaration(
+            ROOT, source, declarations[source], (ROOT / source).read_bytes(),
+            verify.package_notices.aliases(ROOT, files))
 
     def check_fixture(self, payload=None, descriptor=None):
         stream = io.BytesIO()
@@ -62,6 +67,15 @@ class PackagedStrokeAssetsTest(unittest.TestCase):
     def test_missing_descriptor_entry_is_rejected(self):
         with self.assertRaisesRegex(AssertionError, 'not synchronized'):
             self.check_fixture(descriptor={'files': {}})
+
+    def test_notice_text_or_link_changes_are_rejected(self):
+        path = 'assets/bundled/stroke-licenses/NOTICE.md'
+        for changed in (self.payload[path] + b'altered',
+                        self.payload[path].replace(b'../project-licenses/CREDITS.zh-CN.md', b'https://example.com')):
+            payload = dict(self.payload)
+            payload[path] = changed
+            with self.subTest(changed=changed[-40:]), self.assertRaisesRegex(AssertionError, 'Stroke notice'):
+                self.check_fixture(payload)
 
     def test_empty_or_wrong_descriptor_hash_is_rejected(self):
         for digest in ('', '0' * 64):

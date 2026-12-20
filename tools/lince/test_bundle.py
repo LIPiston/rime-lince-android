@@ -92,6 +92,7 @@ class BundleTest(unittest.TestCase):
         source = bundle.ROOT / 'rime/rime-lince'
         credits = (self.output / 'licenses/Credits.md').read_text()
         self.assertIn('/blob/' + self.manifest['commit'] + '/cn_dicts/cpd.dict.yaml', credits)
+        self.assertIn('/blob/' + self.manifest['commit'] + '/others/docs/licenses/Language-Models-NOTICE.md', credits)
         self.assertIn('Android 修改', credits)
         self.assertIn('萌娘百科及其贡献者', credits)
         self.assertIn('MIT 仅适用于构建代码', credits)

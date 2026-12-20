@@ -99,7 +99,8 @@ object SettingsGroupSpecs {
                     SettingsGroupEntry.route(
                         R.string.keyboard_category_candidate,
                         R.drawable.ic_baseline_list_alt_24,
-                        SettingsRoute.KeyboardGroup(KeyboardGroupFragment.GROUP_CANDIDATE)
+                        SettingsRoute.KeyboardGroup(KeyboardGroupFragment.GROUP_CANDIDATE),
+                        sectionTitle = R.string.lince_input_style
                     ),
                     SettingsGroupEntry.route(
                         R.string.candidates_window,
@@ -110,6 +111,27 @@ object SettingsGroupSpecs {
                         R.string.keyboard_category_voice,
                         R.drawable.ic_baseline_keyboard_voice_24,
                         SettingsRoute.KeyboardGroup(KeyboardGroupFragment.GROUP_VOICE)
+                    ),
+                    SettingsGroupEntry.route(
+                        R.string.lince_fuzzy_initials, R.drawable.ic_baseline_tune_24,
+                        SettingsRoute.LinceInputSettings("initials"), sectionTitle = R.string.lince_input_correction
+                    ),
+                    SettingsGroupEntry.route(
+                        R.string.lince_fuzzy_finals, R.drawable.ic_baseline_tune_24,
+                        SettingsRoute.LinceInputSettings("finals")
+                    ),
+                    SettingsGroupEntry.route(
+                        R.string.lince_fuzzy_syllables, R.drawable.ic_baseline_tune_24,
+                        SettingsRoute.LinceInputSettings("syllables")
+                    ),
+                    SettingsGroupEntry.route(
+                        R.string.lince_fuzzy_legacy, R.drawable.ic_baseline_tune_24,
+                        SettingsRoute.LinceInputSettings("legacy")
+                    ),
+                    SettingsGroupEntry.route(
+                        R.string.lince_model_title, R.drawable.ic_settings_download,
+                        SettingsRoute.LinceInputSettings("grammar"),
+                        sectionTitle = R.string.lince_model_title
                     )
                 )
             }

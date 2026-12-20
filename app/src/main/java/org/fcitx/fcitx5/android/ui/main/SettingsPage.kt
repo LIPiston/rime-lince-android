@@ -26,6 +26,7 @@ import org.fcitx.fcitx5.android.ui.main.settings.behavior.AdvancedSettingsFragme
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.CandidatesSettingsFragment
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.ClipboardSettingsFragment
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.DataBackupFragment
+import org.fcitx.fcitx5.android.ui.main.settings.behavior.LinceInputSettingsFragment
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.KeyboardGroupFragment
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.KeyboardModesFragment
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.KeyboardSettingsFragment
@@ -95,6 +96,10 @@ private fun Fragment.settingsPageTitle(): String {
             val args by lazyRoute<SettingsRoute.SettingsGroup>()
             return SettingsGroupSpecs.find(args.id)?.let { getString(it.title) }
                 ?: AppUtil.appLabel(requireContext())
+        }
+        is LinceInputSettingsFragment -> {
+            val args by lazyRoute<SettingsRoute.LinceInputSettings>()
+            return getString(LinceInputSettingsFragment.title(args.section))
         }
         is KeyboardGroupFragment -> {
             val args by lazyRoute<SettingsRoute.KeyboardGroup>()

@@ -13,11 +13,18 @@ ASSETS = Path(__file__).resolve().parents[1] / "app/src/main/assets/clearurls"
 
 class ClearUrlsApkAssetsTest(unittest.TestCase):
     def fixture(self, omit=None, replace=None):
+        payload = {path.name: path.read_bytes() for path in ASSETS.iterdir() if path.is_file()}
+        root = Path(__file__).resolve().parents[1]
+        source = 'docs/notices/clearurls/NOTICE.md'
+        declarations, files = VERIFIER.package_notices.inventory(root)
+        payload['NOTICE.md'], _ = VERIFIER.package_notices.render_declaration(
+            root, source, declarations[source], (root / source).read_bytes(),
+            VERIFIER.package_notices.aliases(root, files))
         data = io.BytesIO()
         with zipfile.ZipFile(data, "w") as archive:
-            for path in ASSETS.iterdir():
-                if path.name != omit:
-                    archive.writestr(f"assets/clearurls/{path.name}", (replace or {}).get(path.name, path.read_bytes()))
+            for name, content in payload.items():
+                if name != omit:
+                    archive.writestr(f"assets/clearurls/{name}", (replace or {}).get(name, content))
         data.seek(0)
         return zipfile.ZipFile(data)
 
