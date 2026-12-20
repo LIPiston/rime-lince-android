@@ -258,8 +258,9 @@ def prediction_assets(data, schemas):
 
 
 def generate(destination, release=False):
+    from update_source import build_policy
     source, head, dirty = provenance(release)
-    policy = json.loads((ROOT / 'rime/bundle-policy.json').read_text())
+    policy = build_policy(json.loads((ROOT / 'rime/bundle-policy.json').read_text()))
     overlay = (ROOT / 'rime/android/overrides.json').read_bytes()
     overlay_policy = json.loads(overlay)
     if overlay_policy['defaultSchema'] != policy['schemas'][0]:

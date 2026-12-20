@@ -94,3 +94,44 @@ class ResourceSelectionTest(unittest.TestCase):
         policy = dict(resourceEpoch=9, repository=self.remote.as_uri())
         newer = update_source.selection(policy, self.base, self.latest, self.source)
         self.assertGreater(newer['resourceEpoch'], selected['resourceEpoch'])
+
+    def test_baseline_snapshot_and_next_baseline_share_one_epoch_order(self):
+        policy = json.loads((self.root / update_source.POLICY).read_bytes())
+        self.assertEqual(8000000, update_source.build_policy(policy)['resourceEpoch'])
+        selected = update_source.update()
+        frozen_policy = json.loads((self.root / update_source.POLICY).read_bytes())
+        self.assertEqual(8000001, update_source.build_policy(frozen_policy)['resourceEpoch'])
+        # A newer Android policy must supersede the preceding policy's snapshots.
+        self.git(self.root, 'reset', 'HEAD', '--', update_source.SUBMODULE)
+        self.git(self.source, 'checkout', '--detach', self.base)
+        (self.root / update_source.SNAPSHOT).unlink()
+        policy['resourceEpoch'] = 9
+        (self.root / update_source.POLICY).write_text(json.dumps(policy))
+        self.assertEqual(9000000, update_source.build_policy(policy)['resourceEpoch'])
+        self.assertGreater(update_source.build_policy(policy)['resourceEpoch'], selected['resourceEpoch'])
+
+    def test_build_policy_rejects_tampered_snapshot_and_out_of_range_baseline(self):
+        selected = update_source.update()
+        policy = json.loads((self.root / update_source.POLICY).read_bytes())
+        selected['resourceEpoch'] += 1
+        (self.root / update_source.SNAPSHOT).write_text(json.dumps(selected))
+        with self.assertRaisesRegex(ValueError, 'snapshot differs'):
+            update_source.build_policy(policy)
+        (self.root / update_source.SNAPSHOT).unlink()
+        for epoch in (0, -1, 2148):
+            with self.subTest(epoch=epoch), self.assertRaisesRegex(ValueError, 'Int range'):
+                update_source.build_policy(dict(policy, resourceEpoch=epoch))
+
+    def test_source_archive_uses_frozen_epoch_without_git_or_rescaling(self):
+        selected = update_source.update()
+        policy = json.loads((self.root / update_source.POLICY).read_bytes())
+        archive_root = Path(self.temp.name) / 'archive'
+        (archive_root / 'rime').mkdir(parents=True)
+        (archive_root / update_source.POLICY).write_text(json.dumps(policy))
+        (archive_root / 'SOURCE_ARCHIVE.json').write_text(json.dumps(dict(
+            resourceSelection=selected,
+            submodules={update_source.SUBMODULE: dict(commit=selected['commit'])})))
+        with patch.object(update_source, 'ROOT', archive_root), \
+                patch.object(update_source, 'command', side_effect=AssertionError('archive must not query Git')):
+            self.assertEqual(policy, update_source.build_policy(policy))
+            self.assertEqual(8000001, update_source.build_policy(policy)['resourceEpoch'])

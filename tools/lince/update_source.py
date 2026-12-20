@@ -38,18 +38,30 @@ def fetch(source, repository, reference):
     return command('rev-parse', 'FETCH_HEAD^{commit}', cwd=source)
 
 
+def resource_epoch(base_epoch, distance=0):
+    # Reserve a range per Android policy revision. Bumping the base epoch also
+    # advances overlays/notices when resource main itself has not moved.
+    epoch = base_epoch * 1_000_000 + distance
+    if base_epoch <= 0 or not 0 <= distance < 1_000_000 or not 0 < epoch < 2**31:
+        raise ValueError('Resource epoch exceeds the Android Int range')
+    return epoch
+
+
 def selection(policy, base, commit, source):
     if not re.fullmatch('[a-f0-9]{40}', commit):
         raise ValueError('Invalid resource commit')
     command('merge-base', '--is-ancestor', base, commit, cwd=source)
     distance = int(command('rev-list', '--count', base + '..' + commit, cwd=source))
-    # Reserve a range per Android policy revision. Bumping the base epoch also
-    # advances overlays/notices when resource main itself has not moved.
-    epoch = policy['resourceEpoch'] * 1_000_000 + distance
-    if distance >= 1_000_000 or not 0 < epoch < 2**31:
-        raise ValueError('Resource epoch exceeds the Android Int range')
+    epoch = resource_epoch(policy['resourceEpoch'], distance)
     return dict(formatVersion=1, repository=policy['repository'], baseCommit=base, commit=commit,
                 baseEpoch=policy['resourceEpoch'], resourceEpoch=epoch)
+
+
+def build_policy(policy):
+    """Use one epoch range and policy digest for baseline and snapshot bundles."""
+    snapshot = check_snapshot()
+    epoch = snapshot['resourceEpoch'] if snapshot else resource_epoch(policy['resourceEpoch'])
+    return dict(policy, resourceEpoch=epoch)
 
 
 def check_snapshot():

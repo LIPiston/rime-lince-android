@@ -11,6 +11,7 @@ from pathlib import Path
 from unittest.mock import patch
 import bundle
 import source_archive
+import update_source
 
 
 class BundleTest(unittest.TestCase):
@@ -44,6 +45,27 @@ class BundleTest(unittest.TestCase):
         self.assertEqual(self.manifest, repeated)
         self.assertFalse((self.output / 'data/stale.txt').exists())
         bundle.audit(lambda p: (self.output / p).read_bytes(), self.names)
+
+    def test_baseline_and_snapshot_at_same_commit_generate_identical_manifests(self):
+        policy = json.loads((bundle.ROOT / 'rime/bundle-policy.json').read_bytes())
+        # Exercise both build modes even when CI itself has selected a snapshot.
+        policy = dict(policy, resourceEpoch=11)
+        path = bundle.ROOT / 'rime/bundle-policy.json'
+        read_text = Path.read_text
+        def read_policy(file, *args, **kwargs):
+            return json.dumps(policy) if file == path else read_text(file, *args, **kwargs)
+        with tempfile.TemporaryDirectory() as folder:
+            output = Path(folder) / 'bundle'
+            with patch.object(Path, 'read_text', read_policy), patch.object(update_source, 'check_snapshot', return_value=None):
+                baseline = bundle.generate(output, release=True)
+            selected_policy = dict(policy, resourceEpoch=11000000)
+            with patch.object(Path, 'read_text', lambda file, *args, **kwargs:
+                    json.dumps(selected_policy) if file == path else read_text(file, *args, **kwargs)), \
+                    patch.object(update_source, 'check_snapshot', return_value=dict(resourceEpoch=11000000)):
+                frozen = bundle.generate(output, release=True)
+        self.assertEqual(11000000, baseline['resourceEpoch'])
+        self.assertGreater(baseline['resourceEpoch'], 9000001)
+        self.assertEqual(baseline, frozen)
 
     def test_exact_schema_inventory_and_seeds(self):
         self.assertEqual(['lince', 'double_pinyin', 'double_pinyin_mspy', 'double_pinyin_flypy'],

@@ -128,6 +128,26 @@ class LinceBundleInstallerTest {
         assertEquals("new", File(user, "deleted.txt").readText())
     }
 
+    @Test fun newerBaselineUpgradesSnapshotWithoutLosingLearningAndStillRejectsDowngrades() {
+        val user = temp.newFolder(); val meta = temp.newFolder()
+        install(bundle(user, meta, 9000001, mapOf("default.yaml" to "snapshot")))
+        put(user, "lince.userdb/CURRENT", "learning")
+        put(user, "custom_phrase.txt", "personal phrases")
+        val next = bundle(user, meta, 11000000, mapOf("default.yaml" to "new baseline"))
+        assertTrue(install(next))
+        assertFalse(install(next))
+        val saved = state(user, meta)
+        for (epoch in listOf(11, 9000001, 11000000)) {
+            assertTrue(runCatching {
+                install(bundle(user, meta, epoch, mapOf("default.yaml" to "different resources")))
+            }.isFailure)
+            assertEquals(saved, state(user, meta))
+            assertEquals("new baseline", File(user, "default.yaml").readText())
+            assertEquals("learning", File(user, "lince.userdb/CURRENT").readText())
+            assertEquals("personal phrases", File(user, "custom_phrase.txt").readText())
+        }
+    }
+
     @Test fun legacyRegistrationMigratesEvenWithTheSameResourceDigest() {
         val user = temp.newFolder(); val meta = temp.newFolder()
         val installer = bundle(user, meta, 4, mapOf("default.yaml" to "current"))
