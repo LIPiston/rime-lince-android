@@ -1,6 +1,9 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 """Regression checks for cross-job release identity and asset integrity."""
 from pathlib import Path
+import io
+import json
+import tarfile
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -19,18 +22,26 @@ class ReleaseTest(unittest.TestCase):
         self.certificate = 'b' * 64
 
     def fixture(self):
+        selected = dict(commit='d' * 40, resourceEpoch=8000002)
+        release.write(self.directory / 'resource-selection.json', selected)
         for abi, index in release.ABI_IDS.items():
             apk = self.directory / f'rime-lince-{self.version}-rc.1-{abi}.apk'
             apk.write_bytes(('apk-' + abi).encode())
             manifest = self.directory / f'resources-{abi}.json'
-            manifest.write_text('{}')
+            release.write(manifest, selected)
             release.write(self.directory / f'apk-{abi}.json', dict(abi=abi, version=self.version + '-rc.1',
                 versionCode=int(release.versions()('baseVersionCode')) * 10 + index, commit=self.commit,
                 certificateSha256=self.certificate, file=apk.name, sha256=release.digest(apk),
-                resourceManifestSha256=release.digest(manifest)))
-        for name in ('android-sources', 'native-sources', 'maven-sources'):
+                resourceManifestSha256=release.digest(manifest), resourceCommit=selected['commit']))
+        for name in ('native-sources', 'maven-sources'):
             (self.directory / (name + '.tar.gz')).write_bytes(b'source fixture')
-        release.write(self.directory / 'source-coverage.json', dict(commit=self.commit))
+        with tarfile.open(self.directory / 'android-sources.tar.gz', 'w:gz') as archive:
+            content = json.dumps(dict(androidHead=self.commit, resourceSelection=selected,
+                submodules={'rime/rime-lince': dict(commit=selected['commit'])})).encode()
+            entry = tarfile.TarInfo('rime-lince-android/SOURCE_ARCHIVE.json')
+            entry.size = len(content)
+            archive.addfile(entry, io.BytesIO(content))
+        release.write(self.directory / 'source-coverage.json', dict(commit=self.commit, resourceSelection=selected))
 
     def test_tags_and_channels(self):
         for channel in ('alpha', 'beta', 'rc'):
@@ -54,6 +65,19 @@ class ReleaseTest(unittest.TestCase):
         self.fixture()
         (self.directory / 'apk-x86.json').unlink()
         with self.assertRaises(FileNotFoundError):
+            release.validate_assets(self.directory, self.tag, self.commit)
+
+    def test_different_selected_resources_or_source_snapshot_is_rejected(self):
+        self.fixture()
+        release.write(self.directory / 'resource-selection.json', dict(commit='e' * 40, resourceEpoch=8000003))
+        with self.assertRaisesRegex(ValueError, 'selected release snapshot'):
+            release.validate_assets(self.directory, self.tag, self.commit)
+        self.fixture()
+        path = self.directory / 'source-coverage.json'
+        coverage = release.read(path)
+        coverage['resourceSelection']['commit'] = 'e' * 40
+        release.write(path, coverage)
+        with self.assertRaisesRegex(ValueError, 'Source materials'):
             release.validate_assets(self.directory, self.tag, self.commit)
 
     def test_mixed_certificates_or_resources_are_rejected(self):

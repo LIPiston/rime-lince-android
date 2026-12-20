@@ -10,6 +10,13 @@ from bundle import ROOT, provenance, encoded
 
 
 def check_upstream(commit):
+    from update_source import check_snapshot
+    snapshot = check_snapshot()
+    if snapshot is not None:
+        if snapshot['commit'] != commit:
+            raise ValueError('Resource checkout differs from the frozen build snapshot')
+        print(f'rime-lince 使用本次构建快照：{commit}；序号 {snapshot["resourceEpoch"]}')
+        return
     repository = json.loads((ROOT / 'rime/bundle-policy.json').read_text())['repository']
     reference = 'refs/heads/main'
     try:

@@ -1,5 +1,9 @@
 name: Prepare Lince Android build
 description: Install the repository's Java, Python, Lua and Android build prerequisites.
+inputs:
+  resource_snapshot:
+    description: Artifact containing the resource selection made by release identity; empty selects main now.
+    default: ''
 runs:
   using: composite
   steps:
@@ -10,6 +14,21 @@ runs:
     - uses: actions/setup-python@v6
       with:
         python-version: '3.12'
+    - uses: actions/download-artifact@v8
+      if: inputs.resource_snapshot != ''
+      with:
+        name: ${{ inputs.resource_snapshot }}
+        path: build/resource-input
+    - name: Freeze Lince resource sources
+      shell: bash
+      env:
+        RESOURCE_SNAPSHOT: ${{ inputs.resource_snapshot }}
+      run: |
+        if [[ -n "$RESOURCE_SNAPSHOT" ]]; then
+          python3 tools/lince/update_source.py apply build/resource-input/resource-selection.json
+        else
+          python3 tools/lince/update_source.py select
+        fi
     - uses: android-actions/setup-android@v4
       with:
         packages: platform-tools

@@ -3,11 +3,11 @@
 供本仓库及 fork 的 AI 编程助手使用。路径相对仓库根；遵循当前授权与目录指令。开始修改前必须阅读 [规则总表](docs/RULES.zh-CN.md)，全部现行文档及其职责见 [文档索引](docs/DOCUMENTATION.zh-CN.md)，产品介绍见 [项目说明](README.md)。事实以代码、构建和本次验证为先，历史报告不代表当前通过。
 
 本项目为中州鹅衍生的独立猞猁拼音 Android 应用；保留上游历史和组件许可。
-`rime/rime-lince` 为固定 Gitlink 的资源子模块，覆盖只写生成副本。当前代码主线为 `main`；不假定存在 `origin`，不向来源仓库推送。初始任务书为历史规划，不重复执行其中的实施指令。
+`rime/rime-lince` 的 Gitlink 是资源基线；CI／发行自动选择上游 main 并固定本次快照，覆盖只写生成副本。当前代码主线为 `main`；不假定存在 `origin`，不向来源仓库推送。初始任务书为历史规划，不重复执行其中的实施指令。
 
 ## 项目与入口
 
-架构为 Kotlin → 单一 owner → JNI → librime，仅 `fx` flavor。Fcitx 类名、包名、IPC/AIDL 和布局字段保留兼容用途；不恢复旧原生后端／子模块、`app/src/main/cpp`、`mainline` 或后端开关。
+架构为 Kotlin → 单一 owner → JNI → librime，不设产品 flavor。Fcitx 类名、包名、IPC/AIDL 和布局字段保留兼容用途；不恢复旧原生后端／子模块、`app/src/main/cpp`、`mainline` 或后端开关。
 
 | 位置 | 内容 |
 | --- | --- |
@@ -34,7 +34,7 @@
 
 先查 `git status --short --branch`、`git branch -vv`、`git submodule status`、`git worktree list` 和 `git remote -v`，保留已有修改与暂存。分支和远端以现场为准。
 
-有 `origin` 且需要更新时用 `git fetch --no-recurse-submodules --prune origin`；按构建需要初始化固定子模块，不追踪远端最新资源。找符号同时查生产调用和测试，文件存在不等于仍在使用。
+有 `origin` 且需要更新时用 `git fetch --no-recurse-submodules --prune origin`；按构建需要初始化子模块；CI／发行按资源快照流程自动获取 main，普通本地构建保留固定基线。找符号同时查生产调用和测试，文件存在不等于仍在使用。
 
 按改动阅读相关契约：
 
@@ -53,8 +53,8 @@
 
 ```sh
 ./prepare_personal_build.sh
-./gradlew -PbuildABI=arm64-v8a :app:assembleFxDebug
-./gradlew -PbuildABI=arm64-v8a :app:testFxDebugUnitTest --tests 'org.fcitx.fcitx5.android.core.InputEventQueueTest'
+./gradlew -PbuildABI=arm64-v8a :app:assembleDebug
+./gradlew -PbuildABI=arm64-v8a :app:testDebugUnitTest --tests 'org.fcitx.fcitx5.android.core.InputEventQueueTest'
 python3 tools/check-junit-results.py
 ```
 

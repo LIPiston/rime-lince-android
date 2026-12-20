@@ -8,33 +8,35 @@
 
 运行与编译使用 Java 17。Android SDK、NDK、CMake、Build Tools 和 ABI 以 [Versions.kt](../../build-logic/convention/src/main/kotlin/Versions.kt) 为准；Gradle 及其分发校验见 [Wrapper 配置](../../gradle/wrapper/gradle-wrapper.properties)，AGP／Kotlin／KSP 及依赖见 [版本目录](../../gradle/libs.versions.toml)。
 
-非空 `BUILD_ABI` 环境变量优先于 `-PbuildABI`，均未设置时构建全部受支持 ABI。输出在 `app/build/outputs/apk/fx/`；Release 未提供自己的签名密钥时为 unsigned。
+非空 `BUILD_ABI` 环境变量优先于 `-PbuildABI`，均未设置时构建全部受支持 ABI。输出在 `app/build/outputs/apk/`；Release 未提供自己的签名密钥时为 unsigned。
 
 ## 固定来源与准备
 
 [rime-sdk.lock.json](../../native/rime-sdk.lock.json) 固定 [SandyYuR/librime](https://github.com/SandyYuR/librime) 的不可变 tag、源码提交及 SDK SHA-256。根任务 `prepareRimeSdk` 下载、校验并解包到忽略目录 `native/rime-sdk/`；原生配置和 OpenCC 资产准备自动依赖它，准备应用资产的 JVM 构建也可能触发下载。
 
-`native/rime-prelude` 提供共享标点及按键预设。另一个固定子模块 `rime/rime-lince` 通过生成包提供四个中文方案及词典／Lua／OpenCC，范围见 [bundle-policy.json](../../rime/bundle-policy.json)。英语主词库由固定 SCOWL 输出生成，来源、参数、完整声明和重建命令见资源中的 [English-Dictionary.md](../../rime/rime-lince/others/docs/English-Dictionary.md)；该文档和 `SCOWL-Copyright.txt` 会进入 Android 包内 `bundled/rime-lince/licenses/`。
+`native/rime-prelude` 提供共享标点及按键预设。资源子模块 `rime/rime-lince` 通过生成包提供四个中文方案及词典／Lua／OpenCC，范围见 [bundle-policy.json](../../rime/bundle-policy.json)。英语主词库由固定 SCOWL 输出生成，来源、参数、完整声明和重建命令见资源中的 [English-Dictionary.md](../../rime/rime-lince/others/docs/English-Dictionary.md)；该文档和 `SCOWL-Copyright.txt` 会进入 Android 包内 `bundled/rime-lince/licenses/`。
 
-Android 资源序号为 8。`excludedFiles` 明确排除搜狗热词数据，生成副本同时移除 `lince.dict.yaml` 对它的导入；上游目标变化时覆盖明确失败。[Wiki 词库注释](../../rime/android/notices)补充非商业用途、数据许可、修改说明和页面链接示例，只改生成文件头，保留词条、注音、权重及顺序。香港天文台在指定非商业用途及完整声明范围内已审查，Wiki 词库的来源链接覆盖仍由策略分别记录。Android 源码归档省略搜狗数据，并在 `SOURCE_ARCHIVE.json` 的 `omittedFiles` 记录路径、大小、摘要和原因；其余固定子模块文件保持原字节，归档另含覆盖脚本及注释，可重建相同资源。此范围不修改上游仓库或 Git 历史。
+Android 基线资源序号为 8。CI／发行按下述快照规则派生实际序号。`excludedFiles` 明确排除搜狗热词数据，生成副本同时移除 `lince.dict.yaml` 对它的导入；上游已移除此导入时保留原样；格式不兼容或重复导入时失败。[Wiki 词库注释](../../rime/android/notices)补充非商业用途、数据许可、修改说明和页面链接示例，只改生成文件头，保留词条、注音、权重及顺序。香港天文台在指定非商业用途及完整声明范围内已审查，Wiki 词库的来源链接覆盖仍由策略分别记录。Android 源码归档省略搜狗数据，并在 `SOURCE_ARCHIVE.json` 的 `omittedFiles` 记录路径、大小、摘要和原因；其余固定子模块文件保持原字节，归档另含覆盖脚本及注释，可重建相同资源。此范围不修改上游仓库或 Git 历史。
 
-每次构建都会先运行 `tools/lince/check_source.py --check-upstream`，使用 `git ls-remote` 查询 `rime-lince` 的 `main`。查询失败、返回无效或上游提交不同于当前 Gitlink 时，构建在资源打包前停止；构建不会自动拉取、切换子模块或更新策略文件。审查上游变更后，固定新的 Gitlink，按实际资源变化更新策略／`resourceEpoch`，再重新生成和审计资源。手动单独检查可从仓库根执行：
+CI 自动获取 `rime-lince/main`。发行在 identity 阶段只获取一次，生成 `resource-selection.json`；CI 检查、四个 ABI 和源码归档复用该快照，构建中途 main 更新不影响本轮。快照工具仅在构建 checkout 中更新资源子模块、索引 Gitlink 和策略文件，不创建提交、不推送，也不改资源文件。实际序号为基线 `resourceEpoch × 1,000,000 + 基线之后的提交数`；Android 覆盖、声明或基线变更须递增基线序号。只接受基线的后继提交；网络失败、历史改写、资源脏工作区和不兼容覆盖均停止。
+
+普通本地构建仍用仓库基线并联网检查 main 是否一致。需要与 CI 一样获取最新资源时，先在无个人资源／策略修改的 checkout 运行：
 
 ```sh
-python3 tools/lince/check_source.py --check-upstream
+python3 tools/lince/update_source.py select
 ```
 
-`prepare_personal_build.sh`、Gradle 的 `validateLinceSource` 以及 CI 和手动发行 workflow 都执行同一检查。这样网络不可用时会明确失败，避免在未确认上游状态下产出旧资源包。
+这会在本地暂存资源 Gitlink、调整策略序号，并写入忽略目录 `build/lince/resource-selection.json`；不要把自动派生序号当作下次基线提交。后续 `prepare_personal_build.sh` 和 Gradle 验证该快照；配套展开源码包从 `SOURCE_ARCHIVE.json` 恢复同一资源身份和序号，不重新获取 main。重新选择会取当时的 main；移除本地快照前须还原本轮自动调整的 Gitlink 和策略。
 
 从仓库根使用 Java 17 执行：
 
 ```sh
 git submodule update --init native/rime-prelude rime/rime-lince
 ./prepare_personal_build.sh
-./gradlew -PbuildABI=arm64-v8a :app:assembleFxDebug
-python3 tools/lince/bundle.py audit app/build/outputs/apk/fx/debug/*.apk
-python3 tools/verify-direct-rime-apk.py app/build/outputs/apk/fx/debug/*.apk
-python3 tools/audit-direct-rime-link.py app/build/outputs/apk/fx/debug/*.apk --build-root app/.cxx --prebuilt native/rime-sdk
+./gradlew -PbuildABI=arm64-v8a :app:assembleDebug
+python3 tools/lince/bundle.py audit app/build/outputs/apk/debug/*.apk
+python3 tools/verify-direct-rime-apk.py app/build/outputs/apk/debug/*.apk
+python3 tools/audit-direct-rime-link.py app/build/outputs/apk/debug/*.apk --build-root app/.cxx --prebuilt native/rime-sdk
 ```
 
 Windows 使用 `gradlew.bat` 和 Python 3；无 Bash 时，初始化两个子模块后运行 `gradlew.bat prepareRimeSdk`，再执行构建与审计命令。SDK 下载由 Java 完成，不要求 Python，资源生成与审计仍需要 Python。归档缓存在 `GRADLE_USER_HOME/caches/rime-sdk/<sha256>.zip`；首次在线准备成功后才可用 `--offline`。缓存缺失、摘要不符或源码版本错误均失败；解包内容被修改时 Gradle 从已验证归档恢复，不手改生成物绕过校验。
@@ -53,7 +55,7 @@ applicationId 为 `io.github.lipiston.rimelince`，Debug 为 `io.github.lipiston
 
 ```sh
 python3 -m unittest discover -s tools/lince -p 'test_*.py' -v
-./gradlew -PbuildABI=arm64-v8a :app:testFxDebugUnitTest --tests '*LinceBundleInstallerTest' --tests '*DirectRimeEngineOperationsTest' --tests '*DirectRimeConfigTest'
+./gradlew -PbuildABI=arm64-v8a :app:testDebugUnitTest --tests '*LinceBundleInstallerTest' --tests '*DirectRimeEngineOperationsTest' --tests '*DirectRimeConfigTest'
 python3 tools/check-junit-results.py
 ```
 

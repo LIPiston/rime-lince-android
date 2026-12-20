@@ -21,7 +21,7 @@ runs:
       shell: bash
       run: |
         set -o pipefail
-        ./gradlew :app:testFxDebugUnitTest 2>&1 | tee unit-test-output.log
+        ./gradlew :app:testDebugUnitTest 2>&1 | tee unit-test-output.log
         python3 tools/check-junit-results.py
     - name: Annotate app test failures
       if: failure()
@@ -36,6 +36,6 @@ runs:
       with:
         name: unit-test-reports
         path: |
-          app/build/reports/tests/testFxDebugUnitTest/
-          app/build/test-results/testFxDebugUnitTest/
+          app/build/reports/tests/testDebugUnitTest/
+          app/build/test-results/testDebugUnitTest/
           build-logic/convention/build/test-results/test/

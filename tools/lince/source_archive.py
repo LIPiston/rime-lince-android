@@ -11,6 +11,7 @@ import tarfile
 from pathlib import Path
 
 from bundle import ROOT, encoded, git, provenance, safe, sha
+from update_source import check_snapshot
 
 MARKER = 'SOURCE_ARCHIVE.json'
 NEW_ROOTS = ('tools/lince/', 'rime/android/', 'branding/', 'docs/notices/', 'app/licenses/libraries/', 'app/licenses/licenses/', 'app/src/main/java/org/fcitx/fcitx5/android/input/panel/',
@@ -123,6 +124,7 @@ def allowed(path):
 
 def create(output):
     provenance(True)
+    resource_selection = check_snapshot()
     contents = {}
     submodules = {}
     excluded = set(json.loads((ROOT / 'rime/bundle-policy.json').read_bytes())['excludedFiles'])
@@ -164,7 +166,7 @@ def create(output):
         # Existing wrapper/play aliases are materialized as regular files so the
         # archive builds on platforms without symlink support.
         contents[path] = file.read_bytes()
-    manifest = dict(formatVersion=1, androidHead=git('rev-parse', 'HEAD'),
+    manifest = dict(formatVersion=1, androidHead=git('rev-parse', 'HEAD'), resourceSelection=resource_selection,
         androidDirty=bool(git('status', '--porcelain')), submodules=submodules,
         scope='Android working tree plus expanded submodules, omitting policy-excluded dictionary data listed in omittedFiles; SDK and Maven sources are separate materials',
         files={path: dict(sha256=sha(content), size=len(content),

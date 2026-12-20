@@ -43,6 +43,7 @@ jobs:
         with:
           ref: ${{ inputs.tag }}
           fetch-depth: 0
+          submodules: recursive
           persist-credentials: false
       - name: Validate tag, version and main ancestry
         id: identity
@@ -50,11 +51,19 @@ jobs:
           RELEASE_TAG: ${{ inputs.tag }}
           CHANNEL: ${{ inputs.channel }}
         run: python3 tools/release.py identity --tag "$RELEASE_TAG" --channel "$CHANNEL" --github-output "$GITHUB_OUTPUT"
+      - name: Select latest Lince main once for this release
+        run: python3 tools/lince/update_source.py select
+      - uses: actions/upload-artifact@v7
+        with:
+          name: lince-resource-selection
+          path: build/lince/resource-selection.json
+          if-no-files-found: error
   checks:
     needs: identity
     uses: ./.github/workflows/ci.yml
     with:
       source_ref: ${{ needs.identity.outputs.commit }}
+      resource_snapshot: lince-resource-selection
   apk:
     needs: [identity, checks]
     runs-on: ubuntu-24.04
@@ -75,6 +84,8 @@ jobs:
           submodules: recursive
           persist-credentials: false
       - uses: ./.github/actions/android-setup
+        with:
+          resource_snapshot: lince-resource-selection
       - name: Distribution resource checks
         run: |
           python3 tools/lince/check_source.py --check-upstream --release
@@ -88,12 +99,12 @@ jobs:
         run: |
           test -n "$SIGN_KEY_BASE64" && test -n "$SIGN_KEY_ALIAS" && test -n "$SIGN_KEY_PWD"
           test -n "$RELEASE_CERT_SHA256"
-          ./gradlew :app:assembleFxRelease
+          ./gradlew :app:assembleRelease
       - name: Audit and stage signed APK
         run: |
-          python3 tools/lince/bundle.py audit app/build/outputs/apk/fx/release/*.apk --distribution
-          python3 tools/verify-direct-rime-apk.py app/build/outputs/apk/fx/release/*.apk
-          python3 tools/audit-direct-rime-link.py app/build/outputs/apk/fx/release/*.apk --build-root app/.cxx --prebuilt native/rime-sdk
+          python3 tools/lince/bundle.py audit app/build/outputs/apk/release/*.apk --distribution
+          python3 tools/verify-direct-rime-apk.py app/build/outputs/apk/release/*.apk
+          python3 tools/audit-direct-rime-link.py app/build/outputs/apk/release/*.apk --build-root app/.cxx --prebuilt native/rime-sdk
           python3 tools/release.py apk --abi "$BUILD_ABI" --output build/release-apk
       - uses: actions/upload-artifact@v7
         with:
@@ -116,6 +127,8 @@ jobs:
           submodules: recursive
           persist-credentials: false
       - uses: ./.github/actions/android-setup
+        with:
+          resource_snapshot: lince-resource-selection
       - name: Collect corresponding source materials
         run: |
           python3 tools/lince/check_source.py --check-upstream --release
@@ -146,6 +159,10 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: lince-sources
+          path: build/release
+      - uses: actions/download-artifact@v8
+        with:
+          name: lince-resource-selection
           path: build/release
       - name: Verify complete matrix and create checksums
         run: python3 tools/release.py finalize --directory build/release --tag "$RELEASE_TAG"

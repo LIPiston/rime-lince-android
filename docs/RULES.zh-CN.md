@@ -45,10 +45,10 @@ git remote -v
 | 编号 | 规则 |
 | --- | --- |
 | APP-01 | 产品名为“猞猁拼音”，applicationId 为 `io.github.lipiston.rimelince`，Debug 保留 `.debug`。Fcitx 源码 namespace、类名、IPC/AIDL、布局字段及必要资源标识用于兼容，不进行无关重命名。 |
-| APP-02 | 仅保留 `fx` flavor，架构为 Kotlin → 单一 owner → JNI → librime；不恢复旧 Fcitx 原生后端／子模块、`app/src/main/cpp`、`mainline` 或后端开关。 |
-| APP-03 | `rime/rime-lince` 的固定 Gitlink 是资源版本依据。默认全拼 `lince` 加自然码、微软、小鹤三种双拼，`melt_eng`、`radical_pinyin` 只作依赖；完整 ID 和范围以 [bundle-policy.json](../rime/bundle-policy.json) 为准。 |
+| APP-02 | 不设产品 flavor，APK 按 Debug／Release 输出到常规目录，架构为 Kotlin → 单一 owner → JNI → librime；不恢复旧 Fcitx 原生后端／子模块、`app/src/main/cpp`、`mainline` 或后端开关。 |
+| APP-03 | `rime/rime-lince` 的 Gitlink 是资源基线；CI 自动获取上游 main，发行在开始时选择一次资源快照，后续全部任务使用同一 SHA。默认全拼 `lince` 加自然码、微软、小鹤三种双拼，`melt_eng`、`radical_pinyin` 只作依赖；完整 ID 和范围以 [bundle-policy.json](../rime/bundle-policy.json) 为准。 |
 | APP-04 | 首版不纳入 CyIME 九键 `t9` 和 `lince_14jian` 方案。现有布局辅助栏／T9 兼容字段的保留，不表示内置九键方案已适配。 |
-| APP-05 | Android 覆盖只写 `app/build/generated/lince-assets/`；不直接改资源子模块，不执行 CyIME 打包脚本，构建先联网检查 `rime-lince` 的 `main` 是否与固定提交一致，落后、响应无效或检查失败时停止；不自动 `pull` 或 `submodule update --remote`。资源更新与 Android 上游更新分开审查。 |
+| APP-05 | Android 覆盖只写 `app/build/generated/lince-assets/`，不改资源文件、不执行 CyIME 打包脚本。CI／发行在临时 checkout 拉取资源 main，更新临时索引中的 Gitlink 和策略序号，记录快照；不创建提交或推送。快照内检查不再追逐 main；普通本地构建仍检查基线与 main 是否一致。网络失败、改写历史、dirty 资源或覆盖／依赖不兼容时停止。 |
 | APP-06 | 保留通用导入、备份、恢复、主题／布局编辑、重新部署、外部 Android 语音服务及原生布局助手；普通中文输入不依赖网络。 |
 | APP-07 | JS 宿主、插件管理、QuickJS、独立图标主题、Foxy 专用功能及随机主题生成已经移除；旧插件宏整条拒绝，默认图标仍兼容既有槽名。不得根据上游手册恢复这些入口。 |
 | APP-08 | 万象专用管理首版禁用；通用“中州韵设置”名称表示 Rime 功能，不是中州鹅品牌残留。Android 源码与发行仓库为 [LIPiston/rime-lince-android](https://github.com/LIPiston/rime-lince-android)；自动更新入口只有在真实签名发行流程配置后才启用，不编造下载、隐私政策或问题反馈网址。 |
@@ -83,7 +83,7 @@ git remote -v
 | DATA-04 | 首次只自动接管空的内部默认 profile；第三方、外部、未追踪非空目录和 Direct Boot 临时 profile 不自动混入资源。管理状态绑定真实目录，放在 Rime 扫描目录之外。 |
 | DATA-05 | 解锁前不访问受保护数据，不部署完整猞猁包、不写正式 profile 完成标记；解锁后再准备。恢复、迁移和路径切换后重新核对身份。 |
 | DATA-06 | 升级按旧 hash 判断受管理文件：未修改才替换／移除；个人修改、同名冲突和用户删除状态保留，发行冲突副本放在元数据目录。短语、custom、userdb、模型、统计、sync 及安装标识不被普通资源覆盖。 |
-| DATA-07 | 新资源可补齐，但不能反复复活用户删除的旧文件。有效的原方案选择保留；清单摘要变化（含声明调整）递增 `resourceEpoch`，旧 APK 拒绝自动降级。预设升级还须在 `BundledPresets.assetSizes` 登记上一版字节数。 |
+| DATA-07 | 新资源可补齐，但不能反复复活用户删除的旧文件。有效的原方案选择保留；清单摘要变化（含声明调整）递增 `resourceEpoch`，旧 APK 拒绝自动降级。自动资源快照的序号为基线策略序号 × 1,000,000 加基线之后的提交数；更改 Android 覆盖、声明或前移基线时递增基线策略序号。预设升级还须在 `BundledPresets.assetSizes` 登记上一版字节数。 |
 | DATA-08 | 资源更新在目标文件系统暂存并核验路径／hash，经唯一 owner 停写后应用；保存旧资源、元数据、受影响部署缓存和 native 标识，可用性检查通过才提交版本。失败／取消／重启中断按现有事务恢复；无法关闭引擎时保留日志供后续恢复。 |
 | DATA-09 | 方案更新使用不可变任务和目标，整批暂存后应用；暂停、无变更和成功分别记录。外部链接、归档路径和恢复根目录不得逃逸允许目录。 |
 | DATA-10 | 完整恢复先在有大小限制的私有目录准备，确认后停写并进入隔离恢复进程；恢复锁先于普通进程偏好／数据库初始化。恢复进程不启动引擎、Room 或普通后台写入。 |

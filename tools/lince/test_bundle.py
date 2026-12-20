@@ -75,14 +75,15 @@ class BundleTest(unittest.TestCase):
         self.assertNotIn('sogou-hotwords', {r['id'] for r in self.manifest['licenses']})
         self.assertIn('Android 排除：搜狗热词', (self.output / 'licenses/Credits.md').read_text())
         source = bundle.ROOT / 'rime/rime-lince'
-        self.assertIn(b'cn_dicts/hotwords', (source / 'lince.dict.yaml').read_bytes())
         restored_import = dict(self.data)
-        restored_import['lince.dict.yaml'] = (source / 'lince.dict.yaml').read_bytes()
+        restored_import['lince.dict.yaml'] = self.data['lince.dict.yaml'].replace(b'import_tables:', b'import_tables:\n  - cn_dicts/hotwords')
         with self.assertRaisesRegex(ValueError, 'Missing resource dependency: cn_dicts/hotwords'):
             bundle.validate(restored_import, self.manifest)
         with self.assertRaisesRegex(ValueError, 'Excluded or unsafe'):
             bundle.validate({**self.data, path: b'retired data'}, self.manifest)
-        for content in (b'---\nimport_tables:\n  - other\n...\n',
+        removed = b'---\nimport_tables:\n  - other\n...\n'
+        self.assertEqual(removed, bundle.without_sogou_hotwords(removed))
+        for content in (b'---\nunknown:\n  - other\n...\n',
                         b'---\nimport_tables:\n  - cn_dicts/hotwords\n  - cn_dicts/hotwords\n...\n'):
             with self.assertRaisesRegex(ValueError, 'Sogou hotwords import overlay target'):
                 bundle.without_sogou_hotwords(content)

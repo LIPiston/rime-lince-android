@@ -63,7 +63,7 @@
 
 ## 可执行配置与第三方资料
 
-工具版本由 [Wrapper](../gradle/wrapper/gradle-wrapper.properties)、[Versions.kt](../build-logic/convention/src/main/kotlin/Versions.kt)、[libs.versions.toml](../gradle/libs.versions.toml) 维护。SDK 来源见 [rime-sdk.lock.json](../native/rime-sdk.lock.json)，资源范围／许可分类见 [bundle-policy.json](../rime/bundle-policy.json)，子模块地址见 [.gitmodules](../.gitmodules)。`rime-lince` Gitlink 的当前版本和上游检查流程见 [本地构建说明](native/README.md)。
+工具版本由 [Wrapper](../gradle/wrapper/gradle-wrapper.properties)、[Versions.kt](../build-logic/convention/src/main/kotlin/Versions.kt)、[libs.versions.toml](../gradle/libs.versions.toml) 维护。SDK 来源见 [rime-sdk.lock.json](../native/rime-sdk.lock.json)，资源范围／许可分类见 [bundle-policy.json](../rime/bundle-policy.json)，子模块地址见 [.gitmodules](../.gitmodules)。`rime-lince` Gitlink 基线、自动资源快照和上游检查流程见 [本地构建说明](native/README.md)。
 
 CI 实际执行范围见 [ci.yml](../.github/workflows/ci.yml)，发行入口及共用流程见[发行说明](RELEASING.zh-CN.md)。[Android 准备 action](../.github/actions/android-setup/action.yml)供 CI 和发行复用；[旧 JVM composite action](../.github/actions/jvm-checks/action.yml)仍未被 workflow 调用，普通 CI 的 JVM 范围以 workflow 中的命令为准。Issue 表单见 [.github/ISSUE_TEMPLATE](../.github/ISSUE_TEMPLATE)，翻译路径见 [transifex.yml](../transifex.yml)。
 

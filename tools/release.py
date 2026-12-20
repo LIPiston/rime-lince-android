@@ -85,7 +85,7 @@ def stage_apk(abi, output):
     commit = os.environ['BUILD_COMMIT_HASH']
     if run('git', 'rev-parse', 'HEAD') != commit:
         raise ValueError('Build commit differs from checkout')
-    candidates = list((ROOT / 'app/build/outputs/apk/fx/release').glob('*.apk'))
+    candidates = list((ROOT / 'app/build/outputs/apk/release').glob('*.apk'))
     if len(candidates) != 1:
         raise ValueError('Expected exactly one Release APK per ABI job')
     apk = candidates[0]
@@ -137,6 +137,7 @@ def source_materials(output):
     pack(native, output / 'native-sources.tar.gz')
     missing = [item['coordinate'] for item in coverage['components'] if not item['sources']]
     write(output / 'source-coverage.json', dict(commit=run('git', 'rev-parse', 'HEAD'),
+        resourceSelection=read(ROOT / 'build/lince/resource-selection.json'),
         mavenComponents=len(coverage['components']), missingPublishedMavenSources=missing,
         scope='Android plus fixed expanded submodules, SDK sources/patches, available Maven source publications; '
               'missing publications and source/relink obligations require review against docs/notices/SOURCE_DELIVERY.md'))
@@ -144,6 +145,9 @@ def source_materials(output):
 
 def validate_assets(directory, tag, commit):
     version = tag_version(tag)
+    selected = read(directory / 'resource-selection.json')
+    if not re.fullmatch('[a-f0-9]{40}', selected['commit']) or not 0 < selected['resourceEpoch'] < 2**31:
+        raise ValueError('Invalid selected resource identity')
     reports = [read(directory / f'apk-{abi}.json') for abi in ABI_IDS]
     certificates = set()
     manifests = set()
@@ -159,6 +163,9 @@ def validate_assets(directory, tag, commit):
         manifest_path = directory / f'resources-{abi}.json'
         if digest(manifest_path) != report['resourceManifestSha256']:
             raise ValueError('Staged resource manifest changed')
+        resource = read(manifest_path)
+        if resource['commit'] != selected['commit'] or resource['resourceEpoch'] != selected['resourceEpoch'] or report['resourceCommit'] != selected['commit']:
+            raise ValueError('APK resources differ from the selected release snapshot')
         manifests.add(report['resourceManifestSha256'])
     if len(certificates) != 1 or len(manifests) != 1:
         raise ValueError('ABIs have different signing certificates or resources')
@@ -166,8 +173,13 @@ def validate_assets(directory, tag, commit):
         if not (directory / name).is_file() or (directory / name).stat().st_size == 0:
             raise ValueError('Missing source asset: ' + name)
     coverage = read(directory / 'source-coverage.json')
-    if coverage['commit'] != commit:
+    if coverage['commit'] != commit or coverage['resourceSelection'] != selected:
         raise ValueError('Source materials do not match APK commit')
+    with tarfile.open(directory / 'android-sources.tar.gz', 'r:gz') as archive:
+        with archive.extractfile('rime-lince-android/SOURCE_ARCHIVE.json') as source:
+            source_manifest = json.load(source)
+    if source_manifest['androidHead'] != commit or source_manifest['resourceSelection'] != selected or source_manifest['submodules']['rime/rime-lince']['commit'] != selected['commit']:
+        raise ValueError('Android source archive differs from the selected release snapshot')
     return reports, coverage
 
 
@@ -177,6 +189,7 @@ def finalize(directory, tag):
     write(directory / 'release-manifest.json', dict(tag=tag, commit=commit, apks=reports, sources=coverage))
     notes = (f'猞猁拼音 {tag}，用于非商业自用与免费分享。\n\n'
              f'源码提交：`{commit}`。按设备 ABI 选择 APK，使用 `SHA256SUMS` 核对附件。\n\n'
+             f'资源提交：`{coverage["resourceSelection"]["commit"]}`；资源序号：{coverage["resourceSelection"]["resourceEpoch"]}。\n\n'
              '随附 Android、固定资源子模块、SDK 原生源码／补丁及已取得的 Maven source JAR；'
              '来源覆盖见 `source-coverage.json`，许可及交付说明见源码包 `docs/CREDITS.zh-CN.md`、'
              '`docs/notices/SOURCE_DELIVERY.md`。自动构建不包含真实设备验收。\n')

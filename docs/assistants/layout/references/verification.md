@@ -8,7 +8,7 @@
 
 ```sh
 ./gradlew -PbuildABI=arm64-v8a :app:verifyAssistantAssets
-./gradlew -PbuildABI=arm64-v8a :app:testFxDebugUnitTest --tests '*LayoutJsonUtilsTest' --tests '*LayoutVariantResolverTest' --tests '*LayoutAssistantWorkspaceTest' --tests '*LayoutAssistantPatchTest'
+./gradlew -PbuildABI=arm64-v8a :app:testDebugUnitTest --tests '*LayoutJsonUtilsTest' --tests '*LayoutVariantResolverTest' --tests '*LayoutAssistantWorkspaceTest' --tests '*LayoutAssistantPatchTest'
 python3 tools/check-junit-results.py
 ```
 

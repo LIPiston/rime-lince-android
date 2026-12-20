@@ -29,9 +29,15 @@ for label in fcitx before after; do
         cd "$checkout_dir"
         if [ "$label" = fcitx ]; then ./prepare_personal_build.sh; fi
         git diff --exit-code -- app/src/main app/build.gradle.kts settings.gradle.kts build-logic
-        ./gradlew -PbuildABI=x86_64 -Pkotlin.compiler.execution.strategy=in-process --max-workers=2 :app:assembleFxDebug :app:assembleFxDebugAndroidTest
-        cp app/build/outputs/apk/fx/debug/*.apk "$output_dir/$label.apk"
-        cp app/build/outputs/apk/androidTest/fx/debug/*.apk "$output_dir/$label-tests.apk"
+        if [ "$label" = after ]; then
+            ./gradlew -PbuildABI=x86_64 -Pkotlin.compiler.execution.strategy=in-process --max-workers=2 :app:assembleDebug :app:assembleDebugAndroidTest
+            cp app/build/outputs/apk/debug/*.apk "$output_dir/$label.apk"
+            cp app/build/outputs/apk/androidTest/debug/*.apk "$output_dir/$label-tests.apk"
+        else
+            ./gradlew -PbuildABI=x86_64 -Pkotlin.compiler.execution.strategy=in-process --max-workers=2 :app:assembleFxDebug :app:assembleFxDebugAndroidTest
+            cp app/build/outputs/apk/fx/debug/*.apk "$output_dir/$label.apk"
+            cp app/build/outputs/apk/androidTest/fx/debug/*.apk "$output_dir/$label-tests.apk"
+        fi
         ./gradlew --stop
     )
     echo "$revision" > "$output_dir/$label-commit.txt"

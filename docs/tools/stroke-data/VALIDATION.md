@@ -19,7 +19,7 @@ bash -n tools/test-direct-rime-frontend.sh
 
 1. 使用目标仓库 `native/rime-sdk.lock.json` 指定的 SDK，不为启用笔画另换引擎版本。
 2. 执行 Direct Rime CI 的原生 engine contract（包含笔画契约），保留地址/未定义行为消毒器检查；覆盖前 2000 项上限、空结果、缺失 API、绝对候选索引复核、分页、退格和释放键保护。
-3. 运行 build-logic 和完整 `:app:testFxDebugUnitTest`，不能只跑新用例；覆盖编辑器代次/epoch、配置往返、共享音节视图、固定末键、显示后缀与触摸状态。
+3. 运行 build-logic 和完整 `:app:testDebugUnitTest`，不能只跑新用例；覆盖编辑器代次/epoch、配置往返、共享音节视图、固定末键、显示后缀与触摸状态。
 4. 构建 ARM64 Debug、编译 instrumentation、运行 lint，并对真实 APK 执行 `tools/verify-direct-rime-apk.py` 和 native link audit；笔画表、descriptor、来源清单及许可均须来自实际 APK。
 5. 在一次性 x86_64 模拟器运行已有引擎/输入连接与 `tools/test-direct-rime-frontend.sh` 全套回归，保留原作者的会话复用、主题/图标及其他基线测试。测试包不安装到用户设备。
 6. 没有成功执行的测试不得写为“通过”；任何失败都必须保留报告并修复原因，不能删除断言、跳过或软失败消红。

@@ -24,13 +24,13 @@ class BuildAbiSelectionTest {
     }
 
     @Test fun bundleTasksAreRecognizedWithAbsoluteRelativeOrNoProjectPrefix() {
-        for (task in listOf(":app:bundleFxRelease", "app:bundleFxRelease", "bundleFxRelease")) {
+        for (task in listOf(":app:bundleRelease", "app:bundleRelease", "bundleRelease")) {
             assertTrue(task, requestsBundle(listOf(task), ":app"))
         }
     }
 
     @Test fun apkTasksAndOtherProjectsDoNotDisableThisProjectsSplits() {
-        for (task in listOf(":app:assembleFxRelease", "assembleFxDebug", ":other:bundleRelease")) {
+        for (task in listOf(":app:assembleRelease", "assembleDebug", ":other:bundleRelease")) {
             assertFalse(task, requestsBundle(listOf(task), ":app"))
         }
     }

@@ -21,7 +21,6 @@ plugins {
 }
 
 val packageBase = "org.fcitx.fcitx5.android"
-val flavorFx = "fx"
 val imeSettingsActivity = "$packageBase.ui.main.MainActivity"
 val inputDiagnostics = providers.gradleProperty("inputDiagnostics").orNull == "true"
 
@@ -31,6 +30,7 @@ android {
     defaultConfig {
         applicationId = "io.github.lipiston.rimelince"
         buildConfigField("boolean", "INPUT_DIAGNOSTICS", inputDiagnostics.toString())
+        buildConfigField("boolean", "IS_FX_BUILD", "true")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         manifestPlaceholders["appLabel"] = "@string/direct_rime_app_name"
         resValue("string", "ime_settings_activity", imeSettingsActivity)
@@ -41,14 +41,6 @@ android {
                 arguments("-DINPUT_DIAGNOSTICS=${if (inputDiagnostics) "ON" else "OFF"}")
                 targets("direct-rime")
             }
-        }
-    }
-
-    flavorDimensions += "brand"
-    productFlavors {
-        create(flavorFx) {
-            dimension = "brand"
-            buildConfigField("boolean", "IS_FX_BUILD", "true")
         }
     }
 
@@ -163,8 +155,8 @@ tasks.named("preBuild") { dependsOn(verifyAssistantAssets) }
 val mavenLicenseAssets = layout.buildDirectory.dir("generated/maven-license-notices")
 val mavenRuntimeArtifactViews = mutableMapOf<String, org.gradle.api.artifacts.ArtifactCollection>()
 val aboutLibrariesJson = mapOf(
-    "fxDebugRuntimeClasspath" to layout.buildDirectory.file("generated/aboutLibraries/fxDebug/res/raw/aboutlibraries.json"),
-    "fxReleaseRuntimeClasspath" to layout.buildDirectory.file("generated/aboutLibraries/fxRelease/res/raw/aboutlibraries.json")
+    "debugRuntimeClasspath" to layout.buildDirectory.file("generated/aboutLibraries/debug/res/raw/aboutlibraries.json"),
+    "releaseRuntimeClasspath" to layout.buildDirectory.file("generated/aboutLibraries/release/res/raw/aboutlibraries.json")
 )
 fun reconcileAboutLibrariesVersions(configurationName: String, metadataFile: File) {
     val versions = mavenRuntimeArtifactViews[configurationName]?.artifacts.orEmpty()
@@ -192,8 +184,8 @@ fun reconcileAboutLibrariesVersions(configurationName: String, metadataFile: Fil
 }
 tasks.configureEach {
     val configurationName = when (name) {
-        "prepareLibraryDefinitionsFxDebug" -> "fxDebugRuntimeClasspath"
-        "prepareLibraryDefinitionsFxRelease" -> "fxReleaseRuntimeClasspath"
+        "prepareLibraryDefinitionsDebug" -> "debugRuntimeClasspath"
+        "prepareLibraryDefinitionsRelease" -> "releaseRuntimeClasspath"
         else -> null
     }
     if (configurationName != null) {
@@ -205,7 +197,7 @@ tasks.configureEach {
 val verifyMavenLicenseCatalog = tasks.register("verifyMavenLicenseCatalog") {
     group = "verification"
     description = "Verify every resolved Maven runtime module is represented in the offline license catalog"
-    dependsOn("prepareLibraryDefinitionsFxDebug", "prepareLibraryDefinitionsFxRelease")
+    dependsOn("prepareLibraryDefinitionsDebug", "prepareLibraryDefinitionsRelease")
     aboutLibrariesJson.values.forEach { inputs.file(it) }
     val manualMetadata = layout.projectDirectory.dir("licenses/libraries")
     inputs.dir(manualMetadata)
@@ -397,7 +389,7 @@ val packageMavenLicenseNotices = tasks.register("packageMavenLicenseNotices") {
     }
 }
 configurations.configureEach {
-    if (name in setOf("fxDebugRuntimeClasspath", "fxReleaseRuntimeClasspath", "coreLibraryDesugaring")) {
+    if (name in setOf("debugRuntimeClasspath", "releaseRuntimeClasspath", "coreLibraryDesugaring")) {
         val artifactView = incoming.artifactView {
             componentFilter { component -> component is ModuleComponentIdentifier }
         }.artifacts
@@ -420,7 +412,7 @@ tasks.register("exportReleaseSources") {
         val output = destination.get().asFile
         output.deleteRecursively()
         check(output.mkdirs())
-        val runtime = listOf("fxReleaseRuntimeClasspath", "coreLibraryDesugaring")
+        val runtime = listOf("releaseRuntimeClasspath", "coreLibraryDesugaring")
             .flatMap { mavenRuntimeArtifactViews.getValue(it).artifacts }
         val components = runtime.mapNotNull { it.id.componentIdentifier as? ModuleComponentIdentifier }.toSet()
         val result = dependencies.createArtifactResolutionQuery()
@@ -449,7 +441,7 @@ tasks.register("exportReleaseSources") {
                 "status" to if (published.isEmpty()) "not-published-or-unresolved" else "collected")
         }
         output.resolve("manifest.json").writeText(JsonOutput.prettyPrint(JsonOutput.toJson(mapOf(
-            "formatVersion" to 1, "configuration" to "fxReleaseRuntimeClasspath + coreLibraryDesugaring",
+            "formatVersion" to 1, "configuration" to "releaseRuntimeClasspath + coreLibraryDesugaring",
             "components" to entries
         ))))
         logger.lifecycle("Collected published sources for ${entries.count { it["status"] == "collected" }}/${entries.size} Release components")
@@ -457,8 +449,8 @@ tasks.register("exportReleaseSources") {
 }
 
 // Git metadata is a small input, so changing Gitlink, HEAD or dirty status invalidates the
-// resource task even when file sizes are unchanged. Check upstream every build, keeping
-// the reviewed Gitlink as the only source of packaged bytes.
+// resource task even when file sizes are unchanged. CI selects one snapshot before
+// Gradle starts; this guard validates that selection or checks the local baseline.
 val linceAssets = layout.buildDirectory.dir("generated/lince-assets")
 val linceProvenance = layout.buildDirectory.file("lince/source.json")
 val validateLinceSource = tasks.register<Exec>("validateLinceSource") {

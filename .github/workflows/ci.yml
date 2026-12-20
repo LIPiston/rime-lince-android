@@ -9,6 +9,9 @@ on:
       source_ref:
         type: string
         required: true
+      resource_snapshot:
+        type: string
+        default: ''
 permissions:
   contents: read
 concurrency:
@@ -26,6 +29,8 @@ jobs:
           submodules: recursive
           persist-credentials: false
       - uses: ./.github/actions/android-setup
+        with:
+          resource_snapshot: ${{ inputs.resource_snapshot || '' }}
       - name: Verify fixed sources and bundle contracts
         run: |
           python3 tools/lince/check_source.py --check-upstream
@@ -37,7 +42,7 @@ jobs:
           python3 tools/check-junit-results.py build-logic/convention/build/test-results/test/
       - name: Test installer, lifecycle and affected settings
         run: |
-          ./gradlew :app:testFxDebugUnitTest --tests '*LinceBundleInstallerTest' --tests '*DirectRimeEngineOperationsTest' --tests '*DirectRimeConfigTest' --tests '*DirectRimeStatusHintContractTest' --tests '*BundledPresetsUpgradeTest' --tests '*LegacyThemeFilenameTest' --tests '*ThemeBundleArchiveTest' --tests '*SettingsEntryNavigationTest' --tests '*CandidateBroadcastTest' --tests '*CandidateRenderingStateTest' --tests '*PickerPagesTest' --tests '*RetiredMacroTest' --tests '*InputViewFloatingTest' --tests '*OneHandGeometryTest' --tests '*InputWindowManagerTest' --tests '*AssistantClientTest' --tests '*UvvStatisticsTest' --tests '*InputStatsActivityTest' --tests '*LinceKeyboardRegressionTest' --tests '*SubModeSchemaLabelsTest'
+          ./gradlew :app:testDebugUnitTest --tests '*LinceBundleInstallerTest' --tests '*DirectRimeEngineOperationsTest' --tests '*DirectRimeConfigTest' --tests '*DirectRimeStatusHintContractTest' --tests '*BundledPresetsUpgradeTest' --tests '*LegacyThemeFilenameTest' --tests '*ThemeBundleArchiveTest' --tests '*SettingsEntryNavigationTest' --tests '*CandidateBroadcastTest' --tests '*CandidateRenderingStateTest' --tests '*PickerPagesTest' --tests '*RetiredMacroTest' --tests '*InputViewFloatingTest' --tests '*OneHandGeometryTest' --tests '*InputWindowManagerTest' --tests '*AssistantClientTest' --tests '*UvvStatisticsTest' --tests '*InputStatsActivityTest' --tests '*LinceKeyboardRegressionTest' --tests '*SubModeSchemaLabelsTest'
           python3 tools/check-junit-results.py
       - name: Native contracts
         run: |
@@ -46,10 +51,10 @@ jobs:
           ctest --test-dir build/native-contract --output-on-failure
       - name: Build and audit ARM64 Debug
         run: |
-          ./gradlew :app:assembleFxDebug :app:assembleFxDebugAndroidTest
-          python3 tools/lince/bundle.py audit app/build/outputs/apk/fx/debug/*.apk
-          python3 tools/verify-direct-rime-apk.py app/build/outputs/apk/fx/debug/*.apk
-          python3 tools/audit-direct-rime-link.py app/build/outputs/apk/fx/debug/*.apk --build-root app/.cxx --prebuilt native/rime-sdk
+          ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
+          python3 tools/lince/bundle.py audit app/build/outputs/apk/debug/*.apk
+          python3 tools/verify-direct-rime-apk.py app/build/outputs/apk/debug/*.apk
+          python3 tools/audit-direct-rime-link.py app/build/outputs/apk/debug/*.apk --build-root app/.cxx --prebuilt native/rime-sdk
       # APK/source uploads remain behind the distribution gate in the manual workflow.
       - name: Preserve test reports
         if: always()
@@ -57,7 +62,7 @@ jobs:
         with:
           name: lince-test-reports
           path: |
-            app/build/test-results/testFxDebugUnitTest/
-            app/build/reports/tests/testFxDebugUnitTest/
+            app/build/test-results/testDebugUnitTest/
+            app/build/reports/tests/testDebugUnitTest/
             build-logic/convention/build/test-results/test/
           if-no-files-found: ignore

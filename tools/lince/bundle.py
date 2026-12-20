@@ -170,7 +170,7 @@ def without_sogou_hotwords(content):
     # Only patch the generated dictionary header, never its word body or source.
     header, separator, body = content.decode('utf-8').partition('\n...')
     header, count = re.subn(r'(?m)^[ \t]+-[ \t]+cn_dicts/hotwords[ \t]*(?:#[^\n]*)?(?:\n|$)', '', header)
-    if not separator or count != 1:
+    if not separator or not re.search(r'(?m)^import_tables:\s*$', header) or count > 1:
         raise ValueError('Cannot locate Sogou hotwords import overlay target')
     return (header + separator + body).encode('utf-8')
 

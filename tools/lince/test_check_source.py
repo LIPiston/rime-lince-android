@@ -3,9 +3,24 @@ import subprocess
 import unittest
 from unittest.mock import patch
 import check_source
+import update_source
 
 
 class UpstreamCheckTest(unittest.TestCase):
+    def setUp(self):
+        # Network-guard cases must be independent of a runner's real snapshot.
+        frozen = patch.object(update_source, 'check_snapshot', return_value=None)
+        frozen.start()
+        self.addCleanup(frozen.stop)
+
+    def test_frozen_build_never_requeries_moving_main(self):
+        selected = dict(commit='a' * 40, resourceEpoch=8000002)
+        with patch.object(update_source, 'check_snapshot', return_value=selected), patch.object(check_source.subprocess, 'run') as run:
+            check_source.check_upstream(selected['commit'])
+            run.assert_not_called()
+            with self.assertRaisesRegex(ValueError, 'frozen build snapshot'):
+                check_source.check_upstream('b' * 40)
+
     def response(self, commit):
         return subprocess.CompletedProcess([], 0, commit + '\trefs/heads/main\n')
 
