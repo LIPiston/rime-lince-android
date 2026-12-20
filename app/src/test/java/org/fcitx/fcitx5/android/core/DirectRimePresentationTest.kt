@@ -190,4 +190,17 @@ class DirectRimePresentationTest {
         assertEquals(-1, listed.data.total)
         assertNull(listed.candidateActionContext)
     }
+
+    @Test fun correctionLoadingReservesSecondSlotAndShiftsFollowingTargets() {
+        val value = snapshot(
+            candidates = arrayOf("首选", "次选", "三选"),
+            labels = arrayOf("1 ", "2 ", "3 "),
+            comments = emptyArray(),
+        )
+        val candidates = DirectRimePresentation.candidates(value, correctionLoading = true)
+
+        assertEquals(listOf("首选", "", "次选", "三选"), candidates.map { it.text })
+        assertTrue(candidates[1].isCorrectionLoading)
+        assertEquals(listOf("1 ", "2 ", "3 ", "4 "), candidates.map { it.label })
+    }
 }

@@ -88,9 +88,19 @@ class CandidateItemUi(
      * [HorizontalCandidateComponent.predictRowOverflow] 的宽度预测必须与此同步，否则候选行会
      * 在「挤一行」与「换行/滚动」之间抖动。
      */
+    private val correctionLoading = view(::CorrectionLoadingView) {
+        setDotColor(theme.candidateCommentColor)
+        setLoading(false)
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        visibility = View.GONE
+    }
+
     private val content = view(::CandidateOverflowViewport) {
         background = if (surface == null) activeBackground else null
         add(text, lParams(wrapContent, matchParent) {
+            gravity = gravityCenter
+        })
+        add(correctionLoading, lParams(wrapContent, matchParent) {
             gravity = gravityCenter
         })
     }
@@ -159,7 +169,7 @@ class CandidateItemUi(
         indexBadgeText = text
         indexBadgePosition = position
         indexBadge.text = text.orEmpty()
-        indexBadge.visibility = if (text == null) View.GONE else View.VISIBLE
+        refreshIndexBadgeVisibility()
         applyIndexBadgeLayout()
         refreshIndexBadgeColor()
     }
@@ -190,6 +200,14 @@ class CandidateItemUi(
                 theme.candidateLabelColor
             }
         )
+    }
+
+    private fun refreshIndexBadgeVisibility() {
+        indexBadge.visibility = if (indexBadgeText != null && !candidate.isCorrectionLoading) {
+            View.VISIBLE
+        } else {
+            View.GONE
+        }
     }
 
     fun setActive(active: Boolean) {
@@ -234,6 +252,10 @@ class CandidateItemUi(
     }
 
     private fun renderCandidate() {
+        text.visibility = if (candidate.isCorrectionLoading) View.GONE else View.VISIBLE
+        correctionLoading.setLoading(candidate.isCorrectionLoading)
+        correctionLoading.visibility = if (candidate.isCorrectionLoading) View.VISIBLE else View.GONE
+        refreshIndexBadgeVisibility()
         text.text = buildSpannedString {
             inSpans(bodyColor) {
                 appendCandidateText(candidate)

@@ -9,7 +9,8 @@ data class CandidateWord @JvmOverloads constructor(
     val label: String,
     val text: String,
     val comment: String,
-    val spaceBetweenComment: Boolean = true
+    val spaceBetweenComment: Boolean = true,
+    val isCorrectionLoading: Boolean = false,
 ) {
     // Set once by the producer before publication. Presentation equality deliberately
     // excludes this metadata so a new candidate version need not re-layout identical text.

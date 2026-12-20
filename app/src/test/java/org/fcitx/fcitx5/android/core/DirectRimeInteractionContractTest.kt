@@ -6,6 +6,7 @@ import kotlinx.coroutines.channels.Channel
 import org.fcitx.directrime.RawInputState
 import org.fcitx.directrime.Snapshot
 import org.fcitx.fcitx5.android.FcitxApplication
+import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.editor.EditorApplicationShadow
 import org.junit.After
 import org.junit.Assert.*
@@ -148,6 +149,43 @@ class DirectRimeInteractionContractTest {
         backend.sendKey('x', 0u, 0, false, 0)
         native.clearCalls()
         return backend.inputPanelCached.stroke.context
+    }
+
+    @Test fun correctionLoadingPageKeepsVisiblePositionsMappedToNativeCandidates() = runBlocking {
+        withContext(owner) { ReflectionHelpers.setField(backend, "correctionLoading", true) }
+
+        val firstPage = backend.getCandidates(0, 8)
+        assertEquals(
+            listOf("word-0", "", "word-1", "word-2", "word-3", "word-4", "word-5", "word-6"),
+            firstPage.map { it.text },
+        )
+        assertTrue(firstPage[1].isCorrectionLoading)
+        assertNull(firstPage[1].selectionTarget)
+        assertEquals((0..6).toList(), firstPage.filterNot { it.isCorrectionLoading }
+            .map { it.selectionTarget?.index })
+
+        val nextPage = backend.getCandidates(8, 4)
+        assertEquals(listOf("word-7", "word-8", "word-9", "word-10"), nextPage.map { it.text })
+        assertEquals(listOf(7, 8, 9, 10), nextPage.map { it.selectionTarget?.index })
+    }
+
+    @Test fun correctionPlaceholderIsPublishedAlongsideTheKeySnapshot() = runBlocking {
+        val preference = AppPrefs.getInstance().keyboard.autoCorrection
+        val original = preference.getValue()
+        try {
+            preference.setValue(true)
+            withContext(owner) { native.schema = "lince" }
+
+            backend.sendKey('x', 0u, 0, false, 0)
+
+            val candidates = (publication.lastCandidateEvent as FcitxEvent.PagedCandidateEvent)
+                .data.candidates
+            assertEquals(listOf("你", ""), candidates.map { it.text })
+            assertTrue(candidates[1].isCorrectionLoading)
+            assertNull(candidates[1].selectionTarget)
+        } finally {
+            preference.setValue(original)
+        }
     }
 
     @Test fun strokeActionsUseLatestOwnerRevisionAndAllowRapidAppendUndo() = runBlocking {

@@ -67,10 +67,13 @@ class DirectRimePublicationStateTest {
         handled: Boolean = false,
         commit: String = "",
         schemaName: String = "Fixture",
+        candidates: Array<String> = arrayOf("你"),
+        comments: Array<String> = arrayOf("注"),
+        labels: Array<String> = arrayOf("1"),
     ) = Snapshot(
         generation, revision, 2, handled, 0, commit, "ni", "fixture", false,
-        0, true, 2, arrayOf("你"), arrayOf("注"), arrayOf("同标签"),
-        schemaName, 0, "你", arrayOf("1"), tabsRevision = 8,
+        0, true, 2, candidates, comments, arrayOf("同标签"),
+        schemaName, 0, "你", labels, tabsRevision = 8,
     )
 
     @Test fun togglingT9OnlyUpdatesTheCurrentPanelWithoutReplayingCommit() {
@@ -99,6 +102,8 @@ class DirectRimePublicationStateTest {
         forceCandidates: Boolean = false,
         optionsChanged: Boolean = false,
         pagingMode: Int = 1,
+        correctionLoading: Boolean = false,
+        includeCommit: Boolean = true,
         presentation: FcitxEvent.InputPanelEvent.Data = panel(value),
         ime: InputMethodEntry = entry,
     ) = state.buildBatch(
@@ -110,9 +115,45 @@ class DirectRimePublicationStateTest {
         pagingMode,
         optionsChanged,
         forceCandidates,
+        correctionLoading,
+        includeCommit,
     )
 
     private fun List<FcitxEvent<*>>.paged() = filterIsInstance<FcitxEvent.PagedCandidateEvent>().single()
+
+    @Test fun correctionLoadingKeepsTheSecondSlotNonInteractiveAndPreservesNativeTargets() {
+        val state = state()
+        val value = snapshot(
+            candidates = arrayOf("首选", "次选", "三选"),
+            comments = emptyArray(),
+            labels = arrayOf("1 ", "2 ", "3 "),
+        )
+        val page = build(state, value, correctionLoading = true).paged().data.candidates
+
+        assertEquals(listOf("首选", "", "次选", "三选"), page.map { it.text })
+        assertNull(page[1].selectionTarget)
+        assertEquals(0, page[0].selectionTarget?.index)
+        assertEquals(1, page[2].selectionTarget?.index)
+        assertEquals(2, page[3].selectionTarget?.index)
+    }
+
+    @Test fun placeholderRefreshDoesNotReplayACommitFromItsSnapshot() {
+        val state = state()
+        val value = snapshot(commit = "已上屏", candidates = arrayOf("首选", "次选"), comments = emptyArray())
+        build(state, value)
+
+        val refresh = build(
+            state,
+            value,
+            previous = value,
+            forceCandidates = true,
+            correctionLoading = true,
+            includeCommit = false,
+        )
+
+        assertFalse(refresh.any { it is FcitxEvent.CommitStringEvent })
+        assertTrue(refresh.any { it is FcitxEvent.PagedCandidateEvent })
+    }
 
     @Test fun newSessionPublishesSideEffectsFirstAndStampsTheDisplayedTargets() {
         val state = state()
