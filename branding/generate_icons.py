@@ -8,6 +8,7 @@ from PIL import Image, ImageDraw
 ROOT = Path(__file__).resolve().parents[1]
 RES = ROOT / 'app/src/main/res'
 BACKGROUND = '#76b897'
+DEBUG_BACKGROUND = '#000000'
 SIZE = 432  # 108dp at xxxhdpi
 
 
@@ -48,9 +49,7 @@ def main():
     readme_icon = Image.new('RGBA', (SIZE, SIZE), BACKGROUND)
     readme_icon.alpha_composite(foreground)
     readme_icon.crop((72, 72, SIZE - 72, SIZE - 72)).save(ROOT / 'branding/lince-icon.png', optimize=True)
-    # Debug and release use the same artwork. Keep the debug resource names for
-    # package/resource compatibility, but do not add a visual build marker to
-    # the user's launcher icon.
+    # Debug and release use the same artwork with different backgrounds.
     debug = foreground.copy()
     mono = Image.new('RGBA', foreground.size, 'black')
     mono.putalpha(foreground.getchannel('A'))
@@ -63,9 +62,9 @@ def main():
     save(mono.resize((96, 96), Image.Resampling.LANCZOS), 'drawable-xxxhdpi', 'ic_brand_goose')
 
     for density, pixels in [('mdpi', 48), ('hdpi', 72), ('xhdpi', 96), ('xxhdpi', 144), ('xxxhdpi', 192)]:
-        for suffix, image in [('', foreground), ('_debug', debug)]:
+        for suffix, image, background in [('', foreground, BACKGROUND), ('_debug', debug, DEBUG_BACKGROUND)]:
             # Pre-26 icons have no adaptive viewport, so use the visible 72dp area.
-            legacy = Image.new('RGBA', (SIZE, SIZE), BACKGROUND)
+            legacy = Image.new('RGBA', (SIZE, SIZE), background)
             legacy.alpha_composite(image)
             legacy = legacy.crop((72, 72, SIZE - 72, SIZE - 72)).resize((pixels, pixels), Image.Resampling.LANCZOS)
             for rounded in [False, True]:
@@ -80,8 +79,8 @@ def main():
                 save(icon, f'mipmap-{density}', 'ic_launcher' + ('_round' if rounded else '') + suffix)
 
     preview = Image.new('RGB', (768, 280), '#eeeae4')
-    for index, image in enumerate([foreground, debug, mono]):
-        tile = Image.new('RGBA', (SIZE, SIZE), BACKGROUND if index < 2 else '#dce6d5')
+    for index, (image, background) in enumerate([(foreground, BACKGROUND), (debug, DEBUG_BACKGROUND), (mono, '#dce6d5')]):
+        tile = Image.new('RGBA', (SIZE, SIZE), background)
         if index < 2:
             tile.alpha_composite(image)
         else:
