@@ -31,6 +31,7 @@ NEW_FILES = {
     '.github/workflows/release-prepare.yml',
     'tools/release.py',
     'tools/test_release.py',
+    'tools/test_check_junit_results.py',
     'docs/RELEASING.zh-CN.md',
     'app/licenses/libraries/desugar_jdk_libs.json',
     'app/src/main/assets/bundled/themes/LIPiston.json',

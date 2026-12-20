@@ -38,7 +38,7 @@ class LayoutAssistantSkillSyncTest(unittest.TestCase):
         # the existing version-1 manifest hashes for the canonical LF fixture.
         self.manifest = {
             "version": 1,
-            "skill": "zhongzhou-goose-layout",
+            "skill": "rime-lince-layout",
             "files": {
                 name: hashlib.sha256(data).hexdigest()
                 for name, data in self.content.items()

@@ -2,7 +2,7 @@
 
 导航：[文档索引](DOCUMENTATION.zh-CN.md) · [工作入口](../AGENTS.md) · [致谢与许可](CREDITS.zh-CN.md)
 
-整理日期：2026-12-19，资源升级与备份边界更新于2026-12-20。适用范围为本仓库的 AI 协作、项目边界、文档、构建、验证和发行。规则编号供讨论和精确修改使用，例如“将 GIT-03 改为……”。本次整理不表示设备验收或发行许可已经完成。
+更新日期：2026-12-20。适用范围为本仓库的 AI 协作、项目边界、文档、构建、验证和发行。规则编号供讨论和精确修改使用，例如“将 GIT-03 改为……”。删除条目后不重排其余编号，便于核对历史引用。
 
 本表集中维护通用规则；界面尺寸、布局字段、IPC 和采样协议的完整细则仍由下列专门文件维护，表中直接链接其唯一维护入口。代码、锁文件、构建和实际测试是核对实现事实的依据；发现实现与规则不一致时记录差异，不用历史报告宣称当前通过。
 
@@ -31,11 +31,11 @@ git remote -v
 
 | 编号 | 规则 |
 | --- | --- |
-| GIT-01 | 当前代码主线为 `main`。分支、远端及 worktree 以现场检查为准，不沿用中州鹅默认分支名或维护者本机路径。 |
+| GIT-01 | 当前代码主线为 `main`。分支、远端及 worktree 以现场检查为准。 |
 | GIT-02 | `origin` 只能指向用户明确指定的自有仓库；不存在时不假设已有 GitHub 项目，不向中州鹅或其他来源仓库推送。子模块 URL 与主仓库远端分别管理。 |
-| GIT-03 | 删除分支前核对其独有提交、合并关系、占用 worktree 和未提交文件；需要保留的独有历史先归档并验证。当前已授权的遗留分支清理无需重复确认；实际远端删除须在授权范围内并核对仓库归属。 |
+| GIT-03 | 删除分支前核对其独有提交、合并关系、占用 worktree 和未提交文件；需要保留的独有历史先归档并验证。实际远端删除须在授权范围内并核对仓库归属。 |
 | GIT-04 | 清理远端跟踪引用不等于删除服务器分支；移除本地远端配置不改上游仓库。记录清理对象、完整提交和恢复入口。 |
-| GIT-05 | 保持线性历史并沿用仓库身份；提交采用 Conventional Commits 格式：`type(scope): description`，scope 可省略，type 使用英文小写（如 `feat`、`fix`、`docs`）。摘要简洁说明变更；需要正文时，与摘要空一行。摘要和正文可使用中文，措辞参考近期提交记录；破坏性变更使用 `!` 或 `BREAKING CHANGE:` 标记。强推须明确授权并使用 `--force-with-lease`。 |
+| GIT-05 | 合并方式按实际协作流程选择，不要求所有开发历史保持线性；不为规则整理改写既有提交。提交采用 Conventional Commits 格式：`type(scope): description`，scope 可省略，type 使用英文小写（如 `feat`、`fix`、`docs`）。摘要简洁说明变更；需要正文时，与摘要空一行。摘要和正文可使用中文，措辞参考近期提交记录；破坏性变更使用 `!` 或 `BREAKING CHANGE:` 标记。强推须明确授权并使用 `--force-with-lease`。 |
 | GIT-06 | 有 `origin` 且需要更新时，使用 `git fetch --no-recurse-submodules --prune origin`。不为文档整理追踪子模块远端最新提交。 |
 
 历史标签和工具内部检查点不作为产品开发分支使用。
@@ -44,14 +44,13 @@ git remote -v
 
 | 编号 | 规则 |
 | --- | --- |
-| APP-01 | 产品名为“猞猁拼音”，applicationId 为 `io.github.lipiston.rimelince`；Debug 显示名称为“猞猁拼音测试版”，包名保留 `.debug`。Fcitx 源码 namespace、类名、IPC/AIDL、布局字段及必要资源标识用于兼容，不进行无关重命名。 |
-| APP-02 | 不设产品 flavor，APK 按 Debug／Release 输出到常规目录，架构为 Kotlin → 单一 owner → JNI → librime；不恢复旧 Fcitx 原生后端／子模块、`app/src/main/cpp`、`mainline` 或后端开关。 |
+| APP-01 | 产品名为“猞猁拼音”，applicationId 为 `io.github.lipiston.rimelince`；Debug 显示名称为“猞猁拼音测试版”，包名使用 `.debug`。现有 Fcitx namespace、类名、IPC/AIDL、布局字段和资源标识可按需要迁移；先核对生产调用、JNI／反射、外部服务及已有配置／备份，配套更新实现和升级验证。涉及 applicationId 或组件身份时另核安装、授权和数据连续性。 |
+| APP-02 | 不设产品 flavor，APK 按 Debug／Release 输出到常规目录，架构为 Kotlin → 单一 owner → JNI → librime。 |
 | APP-03 | `rime/rime-lince` 的 Gitlink 是资源基线；CI 自动获取上游 main，发行在开始时选择一次资源快照，后续全部任务使用同一 SHA。默认全拼 `lince` 加自然码、微软、小鹤三种双拼，`melt_eng`、`radical_pinyin` 只作依赖；完整 ID 和范围以 [bundle-policy.json](../rime/bundle-policy.json) 为准。 |
-| APP-04 | 首版不纳入 CyIME 九键 `t9` 和 `lince_14jian` 方案。现有布局辅助栏／T9 兼容字段的保留，不表示内置九键方案已适配。 |
+| APP-04 | 当前资源策略不包含 CyIME 九键 `t9` 和 `lince_14jian` 方案。布局辅助栏／T9 字段按现有实现维护；新增内置方案时同步资源策略、布局适配、依赖和输入验证。 |
 | APP-05 | Android 覆盖只写 `app/build/generated/lince-assets/`，不改资源文件、不执行 CyIME 打包脚本。CI／发行在临时 checkout 拉取资源 main，更新临时索引中的 Gitlink 和策略序号，记录快照；不创建提交或推送。快照内检查不再追逐 main；普通本地构建仍检查基线与 main 是否一致。网络失败、改写历史、dirty 资源或覆盖／依赖不兼容时停止。 |
 | APP-06 | 保留通用导入、备份、恢复、主题／布局编辑、重新部署、外部 Android 语音服务及原生布局助手；普通中文输入不依赖网络。 |
-| APP-07 | JS 宿主、插件管理、QuickJS、独立图标主题、Foxy 专用功能及随机主题生成已经移除；旧插件宏整条拒绝，默认图标仍兼容既有槽名。不得根据上游手册恢复这些入口。 |
-| APP-08 | 万象专用管理首版禁用；通用“中州韵设置”名称表示 Rime 功能，不是中州鹅品牌残留。Android 源码与发行仓库为 [LIPiston/rime-lince-android](https://github.com/LIPiston/rime-lince-android)；自动更新入口只有在真实签名发行流程配置后才启用，不编造下载、隐私政策或问题反馈网址。 |
+| APP-08 | 设置当前开放通用 Rime 方案更新，未提供万象专用管理入口；通用“中州韵设置”表示 Rime 功能。新增功能按当前产品需求设计，并同步实现、兼容处理和验证。Android 源码与发行仓库为 [LIPiston/rime-lince-android](https://github.com/LIPiston/rime-lince-android)；自动更新启用前核对真实签名发行流程和下载资产，不编造下载、隐私政策或问题反馈网址。 |
 | APP-09 | 保留中州鹅、Fcitx5 Android、librime、OpenCC、猞猁、雾凇及其他组件的来源、版权头和许可。历史出处中的旧名称、固定提交及标签不能批量替换成猞猁名称。图标来源见 [branding/NOTICE.md](branding/NOTICE.md)。 |
 
 ## 引擎、输入与候选
@@ -111,19 +110,19 @@ git remote -v
 | LAYOUT-08 | `mode:to` 配显式空 target 可合法返回默认链，`osl` 必须指向实际非空层；辅助栏和 T9 字段不属于当前应用内助手的写操作集。菜单、工具栏的读取不代表获得写能力。 |
 | LAYOUT-09 | 提案先审阅／预览，再由用户明确“应用已审阅的修改”改变草稿，保存布局另行操作；不能声称模型回复已经保存、启用或验证输入。网页编辑器与手机保存差异见 [configuration.md](assistants/layout/references/configuration.md)。 |
 | LAYOUT-10 | 编辑网格、ButtonsLayout、弹出菜单与工具栏文件夹各用自己的格式，详见 [special-layouts.md](assistants/layout/references/special-layouts.md)。错误按 [troubleshooting.md](assistants/layout/references/troubleshooting.md) 定位，不靠重置个人文件排错。 |
-| LAYOUT-11 | 随包 skill 的兼容标识 `zhongzhou-goose-layout` 保留。修改清单内文件后按 LF 内容更新 [skill-manifest.json](assistants/layout/skill-manifest.json) 的 SHA-256，并运行 `:app:verifyAssistantAssets`；不依赖维护者私人脚本、同级网页仓库或手机不可访问的桌面路径。 |
+| LAYOUT-11 | 随包布局 skill 使用 `rime-lince-layout`，宿主文档、同步工具和测试同步维护。修改清单内文件后按 LF 内容更新 [skill-manifest.json](assistants/layout/skill-manifest.json) 的 SHA-256，并运行 `:app:verifyAssistantAssets`；不依赖维护者私人脚本、同级网页仓库或手机不可访问的桌面路径。 |
 
 ## 构建与最低验证
 
 | 编号 | 规则 |
 | --- | --- |
 | BUILD-01 | 使用仓库 Gradle Wrapper，运行与编译使用 Java 17。Gradle 版本及分发 SHA-256 见 [Wrapper 配置](../gradle/wrapper/gradle-wrapper.properties)，AGP／Kotlin／KSP 及依赖见 [版本目录](../gradle/libs.versions.toml)，Android SDK／NDK／CMake／Build Tools／ABI 见 [Versions.kt](../build-logic/convention/src/main/kotlin/Versions.kt)。不在多份说明复制版本表。 |
-| BUILD-02 | 保留修复并发符号丢失的 KSP 补丁版本，不回退到上游依赖提交中的 `2.3.13`。不为文档或方案接入顺带升级工具链、依赖或 SDK。 |
+| BUILD-02 | 工具链、依赖和 SDK 版本变更按任务范围实施，验证受影响的构建、代码生成及兼容性；不为无关改动顺带升级。 |
 | BUILD-03 | 非空 `BUILD_ABI` 优先于 `-PbuildABI`，均未设则构建全部受支持 ABI。单次 ARM64 成功不能声称四 ABI 已验证。Windows 使用 `gradlew.bat` 和 Python。 |
 | BUILD-04 | SDK 按 [锁文件](../native/rime-sdk.lock.json) 校验生成到 `native/rime-sdk/`；首次成功准备后才可离线。共享预设与猞猁分别固定子模块；初始化及 APK 审计命令见 [构建说明](native/README.md)。 |
 | BUILD-05 | SDK 升级使用已经发布、校验过的不可变版本，不覆盖旧归档、不追移动分支。开发 SDK 只经 `localRimeSdkDir` 用于 Debug，Release 拒绝，省略参数恢复锁定 SDK。详细流程见 [native/README.md](native/README.md)。 |
 | BUILD-06 | native 白名单、压缩、16 KiB 对齐及链接审计保留；`librime.a` 静态链接到 `libdirect-rime.so`。APK 门禁须匹配本次 APK、ABI、`.cxx` 构建输入和 SDK，不能审计旧包后替新包作结论。 |
-| CHECK-01 | 按下表选验证，不为纯说明改动重跑整套业务测试。JUnit 必须实际执行，失败／错误／跳过全零才记为通过；运行后用 `tools/check-junit-results.py` 核对。 |
+| CHECK-01 | 按下表选验证，不为纯说明改动重跑整套业务测试。目标 JUnit 测试须实际执行，失败／错误为零。运行后用 `tools/check-junit-results.py` 核对；默认拒绝跳过。本地检查可通过 `--expected-skips <JSON文件>` 按精确的 `类名#用例名` 登记预期跳过及非空理由，报告须逐项披露，且至少有一项实际执行；未登记、未实际发生的登记及全部跳过均失败。关键门禁不得跳过，现有 CI 继续使用默认严格检查。 |
 | CHECK-02 | 设备操作先核对目标、授权和数据影响，不自行卸载、清空、重置或恢复个人数据。真实授权、回填、触摸及窗口行为由设备验收。 |
 | CHECK-03 | CI 以 [ci.yml](../.github/workflows/ci.yml) 为准；普通 CI 不注入签名、不上传 APK。[发行准备](../.github/workflows/release-prepare.yml)先过资源分发门禁，构建并审计四 ABI 签名 APK；手动准备不创建 Release，标签推送或手动发布入口会公开预发布／正式版。入口、签名配置及交付范围见[发行说明](RELEASING.zh-CN.md)。现存但未被 workflow 调用的 action 不等于 CI 已覆盖。 |
 
@@ -136,7 +135,9 @@ git remote -v
 | 语音／原生布局助手行为 | 相关 JVM + Debug；实际授权／回填由设备验收 |
 | JNI／native | 原生契约、出包、APK 白名单及链接审计 |
 | 性能采样工具 | `python3 -m unittest discover -s tools/input-perf -p 'test_*.py' -v`；触摸探针另编译 AndroidTest |
-| 工具链／构建约定升级 | 全量 `./gradlew --no-daemon -p build-logic :convention:test`，再运行 `python3 tools/check-junit-results.py build-logic/convention/build/test-results/test/`；应用 JVM、Debug、四 ABI Release、签名及 APK 门禁；已有授权时补设备／远端 CI |
+| 构建逻辑 | 受影响的 convention 测试；共用插件或任务接线变化运行全量 `./gradlew --no-daemon -p build-logic :convention:test`，用 `tools/check-junit-results.py` 核对；涉及应用配置或产物时增加目标 JVM、Debug 及对应 APK 检查 |
+| Gradle／AGP／Kotlin／KSP 升级 | build-logic 全量测试、受影响的应用 JVM 和 Debug；代码生成变化验证相关生成结果，打包或 shrinking 变化增加 Release 及 APK 审计 |
+| NDK／CMake／原生打包升级 | 原生契约、目标 ABI 构建及 APK／链接审计；影响所有 ABI 的变化由本地或 CI 补齐四 ABI，签名流程变化单独验证签名及升级连续性 |
 | SDK 锁／下载器 | `./gradlew --no-daemon -p build-logic :convention:test --tests RimeSdkArchiveTest`；升级另核四 ABI 和设备 |
 | 未来自有文档站 | 建站后验证构建、链接、历史、目录、搜索；目前本仓库没有该站及其 CI，不借用上游站点成功记录 |
 
@@ -147,10 +148,9 @@ git remote -v
 | PERF-01 | 固定完整源码 SHA／未提交诊断覆盖、APK hash／签名、SDK／方案／模型／配置及工具协议，先冻结身份再采集，保留失败、中断和不利样本。 |
 | PERF-02 | 固定节拍触摸从实际 DOWN 起保持至少20ms，计划、注入、窗口派发和接收方时间分别记录；探针只放专门 AndroidTest，不进入产品或普通前端回归。 |
 | PERF-03 | 首轮、热态、重入及 trace／无 trace 分开；新进程不等于存储冷缓存。CPU 缺失为未知而非零，不把 wall 减 thread CPU 直接归因为调度或 IO。 |
-| PERF-04 | P4 的三场景、进程数量、轮次、profile ID、原始报告字段、时钟包络、帧／trace 覆盖和恢复证据完整按 [P4_PROTOCOL.md](tools/input-perf/P4_PROTOCOL.md) 执行；操作入口见 [P4_README.md](tools/input-perf/P4_README.md)。 |
+| PERF-04 | 使用 P4 采样或报告 P4 结果时，三场景、进程数量、轮次、profile ID、原始报告字段、时钟包络、帧／trace 覆盖和恢复证据完整按 [P4_PROTOCOL.md](tools/input-perf/P4_PROTOCOL.md) 执行；操作入口见 [P4_README.md](tools/input-perf/P4_README.md)。其他改动按实际验证范围选择工具。 |
 | PERF-05 | P4 的 p95 至少20个观测、p99至少100个；保留每进程与各阶段结果，不相加阶段分位数。分析器 exit 0 不承诺完整帧覆盖、设备正确性或性能改善。 |
 | PERF-06 | 录屏像素、编辑器 onDraw、应用 FrameMetrics 不等于 GPU／合成器呈现或真实光子延迟；保留对时误差、计划与实际节拍、覆盖缺口。 |
-| PERF-07 | [screen-perf](tools/screen-perf/README.md)、[candidate-perf](tools/candidate-perf/README.md)、[foxy-perf](tools/foxy-perf/README.md) 是继承的历史工具。各自固定基线／模型／触摸／签名规则仍保留；缺失的历史工作流和临时 fixture 不作为本仓库可用能力。 |
 | PERF-08 | 测试身份和当前猞猁包名显式匹配；历史 APK 使用其原包名、来源和签名，不把旧包重新标为当前源码，不将私有手机日志、APK或反编译源码放进功能分支。 |
 
 ## 许可、签名与发行
@@ -173,31 +173,31 @@ git remote -v
 | 编号 | 规则 |
 | --- | --- |
 | DOC-01 | [DOCUMENTATION.zh-CN.md](DOCUMENTATION.zh-CN.md) 是全部自维护 Markdown 的目录和职责表；本表是通用规则入口，专门字段／协议只在各自来源文件修改，其他文档通过相对链接互相引用；普通页面提供返回文档索引及相关专题的导航，随包协议保留自己的协议范围。 |
-| DOC-02 | 专项自维护文档集中在 `docs/`，随代码在 `main` 维护；根目录保留 `AGENTS.md` 引导工作和 `README.md` 项目入口。中州鹅的 `docs` 分支／文档站只作注明来源的历史参考，不称为猞猁现行手册。若将来建立自有站，用独立分支／worktree，并明确代码版本及同步关系。 |
-| DOC-03 | README 只介绍项目、主要功能并链接相关文档；构建命令、维护流程和验证记录放在 docs。AGENTS 负责助手导航／代码定位；初始任务书、阶段修正计划和日期报告不发布新的当前指令。 |
-| DOC-04 | 历史计划与证据保留原日期、版本、来源、失败和限制；过时内容标明历史范围，不把历史 hash、测试数量或私有路径改写成当前成功记录。 |
-| DOC-05 | 使用“猞猁拼音／中州韵／中州鹅／Fcitx5 Android”的实际含义；保留许可与兼容名，修正把旧品牌、旧包名或上游网页称为本项目当前能力的表述。 |
+| DOC-02 | 专项自维护文档集中在 `docs/`，随代码在 `main` 维护；根目录保留 `AGENTS.md` 引导工作和 `README.md` 项目入口。建立文档站时按实际部署方式选择分支及构建流程，明确代码版本映射、维护源和发布产物。 |
+| DOC-03 | README 介绍项目、主要功能并链接相关文档，可保留必要的快速开始；详细构建、维护和验证说明放在 docs。AGENTS 负责助手导航／代码定位。 |
+| DOC-04 | 可删除过时的自维护计划和报告，并清理索引、链接及归档引用；需要追溯时使用 Git 历史。继续保留的历史证据维持原日期、版本、来源、失败和限制，不改写成当前成功记录。 |
+| DOC-05 | 使用“猞猁拼音／中州韵／中州鹅／Fcitx5 Android”的实际含义；保留真实来源及许可，标识迁移按 APP-01 执行，修正把旧品牌、旧包名或上游网页称为本项目当前能力的表述。 |
 | DOC-06 | 普通维护命令从仓库根执行，避免要求私有脚本、固定盘符、同级 checkout 或预设设备；环境值用实际配置，完整版本只引用仓库源文件。历史报告可保留原路径但不得作为当前必需步骤。 |
 | DOC-07 | 内部文件用相对链接，必要章节用稳定显式锚点；源码引用尽量指文件／符号，历史行号只配固定提交。链接和命令须在本次工作树核对。 |
 | DOC-08 | 纯文档改动检查 diff、路径、链接及相关资产摘要，说明未运行的业务／设备检查；不触发未授权的发布、依赖安装或外部上传。 |
-| DOC-09 | 组件 NOTICE／LICENSE、子模块自己的文档和历史测试夹具保持出处及字节约束；不把品牌统一扩展成删除署名、改写第三方条款或修改固定夹具。 |
+| DOC-09 | 随用组件的 NOTICE／LICENSE 保持真实署名和条款；子模块文档按对应 Gitlink 管理。测试仍使用的历史夹具保持原字节和出处；确认无调用后可连同过时测试及说明删除，并同步索引和归档清单。品牌调整不改写第三方许可。 |
 
-## 来源与编辑落点
+## 规则维护位置
 
-本表由整理基线 `7fcd589ac2585b021f1834085b78609c15e999b3` 的仓库文件归并而来，原始 AI 规则可用 `git show 7fcd589ac2585b021f1834085b78609c15e999b3:AGENTS.md` 对照。下表区分规则出处和今后的唯一编辑位置；历史来源可通过 Git 历史核对，不随规则调整追改过去的记录。
+通用规则在本表维护，精确字段、参数和协议在对应专项文件维护。实现行为变化时同步修改生产输入和相关测试。
 
-| 编号范围 | 归并来源 | 当前编辑位置 |
-| --- | --- | --- |
-| AI／GIT | 原 AGENTS 的开始修改前、授权及收尾要求；本轮分支核对 | 本表；[AGENTS](../AGENTS.md) 仅导航 |
-| APP／DATA | 原 AGENTS、初始任务书（见 Git 历史）、[资源策略](../rime/bundle-policy.json)；现行安装／恢复实现 | 本表维护边界；策略和行为改对应生产输入 |
-| ENG | 原 AGENTS 的 owner／输入／维护／兼容约束及职责表 | 本表维护通用边界；职责定位在 AGENTS |
-| UI | [设计约定](development/DESIGN.md) | UI 的精确尺寸、颜色和视觉规则只改 DESIGN |
-| VOICE | [语音 AIDL](../lib/common/src/main/aidl/org/fcitx/fcitx5/android/common/ipc/)、现行授权和回填实现 | 通用边界在本表，协议以 AIDL 与语音生产调用及测试为准 |
-| LAYOUT | [布局技能](assistants/layout/SKILL.md)、[宿主协议](assistants/layout/system.md)及其引用 | 精确字段／限制改相应随包文件，并更新资产摘要 |
-| BUILD／CHECK | 原 AGENTS、[原生说明](native/README.md)、实际构建配置与 workflow | 通用规则在本表，工具版本和 CI 范围以可执行配置为准 |
-| PERF | 原 AGENTS、[P4 协议](tools/input-perf/P4_PROTOCOL.md)及各历史工具 README | 通用证据要求在本表，完整采样字段和阈值在 P4／专项文件 |
-| RELEASE | 初始任务书（见 Git 历史）、[资源策略](../rime/bundle-policy.json)、[资源 Credits](../rime/rime-lince/others/docs/Credits.md) | 本表维护边界；署名及放置在 [许可总览](CREDITS.zh-CN.md)，实证与限制见[许可审计](LICENSE_AUDIT.zh-CN.md) |
-| DOC | 原 AGENTS 的文档约定和本轮索引／现行与历史划分 | 本表维护规范，[文档索引](DOCUMENTATION.zh-CN.md) 维护目录 |
+| 编号范围 | 维护位置 |
+| --- | --- |
+| AI／GIT | 本表；[AGENTS](../AGENTS.md) 提供工作导航 |
+| APP／DATA | 本表维护边界；资源范围在[资源策略](../rime/bundle-policy.json)，行为改对应安装／恢复实现 |
+| ENG | 本表维护通用边界；职责定位在 AGENTS |
+| UI | 精确尺寸、颜色和视觉规则在[设计约定](development/DESIGN.md) |
+| VOICE | 通用边界在本表，协议在[语音 AIDL](../lib/common/src/main/aidl/org/fcitx/fcitx5/android/common/ipc/)及现行生产调用与测试 |
+| LAYOUT | 精确字段／限制在[布局技能](assistants/layout/SKILL.md)、[宿主协议](assistants/layout/system.md)及其引用，修改后更新资产摘要 |
+| BUILD／CHECK | 通用规则在本表；工具版本及 CI 范围以可执行配置为准，操作入口在[原生说明](native/README.md) |
+| PERF | 通用证据要求在本表；P4 采样字段和阈值在 [P4 协议](tools/input-perf/P4_PROTOCOL.md)，历史实验约束仅在各工具自己的文档维护 |
+| RELEASE | 本表维护边界；署名及放置在[许可总览](CREDITS.zh-CN.md)，实证与限制在[许可审计](LICENSE_AUDIT.zh-CN.md) |
+| DOC | 本表维护规范，[文档索引](DOCUMENTATION.zh-CN.md)维护目录 |
 
 ## 要精确修改时
 

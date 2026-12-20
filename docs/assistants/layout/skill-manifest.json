@@ -1,8 +1,8 @@
 {
   "version": 1,
-  "skill": "zhongzhou-goose-layout",
+  "skill": "rime-lince-layout",
   "files": {
-    "SKILL.md": "72114752b3b2cb802070313aebf540f27a4b91e94da842031ae9afe09bdb6625",
+    "SKILL.md": "5633d4997b5c06348ab8b2f3aa20def20a7464431bbfd7c9ff2ab9cb2eb3cf2e",
     "references/actions.md": "e772eaad867b55f784baf18c75d635ee6d2152441a485d10ea588d6f3314c6e8",
     "references/configuration.md": "bdd1d9ff18f7574e9674813edc9b1f9d4d7851eddd28347f6e7cf5710d6efc80",
     "references/format.md": "dde1c5fe9502d35427358b52f162675a82a75996c0050d3bae2071bb4bb3e311",
@@ -10,7 +10,7 @@
     "references/sources.md": "3b828391091fc78ed747765be4cd71387e002f0be085e81ce05ede99fe8ab5c8",
     "references/special-layouts.md": "5325a7755c19b586c36359d1ca80880b4ff00b5bd3e62829a3d0db8e1b587d1f",
     "references/troubleshooting.md": "92b2ee26d3b16e050b762e233ff773512ee29d80b9bfaabe355bcc1b15967fc2",
-    "references/verification.md": "7f6312f73ee0bdff3bb7f2f9203ee09c8ac62226b352517adc93240c25cc8713",
+    "references/verification.md": "4b4737c9c4116bd34b409665331e170bd17c67756ba0d0ebfeee2bd6fd11e46d",
     "examples/00-minimal.json": "5406dc5d54cbfad6954f86a9339bf12e54f2df598db549a04b17fbefb7a2dc54",
     "examples/01-qwerty.json": "6297e418ae041cdcbaa49ce50495920e786a3ed3cabb1b5b12f5b1e759c79698",
     "examples/02-layers-split.json": "267654f301bd27da9a3c2ac622a1dc1167cd7a22f5d6be4fe0759350cc61f254",

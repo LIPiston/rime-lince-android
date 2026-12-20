@@ -76,6 +76,16 @@ python3 -m unittest discover -s tools/lince -p 'test_*.py' -v
 python3 tools/check-junit-results.py
 ```
 
+检查器默认拒绝任何跳过，现有 CI 使用此模式。本地验证存在预期不适用的用例时，可用 UTF-8 JSON 文件逐项登记精确的 `类名#用例名` 和原因，例如：
+
+```json
+{
+  "example.DeviceOnlyTest#requiresDevice": "示例：本轮只有主机环境，设备用例另行验证"
+}
+```
+
+运行 `python3 tools/check-junit-results.py <结果目录> --expected-skips <登记文件>`；检查器输出登记项及理由。未登记跳过、未实际发生的登记、全部跳过和任意失败／错误均不通过。关键门禁不得跳过；通过结果仅涵盖实际执行部分，不能据此声称设备验收完成。
+
 其他改动的最低验证见 [规则总表](../RULES.zh-CN.md#构建与最低验证)。实际 CI 范围以 [ci.yml](../../.github/workflows/ci.yml) 为准；签名、四 ABI 准备、预发布及正式发布见[发行说明](../RELEASING.zh-CN.md)。测试结果注明日期与适用版本，不以旧报告代表本次通过。
 
 ## 升级、回退与开发 SDK

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bundle the explicitly selected Zhongzhou Goose layout skill, or verify it.
+"""Bundle the explicitly selected Rime Lince layout skill, or verify it.
 
 No build task depends on a maintainer's workspace. With --check and no --source,
 this checks the committed bundle only. --source additionally detects source drift.
@@ -57,7 +57,7 @@ def main() -> int:
     try:
         if args.check:
             manifest = json.loads((BUNDLE / MANIFEST).read_text(encoding="utf-8"))
-            if manifest.get("skill") != "zhongzhou-goose-layout" or manifest.get("version") != 1:
+            if manifest.get("skill") != "rime-lince-layout" or manifest.get("version") != 1:
                 raise ValueError("Unrecognized skill manifest")
             records = manifest.get("files", {})
             if not isinstance(records, dict) or not records:
@@ -105,13 +105,13 @@ def main() -> int:
             target.parent.mkdir(parents=True, exist_ok=True)
             if not target.is_file() or target.read_bytes() != data:
                 target.write_bytes(data)
-        manifest = {"version": 1, "skill": "zhongzhou-goose-layout",
+        manifest = {"version": 1, "skill": "rime-lince-layout",
                     "files": {name: digest(data) for name, data in content.items()}}
         target = BUNDLE / MANIFEST
         data = (json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
         if not target.is_file() or target.read_bytes() != data:
             target.write_bytes(data)
-        print(f"Bundled {len(files)} Zhongzhou Goose layout skill files")
+        print(f"Bundled {len(files)} Rime Lince layout skill files")
         return 0
     except (OSError, UnicodeError, ValueError, TypeError) as error:
         print(f"FAIL: {error}")

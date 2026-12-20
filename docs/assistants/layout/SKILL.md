@@ -1,5 +1,5 @@
 ---
-name: zhongzhou-goose-layout
+name: rime-lince-layout
 description: Use when creating, editing, validating, configuring, or troubleshooting 猞猁拼音 (Lince) keyboard layout JSON, profiles, Rime schema sublayouts, layers, split arrangements, key gestures, macros, or the ZzG-see-me web editor. Read the linked grammar before writing a layout.
 ---
 

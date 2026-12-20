@@ -14,7 +14,7 @@ python3 tools/check-junit-results.py
 
 资产任务核对清单 SHA-256 及标准 UTF-8/LF 内容，不代替布局 parser、设备或浏览器验证。修改清单内文档时同步 `skill-manifest.json`，使用本仓库的实际文件，不调用维护者私有脚本。五份示例还需严格 JSON 解析并按对应 schema/layer、键型、宏、grid 和 split 逐项检查。
 
-辅助栏/T9 改动按范围增加 `AuxBarT9ConfigTest`、`AuxBarT9LayoutTest`、`AuxBarT9JsonTest`、`LayoutAuxBarOptionsRoundTripTest`、`LayoutAuxBarSharingTest`、`VerticalAuxBarPinnedKeyTest`、`AuxiliaryT9ModeTest`。宏与键型须包括当前已退休动作的拒绝行为，不能借旧示例恢复 JS 插件。
+辅助栏/T9 改动按范围增加 `AuxBarT9ConfigTest`、`AuxBarT9LayoutTest`、`AuxBarT9JsonTest`、`LayoutAuxBarOptionsRoundTripTest`、`LayoutAuxBarSharingTest`、`VerticalAuxBarPinnedKeyTest`、`AuxiliaryT9ModeTest`。宏与键型须验证当前不支持动作的整条拒绝行为，防止部分执行；支持范围变化时同步兼容处理和测试。
 
 ## 手机与外部编辑器
 
@@ -31,4 +31,4 @@ python3 tools/check-junit-results.py
 
 ## 结果记录
 
-每项记录命令、完整源码 SHA、未提交覆盖、示例文件和实际执行数量。网页 parser、Android parser、编辑器保存、profile 激活、设备输入分别写通过/失败/未测；JUnit 核对 failures/errors/skipped，保留原始失败和未完成项。资产摘要检查、构建成功、网页能导入和真实输入正确分别陈述。
+每项记录命令、完整源码 SHA、未提交覆盖、示例文件和实际执行数量。网页 parser、Android parser、编辑器保存、profile 激活、设备输入分别写通过/失败/未测；JUnit 核对 failures/errors/skipped，本地预期跳过按[验证规则](../../../RULES.zh-CN.md#构建与最低验证)登记并披露，保留原始失败和未完成项。资产摘要检查、构建成功、网页能导入和真实输入正确分别陈述。

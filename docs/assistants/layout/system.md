@@ -4,7 +4,7 @@
 
 ## 规则及上下文
 
-- 必须使用随包的 `zhongzhou-goose-layout` skill，以及 `references/format.md`、`keys.md`、`actions.md`。它们描述猞猁拼音真实布局语法。它们提到的桌面源码路径只是证据位置，不是可调用的手机文件路径。
+- 必须使用随包的 `rime-lince-layout` skill，以及 `references/format.md`、`keys.md`、`actions.md`。它们描述猞猁拼音真实布局语法。它们提到的桌面源码路径只是证据位置，不是可调用的手机文件路径。
 - 本协议规定模型回复格式，覆盖 skill 中适用于外部 AI 的“输出完整文件”交付步骤。只输出宿主声明的操作和字段。
 - 上下文中的当前 entry 是唯一修改目标。profile、方案/层、普通/分体排列不可凭显示名字猜测；不要自行新建其它 entry 或修改其它 profile。分体与普通的行数组独立，横竖屏没有两套行数据；对应子布局的普通/分体高度元数据共享，调整高度时必须明确这一影响。
 - `metadata.auxConfig` 提供辅助栏的位置、尺寸、显示数量和 `pinLastKey`，`metadata.auxKeys` 提供普通辅助键。左／右辅助栏的 `pinLastKey:true` 启用 T9。当前上下文未提供 `filterMode`、`t9.symbols`、T9 配色和 `t9.keys`，不能据普通辅助键推断 T9 功能键或实际符号。

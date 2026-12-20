@@ -16,7 +16,7 @@
 | 查看本次许可审计 | [LICENSE_AUDIT.zh-CN.md](LICENSE_AUDIT.zh-CN.md) | 非词库组件的来源、APK 声明、当前修复及未解决的分发条件 |
 | 真实设备补验 | [MANUAL_TEST.zh-CN.md](testing/MANUAL_TEST.zh-CN.md) | 指定版本手测步骤，安装前核对实际包和签名 |
 
-通用规则只在规则总表维护；UI、布局字段及协议继续在各自专项文件维护。README 只介绍项目，构建与维护说明放在本目录；历史任务书不再下达重复实施指令。
+通用规则只在规则总表维护；UI、布局字段及协议继续在各自专项文件维护。README 介绍项目并可提供必要的快速开始，详细构建与维护说明放在本目录。
 
 ## 随包 AI 文档
 
@@ -35,7 +35,7 @@
 | [sources.md](assistants/layout/references/sources.md) | 当前源码定位、固定上游出处及覆盖范围 |
 | [verification.md](assistants/layout/references/verification.md) | 本仓库可用的验证入口、历史证据限制 |
 
-布局技能名 `zhongzhou-goose-layout`、Fcitx 包名和 Binder descriptor 是兼容标识；来源文档中的中州鹅／网页项目名保留实际归属。
+布局技能名为 `rime-lince-layout`，与宿主文档及同步工具一致。Fcitx namespace、Binder descriptor 和布局字段可按规则总表 APP-01 配套迁移；来源文档中的项目名保留实际归属。
 
 ## 工具、素材与专项约定
 
@@ -43,8 +43,8 @@
 | --- | --- |
 | [tools/input-perf/P4_README.md](tools/input-perf/P4_README.md) | 当前可独立运行的离线分析器说明 |
 | [tools/input-perf/P4_PROTOCOL.md](tools/input-perf/P4_PROTOCOL.md) | 完整采样、身份、统计、时钟和覆盖协议 |
-| [tools/screen-perf/README.md](tools/screen-perf/README.md) | 历史触摸／录屏工具及当时矩阵；历史工作流未随本仓库保留 |
-| [tools/candidate-perf/README.md](tools/candidate-perf/README.md) | 历史首次候选对照及来源身份要求 |
+| [tools/screen-perf/README.md](tools/screen-perf/README.md) | 历史触摸／录屏工具及当时矩阵；规则仅用于对应历史实验，历史工作流未随本仓库保留 |
+| [tools/candidate-perf/README.md](tools/candidate-perf/README.md) | 历史首次候选对照；来源身份等约束仅用于对应历史实验 |
 | [tools/foxy-perf/README.md](tools/foxy-perf/README.md) | 历史外部 APK 对照；现有包名白名单尚不支持猞猁，不能直接用于本项目验收 |
 | [tools/settings-ui-palettes/README.md](tools/settings-ui-palettes/README.md) | 固定配色生成器、依赖来源和再生成参数 |
 | [tools/stroke-data/VALIDATION.md](tools/stroke-data/VALIDATION.md) | 笔画数据、候选映射、触摸与专项验证 |
@@ -73,4 +73,4 @@ CI 实际执行范围见 [ci.yml](../.github/workflows/ci.yml)，发行入口及
 
 先按规则总表的 DOC 条目确认改动落点，随后检查 `git diff --check`、本地文件／章节链接、当前命令入口及事实来源。随包声明的维护源也在本目录，由构建复制到既有 APK 路径；声明位置见[许可总览](CREDITS.zh-CN.md)。旧源码目录不保留说明副本或跳转文件。随包文档还须执行 `./gradlew -PbuildABI=arm64-v8a :app:verifyAssistantAssets`。实际构建运行使用 Java 17；不调用历史私人脚本。新增日期报告要区分本轮验证与引用的历史结果。
 
-未来若建立自有文档站，先明确仓库、独立分支、代码版本映射和构建流程，再加入导航、搜索及发布门禁；当前不维护指向上游站点的“猞猁手册”入口。
+过时的自维护文档和闲置夹具可按规则总表 DOC-04／DOC-09 清理，并同步本索引、链接和源码归档清单。未来若建立自有文档站，先明确代码版本映射、维护源、构建和部署流程，再加入导航、搜索及发布检查。

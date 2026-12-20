@@ -3,11 +3,11 @@
 供本仓库及 fork 的 AI 编程助手使用。路径相对仓库根；遵循当前授权与目录指令。开始修改前必须阅读 [规则总表](docs/RULES.zh-CN.md)，全部现行文档及其职责见 [文档索引](docs/DOCUMENTATION.zh-CN.md)，产品介绍见 [项目说明](README.md)。事实以代码、构建和本次验证为先，历史报告不代表当前通过。
 
 本项目为中州鹅衍生的独立猞猁拼音 Android 应用；保留上游历史和组件许可。
-`rime/rime-lince` 的 Gitlink 是资源基线；CI／发行自动选择上游 main 并固定本次快照，覆盖只写生成副本。当前代码主线为 `main`；不假定存在 `origin`，不向来源仓库推送。初始任务书为历史规划，不重复执行其中的实施指令。
+`rime/rime-lince` 的 Gitlink 是资源基线；CI／发行自动选择上游 main 并固定本次快照，覆盖只写生成副本。当前代码主线为 `main`；分支和远端以现场检查及当前授权为准。
 
 ## 项目与入口
 
-架构为 Kotlin → 单一 owner → JNI → librime，不设产品 flavor。Fcitx 类名、包名、IPC/AIDL 和布局字段保留兼容用途；不恢复旧原生后端／子模块、`app/src/main/cpp`、`mainline` 或后端开关。
+架构为 Kotlin → 单一 owner → JNI → librime，不设产品 flavor。现有 Fcitx namespace、类名、IPC/AIDL 和布局字段可按实际需要迁移；修改前核对调用、外部使用方及已有数据，配套更新实现、迁移和验证。
 
 | 位置 | 内容 |
 | --- | --- |
