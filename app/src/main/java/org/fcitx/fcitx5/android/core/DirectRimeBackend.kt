@@ -554,10 +554,10 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
         }
     }
 
-    private fun buildStatusActions(value: Snapshot): Array<Action> = DirectRimeStatusMenu.build(
+    private fun buildStatusActions(value: Snapshot, rows: List<List<String>> = optionRows): Array<Action> = DirectRimeStatusMenu.build(
         DirectRimeStatusMenu.State(value.schema, value.schemaName, value.ascii),
         schemas,
-        optionRows,
+        rows,
         DirectRimeStatusMenu.Labels(
             context.getString(R.string.direct_rime_ascii_mode),
             context.getString(R.string.direct_rime_chinese_mode),
@@ -927,6 +927,63 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
     override suspend fun setRimeOption(name: String, enabled: Boolean): Boolean = onOwner {
         demandSessionForAction()
         act(8, if (enabled) 1 else 0, name)?.ready == true
+    }
+
+    /** No editor is fabricated for settings: the owner opens and closes an idle native session. */
+    private fun <T> withSwitchSession(expectedSession: Long? = null, block: (Snapshot, Boolean) -> T): T? {
+        if (!started || maintenance || directBootMode) return null
+        if (expectedSession != null && expectedSession != inputSession) return null
+        val current = snapshot
+        if (current != null) {
+            if (!current.ready || current.generation != inputSession) return null
+            return block(current, false)
+        }
+        // TYPE_NULL windows are not pending editors. Keep their binding and key gate intact,
+        // so the first actual key can promote them even if it arrives during this owner read.
+        val generation = synchronized(bindingLock) {
+            if (binding?.needsRime == true || expectedSession != null && expectedSession != inputSession) return null
+            inputSession
+        }
+        try {
+            val idle = Native.beginSettings()
+            if (!idle.ready || generation != inputSession) return null
+            return block(idle, true)
+        } finally {
+            Native.endSettings()
+        }
+    }
+
+    override suspend fun rimeSwitchSettings(): RimeSwitchSettings? = onOwner {
+        withSwitchSession { current, _ ->
+            val rows = Native.options().toList().chunked(4)
+            RimeSwitchSettings(inputSession, buildStatusActions(current, rows))
+        }
+    }
+
+    override suspend fun setRimeSwitchIfCurrent(target: RimeSwitchTarget, enabled: Boolean): Boolean = onOwner {
+        if (target.inputSession != inputSession) return@onOwner false
+        withSwitchSession(target.inputSession) { current, idle ->
+            if (target.schema != current.schema) return@withSwitchSession false
+            val rows = if (idle) Native.options().toList().chunked(4) else optionRows
+            val changes = RimeSwitches.changes(target, enabled, rows) ?: return@withSwitchSession false
+            var revision = current.revision
+            changes.all {
+                if (target.inputSession != inputSession) return@all false
+                val result = if (idle) Native.action(current.generation, revision, 8,
+                    if (it.enabled) 1 else 0, it.name) else act(8, if (it.enabled) 1 else 0, it.name)
+                if (result != null) revision = result.revision
+                result?.ready == true
+            }
+        } == true
+    }
+
+    override suspend fun selectRimeSchemaIfCurrent(schema: String, expectedSession: Long): Boolean = onOwner {
+        if (expectedSession != inputSession || schemas.none { it.first == schema }) return@onOwner false
+        withSwitchSession(expectedSession) { current, idle ->
+            if (expectedSession != inputSession) false
+            else if (idle) Native.action(current.generation, current.revision, 3, 0, schema).ready
+            else act(3, value = schema)?.ready == true
+        } == true
     }
 
     private suspend fun maintain(refreshAfterOperation: Boolean = true, operation: () -> Unit) =

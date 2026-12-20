@@ -184,6 +184,14 @@ interface FcitxAPI : FcitxImmediateState {
      */
     suspend fun setRimeOption(name: String, enabled: Boolean): Boolean = false
 
+    /** Set a displayed schema switch, revalidating its editor, schema and group on the owner. */
+    suspend fun setRimeSwitchIfCurrent(target: RimeSwitchTarget, enabled: Boolean): Boolean = false
+
+    /** Inspect switches on the existing owner, including when no editor is bound. */
+    suspend fun rimeSwitchSettings(): RimeSwitchSettings? = null
+
+    suspend fun selectRimeSchemaIfCurrent(schema: String, expectedSession: Long): Boolean = false
+
     suspend fun getCandidates(offset: Int, limit: Int): Array<CandidateWord>
 
     suspend fun getCandidateActions(idx: Int): Array<CandidateAction>

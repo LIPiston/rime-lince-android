@@ -51,13 +51,28 @@ class SettingsGroupFragment : PaddingPreferenceFragment() {
     private val viewModel: MainViewModel by activityViewModels()
 
     private val spec: SettingsGroupSpec? get() = SettingsGroupSpecs.find(args.id)
+    private var rimeSwitches: RimeSwitchPreferences? = null
 
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         preferenceScreen = preferenceManager.createPreferenceScreen(requireContext()).apply {
             val spec = this@SettingsGroupFragment.spec ?: return@apply
+            if (spec.id == SettingsGroupSpecs.ID_SCHEME) {
+                addPreference(PreferenceCategory(context).apply {
+                    key = "rime_switches"
+                    isIconSpaceReserved = false
+                })
+            }
             var activeSection: Int? = null
             spec.entries(requireContext()).forEach { entry ->
                 if (entry.sectionTitle != null && entry.sectionTitle != activeSection) {
+                    if (spec.id == SettingsGroupSpecs.ID_INPUT && entry.sectionTitle == R.string.lince_input_correction) {
+                        val switches = PreferenceCategory(context).apply {
+                            key = "rime_switches"
+                            setTitle(R.string.rime_switches_title)
+                            isIconSpaceReserved = false
+                        }
+                        addPreference(switches)
+                    }
                     addPreference(PreferenceCategory(context).apply {
                         title = getString(entry.sectionTitle)
                         isIconSpaceReserved = false
@@ -90,7 +105,20 @@ class SettingsGroupFragment : PaddingPreferenceFragment() {
      */
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        rimeSwitches = findPreference<PreferenceCategory>("rime_switches")?.let { RimeSwitchPreferences(it, args.id == SettingsGroupSpecs.ID_SCHEME) }
+        rimeSwitches?.bind(viewLifecycleOwner)
         scrollToPendingPreference(viewModel)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        rimeSwitches?.refresh()
+    }
+
+    override fun onDestroyView() {
+        rimeSwitches?.close()
+        rimeSwitches = null
+        super.onDestroyView()
     }
 
     private fun launch(action: SettingsGroupAction) = when (action) {

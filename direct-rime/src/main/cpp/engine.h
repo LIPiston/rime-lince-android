@@ -56,6 +56,9 @@ public:
     Snapshot begin(int64_t generation, const std::string& program, bool noLearning = false,
                    bool reuseAcrossApps = false, bool resetAscii = false);
     Snapshot end(int64_t generation);
+    // Owner-scoped settings inspection never consumes an editor generation.
+    Snapshot beginSettings();
+    void endSettings();
     Snapshot key(int64_t generation, int sym, int mask, bool release, bool statistics = false);
     // Candidate/tab indices belong to a particular snapshot, never a later composition.
     Snapshot action(int64_t generation, int64_t revision, int action, int index,
@@ -162,7 +165,7 @@ private:
     RimeApi* api_;
     EngineLog log_;
     const std::thread::id owner_;
-    bool started_ = false, setup_ = false, active_ = false;
+    bool started_ = false, setup_ = false, active_ = false, settingsSession_ = false;
     // Current input-type learning policy; it may change within one editor generation.
     std::atomic<bool> sessionNoLearning_{false}; // Also read on librime log callback threads.
     enum class SyncResult { Idle, Waiting, Succeeded, Failed };

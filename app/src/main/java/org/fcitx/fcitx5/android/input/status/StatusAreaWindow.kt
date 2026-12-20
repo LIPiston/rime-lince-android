@@ -13,6 +13,8 @@ import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.core.Action
+import org.fcitx.fcitx5.android.core.RimeSwitchTarget
+import org.fcitx.fcitx5.android.core.RimeSwitches
 import org.fcitx.fcitx5.android.core.SubtypeManager
 import org.fcitx.fcitx5.android.daemon.FcitxConnection
 import org.fcitx.fcitx5.android.daemon.launchOnReady
@@ -105,13 +107,34 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(Statu
 
     private fun renderEntries(actions: Array<Action>) {
         currentActions = actions
+        val session = fcitx.runImmediately { inputSession }
+        val controls = RimeSwitches.controls(actions, session)
+        val visible = RimeSwitches.toolbarActions(actions, session)
         adapter.entries = arrayOf(
             *staticEntries(),
-            *Array(actions.size) { StatusAreaEntry.fromAction(actions[it]) }
+            *visible.map { action -> StatusAreaEntry.fromAction(action,
+                controls.firstOrNull { it.action === action }?.targets.orEmpty()) }.toTypedArray()
         )
     }
 
-    private fun activateAction(action: Action) {
+    private fun activateAction(action: Action, target: RimeSwitchTarget?) {
+        if (target != null) {
+            service.postFcitxJob {
+                try {
+                    check(setRimeSwitchIfCurrent(target, target.group.isNotEmpty() || !action.isChecked)) {
+                        context.getString(R.string.rime_switch_stale)
+                    }
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                        Toast.makeText(context, failure.message ?: context.getString(R.string.unknown_error),
+                            Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+            return
+        }
         // Check if this action opens addon config
         // Supports: fcitx://multiselect/addon/{addon}/{path}?option={option}&min={min}
         val addonConfigRoute = parseAddonConfigAction(action)
@@ -194,7 +217,7 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(Statu
                     is StatusAreaEntry.Fcitx -> {
                         val actions = entry.action.menu
                         if (actions.isNullOrEmpty()) {
-                            activateAction(entry.action)
+                            activateAction(entry.action, entry.switchTargets.singleOrNull())
                             return
                         }
                         lateinit var popup: ThemedPopupMenu
@@ -203,13 +226,15 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(Statu
                         }
                         val items = buildList {
                             actions.forEach { action ->
+                                val target = entry.switchTargets.firstOrNull { it.option == action.name }
                                 if (action.isSeparator) {
                                     add(ThemedPopupMenu.Item.Divider)
                                 } else {
                                     add(
                                         ThemedPopupMenu.Item.Action(
                                             label = action.shortText,
-                                            onClick = { activateAction(action) },
+                                            onClick = { activateAction(action, target) },
+                                            bold = action.isChecked,
                                         )
                                     )
                                 }

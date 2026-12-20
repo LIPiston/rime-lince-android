@@ -81,11 +81,14 @@ object SettingsGroupSpecs {
         TextKeyboardLayoutProfileManagerActivity::class.java
     )
 
+    const val ID_SCHEME = "scheme"
     const val ID_INPUT = "input"
     const val ID_APPEARANCE = "appearance"
     const val ID_CONVENIENCE = "convenience"
 
     private val all: List<SettingsGroupSpec> = listOf(
+        SettingsGroupSpec(ID_SCHEME, R.string.settings_group_scheme,
+            R.string.settings_group_scheme_summary, R.drawable.ic_status_rime, { emptyList() }),
         SettingsGroupSpec(
             id = ID_INPUT,
             title = R.string.settings_group_input,

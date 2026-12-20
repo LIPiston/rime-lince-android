@@ -22,6 +22,8 @@ internal interface NativeTestDelegate {
     fun action(value: Long, previous: Long, action: Int, index: Int, name: String): Snapshot = error("Unexpected native action")
     fun action(value: Long, previous: Long, action: Int, index: Int, name: String, statistics: Boolean): Snapshot = action(value, previous, action, index, name)
     fun sequenceKeys(evo: Boolean): Array<String> = error("Unexpected native sequenceKeys")
+    fun beginSettings(): Snapshot = error("Unexpected native beginSettings")
+    fun endSettings(): Unit = error("Unexpected native endSettings")
     fun options(): Array<String> = error("Unexpected native options")
     fun schemaEntries(): Array<String> = error("Unexpected native schemaEntries")
     fun candidates(value: Long, offset: Int, limit: Int): Array<String> = error("Unexpected native candidates")
@@ -51,6 +53,8 @@ internal class NativeTestShadow {
     @Implementation fun action(value: Long, previous: Long, action: Int, index: Int, name: String, statistics: Boolean) =
         delegate.action(value, previous, action, index, name, statistics)
     @Implementation fun sequenceKeys(evo: Boolean) = delegate.sequenceKeys(evo)
+    @Implementation fun beginSettings() = delegate.beginSettings()
+    @Implementation fun endSettings() = delegate.endSettings()
     @Implementation fun options() = delegate.options()
     @Implementation fun schemaEntries() = delegate.schemaEntries()
     @Implementation fun candidates(value: Long, offset: Int, limit: Int) = delegate.candidates(value, offset, limit)

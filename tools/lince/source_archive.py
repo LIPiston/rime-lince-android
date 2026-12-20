@@ -20,6 +20,10 @@ NEW_ROOTS = ('tools/lince/', 'rime/android/', 'branding/', 'docs/notices/', 'app
              'app/src/main/res/mipmap-xxhdpi/', 'app/src/main/res/mipmap-xxxhdpi/')
 NEW_FILES = {
     'app/src/main/java/org/fcitx/fcitx5/android/data/RimePersonalData.kt',
+    'app/src/main/java/org/fcitx/fcitx5/android/core/RimeSwitches.kt',
+    'app/src/main/java/org/fcitx/fcitx5/android/ui/main/settings/group/RimeSwitchPreferences.kt',
+    'app/src/test/java/org/fcitx/fcitx5/android/core/RimeSwitchesTest.kt',
+    'app/src/test/java/org/fcitx/fcitx5/android/core/RimeSwitchOwnerTest.kt',
     '.github/actions/android-setup/action.yml',
     '.github/workflows/pre-release.yml',
     '.github/workflows/release.yml',

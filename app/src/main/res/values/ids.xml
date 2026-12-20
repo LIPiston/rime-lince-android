@@ -13,4 +13,5 @@
     <item name="layout_editor_app_bar" type="id" />
     <item name="layout_editor_top_bar" type="id" />
     <item name="theme_keyboard_style_container" type="id" />
+    <item name="rime_redeploy_entry" type="id" />
 </resources>

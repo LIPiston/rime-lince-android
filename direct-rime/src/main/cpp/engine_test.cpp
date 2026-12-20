@@ -1691,6 +1691,29 @@ void testInternalSwitcherSaveOptionFlushesUserYaml() {
     CHECK(readTextFile(target).find("ascii_mode: false\n") != std::string::npos);
     engine.stop();
 }
+void testSettingsSessionPreservesEditorGenerationAndRejectsActiveEditors() {
+    f = {}; auto a = api(); Engine engine(&a); engine.start("shared", "user");
+    auto settings = engine.beginSettings();
+    CHECK(settings.gate == Ready && settings.generation == 0);
+    engine.endSettings();
+    CHECK(f.created == 1 && f.destroyed == 1);
+    settings = engine.beginSettings();
+    CHECK(settings.gate == Ready && settings.generation == 0);
+    engine.endSettings();
+    auto editor = engine.begin(1, "terminal");
+    CHECK(editor.gate == Ready && f.clientApp == "terminal");
+    editor = engine.key(1, 'n', 0, false);
+    const auto created = f.created, destroyed = f.destroyed;
+    CHECK(engine.beginSettings().gate == NoSession);
+    engine.endSettings();
+    CHECK(f.created == created && f.destroyed == destroyed);
+    CHECK(engine.key(1, 'i', 0, false).gate == Ready);
+    engine.end(1);
+    CHECK(engine.beginSettings().gate == Ready);
+    engine.endSettings();
+    CHECK(engine.begin(2, "terminal").gate == Ready);
+    engine.stop();
+}
 void testSessionReuseAndEditorIsolation() {
     f = {}; auto a = api(); Engine engine(&a); engine.start("shared", "user");
     CHECK(engine.begin(1, "editor.one").gate == Ready && !f.noLearning);
@@ -2192,6 +2215,7 @@ int main(int argc, char** argv) {
         if (argc != 1) { std::cerr << "usage: engine-test [--statistics|--stroke]\n"; return 2; }
         testSchemaPrivacySurvivesOrdinaryEditors(); testStartInChineseResetsRestoredAscii();
         testInitialOptionsPreserveSavedChoices();
+        testSettingsSessionPreservesEditorGenerationAndRejectsActiveEditors();
         testCorrectionMenu();
         testStrokeContract();
         testInputContract(); testUvvStatisticsIsReadOnly(); testEngineLogLevel(); testMaintenanceAndAbi(); testFrontendExtensions(); testCandidateSequenceKeys(); testCandidateSequence(); testCandidateDeleteKeys(); testReadOnlyRefresh(); testOptionalInputStatistics(); testInputStatisticsUnicodeAndPresentationReuse(); testSyncCompletion(); testUserDictionaryRestore(); testSyncDirectoryIsReadFromRime(); testPresentationReuse(); testUnicode(); testOptionInvalidation(); testStatusCache(); testCandidateIteratorFailureDoesNotReclosePartialApiState(); testFrontendWritesOnlySaveableOptions(); testAsciiToggleSharesSavedOptionRule(); testSavedOptionsFlushUserYamlAtomically(); testSavedOptionsFlushFailsClosedForUnaddressableKeys(); testSavedOptionsFlushRetriesAfterWriteFailure(); testDirtyPrimeStillFlushesPendingSaveOption(); testDirtyPrimeFlushFailureKeepsBaselineUnknown(); testInternalSwitcherSaveOptionFlushesUserYaml(); testSessionReuseAndEditorIsolation(); testCrossApplicationSessionReuse(); testLearningPolicyChangesReplaceNativeSession(); testGeneratedConfigInvalidation(); testUsableDeploymentWarning(); testEvoPrismResolution(); testInputTypeSelection(); testCurrentSchemaPreference(); std::cout << "engine contract: passed\n";

@@ -45,7 +45,8 @@ class DirectRimeStatusMenuTest {
         val toggle = actions[1]
         assertEquals(1000, toggle.id)
         assertEquals("表情关 → 表情开", toggle.shortText)
-        assertFalse(toggle.isCheckable)
+        assertTrue(toggle.isCheckable)
+        assertFalse(toggle.isChecked)
 
         val comment = actions[2]
         assertEquals(-1001, comment.id)

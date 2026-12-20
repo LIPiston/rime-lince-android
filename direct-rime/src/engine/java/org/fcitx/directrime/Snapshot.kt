@@ -130,6 +130,8 @@ internal object Native {
     // Core/read phases + core thread CPU (ns), faults and context-switch deltas.
     external fun operationTiming(): LongArray
     external fun end(generation: Long): Snapshot
+    external fun beginSettings(): Snapshot
+    external fun endSettings()
     external fun key(generation: Long, sym: Int, mask: Int, release: Boolean, statistics: Boolean = false): Snapshot
     /** Actions 16 (single h/s/p/n/z) and 17 (0 clear, 1 undo) publish an invalidating handled snapshot. */
     external fun action(generation: Long, revision: Long, action: Int, index: Int, value: String, statistics: Boolean = false): Snapshot

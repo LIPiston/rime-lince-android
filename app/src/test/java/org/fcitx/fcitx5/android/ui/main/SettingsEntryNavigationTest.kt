@@ -25,11 +25,18 @@ import com.google.android.material.appbar.MaterialToolbar
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.MutableSharedFlow
 import org.fcitx.fcitx5.android.FcitxApplication
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.core.DirectRimeConfig
 import org.fcitx.fcitx5.android.core.FcitxAPI
 import org.fcitx.fcitx5.android.core.RawConfig
+import org.fcitx.fcitx5.android.core.DirectRimeStatusMenu
+import org.fcitx.fcitx5.android.core.DirectRimeInputMethodEntryCache
+import org.fcitx.fcitx5.android.core.FcitxEvent
+import org.fcitx.fcitx5.android.core.RimeSwitchSettings
+import org.fcitx.fcitx5.android.core.RimeSwitchTarget
+import org.fcitx.fcitx5.android.core.RimeSwitches
 import org.fcitx.fcitx5.android.daemon.FcitxConnection
 import org.fcitx.fcitx5.android.testing.FcitxDaemonTestDelegate
 import org.fcitx.fcitx5.android.testing.FcitxDaemonTestShadow
@@ -62,6 +69,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.util.ReflectionHelpers
 import java.lang.reflect.Proxy
+import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [23, 35], application = FcitxApplication::class,
@@ -133,9 +141,11 @@ class SettingsEntryNavigationTest {
         val fragment = current()
         val preferences = fragment.preferenceScreen.entries()
         val categories = preferences.withIndex().filter { it.value is PreferenceCategory }
-        assertEquals(listOf(R.string.lince_input_style, R.string.lince_input_correction, R.string.lince_model_title)
+        assertEquals(listOf(R.string.lince_input_style, R.string.rime_switches_title,
+            R.string.lince_input_correction, R.string.lince_model_title)
             .map(activity::getString), categories.map { it.value.title.toString() })
-        val correctionIndex = categories[1].index
+        assertEquals("rime_switches", categories[1].value.key)
+        val correctionIndex = categories[2].index
         assertEquals(R.string.pinyin_auto_correction,
             preferences[correctionIndex + 1].title.let { title ->
                 if (title == activity.getString(R.string.pinyin_auto_correction)) R.string.pinyin_auto_correction else 0
@@ -164,6 +174,112 @@ class SettingsEntryNavigationTest {
         assertEquals("editor", intent.getStringExtra(org.fcitx.fcitx5.android.ui.main.settings.behavior.TextKeyboardLayoutEditorActivity.EXTRA_INITIAL_LAYOUT))
         assertEquals(org.fcitx.fcitx5.android.ui.main.stats.InputStatsActivity::class.java,
             SettingsSearchIndex.entries(activity).single { it.titleRes == R.string.stats_title }.activityClass)
+    }
+
+    @Test fun schemaSwitchGroupReflectsEngineChangesAndHasNoToolbarVisibilityOptions() {
+        var enabled = true
+        val flow = MutableSharedFlow<FcitxEvent<*>>(extraBufferCapacity = 8)
+        val calls = mutableListOf<RimeSwitchTarget>()
+        fun actions() = DirectRimeStatusMenu.build(DirectRimeStatusMenu.State("lince", "猞猁拼音", false),
+            listOf("lince" to "猞猁拼音"), listOf(
+                listOf("prediction", if (enabled) "联想开 → 联想关" else "联想关 → 联想开", if (enabled) "1" else "0", ""),
+                listOf("full_shape", "半角 → 全角", "0", "")),
+            DirectRimeStatusMenu.Labels("英文", "中文", "猞猁拼音"))
+        val api = Proxy.newProxyInstance(FcitxAPI::class.java.classLoader, arrayOf(FcitxAPI::class.java)) { _, method, args ->
+            when (method.name) {
+                "getEventFlow" -> flow
+                "rimeSwitchSettings" -> RimeSwitchSettings(8, actions())
+                "setRimeSwitchIfCurrent" -> {
+                    calls += args!![0] as RimeSwitchTarget
+                    enabled = args[1] as Boolean
+                    true
+                }
+                else -> error("Unexpected engine operation: ${method.name}")
+            }
+        } as FcitxAPI
+        FcitxDaemonTestShadow.install(SettingsNavigationDaemonDelegate(api))
+        page { activity, current ->
+            val host = activity.supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as NavHostFragment
+            host.navController.navigate(SettingsRoute.SettingsGroup(SettingsGroupSpecs.ID_INPUT))
+            val fragment = current()
+            fun awaitUi(condition: () -> Boolean) {
+                val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+                do {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    if (condition()) return
+                    Thread.sleep(10)
+                } while (System.nanoTime() < deadline)
+                assertTrue("Timed out waiting for switch state: " +
+                    fragment.findPreference<Preference>("rime_switch_scope")?.summary, condition())
+            }
+            awaitUi { fragment.findPreference<SwitchPreferenceCompat>("rime_switch_option:prediction") != null }
+            fun prediction() = fragment.findPreference<SwitchPreferenceCompat>("rime_switch_option:prediction")!!
+            val category = fragment.findPreference<PreferenceCategory>("rime_switches")!!
+            assertTrue(category.entries().contains(prediction()))
+            assertTrue(prediction().isChecked)
+            assertTrue(prediction().callChangeListener(false).not())
+            awaitUi { !prediction().isChecked }
+            assertFalse(prediction().isChecked)
+            assertEquals(listOf(RimeSwitchTarget(8, "lince", "prediction")), calls)
+
+            enabled = true // A native state change is reflected on the settings page.
+            assertTrue(flow.tryEmit(FcitxEvent.StatusAreaEvent(FcitxEvent.StatusAreaEvent.Data(
+                actions(), DirectRimeInputMethodEntryCache().get(false, "lince", "猞猁拼音", "猞猁拼音")))))
+            awaitUi { prediction().isChecked }
+            assertTrue(prediction().isChecked)
+            assertNull(fragment.findPreference<Preference>("rime_switch_visible_option:prediction"))
+            assertTrue(RimeSwitches.toolbarActions(actions(), 8).isEmpty())
+            assertEquals(1, calls.size)
+            assertTrue(SettingsSearchIndex.entries(activity).any {
+                it.titleRes == R.string.rime_switch_prediction && it.preferenceKey == "rime_switches"
+            })
+        }
+    }
+
+    @Test fun schemeSelectionContainsOnlyTheChooserAndUsesTheDisplayedSession() {
+        var selected = "lince"
+        val choices = listOf("lince" to "猞猁拼音", "lince_flypy" to "小鹤双拼")
+        val calls = mutableListOf<Pair<String, Long>>()
+        val flow = MutableSharedFlow<FcitxEvent<*>>()
+        val api = Proxy.newProxyInstance(FcitxAPI::class.java.classLoader, arrayOf(FcitxAPI::class.java)) { _, method, args ->
+            when (method.name) {
+                "getEventFlow" -> flow
+                "rimeSwitchSettings" -> RimeSwitchSettings(11, DirectRimeStatusMenu.build(
+                    DirectRimeStatusMenu.State(selected, choices.single { it.first == selected }.second, false),
+                    choices, listOf(listOf("prediction", "联想开 → 联想关", "1", "")),
+                    DirectRimeStatusMenu.Labels("英文", "中文", "猞猁拼音")))
+                "selectRimeSchemaIfCurrent" -> {
+                    selected = args!![0] as String
+                    calls += selected to args[1] as Long
+                    true
+                }
+                else -> error("Unexpected engine operation: ${method.name}")
+            }
+        } as FcitxAPI
+        FcitxDaemonTestShadow.install(SettingsNavigationDaemonDelegate(api))
+        page { activity, current ->
+            val host = activity.supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as NavHostFragment
+            host.navController.navigate(SettingsRoute.SettingsGroup(SettingsGroupSpecs.ID_SCHEME))
+            val fragment = current()
+            fun awaitChoice(value: String) {
+                val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+                do {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    if (fragment.findPreference<ListPreference>("rime_schema_selection")?.value == value) return
+                    Thread.sleep(10)
+                } while (System.nanoTime() < deadline)
+                fail("Timed out waiting for scheme $value")
+            }
+            awaitChoice("lince")
+            val category = fragment.findPreference<PreferenceCategory>("rime_switches")!!
+            val chooser = fragment.findPreference<ListPreference>("rime_schema_selection")!!
+            assertEquals(listOf(chooser), category.entries())
+            assertEquals(choices.map { it.first }, chooser.entryValues.toList())
+            assertFalse(chooser.callChangeListener("lince_flypy"))
+            awaitChoice("lince_flypy")
+            assertEquals(listOf("lince_flypy" to 11L), calls)
+            assertEquals("小鹤双拼", fragment.findPreference<ListPreference>("rime_schema_selection")!!.summary)
+        }
     }
 
     @Test fun freshBehaviorPageDefaultsToMediumAndDoesNotExposeDistances() = page { activity, current ->
@@ -311,11 +427,16 @@ class SettingsEntryNavigationTest {
         }
     }
 
-    @Test fun homeHasOnlyTheKeyboardTestActionAndAboutIsTheLastMoreEntry() = page { activity, current ->
+    @Test fun homeHasRedeployLeftOfKeyboardTestAndSchemeSelectionFirst() = page { activity, current ->
         val home = current() as MainFragment
         val menu = home.requireView().findViewById<MaterialToolbar>(R.id.toolbar).menu
-        assertEquals(1, menu.size())
-        val testInput = menu.getItem(0)
+        assertEquals(2, menu.size())
+        assertEquals(R.id.rime_redeploy_entry, menu.getItem(0).itemId)
+        assertTrue((menu.getItem(0) as MenuItemImpl).requiresActionButton())
+        val basic = home.preferenceScreen.find(activity.getString(R.string.settings_home_category_daily)) as PreferenceGroup
+        assertEquals("基础", basic.title)
+        assertEquals(activity.getString(R.string.settings_group_scheme), basic.entries().first().title)
+        val testInput = menu.getItem(1)
         assertEquals(R.id.keyboard_test_entry, testInput.itemId)
         assertTrue(testInput.isVisible && testInput.isEnabled)
         assertTrue((testInput as MenuItemImpl).requiresActionButton())
@@ -515,8 +636,13 @@ class SettingsEntryNavigationTest {
 
 /** Navigation and entry placement do not require starting a native input engine. */
 private class SettingsNavigationDaemonDelegate(private val api: FcitxAPI? = null) : FcitxDaemonTestDelegate {
+    private val idleEvents = MutableSharedFlow<FcitxEvent<*>>()
     override fun connect(name: String): FcitxConnection = object : FcitxConnection {
-        override fun <T> runImmediately(block: org.fcitx.fcitx5.android.core.FcitxImmediateState.() -> T): T = error("Unexpected engine read")
+        override fun <T> runImmediately(block: org.fcitx.fcitx5.android.core.FcitxImmediateState.() -> T): T =
+            api?.let { block(it) } ?: block(Proxy.newProxyInstance(FcitxAPI::class.java.classLoader,
+                arrayOf(FcitxAPI::class.java)) { _, method, _ ->
+                if (method.name == "getEventFlow") idleEvents else error("Unexpected engine read: ${method.name}")
+            } as FcitxAPI)
         override suspend fun <T> runOnReady(block: suspend FcitxAPI.() -> T): T = api?.let { block(it) } ?: awaitCancellation()
         override fun runIfReady(block: suspend FcitxAPI.() -> Unit) {}
         override val lifecycleScope = CoroutineScope(Dispatchers.Unconfined)

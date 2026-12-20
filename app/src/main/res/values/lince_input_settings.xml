@@ -1,6 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="lince_input_style">样式</string>
+    <string name="rime_switches_title">方案开关</string>
+    <string name="rime_switch_scope">当前方案的开关</string>
+    <string name="rime_switch_scope_summary">修改当前方案的开关，选择会保存并在后续输入中生效。</string>
+    <string name="rime_switch_unavailable">当前没有可用的方案开关，请检查输入方案是否就绪。</string>
+    <string name="rime_switch_stale">当前输入会话或方案已改变，已刷新状态，请重新设置。</string>
+    <string name="rime_switch_ascii_mode">英文输入</string>
+    <string name="rime_switch_ascii_punct">英文标点</string>
+    <string name="rime_switch_traditionalization">繁体输出</string>
+    <string name="rime_switch_emoji">表情候选</string>
+    <string name="rime_switch_full_shape">全角字符</string>
+    <string name="rime_switch_single_char">辅码单字优先</string>
+    <string name="rime_switch_prediction">联想</string>
     <string name="lince_input_correction">纠错</string>
     <string name="lince_fuzzy_initials">声母模糊音</string>
     <string name="lince_fuzzy_finals">韵母模糊音</string>

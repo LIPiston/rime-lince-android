@@ -50,7 +50,7 @@ internal object DirectRimeStatusMenu {
             optionRows.forEachIndexed { index, row ->
                 val group = row[3]
                 if (group.isEmpty()) {
-                    add(action(OPTION_ID_BASE + index, row[0], row[1]))
+                    add(action(OPTION_ID_BASE + index, row[0], row[1], row[2] == "1"))
                 } else if (groups.add(group)) {
                     val members = optionRows.withIndex().filter { it.value[3] == group }
                     val selected = members.firstOrNull { it.value[2] == "1" } ?: members.first()

@@ -1144,8 +1144,8 @@
     <string name="settings_home_category_rime_engine">中州韵引擎</string>
     <string name="settings_home_rime_engine_summary">输入方案、部署与用户词典</string>
     <string name="settings_home_rime_scheme_updates_summary">自定义方案更新</string>
-    <string name="settings_home_category_daily">日常调整</string>
-    <string name="settings_home_category_more">按需进入</string>
+    <string name="settings_home_category_daily">基础</string>
+    <string name="settings_home_category_more">进阶</string>
     <string name="settings_group_input">输入与候选</string>
     <string name="settings_group_input_summary">样式、纠错与长句模型</string>
     <string name="pinyin_auto_correction">自动纠错</string>
@@ -1407,4 +1407,8 @@
     <string name="theme_color_backspace_icon">退格键图标</string>
     <string name="floating_keyboard_drag">移动浮动键盘；双击或无障碍长按可停靠</string>
     <string name="floating_keyboard_reset_size">重置当前方向的浮动键盘大小</string>
+    <string name="settings_group_scheme">方案选择</string>
+    <string name="settings_group_scheme_summary">选择当前使用的输入方案</string>
+    <string name="rime_redeploy">重新部署</string>
+    <string name="rime_redeploying">正在重新部署…</string>
 </resources>

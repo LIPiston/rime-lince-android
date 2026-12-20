@@ -392,6 +392,12 @@ extern "C" JNIEXPORT jobjectArray JNICALL JNI_METHOD(schemas)(JNIEnv* env, jobje
 extern "C" JNIEXPORT jobjectArray JNICALL JNI_METHOD(schemaEntries)(JNIEnv* env, jobject) {
     try { return strings(env, instance().schemaEntries()); } catch (const std::exception& e) { error(env, e); return nullptr; }
 }
+extern "C" JNIEXPORT jobject JNICALL JNI_METHOD(beginSettings)(JNIEnv* env, jobject) {
+    try { return snapshot(env, instance().beginSettings()); } catch (const std::exception& e) { error(env, e); return nullptr; }
+}
+extern "C" JNIEXPORT void JNICALL JNI_METHOD(endSettings)(JNIEnv* env, jobject) {
+    try { instance().endSettings(); } catch (const std::exception& e) { error(env, e); }
+}
 extern "C" JNIEXPORT jobjectArray JNICALL JNI_METHOD(options)(JNIEnv* env, jobject) {
     try { return strings(env, instance().options()); } catch (const std::exception& e) { error(env, e); return nullptr; }
 }

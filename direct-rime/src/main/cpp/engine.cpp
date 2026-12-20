@@ -851,6 +851,33 @@ Snapshot Engine::end(int64_t generation) {
     }
     return snapshot(generation);
 }
+Snapshot Engine::beginSettings() {
+    owner();
+    if (!started_ || active_ || settingsSession_ || api_->is_maintenance_mode() || deployFailed_.load()) {
+        Snapshot result; result.generation = generation_; result.gate = NoSession; return result;
+    }
+    settingsSession_ = true;
+    try {
+        sessionProgram_.clear();
+        invalidateStatusCache();
+        bindSession(false, false, false);
+        return snapshot(generation_);
+    } catch (...) { endSettings(); throw; }
+}
+void Engine::endSettings() {
+    owner();
+    if (!settingsSession_) return;
+    settingsSession_ = false;
+    if (session_) {
+        clearSession();
+        api_->destroy_session(session_);
+        session_ = 0;
+        ++sessionsEnded_;
+    }
+    active_ = false;
+    sessionProgram_.clear();
+    invalidateStatusCache();
+}
 std::vector<int64_t> Engine::sessionStats() const {
     owner(); return {sessionsCreated_, sessionsReused_, sessionsEnded_};
 }

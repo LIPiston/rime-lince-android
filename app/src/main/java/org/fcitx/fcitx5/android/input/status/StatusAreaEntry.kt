@@ -7,6 +7,7 @@ package org.fcitx.fcitx5.android.input.status
 import androidx.annotation.DrawableRes
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.core.Action
+import org.fcitx.fcitx5.android.core.RimeSwitchTarget
 import org.fcitx.fcitx5.android.input.action.ButtonAction
 import org.fcitx.fcitx5.android.input.config.ConfigurableButton
 import org.fcitx.fcitx5.android.input.keyboard.MacroStep
@@ -48,7 +49,8 @@ sealed class StatusAreaEntry(
         }
     }
 
-    class Fcitx(val action: Action, label: String, icon: Int, active: Boolean) :
+    class Fcitx(val action: Action, label: String, icon: Int, active: Boolean,
+        val switchTargets: List<RimeSwitchTarget> = emptyList()) :
         StatusAreaEntry(label, icon, active)
 
     class CustomEntry(
@@ -85,9 +87,9 @@ sealed class StatusAreaEntry(
             }
         }
 
-        fun fromAction(it: Action): Fcitx {
+        fun fromAction(it: Action, switchTargets: List<RimeSwitchTarget> = emptyList()): Fcitx {
             val active = it.icon.endsWith("-active") || it.isChecked
-            return Fcitx(it, it.shortText, drawableFromIconName(it.icon), active)
+            return Fcitx(it, it.shortText, drawableFromIconName(it.icon), active, switchTargets)
         }
     }
 }

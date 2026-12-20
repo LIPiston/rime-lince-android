@@ -350,6 +350,9 @@ object SettingsSearchIndex {
 
 
         /* ===== 首页一级分组本身 ===== */
+        SettingsSearchEntry(R.string.settings_group_scheme, P_ANDROID,
+            listOf("方案选择", "schema", "输入方案"),
+            route = groupRoute(SettingsGroupSpecs.ID_SCHEME)),
         SettingsSearchEntry(
             R.string.settings_group_input, P_ANDROID,
             listOf("input", "输入", "候选"),
@@ -983,6 +986,30 @@ object SettingsSearchIndex {
             listOf("纠错", "自动纠错", "邻键", "漏字母", "双拼", "全拼", "autocorrect", "typo"),
             route = groupRoute(SettingsGroupSpecs.ID_INPUT)
         ),
+        SettingsSearchEntry(R.string.rime_switches_title, P_INPUT,
+            listOf("方案选单", "方案开关", "工具栏", "显示", "隐藏", "switches"),
+            route = groupRoute(SettingsGroupSpecs.ID_INPUT), preferenceKey = "rime_switches"),
+        SettingsSearchEntry(R.string.rime_switch_ascii_mode, P_INPUT,
+            listOf("中英文", "ascii", "方案开关"), route = groupRoute(SettingsGroupSpecs.ID_INPUT),
+            preferenceKey = "rime_switches"),
+        SettingsSearchEntry(R.string.rime_switch_ascii_punct, P_INPUT,
+            listOf("标点", "punctuation", "方案开关"), route = groupRoute(SettingsGroupSpecs.ID_INPUT),
+            preferenceKey = "rime_switches"),
+        SettingsSearchEntry(R.string.rime_switch_traditionalization, P_INPUT,
+            listOf("简繁", "简体", "繁体", "traditional", "方案开关"), route = groupRoute(SettingsGroupSpecs.ID_INPUT),
+            preferenceKey = "rime_switches"),
+        SettingsSearchEntry(R.string.rime_switch_emoji, P_INPUT,
+            listOf("emoji", "表情", "方案开关"), route = groupRoute(SettingsGroupSpecs.ID_INPUT),
+            preferenceKey = "rime_switches"),
+        SettingsSearchEntry(R.string.rime_switch_full_shape, P_INPUT,
+            listOf("全半角", "fullwidth", "方案开关"), route = groupRoute(SettingsGroupSpecs.ID_INPUT),
+            preferenceKey = "rime_switches"),
+        SettingsSearchEntry(R.string.rime_switch_single_char, P_INPUT,
+            listOf("单字", "辅码", "方案开关"), route = groupRoute(SettingsGroupSpecs.ID_INPUT),
+            preferenceKey = "rime_switches"),
+        SettingsSearchEntry(R.string.rime_switch_prediction, P_INPUT,
+            listOf("联想", "预测", "prediction", "方案开关"), route = groupRoute(SettingsGroupSpecs.ID_INPUT),
+            preferenceKey = "rime_switches"),
 
         SettingsSearchEntry(
             R.string.lince_model_title, P_INPUT,
