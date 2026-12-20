@@ -14,6 +14,15 @@
 
 前端许可证见 [LICENSE](LICENSE)，输入方案与第三方组件遵循各自许可。应用图标由 Gemini 生成，来源见[图标说明](docs/branding/NOTICE.md)。
 
+<details>
+<summary>APK 签名证书 SHA-256</summary>
+
+```text
+A5:86:21:A7:15:8A:50:8B:89:6D:C6:2A:B8:35:15:97:E0:59:C2:DD:1C:53:01:85:DA:D9:B3:DE:C2:B1:34:83
+```
+
+</details>
+
 ## 贡献者说明
 
 本仓库保留了上游项目的提交历史，因此 GitHub 贡献者列表也包含上游历史贡献者。感谢上游作者及贡献者的工作。
