@@ -272,7 +272,7 @@ class DirectRimeFrontendTest {
                 "candidates=${visibleCandidates().toList()}", found)
         }
         try {
-            assertFalse(preference.defaultValue)
+            assertTrue(preference.defaultValue)
             preference.setValue(false)
             instrumentation.waitForIdleSync()
             connection.runOnReady {
@@ -299,6 +299,29 @@ class DirectRimeFrontendTest {
                 connection.runOnReady { assertTrue(selectGlobal(1)) }
                 assertEquals(raw, expected, withTimeout(10_000) { commits.receive() })
                 assertNull(withTimeoutOrNull(250) { commits.receive() })
+            }
+            // A finger may still be on the old menu when idle correction inserts slot 2.
+            // Both local and expanded selections must keep that exact displayed target.
+            for (global in listOf(false, true)) {
+                connection.runOnReady {
+                    reset()
+                    "numenhao".forEach { sendKey(it, KeyState.Virtual.state) }
+                }
+                val displayed = visibleCandidates().first()
+                val target = checkNotNull(displayed.selectionTarget)
+                awaitCorrection("pending original selection")
+                connection.runOnReady {
+                    assertTrue(selectCandidateIfCurrent(target.index, global, target.context))
+                }
+                assertEquals(displayed.text, withTimeout(10_000) { commits.receive() })
+                assertNull(withTimeoutOrNull(250) { commits.receive() })
+                connection.runOnReady {
+                    reset()
+                    sendKey('n', KeyState.Virtual.state)
+                    assertFalse("A different composition must still reject stale targets",
+                        selectCandidateIfCurrent(target.index, global, target.context))
+                    reset()
+                }
             }
             connection.runOnReady { "numenhao".forEach { sendKey(it, KeyState.Virtual.state) } }
             awaitCorrection("numenhao after commit")
@@ -2620,6 +2643,27 @@ end
                 assertSame(page.candidates, horizontal().adapter.candidates)
             }
             instrumentation.waitForIdleSync()
+            val afterTouch = arrayOf(CandidateWord("1", "输入é𠀀", ""))
+            instrumentation.runOnMainSync {
+                val strip = horizontal().view
+                val beforeTouch = horizontal().adapter.candidates
+                val down = SystemClock.uptimeMillis()
+                fun dispatch(action: Int) {
+                    val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action,
+                        strip.width / 2f, strip.height / 2f, 0)
+                    try { strip.dispatchTouchEvent(event) } finally { event.recycle() }
+                }
+                dispatch(MotionEvent.ACTION_DOWN)
+                horizontal().onCandidateUpdate(FcitxEvent.CandidateListEvent.Data(-1,
+                    arrayOf(CandidateWord("1", "中间更新", ""))))
+                assertSame("Keep displayed candidates while pressed", beforeTouch, horizontal().adapter.candidates)
+                dispatch(MotionEvent.ACTION_CANCEL)
+                horizontal().onPagedCandidateUpdate(FcitxEvent.PagedCandidateEvent.Data(afterTouch, 0,
+                    FcitxEvent.PagedCandidateEvent.LayoutHint.NotSet, false, false))
+                assertSame("Drain after dispatch and keep the latest update", beforeTouch, horizontal().adapter.candidates)
+            }
+            instrumentation.waitForIdleSync()
+            instrumentation.runOnMainSync { assertSame(afterTouch, horizontal().adapter.candidates) }
             var root: org.fcitx.fcitx5.android.input.keyboard.CustomGestureView? = null
             await("Displayed fixture holder") {
                 instrumentation.runOnMainSync {

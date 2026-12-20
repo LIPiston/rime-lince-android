@@ -13,6 +13,24 @@ import org.junit.Test
 
 class DirectRimePublicationStateTest {
 
+    @Test fun correctionTransitionOnlyAcceptsTheImmediatelyPrecedingMenuInTheSameSession() {
+        val state = state()
+        val first = snapshot(handled = true)
+        build(state, first)
+        val old = CandidateActionContext(7, state.candidateVersion)
+        val corrected = snapshot(revision = 2, handled = true)
+        build(state, corrected, first)
+        state.recordCorrectionTransition(old, 7)
+        assertTrue(state.isBeforeCorrection(old, 7))
+        assertFalse(state.isBeforeCorrection(old, 8))
+        assertFalse(state.isBeforeCorrection(old.copy(version = old.version - 1), 7))
+        build(state, snapshot(revision = 3, handled = true), corrected)
+        assertFalse(state.isBeforeCorrection(old, 7))
+        state.recordCorrectionTransition(old, 7)
+        state.clearBinding(7)
+        assertFalse(state.isBeforeCorrection(old, 7))
+    }
+
     @Test fun deduplicatedCandidatesKeepTheirSessionAndSelectionContext() {
         val state = state()
         val first = snapshot(generation = 7, handled = true)

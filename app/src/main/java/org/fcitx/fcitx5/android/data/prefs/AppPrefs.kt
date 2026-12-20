@@ -119,7 +119,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
 
     inner class Keyboard : ManagedPreferenceCategory(R.string.virtual_keyboard, sharedPreferences) {
         val autoCorrection = switch(
-            R.string.pinyin_auto_correction, "pinyin_auto_correction", false,
+            R.string.pinyin_auto_correction, "pinyin_auto_correction", true,
             R.string.pinyin_auto_correction_summary
         )
         val hapticOnKeyPress =

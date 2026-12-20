@@ -2009,10 +2009,9 @@ class TextKeyboard private constructor(
         } else ime.subMode.run { name.ifEmpty { label.ifEmpty { "" } } }
         fun combinedLabel(name: String) = when {
             subModeText.isEmpty() -> name
-            directRime -> context.getString(R.string.direct_rime_space_label, name, subModeText)
             else -> "$name ($subModeText)"
         }
-        val newText = when (spaceKeyLabelMode.getValue()) {
+        val newText = if (directRime) subModeText else when (spaceKeyLabelMode.getValue()) {
             SpaceKeyLabelMode.Default -> combinedLabel(ime.displayName)
             SpaceKeyLabelMode.CompactWhenSubMode -> {
                 val imeText = if (subModeText.isNotEmpty()) ime.label.ifEmpty { ime.displayName } else ime.displayName

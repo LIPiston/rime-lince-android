@@ -36,6 +36,17 @@ internal class DirectRimePublicationState(
     private val frameLock = Any()
     @Volatile var candidateVersion = 0L
         private set
+    private var beforeCorrection: Pair<CandidateActionContext, CandidateActionContext>? = null
+
+    /** Only action 19 preserves the entire underlying Rime menu while inserting suggestions. */
+    fun recordCorrectionTransition(before: CandidateActionContext, generation: Long) {
+        beforeCorrection = before to CandidateActionContext(generation, candidateVersion)
+    }
+
+    fun isBeforeCorrection(context: CandidateActionContext, generation: Long): Boolean =
+        beforeCorrection == (context to CandidateActionContext(generation, candidateVersion))
+
+    fun clearCorrectionTransition() { beforeCorrection = null }
     @Volatile private var frontendFrame = FrontendPublicationFrame(
         initialEntry, emptyArray(), FormattedText.Empty, FcitxEvent.InputPanelEvent.Data(),
     )
@@ -103,6 +114,7 @@ internal class DirectRimePublicationState(
     }
 
     fun clearBinding(generation: Long): List<FcitxEvent<*>> {
+        clearCorrectionTransition()
         val clearedFrame = synchronized(frameLock) {
             frontendFrame = frontendFrame.copy(
                 clientPreedit = FormattedText.Empty,

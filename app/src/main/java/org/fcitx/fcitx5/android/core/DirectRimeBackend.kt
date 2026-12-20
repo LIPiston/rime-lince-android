@@ -477,12 +477,18 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
         Logx.i(LogTag.RimeLifecycle, "binding_inactive generation=$generation native_create=false")
     }
     private fun act(action: Int, index: Int = 0, value: String = "", forceCandidates: Boolean = false): Snapshot? {
-        if (action != 19) correctionJob?.cancel()
+        if (action != 19) {
+            correctionJob?.cancel()
+            publicationState.clearCorrectionTransition()
+        }
         val previous = snapshot ?: return null
         if (!started || maintenance || previous.generation != inputSession) return null
+        val before = CandidateActionContext(previous.generation, publicationState.candidateVersion)
         return interactivePriority.run {
             Native.action(previous.generation, previous.revision, action, index, value).also {
                 publish(it, forceCandidates = forceCandidates)
+                if (action == 19 && it.ready && it.generation == inputSession)
+                    publicationState.recordCorrectionTransition(before, it.generation)
             }
         }
     }
@@ -586,6 +592,7 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
             val bypass = bypassesRime()
             if (!up) statusHints.clear()
             val previous = snapshot
+            if (!up) publicationState.clearCorrectionTransition()
             val result = if (bypass) null else interactivePriority.run { Native.key(expected, sym, states.toInt(), up) }
             val nativeAt = if (BuildConfig.INPUT_DIAGNOSTICS) SystemClock.elapsedRealtimeNanos() else 0L
             if (result != null) {
@@ -655,20 +662,41 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
         value: (() -> String?)? = null,
     ): Snapshot? {
         val expected = snapshot ?: return null
+        val selection = candidateContext != null && (action == 1 || action == 11)
         val diagnosticTask = if (BuildConfig.INPUT_DIAGNOSTICS)
             currentCoroutineContext()[InputDiagnostics.ServiceTask] else null
-        if (!interactionTargets.admitsAction(expected, candidateContext, tabContext)) return null
+        if (!interactionTargets.admitsAction(expected, if (selection) null else candidateContext, tabContext)) return null
         val queuedAt = if (BuildConfig.INPUT_DIAGNOSTICS) SystemClock.elapsedRealtimeNanos() else 0L
         events.awaitCapacity()
         val admittedAt = if (BuildConfig.INPUT_DIAGNOSTICS) SystemClock.elapsedRealtimeNanos() else 0L
         return onOwner {
-            if (!interactionTargets.actionStillCurrent(expected, candidateContext, tabContext)) {
+            // Correction may finish while this click is waiting for the owner. Resolve the
+            // transition here, together with the live snapshot and both version checks.
+            val restoreOriginalMenu = selection &&
+                publicationState.isBeforeCorrection(candidateContext!!, inputSession)
+            val actionExpected = if (restoreOriginalMenu) snapshot ?: return@onOwner null else expected
+            val validationContext = if (restoreOriginalMenu) candidateActionContext else candidateContext
+            if (expected.generation != inputSession ||
+                !interactionTargets.actionStillCurrent(actionExpected, validationContext, tabContext)) {
                 if (action == 1 || action == 11)
                     Logx.i(LogTag.RimeInputTiming, "select_rejected generation=${expected.generation} service_task=${diagnosticTask?.id ?: 0} reason=stale_snapshot")
                 null
             } else {
                 val argument = if (value == null) "" else value() ?: return@onOwner null
                 val ownerAt = if (BuildConfig.INPUT_DIAGNOSTICS) SystemClock.elapsedRealtimeNanos() else 0L
+                if (restoreOriginalMenu) {
+                    // The user tapped the menu displayed before idle correction arrived. Remove
+                    // only its overlay on this owner, then select the original native index.
+                    // Do not publish the intermediate menu or weaken normal stale-target checks.
+                    correctionJob?.cancel()
+                    val cleared = Native.action(actionExpected.generation, actionExpected.revision, 20, 0, "")
+                    if (!cleared.ready || cleared.generation != inputSession) {
+                        publicationState.clearCorrectionTransition()
+                        publish(cleared)
+                        return@onOwner null
+                    }
+                    snapshot = cleared
+                }
                 val result = act(action, index, argument)
                 if (action == 1 || action == 11) {
                     bindingSelections++

@@ -10,6 +10,7 @@ import android.os.Looper
 import android.text.TextPaint
 import android.util.TypedValue
 import android.view.inputmethod.EditorInfo
+import android.view.MotionEvent
 import android.content.res.Configuration
 import android.graphics.drawable.ShapeDrawable
 import android.graphics.drawable.shapes.RectShape
@@ -66,6 +67,9 @@ class HorizontalCandidateComponent :
     private val theme by manager.theme()
     private val inputView by manager.inputView()
     private val bar: KawaiiBarComponent by manager.must()
+    private var candidateTouchActive = false
+    private var candidateTouchEpoch = 0L
+    private var pendingTouchUpdate: (() -> Unit)? = null
 
     private val fillStyle by AppPrefs.getInstance().keyboard.horizontalCandidateStyle
     private val highlightFirstCandidate by AppPrefs.getInstance().keyboard.highlightFirstCandidate
@@ -198,6 +202,9 @@ class HorizontalCandidateComponent :
     private var lastExpandedRefreshRequest: ExpandedCandidateRefreshRequest? = null
 
     override fun onStartInput(info: EditorInfo, capFlags: CapabilityFlags, restarting: Boolean) {
+        candidateTouchEpoch++
+        candidateTouchActive = false
+        pendingTouchUpdate = null
         // New input session should not inherit paged-candidate flow state from previous one.
         lastPagedData = null
         // 新会话（含 Rime 重启、切换输入法）的 generation 必须前进：否则即使新会话的候选
@@ -541,6 +548,39 @@ class HorizontalCandidateComponent :
 
     override val view by lazy {
         object : org.fcitx.fcitx5.android.utils.P4TimingRecyclerView(context, "view.candidate_strip") {
+            override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+                if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                    candidateTouchEpoch++
+                    candidateTouchActive = true
+                }
+                return try {
+                    super.dispatchTouchEvent(event)
+                } finally {
+                    if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+                        // Finish the click against the displayed holder before applying an idle
+                        // correction that would move or rebind the item underneath the finger.
+                        // View may post performClick during ACTION_UP. Enqueue after it,
+                        // and read the latest pending event only when this runnable runs.
+                        val epoch = candidateTouchEpoch
+                        post {
+                            if (candidateTouchEpoch == epoch) {
+                                candidateTouchActive = false
+                                val pending = pendingTouchUpdate
+                                pendingTouchUpdate = null
+                                pending?.invoke()
+                            }
+                        }
+                    }
+                }
+            }
+
+            override fun onDetachedFromWindow() {
+                candidateTouchEpoch++
+                candidateTouchActive = false
+                pendingTouchUpdate = null
+                super.onDetachedFromWindow()
+            }
+
             override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
                 super.onSizeChanged(w, h, oldw, oldh)
                 // A size change is also when a span-count preference change becomes visible, so
@@ -560,6 +600,11 @@ class HorizontalCandidateComponent :
     }
 
     override fun onCandidateUpdate(data: FcitxEvent.CandidateListEvent.Data) {
+        if (candidateTouchActive) {
+            pendingTouchUpdate = { onCandidateUpdate(data) }
+            return
+        }
+        pendingTouchUpdate = null
         // This is an actual list-mode snapshot, not a duplicate of a paged event.
         // Switching modes must take effect immediately, even within the same frame.
         lastPagedData = null
@@ -584,6 +629,11 @@ class HorizontalCandidateComponent :
     }
 
     override fun onPagedCandidateUpdate(data: PagedCandidateEvent.Data) {
+        if (candidateTouchActive) {
+            pendingTouchUpdate = { onPagedCandidateUpdate(data) }
+            return
+        }
+        pendingTouchUpdate = null
         pendingLegacyCandidateUpdate?.let(view::removeCallbacks)
         pendingLegacyCandidateUpdate = null
         val candidates = data.candidates
