@@ -52,6 +52,16 @@ val Project.buildCommitHash
         runCmd("git rev-parse HEAD", "N/A")
     }
 
+internal fun variantVersionName(buildType: String, configuredVersionName: String, commitHash: String): String =
+    if (buildType == "debug") commitHash.take(9) else configuredVersionName
+
+internal fun variantApkFileName(
+    applicationId: String,
+    versionName: String,
+    abi: String?,
+    buildType: String
+): String = listOfNotNull(applicationId, versionName, abi, buildType).joinToString("-") + ".apk"
+
 val Project.buildTimestamp
     get() = ep("BUILD_TIMESTAMP", "buildTimestamp") {
         System.currentTimeMillis().toString()

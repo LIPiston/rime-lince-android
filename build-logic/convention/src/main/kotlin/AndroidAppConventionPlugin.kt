@@ -4,6 +4,7 @@
  */
 import com.android.build.api.dsl.ApplicationExtension
 import com.android.build.api.variant.ApplicationAndroidComponentsExtension
+import com.android.build.api.variant.FilterConfiguration.FilterType
 import com.mikepenz.aboutlibraries.plugin.AboutLibrariesExtension
 import org.gradle.api.Project
 import org.gradle.api.plugins.BasePluginExtension
@@ -74,8 +75,18 @@ class AndroidAppConventionPlugin : AndroidBaseConventionPlugin() {
         }
 
         target.extensions.configure<ApplicationAndroidComponentsExtension> {
-            // Add dependency relationships for data descriptor task
             onVariants { v ->
+                val applicationId = target.extensions.getByType(ApplicationExtension::class.java)
+                    .defaultConfig.applicationId ?: error("Application ID must be configured for APK naming")
+                val buildType = v.buildType ?: error("Build type must be configured for APK naming")
+                val versionName = variantVersionName(buildType, target.buildVersionName, target.buildCommitHash)
+                v.outputs.forEach { output ->
+                    val abi = output.filters.find { it.filterType == FilterType.ABI }?.identifier
+                    output.versionName.set(versionName)
+                    output.outputFileName.set(variantApkFileName(applicationId, versionName, abi, buildType))
+                }
+
+                // Add dependency relationships for data descriptor task
                 val variantName = v.name.capitalized()
                 // Evaluation should be delayed as we need be able to see other tasks
                 target.afterEvaluate {

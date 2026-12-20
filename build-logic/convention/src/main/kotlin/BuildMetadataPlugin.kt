@@ -30,10 +30,12 @@ class BuildMetadataPlugin : Plugin<Project> {
             val suffix = if (it == ":app") "" else it.replace(':', '.')
             "build-metadata${suffix}.json"
         }
-        val buildMetadataJson = json.encodeToString(BuildMetadata.fromProject(target))
         target.extensions.configure<ApplicationAndroidComponentsExtension> {
             onVariants { variant ->
                 val variantName = variant.name.capitalized()
+                val buildType = variant.buildType ?: error("Build type must be configured for build metadata")
+                val versionName = variantVersionName(buildType, target.buildVersionName, target.buildCommitHash)
+                val buildMetadataJson = json.encodeToString(BuildMetadata.fromProject(target, versionName))
                 target.afterEvaluate {
                     // Write inside the package task: its output directory is cleared before
                     // packaging, so a separate must-run-after task would leave a stale file behind.
@@ -57,8 +59,8 @@ class BuildMetadataPlugin : Plugin<Project> {
         val timestamp: String
     ) {
         companion object {
-            fun fromProject(p: Project) =
-                BuildMetadata(p.buildVersionName, p.buildCommitHash, p.buildTimestamp)
+            fun fromProject(p: Project, versionName: String) =
+                BuildMetadata(versionName, p.buildCommitHash, p.buildTimestamp)
         }
     }
 }

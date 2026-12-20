@@ -8,7 +8,7 @@
 
 运行与编译使用 Java 17。Android SDK、NDK、CMake、Build Tools 和 ABI 以 [Versions.kt](../../build-logic/convention/src/main/kotlin/Versions.kt) 为准；Gradle 及其分发校验见 [Wrapper 配置](../../gradle/wrapper/gradle-wrapper.properties)，AGP／Kotlin／KSP 及依赖见 [版本目录](../../gradle/libs.versions.toml)。
 
-非空 `BUILD_ABI` 环境变量优先于 `-PbuildABI`，均未设置时构建全部受支持 ABI。输出在 `app/build/outputs/apk/`；Release 未提供自己的签名密钥时为 unsigned。
+非空 `BUILD_ABI` 环境变量优先于 `-PbuildABI`，均未设置时构建全部受支持 ABI。输出在 `app/build/outputs/apk/`；Debug 的包内版本号和 APK 文件名使用当前源码 commit 的前9位，Release 使用发行版本配置。Release 未提供自己的签名密钥时为 unsigned。
 
 ## 固定来源与准备
 
@@ -49,7 +49,7 @@ applicationId 为 `io.github.lipiston.rimelince`，Debug 为 `io.github.lipiston
 
 应用版本或资源变更时，安装器完整替换受管理 profile 的方案树，并清理旧 custom、词典、脚本和编译缓存；用户编辑过的内置文件也以新版为准。userdb、同步词库快照、短语、统计、模型文件与安装标识保留，模型启用／模糊音等 custom 设置需要重新配置。相同版本与资源不重复替换。新备份不携带方案树，内部恢复后部署当前资源；外部自管方案不自动替换。
 
-设备安装前核对包名、签名、目标及数据影响；不用卸载或清数据处理问题。四方案输入、升级保护及界面验收见 [手测清单](../testing/MANUAL_TEST.zh-CN.md)，当前发行条件见 [规则总表](../RULES.zh-CN.md#许可签名与发行)与[许可审计](../LICENSE_AUDIT.zh-CN.md)。
+设备安装前核对包名、签名、目标及数据影响；不用卸载或清数据处理问题。四方案输入、升级保护及界面验收按[规则总表](../RULES.zh-CN.md)的设备门禁执行，具体手测材料保存在本地 `docs/testing/`；当前发行条件见 [规则总表](../RULES.zh-CN.md#许可签名与发行)与[许可审计](../LICENSE_AUDIT.zh-CN.md)。
 
 ## 离线联想资源
 
