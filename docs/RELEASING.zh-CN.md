@@ -16,7 +16,7 @@
 | `KEY_ALIAS` | keystore 中的签名别名 |
 | `KEY_PASSWORD` | keystore 与该别名共用的密码（当前 Gradle 签名接口要求） |
 
-Actions variable `RELEASE_CERT_SHA256` 填正式签名证书的 SHA-256，可含冒号；也可放在同名 secret 中，两者同时存在时优先使用 variable。它是公开证书指纹，不是 keystore 文件摘要。工作流拒绝未签名、Debug 证书或与此指纹不符的 APK；不会创建或更换正式密钥。后续版本继续使用同一签名身份。
+Actions variable `RELEASE_CERT_SHA256` 填正式签名证书的 SHA-256，可含冒号。它是公开证书指纹，不是 keystore 文件摘要。工作流拒绝未签名、Debug 证书或与此指纹不符的 APK；不会创建或更换正式密钥。后续版本继续使用同一签名身份。
 
 ### 生成与备份签名密钥
 
@@ -48,7 +48,7 @@ keytool -list -v \
 
 ### 接入 GitHub Actions
 
-在仓库 **Settings → Secrets and variables → Actions** 配置上表的三个 Repository secrets，以及 `RELEASE_CERT_SHA256`（Repository variable 或同名 secret 均可）。`KEY_ALIAS` 为 `lince-release`，`KEY_PASSWORD` 为刚才设置的共用密码。可在本机生成单行 Base64 文件，打开后将其内容填入 `SIGNING_KEY`：
+在仓库 **Settings → Secrets and variables → Actions** 配置上表的三个 Repository secrets 和一个 Repository variable。`KEY_ALIAS` 为 `lince-release`，`KEY_PASSWORD` 为刚才设置的共用密码。可在本机生成单行 Base64 文件，打开后将其内容填入 `SIGNING_KEY`：
 
 ```sh
 umask 077
@@ -92,4 +92,4 @@ python3 -B -m unittest discover -s tools -p 'test_release.py' -v
 
 2026-12-20 P-521 补验：Java 17 与当前 Build Tools 使用一次性 EC `secp521r1` 密钥，对上述 ARM64 Debug APK 的副本签名；apksigner 的 v1／v2／v3 验签及单独 API 23 验签通过。测试私钥与签名副本已删除，公开验证记录位于本地忽略目录 `build/task-tmp/p521-signing-check/`；这不是正式密钥、Release 构建或设备安装验证。
 
-2026-12-20 发行入口补验：标签统一不带 `v` 前缀，证书指纹兼容 variable 或同名 secret。actionlint 1.7.12、8项发行工具测试、`0.2.0` 标签身份检查及12个本地链接、4段 shell 示例检查通过。尚未执行四 ABI 正式签名构建或设备验收。
+2026-12-20 发行入口补验：标签统一不带 `v` 前缀，证书指纹从 Actions variable `RELEASE_CERT_SHA256` 读取。actionlint 1.7.12、8项发行工具测试、`0.2.0` 标签身份检查及12个本地链接、4段 shell 示例检查通过。尚未执行四 ABI 正式签名构建或设备验收。
