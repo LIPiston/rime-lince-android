@@ -7,6 +7,13 @@
 安装 `app/build/outputs/apk/debug/io.github.lipiston.rimelince-0.1.5-dev-arm64-v8a-debug.apk`。
 这是 ARM64 Debug 包，包名 `io.github.lipiston.rimelince.debug`，版本码 172。使用与初版相同的 Debug 签名，先备份，再直接覆盖安装；不要卸载或清数据。本次不另构建 Release。
 
+## 关于页源码入口（2026-12-20，待设备验收）
+
+1. 打开“关于 → 源代码”，确认“猞猁拼音 Android”“猞猁拼音 / rime-lince”“雾凇拼音 / rime-ice”依次排列，分别打开 `https://github.com/LIPiston/rime-lince-android`、`https://github.com/LIPiston/rime-lince` 和 `https://github.com/iDvel/rime-ice`。
+2. Android 前端来源拆为“Fcitx5 for Android”“fxliang / fcitx5-android”“中州鹅 / Zhongzhou-Goose”三条，分别打开 `https://github.com/fcitx5-android/fcitx5-android`、`https://github.com/fxliang/fcitx5-android` 和 `https://github.com/SandyYuR/Zhongzhou-Goose`。窄屏、大字号与浅深色下，名称和来源说明完整可读，列表可滚动到底。
+
+本机验证使用 Java 17，源码为 `3a8d9a3ca7f3293f56ff1263b194dc30be2ba7e6` 加当前工作区未提交修改。首次构建在 KSP 阶段遇到 `Disk quota exceeded`；将 Java 临时目录改到忽略目录 `build/lince/about-tmp` 后，既有关于页导航用例 `SettingsEntryNavigationTest.aboutExplainsDestinationsAndSeparatesSourcesWithoutRetiredHelpEntries` 实际执行1项，失败／错误／跳过均为0，`tools/check-junit-results.py` 核对通过，ARM64 Debug 构建成功。日志为 `build/lince/about-verification.log`，上述 APK 的 SHA-256 为 `8c35cf1129e6d319452655c0bc15606883eb5930046e19d5b33416ddedbd8fe5`。本轮未执行设备安装、新入口的实际浏览器跳转或视觉验收。
+
 ## userdb.txt 导入（2026-12-19 新增）
 
 以下用于真实设备补验；自动测试结果须以对应版本实际执行的记录为准。

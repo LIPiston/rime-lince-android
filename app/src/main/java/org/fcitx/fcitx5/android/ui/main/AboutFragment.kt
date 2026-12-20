@@ -60,10 +60,21 @@ class AboutFragment : PaddingPreferenceFragment() {
             }
             addCategory(R.string.source_code) {
                 addPreference("猞猁拼音 Android", "LIPiston/rime-lince-android · Android 源码与发行说明") { open(Const.githubRepo) }
+                addPreference("猞猁拼音 / rime-lince", "LIPiston/rime-lince · GPL-3.0-only 与逐项数据许可") {
+                    open("https://github.com/LIPiston/rime-lince")
+                }
                 addPreference("雾凇拼音 / rime-ice", "iDvel/rime-ice · GPL-3.0-only 与逐项数据许可") {
                     open("https://github.com/iDvel/rime-ice")
                 }
-                addPreference("Android 前端来源", "Fcitx5 for Android · fxliang · 中州鹅 · LGPL-2.1-or-later") { open(Const.upstreamRepo) }
+                addPreference("Fcitx5 for Android", "fcitx5-android/fcitx5-android · LGPL-2.1-or-later") {
+                    open("https://github.com/fcitx5-android/fcitx5-android")
+                }
+                addPreference("fxliang / fcitx5-android", "fxliang/fcitx5-android · LGPL-2.1-or-later") {
+                    open("https://github.com/fxliang/fcitx5-android")
+                }
+                addPreference("中州鹅 / Zhongzhou-Goose", "SandyYuR/Zhongzhou-Goose · LGPL-2.1-or-later") {
+                    open(Const.upstreamRepo)
+                }
                 addPreference("Android 修改源码", "查看本次修改源码的交付状态与获取说明") {
                     LicenseNoticeViewer(requireContext()).showAsset(LicenseNoticeViewer.SOURCE_DELIVERY)
                 }
