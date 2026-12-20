@@ -1,11 +1,11 @@
 name: Lince pre-release
 on:
   push:
-    tags: ['v[0-9]*-alpha.*', 'v[0-9]*-beta.*', 'v[0-9]*-rc.*']
+    tags: ['[0-9]*-alpha.*', '[0-9]*-beta.*', '[0-9]*-rc.*']
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing pre-release tag, e.g. v0.1.5-rc.1
+        description: Existing pre-release tag, e.g. 0.2.0-rc.1
         type: string
         required: true
 permissions:

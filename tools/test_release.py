@@ -17,7 +17,7 @@ class ReleaseTest(unittest.TestCase):
         self.addCleanup(self.temporary.cleanup)
         self.directory = Path(self.temporary.name)
         self.version = release.versions()('baseVersionName')
-        self.tag = 'v' + self.version + '-rc.1'
+        self.tag = self.version + '-rc.1'
         self.commit = 'a' * 40
         self.certificate = 'b' * 64
 
@@ -45,14 +45,17 @@ class ReleaseTest(unittest.TestCase):
 
     def test_tags_and_channels(self):
         for channel in ('alpha', 'beta', 'rc'):
-            self.assertEqual(release.tag_version('v' + self.version + '-' + channel + '.1', 'prerelease'),
+            self.assertEqual(release.tag_version(self.version + '-' + channel + '.1', 'prerelease'),
                              self.version + '-' + channel + '.1')
-        self.assertEqual(release.tag_version('v' + self.version, 'stable'), self.version)
-        for tag in ('v' + self.version + '-rc.0', 'v' + self.version + '\n', 'v01.2.3', 'v99.0.0', '$(id)'):
+        self.assertEqual(release.tag_version(self.version, 'stable'), self.version)
+        for tag in (self.version + '-rc.0', self.version + '\n', '01.2.3', '99.0.0',
+                    'v' + self.version, 'v' + self.tag, '$(id)'):
             with self.subTest(tag=tag), self.assertRaises(ValueError):
                 release.tag_version(tag)
         with self.assertRaises(ValueError):
             release.tag_version(self.tag, 'stable')
+        with self.assertRaises(ValueError):
+            release.tag_version(self.version, 'prerelease')
 
     def test_matrix_finalize_and_verify(self):
         self.fixture()

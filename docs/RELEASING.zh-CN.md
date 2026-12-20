@@ -16,7 +16,7 @@
 | `KEY_ALIAS` | keystore 中的签名别名 |
 | `KEY_PASSWORD` | keystore 与该别名共用的密码（当前 Gradle 签名接口要求） |
 
-Actions variable `RELEASE_CERT_SHA256` 填正式签名证书的 SHA-256，可含冒号。它是公开证书指纹，不是 keystore 文件摘要。工作流拒绝未签名、Debug 证书或与此指纹不符的 APK；不会创建或更换正式密钥。后续版本继续使用同一签名身份。
+Actions variable `RELEASE_CERT_SHA256` 填正式签名证书的 SHA-256，可含冒号；也可放在同名 secret 中，两者同时存在时优先使用 variable。它是公开证书指纹，不是 keystore 文件摘要。工作流拒绝未签名、Debug 证书或与此指纹不符的 APK；不会创建或更换正式密钥。后续版本继续使用同一签名身份。
 
 ### 生成与备份签名密钥
 
@@ -48,7 +48,7 @@ keytool -list -v \
 
 ### 接入 GitHub Actions
 
-在仓库 **Settings → Secrets and variables → Actions** 配置上表的三个 Repository secrets 和一个 Repository variable。`KEY_ALIAS` 为 `lince-release`，`KEY_PASSWORD` 为刚才设置的共用密码。可在本机生成单行 Base64 文件，打开后将其内容填入 `SIGNING_KEY`：
+在仓库 **Settings → Secrets and variables → Actions** 配置上表的三个 Repository secrets，以及 `RELEASE_CERT_SHA256`（Repository variable 或同名 secret 均可）。`KEY_ALIAS` 为 `lince-release`，`KEY_PASSWORD` 为刚才设置的共用密码。可在本机生成单行 Base64 文件，打开后将其内容填入 `SIGNING_KEY`：
 
 ```sh
 umask 077
@@ -60,13 +60,13 @@ Base64 只是编码，该文件与私钥同样保密；配置后删除这份中�
 
 ## 版本与触发
 
-版本号在 [Versions.kt](../build-logic/convention/src/main/kotlin/Versions.kt)：`baseVersionName` 是显示版本，`baseVersionCode` 控制升级顺序，每个公开版本（包括预发布升为正式版）都递增 code。先在 `main` 更新并完成验证，再创建指向该提交的标签。标签必须属于远端 `main` 的历史；预发布和正式版的标签主体须与 `baseVersionName` 一致。
+版本号在 [Versions.kt](../build-logic/convention/src/main/kotlin/Versions.kt)：`baseVersionName` 是显示版本，`baseVersionCode` 控制升级顺序，每个公开版本（包括预发布升为正式版）都递增 code。先在 `main` 更新并完成验证，再创建指向该提交的标签。标签不带 `v` 前缀，必须属于远端 `main` 的历史；预发布和正式版的标签主体须与 `baseVersionName` 一致。
 
 | 入口 | 标签示例 | 行为 |
 | --- | --- | --- |
-| [release-prepare.yml](../.github/workflows/release-prepare.yml) 手动运行 | 已存在的 `v0.1.5-rc.1` 或 `v0.1.5`，选择对应 channel | 检查、签名、审计和归档；只上传 Actions artifact |
-| [pre-release.yml](../.github/workflows/pre-release.yml) 标签推送／手动运行 | `v0.1.5-alpha.1`、`v0.1.5-beta.1`、`v0.1.5-rc.1` | 准备完成后公开 GitHub pre-release，不标为 Latest |
-| [release.yml](../.github/workflows/release.yml) 标签推送／手动运行 | `v0.1.5` | 准备完成后公开正式 Release，标为 Latest |
+| [release-prepare.yml](../.github/workflows/release-prepare.yml) 手动运行 | 已存在的 `0.2.0-rc.1` 或 `0.2.0`，选择对应 channel | 检查、签名、审计和归档；只上传 Actions artifact |
+| [pre-release.yml](../.github/workflows/pre-release.yml) 标签推送／手动运行 | `0.2.0-alpha.1`、`0.2.0-beta.1`、`0.2.0-rc.1` | 准备完成后公开 GitHub pre-release，不标为 Latest |
+| [release.yml](../.github/workflows/release.yml) 标签推送／手动运行 | `0.2.0` | 准备完成后公开正式 Release，标为 Latest |
 
 手动发布入口接收已存在的标签，不自动建标签。推送上述标签会触发公开发布，应在设备验收及该版本的来源／交付检查完成后操作。工作流文件的本地编辑不会触发这些动作。
 
@@ -91,3 +91,5 @@ python3 -B -m unittest discover -s tools -p 'test_release.py' -v
 2026-12-20 分支合入补验：`feat/ngram` 原提交 `6efedc93fa5086dac3ecc4645213e4eea2c533c9` 已线性移植到 `b4158d08e` 并合入 main，本地分支及工作树已清理。资源基线为 `45d50affa4f3f00f516ea7f39e6bafd9e1a7513a`，基线序号递增为9；保留主线许可处理并补入 Qwen 按需模型声明。54项 Python 测试、90项 Java 17 JVM 测试通过，失败／错误／跳过均为0；ARM64 Debug、68项资源分发、36份实际 APK 声明及链接、原生白名单／16 KiB 与链接审计通过。初次 JVM 运行遇到临时目录配额耗尽，迁移测试临时目录后复测；另修正关于页旧名称断言并通过。CI 纳入模糊音、下载校验和配置事务测试，修正不存在的配置测试类名。尚未验证合入后的四 ABI Release、正式签名或设备，未触发远端 CI／发布。
 
 2026-12-20 P-521 补验：Java 17 与当前 Build Tools 使用一次性 EC `secp521r1` 密钥，对上述 ARM64 Debug APK 的副本签名；apksigner 的 v1／v2／v3 验签及单独 API 23 验签通过。测试私钥与签名副本已删除，公开验证记录位于本地忽略目录 `build/task-tmp/p521-signing-check/`；这不是正式密钥、Release 构建或设备安装验证。
+
+2026-12-20 发行入口补验：标签统一不带 `v` 前缀，证书指纹兼容 variable 或同名 secret。actionlint 1.7.12、8项发行工具测试、`0.2.0` 标签身份检查及12个本地链接、4段 shell 示例检查通过。尚未执行四 ABI 正式签名构建或设备验收。

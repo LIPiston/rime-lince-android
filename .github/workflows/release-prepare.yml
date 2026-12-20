@@ -25,6 +25,8 @@ on:
         required: true
       KEY_PASSWORD:
         required: true
+      RELEASE_CERT_SHA256:
+        required: false
     outputs:
       commit:
         description: Verified source commit
@@ -76,7 +78,7 @@ jobs:
       BUILD_VERSION_NAME: ${{ needs.identity.outputs.version }}
       BUILD_COMMIT_HASH: ${{ needs.identity.outputs.commit }}
       BUILD_TIMESTAMP: ${{ needs.identity.outputs.timestamp }}
-      RELEASE_CERT_SHA256: ${{ vars.RELEASE_CERT_SHA256 }}
+      RELEASE_CERT_SHA256: ${{ vars.RELEASE_CERT_SHA256 || secrets.RELEASE_CERT_SHA256 }}
     steps:
       - uses: actions/checkout@v7
         with:

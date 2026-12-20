@@ -15,7 +15,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 ABI_IDS = {'armeabi-v7a': 1, 'arm64-v8a': 2, 'x86': 3, 'x86_64': 4}
-TAG = re.compile(r'v((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(?:alpha|beta|rc)\.[1-9]\d*)?)')
+TAG = re.compile(r'((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(?:alpha|beta|rc)\.[1-9]\d*)?)')
 APPLICATION_ID = 'io.github.lipiston.rimelince'
 
 
@@ -49,7 +49,7 @@ def versions():
 def tag_version(tag, channel=None):
     match = TAG.fullmatch(tag)
     if match is None:
-        raise ValueError('Expected vX.Y.Z or vX.Y.Z-{alpha,beta,rc}.N')
+        raise ValueError('Expected X.Y.Z or X.Y.Z-{alpha,beta,rc}.N (without a v prefix)')
     version = match[1]
     actual = 'prerelease' if '-' in version else 'stable'
     if channel is not None and channel != actual:
@@ -81,7 +81,7 @@ def normalized_certificate(value):
 
 def stage_apk(abi, output):
     version = os.environ['BUILD_VERSION_NAME']
-    tag_version('v' + version)
+    tag_version(version)
     commit = os.environ['BUILD_COMMIT_HASH']
     if run('git', 'rev-parse', 'HEAD') != commit:
         raise ValueError('Build commit differs from checkout')
