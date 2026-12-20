@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
     <string name="app_name_release" translatable="false">@string/direct_rime_app_name</string>
-    <string name="app_name_debug" translatable="false">猞猁拼音（调试版）</string>
+    <string name="app_name_debug" translatable="false">猞猁拼音测试版</string>
     <string name="save">保存</string>
     <string name="input_methods">输入法</string>
     <string name="rime_settings">中州韵引擎设置</string>

@@ -32,7 +32,7 @@ android {
         buildConfigField("boolean", "INPUT_DIAGNOSTICS", inputDiagnostics.toString())
         buildConfigField("boolean", "IS_FX_BUILD", "true")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        manifestPlaceholders["appLabel"] = "@string/direct_rime_app_name"
+        manifestPlaceholders["appLabel"] = "@string/app_name"
         resValue("string", "ime_settings_activity", imeSettingsActivity)
 
         @Suppress("UnstableApiUsage")
@@ -55,13 +55,13 @@ android {
         release {
             resValue("mipmap", "app_icon", "@mipmap/ic_launcher")
             resValue("mipmap", "app_icon_round", "@mipmap/ic_launcher_round")
-            resValue("string", "app_name", "猞猁拼音")
+            resValue("string", "app_name", "@string/app_name_release")
             proguardFile("proguard-rules.pro")
         }
         debug {
             resValue("mipmap", "app_icon", "@mipmap/ic_launcher_debug")
             resValue("mipmap", "app_icon_round", "@mipmap/ic_launcher_round_debug")
-            resValue("string", "app_name", "猞猁拼音")
+            resValue("string", "app_name", "@string/app_name_debug")
         }
     }
 
