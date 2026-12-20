@@ -18,5 +18,4 @@ object Const {
     val sourceRevision = BuildConfig.BUILD_GIT_HASH.substringBefore('-')
     val sourceUrl = githubRepo
     const val releasesUrl = "$githubRepo/releases"
-    const val privacyPolicyUrl = githubRepo
 }

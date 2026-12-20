@@ -19,6 +19,7 @@ def inventory(root):
     # Only these maintained declarations have their Markdown links rewritten.
     # License/COPYING/copyright files below are always copied byte for byte.
     declarations = {
+        'docs/PRIVACY.zh-CN.md': PROJECT + 'PRIVACY.zh-CN.md',
         'docs/CREDITS.zh-CN.md': PROJECT + 'CREDITS.zh-CN.md',
         'docs/DOCUMENTATION.zh-CN.md': PROJECT + 'DOCUMENTATION.zh-CN.md',
         'docs/LICENSE_AUDIT.zh-CN.md': PROJECT + 'LICENSE_AUDIT.zh-CN.md',

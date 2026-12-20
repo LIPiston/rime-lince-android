@@ -67,6 +67,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowDialog
 import org.robolectric.util.ReflectionHelpers
 import java.lang.reflect.Proxy
 import java.util.concurrent.TimeUnit
@@ -463,9 +464,17 @@ class SettingsEntryNavigationTest {
         sources.find("雾凇拼音 / rime-ice").performClick()
         assertEquals("https://github.com/iDvel/rime-ice", shadowOf(activity).nextStartedActivity.data.toString())
         val privacy = sources.find(activity.getString(R.string.privacy_policy))
-        assertTrue(privacy.summary.toString().contains("维护中"))
+        assertTrue(privacy.summary.toString().contains("离线"))
         privacy.performClick()
-        assertEquals(Const.githubRepo, shadowOf(activity).nextStartedActivity.data.toString())
+        assertNull(shadowOf(activity).nextStartedActivity)
+        val policy = requireNotNull(ShadowDialog.getLatestDialog())
+        val body = requireNotNull(policy.findViewById<TextView>(android.R.id.message)).text.toString()
+        assertTrue(body.contains("猞猁拼音隐私政策"))
+        assertTrue(body.contains("记录剪贴板历史"))
+        assertTrue(body.contains("WebDAV"))
+        assertTrue(body.contains("外部 Android 语音服务"))
+        assertFalse(body.contains("维护中"))
+        policy.dismiss()
         assertFalse(SettingsSearchIndex.entries(activity).any { it.titleRes == R.string.faq })
     }
 
@@ -500,7 +509,7 @@ class SettingsEntryNavigationTest {
         current().preferenceScreen.find(activity.getString(R.string.wanxiang_group)).performClick()
         val group = current() as RimeSchemeUpdatesFragment
         assertEquals(listOf(activity.getString(R.string.scheme_update_title)), group.preferenceScreen.entries().map { it.title })
-        assertFalse(SettingsSearchIndex.entries(activity).any { it.titleRes == R.string.wanxiang_update || it.titleRes == R.string.rime_assistant_title })
+        assertFalse(SettingsSearchIndex.entries(activity).any { it.titleRes == R.string.wanxiang_update })
         group.preferenceScreen.entries().single().performClick()
         assertEquals(org.fcitx.fcitx5.android.ui.main.rimeupdate.RimeSchemeUpdateActivity::class.java.name,
             shadowOf(activity).nextStartedActivity.component?.className)

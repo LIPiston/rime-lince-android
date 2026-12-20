@@ -119,6 +119,7 @@ internal class LicenseNoticeViewer(private val context: Context) {
     }
 
     companion object {
+        const val PRIVACY_POLICY = "bundled/project-licenses/PRIVACY.zh-CN.md"
         const val SOURCE_DELIVERY = "bundled/project-licenses/SOURCE_DELIVERY.md"
         private val MARKDOWN_LINK = Regex("""(?<!!)\[([^\]\n]+)]\(([^)\s]+)\)""")
     }

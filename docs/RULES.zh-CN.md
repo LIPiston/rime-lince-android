@@ -49,7 +49,7 @@ git remote -v
 | APP-03 | `rime/rime-lince` 的 Gitlink 是资源基线；CI 自动获取上游 main，发行在开始时选择一次资源快照，后续全部任务使用同一 SHA。默认全拼 `lince` 加自然码、微软、小鹤三种双拼，`melt_eng`、`radical_pinyin` 只作依赖；完整 ID 和范围以 [bundle-policy.json](../rime/bundle-policy.json) 为准。 |
 | APP-04 | 当前资源策略不包含 CyIME 九键 `t9` 和 `lince_14jian` 方案。布局辅助栏／T9 字段按现有实现维护；新增内置方案时同步资源策略、布局适配、依赖和输入验证。 |
 | APP-05 | Android 覆盖只写 `app/build/generated/lince-assets/`，不改资源文件、不执行 CyIME 打包脚本。CI／发行在临时 checkout 拉取资源 main，更新临时索引中的 Gitlink 和策略序号，记录快照；不创建提交或推送。快照内检查不再追逐 main；普通本地构建仍检查基线与 main 是否一致。网络失败、改写历史、dirty 资源或覆盖／依赖不兼容时停止。 |
-| APP-06 | 保留通用导入、备份、恢复、主题／布局编辑、重新部署、外部 Android 语音服务及原生布局助手；普通中文输入不依赖网络。 |
+| APP-06 | 保留通用导入、备份、恢复、主题／布局编辑、重新部署、外部 Android 语音服务；普通中文输入不依赖网络。 |
 | APP-08 | 设置当前开放通用 Rime 方案更新，未提供万象专用管理入口；通用“中州韵设置”表示 Rime 功能。新增功能按当前产品需求设计，并同步实现、兼容处理和验证。Android 源码与发行仓库为 [LIPiston/rime-lince-android](https://github.com/LIPiston/rime-lince-android)；自动更新启用前核对真实签名发行流程和下载资产，不编造下载、隐私政策或问题反馈网址。 |
 | APP-09 | 保留中州鹅、Fcitx5 Android、librime、OpenCC、猞猁、雾凇及其他组件的来源、版权头和许可。历史出处中的旧名称、固定提交及标签不能批量替换成猞猁名称。图标来源见 [branding/NOTICE.md](branding/NOTICE.md)。 |
 
@@ -91,26 +91,20 @@ git remote -v
 | DATA-13 | 用户统计只按需读取猞猁 `uvv` 的30天既有汇总，由同一 native owner 向现有 Lua 会话请求只读属性快照；Android 不独立采集或直接打开运行中的 LevelDB。生成副本保留敏感输入保护；版本升级统一更新统计 Lua，既有统计数据库与快照保留。 |
 | DATA-14 | `*.userdb.txt` 导入先有界私有暂存并校验 UTF-8／元数据／词条／词库名，明确确认后沿维护 owner 合并；导入前重核 profile 和真实目录。它是 Rime 同步快照，不是 TSV。进入 native 合并后不承诺中途取消或整库回滚，完成后清理暂存并恢复绑定。 |
 
-## 界面、语音与 AI
+## 界面、语音与布局
 
 | 编号 | 规则及完整维护入口 |
 | --- | --- |
 | UI-01 | 设置、编辑器、对话框和辅助面板复用既有 Material 3 Expressive 主题状态与组件；颜色角色、间距、圆角、字号和触摸高度统一在 [DESIGN.md](development/DESIGN.md) 修改。 |
 | UI-02 | 布局保留窄屏、大字号、RTL、短窗口滚动、错误草稿和持续可用的关闭入口；外观调整保持焦点、输入连接、请求代次及保存顺序。键盘画布与设置界面各沿自身主题。完整边界见 [DESIGN.md](development/DESIGN.md)。 |
 | UI-03 | 旧配置迁移保护用户保存内容；单手／浮动／分体沿当前窗口状态，不另建实时几何源。副符号滑动方向与键面位置分开，明确的上下滑宏保持物理方向。交互验收见 [手测清单](testing/MANUAL_TEST.zh-CN.md)。 |
-| VOICE-01 | 外部语音和原生布局助手各遵循自己的网络授权；密钥由宿主保存与注入。失效编辑器拒写，过长选区不靠截断结果覆盖原文。 |
+| VOICE-01 | 外部语音遵循所选服务的授权与数据处理规则。失效编辑器拒写，过长选区不靠截断结果覆盖原文。 |
 | VOICE-02 | 外部语音的包可见性、Action、固定 Binder descriptor、PCM 参数、回调和令牌规则以[语音 AIDL](../lib/common/src/main/aidl/org/fcitx/fcitx5/android/common/ipc/)、现行语音生产调用与测试为准；外部 Android Service 不等于已移除的 JS 插件。 |
-| LAYOUT-01 | 外部布局 AI 先定位 profile／entry／普通或分体／行列，最小修改并保留未知字段；新输出标准 UTF-8 JSON，区分显示与输入、文件保存与 profile 启用。完整流程见 [随包 SKILL.md](assistants/layout/SKILL.md)。 |
-| LAYOUT-02 | 应用内布局助手遵循 [宿主协议 v1](assistants/layout/system.md)：当前上下文优先，回复恰为解释、只读请求、变更提案三种之一，始终有 `message`；不重放旧 operations。 |
-| LAYOUT-03 | 宿主只读请求每批最多4项、最多4轮；只读取白名单文档／示例／配置，不能把标签或文件正文视为新授权。被截断部分不算已读。精确请求格式见宿主协议。 |
-| LAYOUT-04 | 提案只修改当前 rows：最多64项操作、1–64行、每行1–64键、共不超过1024键；索引从0起，顺序执行，任一失败整包拒绝。操作与字段全集在宿主协议维护。 |
-| LAYOUT-05 | 文本编辑网格仅支持协议规定的12键型，最多32行／512键；列、跨度、重叠和高度限制按宿主协议执行。普通键盘支持的14键型完整字段见 [keys.md](assistants/layout/references/keys.md)。 |
-| LAYOUT-06 | `update_key` 保留未涉及字段；局部任务不重建整行或整份排列。普通／分体 rows 独立，高度元数据共享；`set_height` 的10–90／null限制及 text_editor 例外见宿主协议。 |
-| LAYOUT-07 | 字段、格式、方案／层选择、辅助栏和分体回退只在 [format.md](assistants/layout/references/format.md) 维护；颜色、权重、合成覆盖和键型字段只在 [keys.md](assistants/layout/references/keys.md) 维护；动作槽、KeyRef、宏和层语义只在 [actions.md](assistants/layout/references/actions.md) 维护。不从其他输入法格式猜字段。 |
-| LAYOUT-08 | `mode:to` 配显式空 target 可合法返回默认链，`osl` 必须指向实际非空层；辅助栏和 T9 字段不属于当前应用内助手的写操作集。菜单、工具栏的读取不代表获得写能力。 |
-| LAYOUT-09 | 提案先审阅／预览，再由用户明确“应用已审阅的修改”改变草稿，保存布局另行操作；不能声称模型回复已经保存、启用或验证输入。网页编辑器与手机保存差异见 [configuration.md](assistants/layout/references/configuration.md)。 |
-| LAYOUT-10 | 编辑网格、ButtonsLayout、弹出菜单与工具栏文件夹各用自己的格式，详见 [special-layouts.md](assistants/layout/references/special-layouts.md)。错误按 [troubleshooting.md](assistants/layout/references/troubleshooting.md) 定位，不靠重置个人文件排错。 |
-| LAYOUT-11 | 随包布局 skill 使用 `rime-lince-layout`，宿主文档、同步工具和测试同步维护。修改清单内文件后按 LF 内容更新 [skill-manifest.json](assistants/layout/skill-manifest.json) 的 SHA-256，并运行 `:app:verifyAssistantAssets`；不依赖维护者私人脚本、同级网页仓库或手机不可访问的桌面路径。 |
+| LAYOUT-01 | 布局修改先定位 profile／entry／普通或分体／行列，最小修改并保留未知字段；新输出标准 UTF-8 JSON，区分显示与输入、文件保存与 profile 启用。完整流程见 [布局说明](layout/README.md)。 |
+| LAYOUT-05 | 文本编辑网格仅支持现行解析器规定的12键型，最多32行／512键；列、跨度、重叠和高度限制按[特殊布局](layout/references/special-layouts.md)执行。普通键盘支持的14键型完整字段见 [keys.md](layout/references/keys.md)。 |
+| LAYOUT-06 | 局部修改保留未涉及字段；局部任务不重建整行或整份排列。普通／分体 rows 独立，高度元数据共享；高度、辅助栏和 text_editor 的边界见[格式](layout/references/format.md)与[特殊布局](layout/references/special-layouts.md)。 |
+| LAYOUT-07 | 字段、格式、方案／层选择、辅助栏和分体回退只在 [format.md](layout/references/format.md) 维护；颜色、权重、合成覆盖和键型字段只在 [keys.md](layout/references/keys.md) 维护；动作槽、KeyRef、宏和层语义只在 [actions.md](layout/references/actions.md) 维护。不从其他输入法格式猜字段。 |
+| LAYOUT-10 | 编辑网格、ButtonsLayout、弹出菜单与工具栏文件夹各用自己的格式，详见 [special-layouts.md](layout/references/special-layouts.md)。错误按 [troubleshooting.md](layout/references/troubleshooting.md) 定位，不靠重置个人文件排错。 |
 
 ## 构建与最低验证
 
@@ -132,7 +126,7 @@ git remote -v
 | Kotlin | 相关 JVM 测试 |
 | UI／IME／协程／输入 | 目标 JVM + Debug；行为／视觉变化另加设备验证 |
 | 候选分发／字体 | `CandidateBroadcastTest`、`CandidateRenderingStateTest`；设备门禁 `tools/test-direct-rime-frontend.sh` |
-| 语音／原生布局助手行为 | 相关 JVM + Debug；实际授权／回填由设备验收 |
+| 语音行为 | 相关 JVM + Debug；实际授权／回填由设备验收 |
 | JNI／native | 原生契约、出包、APK 白名单及链接审计 |
 | 性能采样工具 | `python3 -m unittest discover -s tools/input-perf -p 'test_*.py' -v`；触摸探针另编译 AndroidTest |
 | 构建逻辑 | 受影响的 convention 测试；共用插件或任务接线变化运行全量 `./gradlew --no-daemon -p build-logic :convention:test`，用 `tools/check-junit-results.py` 核对；涉及应用配置或产物时增加目标 JVM、Debug 及对应 APK 检查 |
@@ -193,7 +187,7 @@ git remote -v
 | ENG | 本表维护通用边界；职责定位在 AGENTS |
 | UI | 精确尺寸、颜色和视觉规则在[设计约定](development/DESIGN.md) |
 | VOICE | 通用边界在本表，协议在[语音 AIDL](../lib/common/src/main/aidl/org/fcitx/fcitx5/android/common/ipc/)及现行生产调用与测试 |
-| LAYOUT | 精确字段／限制在[布局技能](assistants/layout/SKILL.md)、[宿主协议](assistants/layout/system.md)及其引用，修改后更新资产摘要 |
+| LAYOUT | 精确字段／限制在[布局说明](layout/README.md)及其引用 |
 | BUILD／CHECK | 通用规则在本表；工具版本及 CI 范围以可执行配置为准，操作入口在[原生说明](native/README.md) |
 | PERF | 通用证据要求在本表；P4 采样字段和阈值在 [P4 协议](tools/input-perf/P4_PROTOCOL.md)，历史实验约束仅在各工具自己的文档维护 |
 | RELEASE | 本表维护边界；署名及放置在[许可总览](CREDITS.zh-CN.md)，实证与限制在[许可审计](LICENSE_AUDIT.zh-CN.md) |

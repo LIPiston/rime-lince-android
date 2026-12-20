@@ -14,7 +14,7 @@
     <string name="direct_rime_about_builds_summary">检查更新并下载发布版本；覆盖安装需保持包名和签名一致</string>
     <string name="direct_rime_about_engine">输入引擎</string>
     <string name="direct_rime_about_engine_summary">中州韵 Rime / librime · 方案与用户词典在本机运行\n点击前往 librime 引擎源码仓库（GitHub）</string>
-    <string name="direct_rime_about_privacy_summary">隐私政策维护中 · 暂时链接至猞猁拼音仓库（GitHub）</string>
+    <string name="direct_rime_about_privacy_summary">了解本地数据、剪贴板、语音与可选联网功能 · 可离线阅读</string>
     <string name="direct_rime_about_credits">致谢</string>
     <string name="direct_rime_about_credits_summary">基于 Fcitx5 for Android 与 fxliang 的 Android 前端，使用 Rime 输入引擎。感谢上游作者与社区贡献者。本项目为独立维护版本。</string>
     <string name="direct_rime_input_summary">候选栏、候选窗口与语音输入</string>

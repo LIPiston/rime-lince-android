@@ -7,6 +7,7 @@
 | 目的 | 维护入口 | 内容职责 |
 | --- | --- | --- |
 | 了解项目 | [README.md](../README.md) | 项目简介与主要功能 |
+| 隐私与数据处理 | [PRIVACY.zh-CN.md](PRIVACY.zh-CN.md) | 应用内离线政策的维护源；输入、剪贴板、语音、同步、备份和权限 |
 | 查看／逐条修改全部规则 | [RULES.zh-CN.md](RULES.zh-CN.md) | AI、分支、项目、数据、验证、发行和文档规则编号；专门规则直接链接原文 |
 | AI 开始开发 | [AGENTS.md](../AGENTS.md) | 必读文件和现行职责类定位 |
 | 界面设计 | [DESIGN.md](development/DESIGN.md) | 唯一的界面颜色、尺寸、组件和视觉验收规范 |
@@ -18,24 +19,9 @@
 
 通用规则只在规则总表维护；UI、布局字段及协议继续在各自专项文件维护。README 介绍项目并可提供必要的快速开始，详细构建与维护说明放在本目录。
 
-## 随包 AI 文档
+## 布局文档
 
-维护源文件位于 `docs/assistants/layout/`，连同示例及 `skill-manifest.json` 由构建复制至 APK 的 `assistants/layout/`，不维护第二份源文件。修改后须核对清单；这些不是外部编程助手必须自动执行的全局 skill。
-
-| 文件 | 内容职责 |
-| --- | --- |
-| [layout/SKILL.md](assistants/layout/SKILL.md) | 外部布局 AI 流程、语法导航及示例 |
-| [layout/system.md](assistants/layout/system.md) | 应用内助手的受限读取／提案协议、确认与保存边界 |
-| [format.md](assistants/layout/references/format.md) | JSON 结构、entry、方案／层／分体回退、辅助栏 |
-| [keys.md](assistants/layout/references/keys.md) | 键型、颜色、权重、行高、合成覆盖 |
-| [actions.md](assistants/layout/references/actions.md) | 宏、KeyRef、动作槽、物理手势与层 |
-| [configuration.md](assistants/layout/references/configuration.md) | 导入／保存／启用、上游网页差异、助手范围 |
-| [special-layouts.md](assistants/layout/references/special-layouts.md) | 编辑网格、工具栏、ButtonsLayout、弹出菜单 |
-| [troubleshooting.md](assistants/layout/references/troubleshooting.md) | 真实错误与定位 |
-| [sources.md](assistants/layout/references/sources.md) | 当前源码定位、固定上游出处及覆盖范围 |
-| [verification.md](assistants/layout/references/verification.md) | 本仓库可用的验证入口、历史证据限制 |
-
-布局技能名为 `rime-lince-layout`，与宿主文档及同步工具一致。Fcitx namespace、Binder descriptor 和布局字段可按规则总表 APP-01 配套迁移；来源文档中的项目名保留实际归属。
+[布局说明](layout/README.md)集中维护本地编辑、JSON 格式、键型、动作、导入保存、网页差异和验证入口，示例位于 `docs/layout/examples/`。这些是仓库内的格式说明，不随 APK 打包为模型提示词或技能。
 
 ## 工具、素材与专项约定
 
@@ -71,6 +57,6 @@ CI 实际执行范围见 [ci.yml](../.github/workflows/ci.yml)，发行入口及
 
 ## 维护和核对
 
-先按规则总表的 DOC 条目确认改动落点，随后检查 `git diff --check`、本地文件／章节链接、当前命令入口及事实来源。随包声明的维护源也在本目录，由构建复制到既有 APK 路径；声明位置见[许可总览](CREDITS.zh-CN.md)。旧源码目录不保留说明副本或跳转文件。随包文档还须执行 `./gradlew -PbuildABI=arm64-v8a :app:verifyAssistantAssets`。实际构建运行使用 Java 17；不调用历史私人脚本。新增日期报告要区分本轮验证与引用的历史结果。
+先按规则总表的 DOC 条目确认改动落点，随后检查 `git diff --check`、本地文件／章节链接、当前命令入口及事实来源。随包声明的维护源也在本目录，由构建复制到既有 APK 路径；声明位置见[许可总览](CREDITS.zh-CN.md)。旧源码目录不保留说明副本或跳转文件。随包文档还须核对实际生成资产和链接清单。实际构建运行使用 Java 17；不调用历史私人脚本。新增日期报告要区分本轮验证与引用的历史结果。
 
 过时的自维护文档和闲置夹具可按规则总表 DOC-04／DOC-09 清理，并同步本索引、链接和源码归档清单。未来若建立自有文档站，先明确代码版本映射、维护源、构建和部署流程，再加入导航、搜索及发布检查。

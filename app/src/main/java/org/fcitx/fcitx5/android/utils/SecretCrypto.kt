@@ -22,7 +22,7 @@ import javax.crypto.spec.GCMParameterSpec
 internal object SecretCrypto {
 
     private const val PROVIDER = "AndroidKeyStore"
-    // Retain the existing alias so upgrades can decrypt native assistant credentials.
+    // Retain the existing alias so upgrades can decrypt saved GitHub credentials.
     private const val ALIAS = "js_voice_plugin_secrets"
     private const val TRANSFORMATION = "AES/GCM/NoPadding"
     private const val IV_LENGTH = 12

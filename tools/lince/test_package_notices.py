@@ -37,6 +37,15 @@ class PackagedNoticesTest(unittest.TestCase):
         branding = (self.output / notices.PROJECT / 'branding-NOTICE.md').read_text()
         self.assertIn('lince-source:///branding/lince-gemini-original.png', branding)
 
+    def test_privacy_policy_is_available_offline_with_the_project_contact(self):
+        policy = (self.output / notices.PROJECT / 'PRIVACY.zh-CN.md').read_text()
+        self.assertIn('猞猁拼音隐私政策', policy)
+        self.assertIn('记录剪贴板历史', policy)
+        self.assertIn('https://github.com/LIPiston/rime-lince-android/issues', policy)
+        records = [r for r in self.manifest['files'] if r['source'] == 'docs/PRIVACY.zh-CN.md']
+        self.assertEqual(1, len(records))
+        self.assertEqual(notices.sha(policy.encode()), records[0]['sha256'])
+
     def test_original_license_and_copyright_bodies_are_verbatim(self):
         declarations, files = notices.inventory(notices.ROOT)
         for source, asset in files.items():

@@ -316,11 +316,9 @@ class KeyboardEditorWorkspaceTest {
 
     @Test fun recreationRestoresBothViewportOffsetsAfterTheFormIsReady() = page { activity ->
         fun newWorkspace(): KeyboardEditorWorkspace {
-            val assistantHeader = LinearLayout(activity)
-            val assistant = LinearLayout(activity).apply { addView(assistantHeader) }
             return KeyboardEditorWorkspace(activity, TextView(activity), TextView(activity),
                 preview(activity, KeyboardCanvasOverlay(activity), 480), LinearLayout(activity).apply { minimumHeight = 3000 },
-                TextView(activity).apply { minimumHeight = 48 }, assistant, assistantHeader)
+                TextView(activity).apply { minimumHeight = 48 })
         }
         val first = newWorkspace()
         activity.setContentView(first)
@@ -333,89 +331,33 @@ class KeyboardEditorWorkspaceTest {
         activity.setContentView(rebuilt)
         layout(rebuilt, 800, 1000)
         rebuilt.restoreScrollPositions(saved)
-        rebuilt.showAssistantPanel(true)
         layout(rebuilt, 800, 240)
         assertEquals(View.VISIBLE, rebuilt.findViewById<View>(R.id.layout_editor_preview_scroll).visibility)
         assertArrayEquals("Both editor viewports must retain their pending offsets", saved, rebuilt.scrollPositions())
-        rebuilt.showAssistantPanel(false)
         layout(rebuilt, 800, 240)
         assertArrayEquals(saved, rebuilt.scrollPositions())
     }
 
-    @Test fun assistantKeepsTheKeyboardFixedAndScrollsTabsWithMessages() = page { activity ->
+    @Test fun layoutTabsScrollWithPropertiesWithoutMovingTheKeyboard() = page { activity ->
         val tabs = TabLayout(activity).apply {
-            addTab(newTab().setText("KEY")); addTab(newTab().setText("STRUCTURE")); addTab(newTab().setText("AI"))
-        }
-        val selectors = TextView(activity)
-        val actions = TextView(activity)
-        val form = LinearLayout(activity).apply { minimumHeight = 1800 }
-        val assistantHeader = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-        val assistantContent = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(assistantHeader)
-            addView(View(activity), LinearLayout.LayoutParams(-1, 1800))
-        }
-        val assistantScroll = NestedScrollView(activity).apply { addView(assistantContent) }
-        val assistant = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(assistantScroll, LinearLayout.LayoutParams(-1, 0, 1f))
-            addView(TextView(activity), LinearLayout.LayoutParams(-1, 96))
+            addTab(newTab().setText("KEY")); addTab(newTab().setText("STRUCTURE"))
         }
         val keyboard = preview(activity, KeyboardCanvasOverlay(activity), 480)
-        val workspace = KeyboardEditorWorkspace(activity, selectors, actions, keyboard, form, tabs, assistant, assistantHeader)
+        val workspace = KeyboardEditorWorkspace(activity, TextView(activity), TextView(activity), keyboard,
+            LinearLayout(activity).apply { minimumHeight = 1800 }, tabs)
         activity.setContentView(workspace)
         layout(workspace, 800, 1000)
-
-        val previewScroll = workspace.findViewById<NestedScrollView>(R.id.layout_editor_preview_scroll)
-        val propertiesScroll = workspace.findViewById<NestedScrollView>(R.id.layout_editor_properties_scroll)
-        val tabRect = Rect()
-        val previewRect = Rect()
-        assertTrue(tabs.getGlobalVisibleRect(tabRect))
-        assertTrue(keyboard.getGlobalVisibleRect(previewRect))
-        assertTrue("The tabs belong immediately below the keyboard preview", tabRect.top >= previewRect.bottom)
-        assertSame(propertiesScroll, tabs.parent.parent)
-        propertiesScroll.scrollTo(0, 500)
-        val inspectorScroll = propertiesScroll.scrollY
-        assertTrue(inspectorScroll > 0)
-        assertFalse("KEY/STRUCTURE tabs keep scrolling with the inspector", tabs.getGlobalVisibleRect(Rect()))
-
-        workspace.showAssistantPanel(true)
-        layout(workspace, 800, 1000)
-        assertEquals(View.VISIBLE, previewScroll.visibility)
-        assertTrue(keyboard.isShown)
-        assertTrue(tabs.isShown)
-        assertFalse(selectors.isShown)
-        assertTrue(assistant.isShown)
-        assertTrue(assistant.height > 0)
-        assertSame(workspace, assistant.parent)
-        assertSame(assistantHeader, tabs.parent)
-        assertEquals(View.GONE, propertiesScroll.visibility)
-
-        listOf(800 to 1000, 1000 to 480, 800 to 240, 800 to 1000).forEach { (width, height) ->
-            layout(workspace, width, height)
-            assertEquals(3, tabs.tabCount)
-            assertEquals(previewScroll.bottom, assistant.top)
-            assertEquals(height - previewScroll.height, assistant.height)
-            assertTrue(assistantScroll.height > 0)
-            assertTrue(keyboard.height * keyboard.scaleY <= previewScroll.height + 1)
-            assertEquals(keyboard.scaleX, keyboard.scaleY, 0.001f)
-            val fixed = Rect().also { assertTrue(previewScroll.getGlobalVisibleRect(it)) }
-            assistantScroll.scrollTo(0, 500)
-            assertTrue(assistantScroll.scrollY > 0)
-            assertFalse(tabs.getGlobalVisibleRect(Rect()))
-            assertEquals(fixed, Rect().also { assertTrue(previewScroll.getGlobalVisibleRect(it)) })
-        }
-
-        workspace.showAssistantPanel(false)
-        layout(workspace, 800, 1000)
-        assertTrue(selectors.isShown)
-        assertFalse(assistant.isShown)
-        assertSame(propertiesScroll, tabs.parent.parent)
-        assertEquals(0, assistantHeader.childCount)
-        assertEquals("Switching tabs must preserve the inspector position", inspectorScroll, propertiesScroll.scrollY)
-        assertTrue(previewScroll.getGlobalVisibleRect(Rect()))
-        val restoredPreview = Rect().also { assertTrue(keyboard.getGlobalVisibleRect(it)) }
-        assertEquals("Editor pages recover the original preview geometry", previewRect, restoredPreview)
+        val properties = workspace.findViewById<NestedScrollView>(R.id.layout_editor_properties_scroll)
+        val before = Rect().also { assertTrue(keyboard.getGlobalVisibleRect(it)) }
+        assertEquals(2, tabs.tabCount)
+        assertTrue(tabs.getGlobalVisibleRect(Rect()))
+        properties.scrollTo(0, 500)
+        assertTrue(properties.scrollY > 0)
+        assertFalse(tabs.getGlobalVisibleRect(Rect()))
+        assertEquals(before, Rect().also { assertTrue(keyboard.getGlobalVisibleRect(it)) })
+        tabs.getTabAt(1)!!.select()
+        assertEquals(1, tabs.selectedTabPosition)
+        assertEquals(500, properties.scrollY)
     }
 
     @Test fun tappingThePreviewBindsTheInspectorAndKeepsTheSchemaSelectorUsable() = page { activity ->

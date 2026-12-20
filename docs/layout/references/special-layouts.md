@@ -1,5 +1,7 @@
 # 特殊布局与关联配置
 
+导航：[布局说明](../README.md) · [文档索引](../../DOCUMENTATION.zh-CN.md)
+
 普通 Rows 语法见[结构](<format.md>)，键和宏见[按键](<keys.md>)及[动作](<actions.md>)。本页防止不同消费者被误当作同一种运行路径。
 
 <a id="editing"></a>
@@ -61,7 +63,7 @@
 <a id="popup-presets"></a>
 ## 弹出菜单配置
 
-应用内通过「长按弹出菜单」选择配置、方案和普通或 Shift 状态，可搜索键名、短语和动作。编辑时点候选名称或图标更换内容，拖动或用上下按钮排序。图标只帮助识别候选，引用仍使用实际键名和稳定 ID。应用内布局助手可以查询已有菜单并提议绑定按键。创建菜单、修改候选和排序需在菜单编辑页保存。
+应用内通过「长按弹出菜单」选择配置、方案和普通或 Shift 状态，可搜索键名、短语和动作。编辑时点候选名称或图标更换内容，拖动或用上下按钮排序。图标只帮助识别候选，引用仍使用实际键名和稳定 ID。创建菜单、修改候选和排序需在菜单编辑页保存。
 
 `config/PopupPreset.json` 兼容 `{"g":["G","/"],"G":["g"]}`。也可按方案和 Shift 配置。下例需要当前工具栏存在 `common` 文件夹。修改现有文件时保留其他键、方案和定义。
 
@@ -84,4 +86,3 @@
 - 查找顺序为当前方案对应状态、default 同状态。Shift 仍缺失时再找普通状态。显式 `null` 或 `[]` 清空该状态。旧大写键名单独保留。多套配置外包 `{"selected":"工作","profiles":{"工作":{"g":["G"]},"default":{"g":["/"]}}}`。
 - 字符串沿用原有单字符按键和多字符上屏路径。`type:text` 直接提交，`label` 只影响显示。应用动作用已核实的原生 ID。省略标签时可沿用工具栏图标。`expand_toolbar` 无参数展开状态区，指定 `container` 指向文件夹。`actions` 也可写组合步骤。
 - 带 `schemas` 的配置可定义 `keys`、`actions`、`macros`、`icons`。候选 `{"ref":"键名"}` 读取键的 `tap`，`{"action":"动作名"}` 引用单个动作，`{"macro":"宏名"}` 引用步骤数组。宏内允许动作名和直接步骤，禁止嵌套宏。菜单定义与布局定义各自解析。
-- 布局助手按需查询 `popupProfiles`、`popupKeys`、`popupDefinitions`（如 `actions:copy`）、`toolbarProfiles`、`toolbarContainers`、`keyboardSettings`。设置项为 `gestures`、`theme`、`keyboardSize`、`fonts`、`voice`。布局提案仅绑定已存在的菜单或文件夹，详见[菜单引用](<actions.md#popup-keys>)。
