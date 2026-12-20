@@ -1,0 +1,25 @@
+Tatoeba 中文统计联想试验数据
+
+来源：https://tatoeba.org/
+冻结快照：2026-12-19 cmn_sentences_detailed.tsv.bz2
+下载：https://downloads.tatoeba.org/exports/per_language/cmn/cmn_sentences_detailed.tsv.bz2
+SHA-256：aa78ac9fe4686e3a2b366251d5d1d4a84caa0b05b3a8a96aa4d833893b6171ed
+官方文件说明与许可：https://tatoeba.org/en/downloads
+使用条款：https://tatoeba.org/en/terms_of_use （6.1、6.2）
+许可：Creative Commons Attribution 2.0 France (CC BY 2.0 FR)
+许可正文：https://creativecommons.org/licenses/by/2.0/fr/legalcode
+许可说明：https://creativecommons.org/licenses/by/2.0/fr/
+
+作者为 Tatoeba 各句贡献者。原始快照每行保留句子编号和作者名；
+随构建产物提供的 attribution.tsv.bz2 再列出采用的句子编号、作者、
+训练/开发/留出分组及规范化文本 hash。句子与作者链接分别为：
+https://tatoeba.org/en/sentences/show/{sentence_id}
+https://tatoeba.org/en/user/profile/{author}
+作者未知的行不采用。署名文件须与预测资源一同保留。
+
+修改者：LIPiston / rime-lince contributors；日期：2026-12-19。
+修改：OpenCC t2s 简体规范化、去重、按文本 hash 切分、只读使用主词典
+最长匹配分词、统计同句相邻一至二词上下文、至少两句出现、Top4 裁剪。
+未复制拼音或词典频次；未使用私人输入。统计接续并非原作者推荐。
+数据保留 CC BY 2.0 FR 许可；工具代码许可不取代数据许可。
+本资源是待评测的统计试验库，不是正式高质量语言模型。

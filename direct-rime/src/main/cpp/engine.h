@@ -145,6 +145,7 @@ private:
     void applyInputTypePreference();
     void setOption(const std::string& option, bool value);
     void loadSaveOptions();
+    void seedInitialOptions();
     bool saveableOption(const std::string& option);
     // A long-lived reused session keeps librime's shared user ConfigData alive, so closing
     // the public handle does not serialize it. Flush through the public tree after writes.

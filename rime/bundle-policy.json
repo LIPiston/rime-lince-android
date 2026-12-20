@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "policyVersion": 1,
-  "resourceEpoch": 9,
+  "resourceEpoch": 11,
   "repository": "https://github.com/LIPiston/rime-lince.git",
   "androidUpstreamCommit": "8c724066c963fcf5399062450066ae16a4d46f5b",
   "schemas": [
@@ -43,6 +43,15 @@
     "lua/cold_word_drop/reduce_freq_words.lua"
   ],
   "licenses": [
+    {
+      "id": "prediction-public",
+      "status": "reviewed",
+      "license": "CC-BY-2.0-FR AND GPL-3.0-only",
+      "source": "Tatoeba contributors and LufsX contributors; frozen attributed public prediction corpus",
+      "evidence": "licenses/prediction/Tatoeba-NOTICE.txt",
+      "reviewNotes": "Frozen source IDs, authors, URLs, transformations, source hashes and build provenance accompany the generated snapshot in licenses/prediction. No user histories or experimental personal learner is enabled.",
+      "patterns": ["predict.db", "lince-prediction-resources/*"]
+    },
     {
       "id": "lince",
       "status": "reviewed",

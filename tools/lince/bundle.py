@@ -216,7 +216,45 @@ def credits_notice(source, commit):
             '> Android 修改：限制默认方案列表；为统计 Lua 添加敏感输入保护和按需只读快照。\n'
             '> Android 声明补充：萌娘和 Minecraft 词库头加入非商业用途、数据许可、修改说明和页面链接示例；示例不表示完整原页面映射。\n'
             '> Android 排除：搜狗热词 cn_dicts/hotwords.dict.yaml 及其主词典引用；下方原始来源表仍保留上游记录，不表示 Android 包含该词库。\n'
+            '> Android 联想：[来源、修改与署名](prediction/Tatoeba-NOTICE.txt)、[LufsX 声明](prediction/LufsX-rime-NOTICE.txt)；完整逐句署名位于同目录 attribution.tsv.bz2。\n'
             '> 本声明不表示全部资源已获公开分发授权。\n\n' + text).encode('utf-8')
+
+
+def prediction_assets(data, schemas):
+    """Use a checked, reproducible public snapshot; normal builds need no host Rime tools."""
+    directory = ROOT / 'rime/android/prediction'
+    manifest = json.loads((directory / 'manifest.json').read_bytes())
+    contents = {}
+    for path, record in manifest['files'].items():
+        if not safe(path):
+            raise ValueError('Unsafe prediction asset: ' + path)
+        content = (directory / path).read_bytes()
+        if len(content) != record['bytes'] or sha(content) != record['sha256']:
+            raise ValueError('Prediction asset checksum mismatch: ' + path)
+        contents[path] = content
+    for path in ('predict.db', 'lince_prediction.reverse.bin', 'attribution.tsv.bz2',
+                 'Tatoeba-NOTICE.txt', 'LufsX-rime-NOTICE.txt', 'LufsX-rime-GPL-3.0.txt'):
+        if path not in contents:
+            raise ValueError('Missing prediction asset: ' + path)
+    data['predict.db'] = contents.pop('predict.db')
+    data['lince-prediction-resources/keys.bin'] = contents.pop('lince_prediction.reverse.bin')
+    patch = data['lince_prediction.yaml'].decode()
+    if patch.count('reset: 0') != 1:
+        raise ValueError('Prediction switch overlay target changed')
+    # Saved switches must not declare reset, which runs after librime restores user.yaml.
+    data['lince_prediction.yaml'] = patch.replace('    reset: 0\n', '').encode()
+    for schema in schemas:
+        path = schema + '.schema.yaml'
+        if re.search(r'^__patch:', data[path].decode(), re.M):
+            raise ValueError('Prediction schema overlay target changed: ' + schema)
+        text, count = re.subn(r'(?m)(  - name: emoji\n    states: [^\n]+\n)    reset: 1\n',
+                              r'\1', data[path].decode())
+        if count != 1:
+            raise ValueError('Emoji switch overlay target changed: ' + schema)
+        data[path] = text.encode()
+        data[path] += b'\n# Android: activate the bundled offline predictor.\n__patch:\n  - lince_prediction:/patch\n'
+    contents['manifest.json'] = (directory / 'manifest.json').read_bytes()
+    return {'prediction/' + path: content for path, content in contents.items()}
 
 
 def generate(destination, release=False):
@@ -243,20 +281,30 @@ def generate(destination, release=False):
         'schema_list:\n' + ''.join('  - schema: ' + s + '\n' for s in policy['schemas']) + '\n', default, count=1)
     if count != 1:
         raise ValueError('Cannot locate schema_list overlay target')
+    if default.count('  save_options:\n') != 1:
+        raise ValueError('Cannot locate saved switch overlay target')
+    default = default.replace('  save_options:\n',
+        '  # Android: seed defaults once; saved user choices take precedence.\n'
+        '  initial_options:\n    prediction: true\n    emoji: true\n'
+        '  save_options:\n    - ascii_mode\n    - prediction\n')
     data['default.yaml'] = default.encode()
     data['lince.dict.yaml'] = without_sogou_hotwords(data['lince.dict.yaml'])
     data['lua/input_statistics.lua'] = statistics_privacy(data['lua/input_statistics.lua'])
+    prediction_notices = prediction_assets(data, policy['schemas'])
     for path in ('cn_dicts/moegirl.dict.yaml', 'cn_dicts/minecraft-cn.dict.yaml'):
         data[path] = wiki_dictionary_notice(path, data[path])
     validate(data, policy)
     records = []
     for path, content in sorted(data.items()):
-        records.append(dict(path=path, sha256=sha(content), size=len(content), source=path,
+        records.append(dict(path=path, sha256=sha(content), size=len(content),
+            source='rime/android/prediction/' + ('lince_prediction.reverse.bin' if path.endswith('/keys.bin') else path)
+                if path in ('predict.db', 'lince-prediction-resources/keys.bin') else path,
             install='seed' if path in policy['seedOnly'] else 'managed',
             licenses=[r['id'] for r in policy['licenses'] if any(fnmatch.fnmatch(path, p) for p in r['patterns'])]))
     notices = {'COPYING.lince': (source / 'LICENSE').read_bytes(),
                'Credits.md': credits_notice(source, head),
                'English-Dictionary.md': resource_doc_notice(source / 'others/docs/English-Dictionary.md', head)}
+    notices.update(prediction_notices)
     for p in (source / 'others/docs/licenses').glob('*'):
         if p.is_file():
             notices[p.name] = p.read_bytes()

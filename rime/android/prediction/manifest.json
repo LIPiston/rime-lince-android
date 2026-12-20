@@ -1,0 +1,176 @@
+{
+  "builder_sha256": "ad8d60692d8cc88fac53320c0fa53b5456b8c9092108ce355c5c594222542d6c",
+  "corpus_build": {
+    "attribution_sha256": "3b80b294da0c6a2798ed5fd2e579c70614e0705c2e86348a6ec7402651d630c7",
+    "context_split": "sha256(context)-first8-mod100: heldout0..9/dev10..19/train20..99; no train or manual key overlap",
+    "dictionary_hashes": {
+      "base.dict.yaml": "6b5dc3b0663526166bb11a558876b857bc5e29a3e461dd6c31907715e9428edc",
+      "ext.dict.yaml": "08ae8f6c5a2c1a5a4413559aad22accc4abfe40a5079b94e79319e04a36dd094"
+    },
+    "heldout_sha256": "9f282bbdfaef667a33817474eb0491c24537c8d193ebd055a07d875738018b25",
+    "normalization": "OpenCC t2s",
+    "opencc_assets": {
+      "CJK_Compatibility_Ideographs.ocd2": "4b1faa6649012f524068ec18c0fb520ead343c11cbe0a8e4c8853ca61369d666",
+      "TSCharacters.ocd2": "7a994de7900707925fac9c68728a6bb9cf3059870426f661cf31b601efbf5f2f",
+      "TSCharactersExt.ocd2": "e2b0286801dcd1d26119d19ba8b8a35cde021ec173468255d117c4c0951b2906",
+      "TSPhrases.ocd2": "2b722237cc00a4ac985790deb6a68c99f34de10e980a0029ac82c72b0f7ae22b",
+      "t2s.json": "96fe5cc374a80ccc49e3370006cce3aefe4af955868ae0b14fb3079ec695be4f"
+    },
+    "opencc_package_version": "1.4.2",
+    "parameters": {
+      "context_tokens": [
+        1,
+        2
+      ],
+      "maximum_match": 8,
+      "min_count_sentences": 2,
+      "split": "normalized-sha256-first8-mod100: test0..9/dev10..19/train20..99"
+    },
+    "script_sha256": "4cb35cfd81efb63c8da62a285e7d99c009a3e8accc61570a23b8eada870d8390",
+    "source_lock": {
+      "format": 1,
+      "lufsx": {
+        "commit": "01f2125a13f0d8feb22c2582d2e2582c133ba320",
+        "file": "lufsx-overrides.tsv",
+        "license": "GPL-3.0-only",
+        "origin": "https://github.com/LufsX/rime/blob/01f2125a13f0d8feb22c2582d2e2582c133ba320/tools/predict/overrides.tsv",
+        "sha256": "7eed0f1314d9fc6afb66f50f34aa51275ad66937e1dd65475ce9265bcdac868f"
+      },
+      "tatoeba": {
+        "downloads": "https://tatoeba.org/en/downloads",
+        "file": "tatoeba-cmn-20261219.tsv.bz2",
+        "license": "CC-BY-2.0-FR",
+        "license_url": "https://creativecommons.org/licenses/by/2.0/fr/",
+        "sha256": "aa78ac9fe4686e3a2b366251d5d1d4a84caa0b05b3a8a96aa4d833893b6171ed",
+        "snapshot_utc": "2026-12-19",
+        "terms": "https://tatoeba.org/en/terms_of_use",
+        "url": "https://downloads.tatoeba.org/exports/per_language/cmn/cmn_sentences_detailed.tsv.bz2"
+      }
+    },
+    "split_sentences": {
+      "dev": 8733,
+      "test": 8741,
+      "train": 71218
+    }
+  },
+  "counts": {
+    "candidates": 12789,
+    "contexts": 8162,
+    "input_rows": 18823,
+    "unique_pairs": 18802
+  },
+  "db_format": "Rime::Predict/1.0",
+  "files": {
+    "LufsX-rime-GPL-3.0.txt": {
+      "bytes": 35149,
+      "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
+    },
+    "LufsX-rime-NOTICE.txt": {
+      "bytes": 2646,
+      "sha256": "78369f4558cbb50b7ecb9fa5909110a79a684103bfa2091ab0b3f99abca05e7e"
+    },
+    "Tatoeba-NOTICE.txt": {
+      "bytes": 1578,
+      "sha256": "d9e3770d01cf766b781f8d6e5308163eb3b467ee5bb215cd4bef8d6b60aa709b"
+    },
+    "attribution.tsv.bz2": {
+      "bytes": 3499592,
+      "sha256": "3b80b294da0c6a2798ed5fd2e579c70614e0705c2e86348a6ec7402651d630c7"
+    },
+    "coverage.json": {
+      "bytes": 56027,
+      "sha256": "2092e25e27a1ca9eff043ee8fbe169f75d17e8be50cee90a763cc1c134607f6b"
+    },
+    "entries.json": {
+      "bytes": 1712207,
+      "sha256": "6e907654e698894bc56bc7c7144d230c4825196b2e3f40b1c32ff157ff5ff580"
+    },
+    "lince_prediction.reverse.bin": {
+      "bytes": 71244,
+      "sha256": "5d41401c72c0b104a0cd0f735383cc870c64929ec7af3a6beecc567c99fbc7bc"
+    },
+    "predict.db": {
+      "bytes": 314296,
+      "sha256": "bbd3360a2ae8b77386061a8d6159187d35c0005966437b65ff9da97d5f81c119"
+    },
+    "predict.tsv": {
+      "bytes": 225068,
+      "sha256": "205446f6d5b16143219801f1297eabe858146324116b139b4ab6bb8b3e327ebb"
+    },
+    "sources.json": {
+      "bytes": 1167,
+      "sha256": "5ce6fb102145cb72a61e82d4d2a3ee2ff742670c60e30c0041f3d5b6848137de"
+    }
+  },
+  "format": 1,
+  "input_sha256": "952dcf9730a3bcbb62a5638bfd6a45723b71a1cd0af207871d07f0edbae9d642",
+  "kind": "rime-static-prediction",
+  "librime_runtime": "1.18.0",
+  "native_roundtrip": "all-input-keys-and-candidates",
+  "native_tool_sha256": "53fb7f8d3423a0b9b52c5ebbeb915315e4806db7880938bfdce9a99f7c508a49",
+  "parameters": {
+    "deduplicate": "max-weight",
+    "generic": true,
+    "generic_source": "LIPiston original functional suggestions",
+    "max_characters": 16,
+    "suffix_allowlist_sha256": "ac2f93eac82bd40192a5a8b77578b272e9c49f2a15eb126aa1ace18effae9b5f",
+    "top_k": 4
+  },
+  "query_contract": "last-commit-exact-reviewed-suffix-generic-v2",
+  "source_registry_sha256": "5ce6fb102145cb72a61e82d4d2a3ee2ff742670c60e30c0041f3d5b6848137de",
+  "sources": {
+    "lince-generic-v1": {
+      "author": "LIPiston / rime-lince contributors",
+      "license": "GPL-3.0-only",
+      "origin": "others/scripts/prediction.py",
+      "purpose": "labelled-generic-fallback",
+      "title": "猞猁原创通用低相关兜底"
+    },
+    "lufsx-manual-01f2125": {
+      "author": "LufsX and contributors",
+      "changes": "first four conversational continuations; meme block and fixed completions excluded",
+      "license": "GPL-3.0-only",
+      "origin": "https://github.com/LufsX/rime/blob/01f2125a13f0d8feb22c2582d2e2582c133ba320/tools/predict/overrides.tsv",
+      "purpose": "experimental-manual-overrides",
+      "title": "LufsX hand-authored conversational overrides (reviewed subset)"
+    },
+    "tatoeba-cmn-20261219": {
+      "author": "Tatoeba contributors; see attribution.tsv.bz2 and frozen source sentence IDs",
+      "changes": "t2s normalization, deduplication, maximum-match tokenization, adjacent-token counts, Top4",
+      "license": "CC-BY-2.0-FR",
+      "license_url": "https://creativecommons.org/licenses/by/2.0/fr/",
+      "origin": "https://downloads.tatoeba.org/exports/per_language/cmn/cmn_sentences_detailed.tsv.bz2",
+      "purpose": "experimental-public-corpus",
+      "snapshot_sha256": "aa78ac9fe4686e3a2b366251d5d1d4a84caa0b05b3a8a96aa4d833893b6171ed",
+      "title": "Tatoeba Mandarin statistical sentence continuations"
+    }
+  },
+  "status": "experimental",
+  "tool_provenance": {
+    "archives": {
+      "fork": [
+        "fxliang/librime-predict-leveldb",
+        "0c30981a7c178e62a94e02d611e866db66951bfe",
+        "7f957dbd8182aa465b3b54154f88aefc41646ce4f08e198f2edd98e38f0ef951"
+      ],
+      "librime": [
+        "rime/librime",
+        "1.18.0",
+        "5768b3ac14b9b033891771d48d78fdb399860672cb864a937c5a1050068ab72c"
+      ],
+      "official": [
+        "rime/librime-predict",
+        "920bd41ebf6f9bf6855d14fbe80212e54e749791",
+        "38b2f32254e1a35ac04dba376bc8999915c8fbdb35be489bffdf09079983400c"
+      ]
+    },
+    "compiler": "g++ (GCC) 16.2.1 20260810",
+    "flags": [
+      "-std=c++17",
+      "-O2",
+      "RIME_ENABLE_LOGGING=undefined"
+    ],
+    "librime_runtime": "1.18.0",
+    "native_tool_source_sha256": "56973590253ad2cdd26036e1e98f0975cdf28429d9d3365cb46f6cdcf15a97fa"
+  }
+}

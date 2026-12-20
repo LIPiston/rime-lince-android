@@ -1,0 +1,40 @@
+LufsX/rime 来源与改写说明
+
+上游项目：LufsX/rime
+上游作者：LufsX 及其贡献者
+固定版本：01f2125a13f0d8feb22c2582d2e2582c133ba320
+项目链接：https://github.com/LufsX/rime/tree/01f2125a13f0d8feb22c2582d2e2582c133ba320
+原始脚本：https://github.com/LufsX/rime/blob/01f2125a13f0d8feb22c2582d2e2582c133ba320/lua/predict_history.lua
+上游许可：https://github.com/LufsX/rime/blob/01f2125a13f0d8feb22c2582d2e2582c133ba320/LICENSE
+
+固定版本根 LICENSE 为 GNU General Public License 第 3 版全文。
+上游脚本没有另行声明许可；本包在 LufsX-rime-GPL-3.0.txt 中原样保留
+该版本 LICENSE，并保留本项目 GPL-3.0-only 许可。
+上游 LICENSE 的 SHA-256：
+3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986
+上游 lua/predict_history.lua 的 SHA-256：
+e505c814e5ec41aa0c6e0dc4491596c44777041d46ebb53cb1a9142f7cfb82df
+
+本项目 lua/lince_prediction.lua 的原文恢复遍历和查询前后临时替换
+commit_history 的适配参考并改写自上述脚本。
+改写者：LIPiston；日期：2026-12-19。
+改写内容：在 Lua 内创建原生 processor 固定回调顺序，只查询本次合法
+提交，增加连续四次选择上限、普通提交重置、隐私选项抑制、陈旧菜单
+清理、退格等取消语义及先按反引号再按 1 至 4 选择。
+修改后的 Lua 源码随配置提供，按本项目 GPL-3.0-only 分发；再分发时
+须保留来源、修改说明及适用许可，并遵守 GPL 的对应源码等要求。
+
+联想与长句资源布局还参考了上游的设计与规模：
+https://github.com/LufsX/rime/blob/01f2125a13f0d8feb22c2582d2e2582c133ba320/tools/predict/README.md
+本轮公共统计试验库导入 tools/predict/overrides.tsv 的手工日常子集：
+https://github.com/LufsX/rime/blob/01f2125a13f0d8feb22c2582d2e2582c133ba320/tools/predict/overrides.tsv
+原文件 SHA-256：
+7eed0f1314d9fc6afb66f50f34aa51275ad66937e1dd65475ce9265bcdac868f
+修改：保留日常段、每键前四项，排除中间 meme 段和固定补全列，按
+稳定顺序转换为带来源的加权词对；对应构建源码为
+others/scripts/build_prediction_public.py 和 others/scripts/prediction.py。
+原表冻结于 others/prediction/data/lufsx-overrides.tsv，按上述根 GPL
+许可保留作者、修改、许可及对应源码。没有引入上游生成的 everyday／
+legacy 预测快照、构建工具代码、predict.db 或 .gram。公共库还包含
+独立登记、按其自身许可使用的 Tatoeba 统计词对；见 Tatoeba-NOTICE.txt。
+上游根代码许可不构成对其他生成数据、语料或教师模型的额外授权。

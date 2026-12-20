@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "sources": {
+    "lufsx-manual-01f2125": {
+      "author": "LufsX and contributors",
+      "changes": "first four conversational continuations; meme block and fixed completions excluded",
+      "license": "GPL-3.0-only",
+      "origin": "https://github.com/LufsX/rime/blob/01f2125a13f0d8feb22c2582d2e2582c133ba320/tools/predict/overrides.tsv",
+      "purpose": "experimental-manual-overrides",
+      "title": "LufsX hand-authored conversational overrides (reviewed subset)"
+    },
+    "tatoeba-cmn-20261219": {
+      "author": "Tatoeba contributors; see attribution.tsv.bz2 and frozen source sentence IDs",
+      "changes": "t2s normalization, deduplication, maximum-match tokenization, adjacent-token counts, Top4",
+      "license": "CC-BY-2.0-FR",
+      "license_url": "https://creativecommons.org/licenses/by/2.0/fr/",
+      "origin": "https://downloads.tatoeba.org/exports/per_language/cmn/cmn_sentences_detailed.tsv.bz2",
+      "purpose": "experimental-public-corpus",
+      "snapshot_sha256": "aa78ac9fe4686e3a2b366251d5d1d4a84caa0b05b3a8a96aa4d833893b6171ed",
+      "title": "Tatoeba Mandarin statistical sentence continuations"
+    }
+  }
+}

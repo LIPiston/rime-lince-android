@@ -730,6 +730,7 @@ void Engine::initialize(bool fullCheck) {
       // A forced check returning false failed before the deploy thread started
       // (e.g. installation_update), so no failure notification will arrive.
       if (fullCheck && !launched) deployFailed_.store(true); }
+    if (!deployFailed_.load() && !api_->is_maintenance_mode()) seedInitialOptions();
 }
 void Engine::stop() {
     owner();
@@ -1616,6 +1617,34 @@ void Engine::loadSaveOptions() {
         if (!name.empty()) saveOptions_.insert(name);
     }
     saveOptionsLoaded_ = true;
+}
+void Engine::seedInitialOptions() {
+    // Android's generated defaults are applied only when no saved preference exists.
+    // Keep the value in librime's user config so Switcher remains its sole authority.
+    loadSaveOptions();
+    if (!saveOptionsLoaded_ || !RIME_API_AVAILABLE(api_, config_get_bool) ||
+        !RIME_API_AVAILABLE(api_, user_config_open) || !RIME_API_AVAILABLE(api_, config_set_bool)) return;
+    RimeConfig defaults{}, user{};
+    if (!api_->config_open("default", &defaults)) return;
+    bool userOpened = false;
+    ScopeExit cleanup([&] {
+        if (userOpened) api_->config_close(&user);
+        api_->config_close(&defaults);
+    });
+    bool changed = false;
+    for (const auto& option : saveOptions_) {
+        if (option.empty() || option[0] == '_') continue;
+        Bool initial = false, stored = false;
+        if (!api_->config_get_bool(&defaults, ("switcher/initial_options/" + option).c_str(), &initial)) continue;
+        if (!userOpened) {
+            if (!api_->user_config_open("user", &user)) return;
+            userOpened = true;
+        }
+        const auto key = "var/option/" + option;
+        if (!api_->config_get_bool(&user, key.c_str(), &stored) &&
+            api_->config_set_bool(&user, key.c_str(), initial)) changed = true;
+    }
+    if (changed) flushUserConfig(user);
 }
 bool Engine::saveableOption(const std::string& option) {
     // Only the options librime's own switcher persists are remembered; an option a

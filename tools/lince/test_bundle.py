@@ -56,6 +56,24 @@ class BundleTest(unittest.TestCase):
         self.assertTrue(all(r['licenses'] for r in self.manifest['files']))
         self.assertNotIn('custom_phrase_double.txt', self.data)
 
+    def test_prediction_has_both_native_data_and_active_schema_references(self):
+        self.assertIn('predict.db', self.data)
+        self.assertIn('lince-prediction-resources/keys.bin', self.data)
+        for schema in self.manifest['schemas']:
+            self.assertIn(b'__patch:\n  - lince_prediction:/patch', self.data[schema + '.schema.yaml'])
+        self.assertNotIn(b'reset:', self.data['lince_prediction.yaml'])
+        self.assertIn(b'initial_options:\n    prediction: true\n    emoji: true', self.data['default.yaml'])
+        self.assertIn(b'save_options:\n    - ascii_mode\n    - prediction', self.data['default.yaml'])
+        for schema in self.manifest['schemas']:
+            self.assertNotRegex(self.data[schema + '.schema.yaml'],
+                                rb'name: emoji\n    states: [^\n]+\n    reset:')
+        for path in ('attribution.tsv.bz2', 'Tatoeba-NOTICE.txt', 'LufsX-rime-NOTICE.txt', 'manifest.json'):
+            self.assertTrue((self.output / 'licenses/prediction' / path).is_file())
+        modified = dict(self.data)
+        with patch.object(bundle, 'sha', return_value='invalid'):
+            with self.assertRaisesRegex(ValueError, 'Prediction asset checksum'):
+                bundle.prediction_assets(modified, self.manifest['schemas'])
+
     def test_scowl_dictionary_replaces_retired_google_path_and_keeps_notice(self):
         self.assertIn('en_dicts/scowl.dict.yaml', self.data)
         self.assertNotIn('en_dicts/en.dict.yaml', self.data)

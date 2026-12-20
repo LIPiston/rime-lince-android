@@ -69,6 +69,7 @@ struct Fake {
     int userConfigOpenFailures = 0;
     // Mirrors default.yaml's switcher/save_options and the user config it writes.
     std::vector<std::string> saveOptions{"ascii_punct", "s2t"};
+    std::map<std::string, bool> initialOptions;
     std::map<std::string, bool> savedOptions;
     int userConfigOpens = 0, userConfigWrites = 0, schemaPreferenceReads = 0;
     std::string preferredSchema;
@@ -434,6 +435,13 @@ RimeApi api() {
             if (!node || node->type != FakeConfigNode::Type::Scalar) return false;
             if (node->scalar != "true" && node->scalar != "false") return false;
             *value = node->scalar == "true"; return true;
+        }
+        const std::string initialPrefix = "switcher/initial_options/";
+        if (config && config->ptr == &f.defaultConfigHandle &&
+            std::string(key).compare(0, initialPrefix.size(), initialPrefix) == 0) {
+            const auto found = f.initialOptions.find(std::string(key).substr(initialPrefix.size()));
+            if (found == f.initialOptions.end()) return false;
+            *value = found->second; return true;
         }
         if (std::strcmp(key, "switcher/fix_schema_list_order")) return false;
         *value = f.fixSchemaListOrder; return true;
@@ -1492,6 +1500,33 @@ void testAsciiToggleSharesSavedOptionRule() {
     CHECK(value.ascii && !f.savedOptions["var/option/ascii_mode"] && f.userConfigWrites == 4);
     engine.stop();
 }
+void testInitialOptionsPreserveSavedChoices() {
+    const TemporaryDirectory temporary;
+    const auto user = temporary.path() / "user";
+    std::filesystem::create_directories(user);
+    f = {}; f.saveOptions = {"prediction", "emoji", "ascii_mode"};
+    f.initialOptions = {{"prediction", true}, {"emoji", true}, {"not_saved", true}};
+    auto a = api(); Engine engine(&a);
+    engine.start("shared", user.string());
+    CHECK(f.savedOptions.size() == 2 && f.savedOptions["var/option/prediction"] &&
+          f.savedOptions["var/option/emoji"] && f.userConfigWrites == 2);
+    CHECK(std::filesystem::is_regular_file(user / "user.yaml"));
+    auto state = engine.begin(1, "editor.one");
+    state = engine.action(1, state.revision, 8, 0, "prediction");
+    state = engine.action(1, state.revision, 8, 0, "emoji");
+    engine.stop();
+    const auto writes = f.userConfigWrites;
+    engine.start("shared", user.string());
+    CHECK(!f.savedOptions["var/option/prediction"] && !f.savedOptions["var/option/emoji"]);
+    CHECK(f.userConfigWrites == writes); // Explicit false survives restart and redeployment.
+    CHECK(engine.deploy());
+    CHECK(f.userConfigWrites == writes && !f.savedOptions["var/option/prediction"]);
+    engine.stop();
+    f = {}; f.initialOptions = {{"not_saved", true}};
+    engine.start("shared", user.string());
+    CHECK(f.userConfigOpens == 0 && f.userConfigWrites == 0); // No opt-in: external schemas unchanged.
+    engine.stop();
+}
 std::string readTextFile(const std::filesystem::path& path) {
     std::ifstream input(path, std::ios::binary);
     std::ostringstream output;
@@ -2156,6 +2191,7 @@ int main(int argc, char** argv) {
         }
         if (argc != 1) { std::cerr << "usage: engine-test [--statistics|--stroke]\n"; return 2; }
         testSchemaPrivacySurvivesOrdinaryEditors(); testStartInChineseResetsRestoredAscii();
+        testInitialOptionsPreserveSavedChoices();
         testCorrectionMenu();
         testStrokeContract();
         testInputContract(); testUvvStatisticsIsReadOnly(); testEngineLogLevel(); testMaintenanceAndAbi(); testFrontendExtensions(); testCandidateSequenceKeys(); testCandidateSequence(); testCandidateDeleteKeys(); testReadOnlyRefresh(); testOptionalInputStatistics(); testInputStatisticsUnicodeAndPresentationReuse(); testSyncCompletion(); testUserDictionaryRestore(); testSyncDirectoryIsReadFromRime(); testPresentationReuse(); testUnicode(); testOptionInvalidation(); testStatusCache(); testCandidateIteratorFailureDoesNotReclosePartialApiState(); testFrontendWritesOnlySaveableOptions(); testAsciiToggleSharesSavedOptionRule(); testSavedOptionsFlushUserYamlAtomically(); testSavedOptionsFlushFailsClosedForUnaddressableKeys(); testSavedOptionsFlushRetriesAfterWriteFailure(); testDirtyPrimeStillFlushesPendingSaveOption(); testDirtyPrimeFlushFailureKeepsBaselineUnknown(); testInternalSwitcherSaveOptionFlushesUserYaml(); testSessionReuseAndEditorIsolation(); testCrossApplicationSessionReuse(); testLearningPolicyChangesReplaceNativeSession(); testGeneratedConfigInvalidation(); testUsableDeploymentWarning(); testEvoPrismResolution(); testInputTypeSelection(); testCurrentSchemaPreference(); std::cout << "engine contract: passed\n";
