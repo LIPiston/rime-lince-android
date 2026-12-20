@@ -70,11 +70,23 @@ Base64 只是编码，该文件与私钥同样保密；配置后删除这份中�
 
 手动发布入口接收已存在的标签，不自动建标签。推送上述标签会触发公开发布，应在设备验收及该版本的来源／交付检查完成后操作。工作流文件的本地编辑不会触发这些动作。
 
+更新日志直接读取 Git 提交标题，逐条附提交链接。准备阶段从本仓库已公开的正式 Release 中，选择版本号低于本次、且提交为本次祖先的最高版本，列出 `上版提交..本次提交` 的全部作者提交；草稿、预发布和只有标签而未发布的版本均不作起点。日志只生成一次，后续作为 artifact 传递，不调用 GitHub 的自动 PR 日志生成器。查询失败、标签缺失或没有可比较的正式版时停止，不回退到整个上游历史。
+
+此规则供 `0.2.0` 之后的版本使用；`0.2.0` 标签固定的旧工作流保持原行为，本次日志由维护者根据自己的提交记录手动整理。将来可在完整历史、已检出目标标签的仓库中预览自动日志：
+
+```sh
+GITHUB_REPOSITORY=LIPiston/rime-lince-android \
+  python3 -B tools/release.py changelog --tag 0.3.0 \
+  --output build/task-tmp/CHANGELOG.md
+```
+
+预览需要 `gh` 已登录，且上个正式版已公开；`0.3.0` 替换为实际检出的版本。生成文件只包含 Android 仓库的提交记录，资源仓库的实际快照另由发行清单记录。
+
 ## 产物与失败处理
 
 [共用准备流程](../.github/workflows/release-prepare.yml)先验证标签并固定 Android 提交、版本和构建时间，自动拉取 `rime-lince/main` 并生成一次资源快照，再运行 CI，随后分别构建 `armeabi-v7a`、`arm64-v8a`、`x86`、`x86_64`。每个 APK 检查包名、版本、单 ABI、签名证书、固定词库及原生链接；汇总时要求四个 ABI 使用相同签名和资源清单。CI、四 ABI 和源码任务只取该快照的 SHA，构建中途不再追逐 main。构建 checkout 自动调整索引 Gitlink 和资源序号，不提交或推送；快照、临时调整和实际来源写入发行附件。资源序号规则及本地复现见[构建说明](native/README.md)。
 
-最终 artifact `lince-release-<tag>` 包含四个 APK、逐 ABI 审计记录和资源清单、`android-sources.tar.gz`、`native-sources.tar.gz`、`maven-sources.tar.gz`、`source-coverage.json`、`resource-selection.json`、`release-manifest.json`、`RELEASE_NOTES.md` 和覆盖全部其他附件的 `SHA256SUMS`。Android 来源展开实际选定的资源及固定预设子模块并按策略省略搜狗热词；SDK 归集固定来源、补丁和许可；Maven 任务按实际 Release／desugaring 坐标收集已发布的 source JAR，并记录二进制及源码摘要。未取得的 source JAR 逐项写入覆盖清单，不宣称已取得全部对应源码；其他交付边界见[源码说明](notices/SOURCE_DELIVERY.md)。
+最终 artifact `lince-release-<tag>` 包含四个 APK、逐 ABI 审计记录和资源清单、`android-sources.tar.gz`、`native-sources.tar.gz`、`maven-sources.tar.gz`、`source-coverage.json`、`resource-selection.json`、`release-manifest.json`、`CHANGELOG.md`、`RELEASE_NOTES.md` 和覆盖全部其他附件的 `SHA256SUMS`。`RELEASE_NOTES.md` 在提交日志后附构建、资源及源码交付说明，公开 Release 正文直接使用该文件。Android 来源展开实际选定的资源及固定预设子模块并按策略省略搜狗热词；SDK 归集固定来源、补丁和许可；Maven 任务按实际 Release／desugaring 坐标收集已发布的 source JAR，并记录二进制及源码摘要。未取得的 source JAR 逐项写入覆盖清单，不宣称已取得全部对应源码；其他交付边界见[源码说明](notices/SOURCE_DELIVERY.md)。
 
 [共用发布流程](../.github/workflows/release-publish.yml)再次核对附件、校验和及标签提交，先创建带全量附件的 draft，上传完成后公开。不覆盖已有 Release；上传或公开步骤失败时可能留下 draft，检查后手动处理。设备测试与来源授权不由流水线自动判定，测试报告和来源覆盖清单应与实际版本一起审阅。
 
@@ -93,3 +105,5 @@ python3 -B -m unittest discover -s tools -p 'test_release.py' -v
 2026-12-20 P-521 补验：Java 17 与当前 Build Tools 使用一次性 EC `secp521r1` 密钥，对上述 ARM64 Debug APK 的副本签名；apksigner 的 v1／v2／v3 验签及单独 API 23 验签通过。测试私钥与签名副本已删除，公开验证记录位于本地忽略目录 `build/task-tmp/p521-signing-check/`；这不是正式密钥、Release 构建或设备安装验证。
 
 2026-12-20 发行入口补验：标签统一不带 `v` 前缀，证书指纹从 Actions variable `RELEASE_CERT_SHA256` 读取。actionlint 1.7.12、8项发行工具测试、`0.2.0` 标签身份检查及12个本地链接、4段 shell 示例检查通过。尚未执行四 ABI 正式签名构建或设备验收。
+
+2026-12-20 后续版本日志补验：13项发行工具测试、actionlint 1.7.12、12个本地链接及5段 shell 示例检查通过。临时 Git 仓库验证正式版范围、分页、排除草稿／预发布／无 Release 标签、非祖先分支、API 失败及 Markdown 转义；实际 `0.2.0` 的28条维护者提交已导出供手工整理。未移动 `0.2.0` 标签，未用新日志流程触发发行。

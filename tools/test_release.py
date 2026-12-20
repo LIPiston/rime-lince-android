@@ -3,6 +3,8 @@
 from pathlib import Path
 import io
 import json
+import os
+import subprocess
 import tarfile
 import tempfile
 import unittest
@@ -22,6 +24,7 @@ class ReleaseTest(unittest.TestCase):
         self.certificate = 'b' * 64
 
     def fixture(self):
+        (self.directory / 'CHANGELOG.md').write_text('## 更新日志\n\n- 提交记录\n', encoding='utf-8')
         selected = dict(commit='d' * 40, resourceEpoch=8000002)
         release.write(self.directory / 'resource-selection.json', selected)
         for abi, index in release.ABI_IDS.items():
@@ -63,6 +66,7 @@ class ReleaseTest(unittest.TestCase):
             release.finalize(self.directory, self.tag)
         release.verify(self.directory, self.tag, self.commit)
         self.assertIn('SHA256SUMS', {p.name for p in self.directory.iterdir()})
+        self.assertTrue((self.directory / 'RELEASE_NOTES.md').read_text().startswith('## 更新日志\n\n- 提交记录\n'))
 
     def test_missing_abi_is_rejected(self):
         self.fixture()
@@ -116,6 +120,92 @@ class ReleaseTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             release.normalized_certificate('')
         self.assertEqual(release.normalized_certificate(':'.join(['BB'] * 32)), 'b' * 64)
+
+
+class ChangelogTest(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.git('init', '-q', '-b', 'main')
+        self.git('config', 'user.name', 'Test')
+        self.git('config', 'user.email', 'test@example.invalid')
+        self.commit('继承的上游历史', '0.0.1')
+        self.base = self.commit('上个正式版内容', '0.1.0')
+        self.first = self.commit('feat: 新功能 [label] <script>', '0.1.1-rc.1')
+        self.commit('fix: 修复问题', '0.1.2')  # A tag alone is not a published release.
+        self.commit('ci: 构建调整', '0.1.3')
+        self.commit('docs: 文档更新', '0.1.4')
+        self.git('tag', '0.2.0')
+        self.pages = [[self.published('0.0.1'), self.published('0.1.0')], [
+            self.published('0.1.1-rc.1', prerelease=True),
+            self.published('0.1.3', draft=True),
+            self.published('0.1.4', prerelease=True),
+            self.published('0.2.0'), self.published('1.0.0')]]
+        self.api_error = None
+        original_run = release.run
+
+        def run(*command):
+            if command[0] == 'gh':
+                self.assertEqual(command, ('gh', 'api', 'repos/test/repo/releases?per_page=100',
+                                           '--paginate', '--slurp'))
+                if self.api_error:
+                    raise self.api_error
+                return json.dumps(self.pages)
+            return original_run(*command)
+
+        self.enterContext(patch.object(release, 'ROOT', self.root))
+        self.enterContext(patch.object(release, 'run', side_effect=run))
+        self.enterContext(patch.dict(os.environ, GITHUB_REPOSITORY='test/repo'))
+        self.output = self.root / 'generated/CHANGELOG.md'
+
+    def git(self, *args):
+        return subprocess.check_output(['git', *args], cwd=self.root, text=True, stderr=subprocess.PIPE).strip()
+
+    def commit(self, subject, tag):
+        self.git('-c', 'commit.gpgsign=false', 'commit', '-q', '--allow-empty', '-m', subject)
+        self.git('tag', tag)
+        return self.git('rev-parse', 'HEAD')
+
+    @staticmethod
+    def published(tag, draft=False, prerelease=False):
+        return dict(tag_name=tag, draft=draft, prerelease=prerelease, published_at='2026-12-20T00:00:00Z')
+
+    def test_published_stable_range_pagination_and_markdown(self):
+        release.changelog('0.2.0', self.output)
+        text = self.output.read_text()
+        self.assertIn('自正式版 `0.1.0` 至 `0.2.0`', text)
+        self.assertNotIn('继承的上游历史', text)
+        self.assertNotIn('上个正式版内容', text)
+        self.assertIn(r'feat: 新功能 \[label\] \<script\>', text)
+        self.assertIn('fix: 修复问题', text)
+        self.assertIn(f'https://github.com/test/repo/commit/{self.first}', text)
+        self.assertIn(f'/compare/{self.base}...', text)
+        self.assertLess(text.index('新功能'), text.index('修复问题'))
+
+    def test_non_ancestor_stable_release_is_skipped(self):
+        self.git('checkout', '-q', '--orphan', 'other-line')
+        self.commit('不相关的发行分支', '0.1.9')
+        self.git('checkout', '-q', 'main')
+        self.pages.append([self.published('0.1.9')])
+        release.changelog('0.2.0', self.output)
+        self.assertIn('自正式版 `0.1.0`', self.output.read_text())
+
+    def test_no_previous_stable_fails_without_dumping_upstream(self):
+        self.pages = [[]]
+        with self.assertRaisesRegex(ValueError, 'No previous published stable'):
+            release.changelog('0.2.0', self.output)
+        self.assertFalse(self.output.exists())
+
+    def test_api_failure_is_not_treated_as_first_release(self):
+        self.api_error = subprocess.CalledProcessError(1, ['gh'])
+        with self.assertRaises(subprocess.CalledProcessError):
+            release.changelog('0.2.0', self.output)
+        self.assertFalse(self.output.exists())
+
+    def test_checkout_must_match_release_tag(self):
+        with self.assertRaisesRegex(ValueError, 'Checkout is not'):
+            release.changelog('0.1.0', self.output)
 
 
 if __name__ == '__main__':

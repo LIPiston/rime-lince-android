@@ -59,7 +59,7 @@ jobs:
           fi
           gh release create "$RELEASE_TAG" build/release/* \
             --verify-tag --draft --title "猞猁拼音 $RELEASE_TAG" \
-            --notes-file build/release/RELEASE_NOTES.md --generate-notes \
+            --notes-file build/release/RELEASE_NOTES.md \
             --prerelease="$PRERELEASE" --latest=false
           latest=false
           if [[ "$PRERELEASE" == false ]]; then latest=true; fi

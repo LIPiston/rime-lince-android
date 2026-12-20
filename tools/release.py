@@ -72,6 +72,52 @@ def identity(tag, channel, github_output):
     print(json.dumps(data))
 
 
+def changelog(tag, output):
+    if TAG.fullmatch(tag) is None:
+        raise ValueError('Invalid release tag')
+    repository = os.environ['GITHUB_REPOSITORY']
+    if not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', repository):
+        raise ValueError('Invalid GitHub repository')
+    commit = run('git', 'rev-parse', 'HEAD')
+    if run('git', 'rev-parse', f'refs/tags/{tag}^{{commit}}') != commit:
+        raise ValueError('Checkout is not the requested tag')
+    version = tuple(map(int, tag.split('-')[0].split('.')))
+    pages = json.loads(run('gh', 'api', f'repos/{repository}/releases?per_page=100', '--paginate', '--slurp'))
+    candidates = []
+    for page in pages:
+        for item in page:
+            previous = item['tag_name']
+            if item['draft'] or item['prerelease'] or not item['published_at']:
+                continue
+            if TAG.fullmatch(previous) is None or '-' in previous:
+                continue
+            previous_version = tuple(map(int, previous.split('.')))
+            if previous_version < version:
+                candidates.append((previous_version, previous))
+    for _, previous in sorted(candidates, reverse=True):
+        base = run('git', 'rev-parse', f'refs/tags/{previous}^{{commit}}')
+        ancestry = subprocess.run(['git', 'merge-base', '--is-ancestor', base, commit], cwd=ROOT)
+        if ancestry.returncode == 0:
+            break
+        if ancestry.returncode != 1:
+            ancestry.check_returncode()
+    else:
+        raise ValueError('No previous published stable release on this history; provide release notes manually')
+    records = run('git', 'log', '--reverse', '--topo-order', '--format=%H%x00%s', f'{base}..{commit}', '--')
+    url = f'https://github.com/{repository}'
+    lines = ['## 更新日志', '', f'自正式版 `{previous}` 至 `{tag}` 的提交：', '']
+    for record in records.splitlines():
+        sha, subject = record.split('\0', 1)
+        # Treat commit subjects as text, including Markdown and HTML characters.
+        subject = re.sub(r'([\\`*{}\[\]()<>_!|])', r'\\\1', subject)
+        lines.append(f'- {subject} ([`{sha[:9]}`]({url}/commit/{sha}))')
+    if not records:
+        lines.append('此范围内没有新增提交。')
+    lines.extend(['', f'[完整差异]({url}/compare/{base}...{commit})', ''])
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text('\n'.join(lines), encoding='utf-8')
+
+
 def normalized_certificate(value):
     value = value.replace(':', '').lower()
     if not re.fullmatch(r'[a-f0-9]{64}', value):
@@ -187,7 +233,10 @@ def finalize(directory, tag):
     commit = run('git', 'rev-parse', 'HEAD')
     reports, coverage = validate_assets(directory, tag, commit)
     write(directory / 'release-manifest.json', dict(tag=tag, commit=commit, apks=reports, sources=coverage))
-    notes = (f'猞猁拼音 {tag}，用于非商业自用与免费分享。\n\n'
+    changes = (directory / 'CHANGELOG.md').read_text(encoding='utf-8').strip()
+    if not changes:
+        raise ValueError('Missing commit changelog')
+    notes = (changes + '\n\n---\n\n' + f'猞猁拼音 {tag}，用于非商业自用与免费分享。\n\n'
              f'源码提交：`{commit}`。按设备 ABI 选择 APK，使用 `SHA256SUMS` 核对附件。\n\n'
              f'资源提交：`{coverage["resourceSelection"]["commit"]}`；资源序号：{coverage["resourceSelection"]["resourceEpoch"]}。\n\n'
              '随附 Android、固定资源子模块、SDK 原生源码／补丁及已取得的 Maven source JAR；'
@@ -224,6 +273,9 @@ def main():
     command.add_argument('--tag', required=True)
     command.add_argument('--channel', choices=('prerelease', 'stable'), required=True)
     command.add_argument('--github-output', type=Path)
+    command = commands.add_parser('changelog')
+    command.add_argument('--tag', required=True)
+    command.add_argument('--output', type=Path, required=True)
     command = commands.add_parser('apk')
     command.add_argument('--abi', choices=ABI_IDS, required=True)
     command.add_argument('--output', type=Path, required=True)
@@ -239,6 +291,8 @@ def main():
     args = parser.parse_args()
     if args.command == 'identity':
         identity(args.tag, args.channel, args.github_output)
+    elif args.command == 'changelog':
+        changelog(args.tag, args.output)
     elif args.command == 'apk':
         stage_apk(args.abi, args.output)
     elif args.command == 'sources':

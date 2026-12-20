@@ -51,6 +51,16 @@ jobs:
           RELEASE_TAG: ${{ inputs.tag }}
           CHANNEL: ${{ inputs.channel }}
         run: python3 tools/release.py identity --tag "$RELEASE_TAG" --channel "$CHANNEL" --github-output "$GITHUB_OUTPUT"
+      - name: Freeze commits since the previous published stable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: python3 tools/release.py changelog --tag "$RELEASE_TAG" --output build/lince/CHANGELOG.md
+      - uses: actions/upload-artifact@v7
+        with:
+          name: lince-release-changelog
+          path: build/lince/CHANGELOG.md
+          if-no-files-found: error
       - name: Select latest Lince main once for this release
         run: python3 tools/lince/update_source.py select
       - uses: actions/upload-artifact@v7
@@ -163,6 +173,10 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: lince-resource-selection
+          path: build/release
+      - uses: actions/download-artifact@v8
+        with:
+          name: lince-release-changelog
           path: build/release
       - name: Verify complete matrix and create checksums
         run: python3 tools/release.py finalize --directory build/release --tag "$RELEASE_TAG"
