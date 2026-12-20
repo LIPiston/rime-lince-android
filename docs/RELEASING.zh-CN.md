@@ -20,18 +20,21 @@ Actions variable `RELEASE_CERT_SHA256` 填正式签名证书的 SHA-256，可含
 
 ### 生成与备份签名密钥
 
-首次发行可自行生成长期签名密钥，无需购买证书。以下命令在 Linux 终端交互执行；如果已有正式密钥，继续使用原密钥。
+首次发行使用 P-521（`secp521r1`）长期签名密钥，无需购买证书。以下命令使用 Java 17，在 Linux 终端交互执行；如果已有正式发行使用的密钥，继续使用原密钥。
 
 ```sh
 umask 077
 mkdir -p "$HOME/.local/share/rime-lince-signing"
 keytool -genkeypair -v -storetype JKS \
   -keystore "$HOME/.local/share/rime-lince-signing/lince-release.jks" \
-  -alias lince-release -keyalg RSA -keysize 3072 -validity 10000 \
+  -alias lince-release -keyalg EC -groupname secp521r1 \
+  -sigalg SHA512withECDSA -validity 10000 \
   -dname "CN=LIPiston"
 ```
 
 按提示设置 keystore 密码；询问别名密码时直接回车，使用同一密码。`CN=LIPiston` 是公开证书署名，可在生成前改成自己的署名。密码只在终端输入，不放进命令、源码或聊天。预发布、正式版及后续升级共用此密钥。
+
+`SHA512withECDSA` 指自签名证书的签名算法，APK 签名由构建工具选择；`RELEASE_CERT_SHA256` 仍填写证书的 SHA-256 指纹。现有 Gradle 和 Actions 签名接口可接入该 EC 密钥，无需修改 secret 名称。
 
 将 JKS 保存两份独立备份，密码存入密码管理器。对备份执行下列命令，确认密码可用、别名正确，并记录输出中的 **SHA256 证书指纹**：
 
@@ -86,3 +89,5 @@ python3 -B -m unittest discover -s tools -p 'test_release.py' -v
 2026-12-20 自动资源与目录补验：33项资源测试、8项发行工具测试、24项 build-logic 测试和13项安装器测试通过。隔离 checkout 实际获取资源 `45d50affa4f3f00f516ea7f39e6bafd9e1a7513a`，派生序号 `8000002`；展开源码重建的资源清单逐字节一致。ARM64 Debug、AndroidTest 和未签名 Release 构建成功，APK 分别输出到 `apk/debug/`、`apk/androidTest/debug/`、`apk/release/`，资源、原生白名单及链接审计通过。actionlint 和随包声明／链接检查通过，Maven source JAR 仍为136／138项。未执行本轮四 ABI 正式签名、设备验收或远端 CI／发布。
 
 2026-12-20 分支合入补验：`feat/ngram` 原提交 `6efedc93fa5086dac3ecc4645213e4eea2c533c9` 已线性移植到 `b4158d08e` 并合入 main，本地分支及工作树已清理。资源基线为 `45d50affa4f3f00f516ea7f39e6bafd9e1a7513a`，基线序号递增为9；保留主线许可处理并补入 Qwen 按需模型声明。54项 Python 测试、90项 Java 17 JVM 测试通过，失败／错误／跳过均为0；ARM64 Debug、68项资源分发、36份实际 APK 声明及链接、原生白名单／16 KiB 与链接审计通过。初次 JVM 运行遇到临时目录配额耗尽，迁移测试临时目录后复测；另修正关于页旧名称断言并通过。CI 纳入模糊音、下载校验和配置事务测试，修正不存在的配置测试类名。尚未验证合入后的四 ABI Release、正式签名或设备，未触发远端 CI／发布。
+
+2026-12-20 P-521 补验：Java 17 与当前 Build Tools 使用一次性 EC `secp521r1` 密钥，对上述 ARM64 Debug APK 的副本签名；apksigner 的 v1／v2／v3 验签及单独 API 23 验签通过。测试私钥与签名副本已删除，公开验证记录位于本地忽略目录 `build/task-tmp/p521-signing-check/`；这不是正式密钥、Release 构建或设备安装验证。
