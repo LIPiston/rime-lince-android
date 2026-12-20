@@ -1,6 +1,6 @@
 # 猞猁拼音 Android 文档索引
 
-更新日期：2026-12-20。专项自维护文档集中在本目录，随代码在 `main` 维护；仓库根目录保留 [AGENTS.md](../AGENTS.md) 引导工作和 [README.md](../README.md) 项目入口。没有独立的猞猁文档站或本地 `docs` 分支。中州鹅手册只供理解继承实现，现行功能以本仓库代码、规则和本次验证为准。
+更新日期：2026-12-20。专项自维护文档集中在本目录，随代码在 `main` 维护；仓库根目录保留 [AGENTS.md](../AGENTS.md) 引导工作和 [README.md](../README.md) 项目入口。设备手测清单和临时记录属于本地材料，放在被忽略的 `docs/testing/`，不纳入本索引、提交或源码归档。没有独立的猞猁文档站或本地 `docs` 分支。中州鹅手册只供理解继承实现，现行功能以本仓库代码、规则和本次验证为准。
 
 ## 先读哪里
 
@@ -15,7 +15,6 @@
 | GitHub CI／预发布／正式发布 | [RELEASING.zh-CN.md](RELEASING.zh-CN.md) | 签名配置、标签、四 ABI 准备、附件和失败处理 |
 | 核对署名与许可放置 | [CREDITS.zh-CN.md](CREDITS.zh-CN.md) | 作者、组件、条款及源码／APK 位置；分发待核实项 |
 | 查看本次许可审计 | [LICENSE_AUDIT.zh-CN.md](LICENSE_AUDIT.zh-CN.md) | 非词库组件的来源、APK 声明、当前修复及未解决的分发条件 |
-| 真实设备补验 | [MANUAL_TEST.zh-CN.md](testing/MANUAL_TEST.zh-CN.md) | 指定版本手测步骤，安装前核对实际包和签名 |
 
 通用规则只在规则总表维护；UI、布局字段及协议继续在各自专项文件维护。README 介绍项目并可提供必要的快速开始，详细构建与维护说明放在本目录。
 
@@ -45,7 +44,7 @@
 | [notices/long-sentence-model/NOTICE.md](notices/long-sentence-model/NOTICE.md) | Qwen 长句模型固定下载文件的来源、摘要、上游许可原文及教师／语料范围 |
 | [SOURCE_DELIVERY.md](notices/SOURCE_DELIVERY.md) | 本次 Android 修改及组件对应源码的交付状态、获取与核对说明 |
 | [clearurls/NOTICE.md](notices/clearurls/NOTICE.md) | ClearURLs 随包数据来源与许可 |
-| [BUNDLED_FIXTURES.md](testing/BUNDLED_FIXTURES.md) | 历史升级夹具的固定字节和摘要约束 |
+| [development/BUNDLED_FIXTURES.md](development/BUNDLED_FIXTURES.md) | 历史随包资源夹具的来源、固定字节、摘要及当前使用状态 |
 
 ## 可执行配置与第三方资料
 

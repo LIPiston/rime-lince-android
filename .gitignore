@@ -109,5 +109,9 @@ __pycache__/
 /native/rime-sdk/
 /native/.rime-sdk*
 
+# Local manual test plans and records
+/docs/testing/*
+!/docs/testing/.gitkeep
+
 # artideck
 .artideck

@@ -1,6 +1,6 @@
 # 笔画筛选验证清单
 
-导航：[文档索引](../../DOCUMENTATION.zh-CN.md) · [来源许可](NOTICE.md) · [手测清单](../../testing/MANUAL_TEST.zh-CN.md)
+导航：[文档索引](../../DOCUMENTATION.zh-CN.md) · [来源许可](NOTICE.md) · [验证规则](../../RULES.zh-CN.md)
 
 本功能以公共 Rime 候选接口对候选首字进行笔顺前缀筛选，不要求单字优先或字母音节扩展，也不改变应用身份、更新渠道或 SDK 来源。以下项目用于集成验证；旧测试分支的构建结果不能替代目标基线上的重新验证。
 
