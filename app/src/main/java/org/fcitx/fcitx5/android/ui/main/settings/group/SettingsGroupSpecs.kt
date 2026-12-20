@@ -107,7 +107,8 @@ object SettingsGroupSpecs {
                     SettingsGroupEntry.route(
                         R.string.candidates_window,
                         R.drawable.ic_baseline_tune_24,
-                        SettingsRoute.CandidatesWindow
+                        SettingsRoute.CandidatesWindow,
+                        summary = R.string.candidates_window_summary
                     ),
                     SettingsGroupEntry.route(
                         R.string.keyboard_category_voice,
