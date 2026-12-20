@@ -58,6 +58,8 @@ base64 -w 0 "$HOME/.local/share/rime-lince-signing/lince-release.jks" \
 
 Base64 只是编码，该文件与私钥同样保密；配置后删除这份中转文件即可，保留 JKS 及备份。`RELEASE_CERT_SHA256` 填 `keytool -list -v` 输出的证书指纹。配置完成后先使用“仅准备材料”入口构建和核对四 ABI 签名 APK，再进行对应版本的设备验收；公开发布另走下文入口。
 
+`SIGNING_KEY` 只能包含 Base64 内容，复制时不要带上终端提示符（例如 zsh 末尾显示的 `%`）。若提示 `Cannot load SIGN_KEY_BASE64/signKeyBase64`，重新从原 keystore 编码并更新 Secret；无需重新生成密钥或修改证书指纹。解码或写入失败会立即终止构建。
+
 ## 版本与触发
 
 版本号在 [Versions.kt](../build-logic/convention/src/main/kotlin/Versions.kt)：`baseVersionName` 是显示版本，`baseVersionCode` 控制升级顺序，每个公开版本（包括预发布升为正式版）都递增 code。先在 `main` 更新并完成验证，再创建指向该提交的标签。标签不带 `v` 前缀，必须属于远端 `main` 的历史；预发布和正式版的标签主体须与 `baseVersionName` 一致。

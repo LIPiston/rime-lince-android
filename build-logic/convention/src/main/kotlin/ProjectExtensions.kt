@@ -5,6 +5,7 @@
 
 import com.android.build.api.dsl.ApkSigningConfig
 import org.gradle.accessors.dm.LibrariesForLibs
+import org.gradle.api.GradleException
 import org.gradle.api.NamedDomainObjectContainer
 import org.gradle.api.Project
 import org.gradle.api.Task
@@ -85,9 +86,13 @@ val Project.signKey: File?
                 file.deleteOnExit()
                 signKeyTempFile = file
                 return file
-            } catch (e: Exception) {
-                println(e.localizedMessage ?: e.stackTraceToString())
+            } catch (_: Exception) {
                 file.delete()
+                // Decoder errors can include secret fragments. Stop without logging the cause.
+                throw GradleException(
+                    "Cannot load SIGN_KEY_BASE64/signKeyBase64. Supply only the keystore's Base64 content " +
+                        "(without terminal prompts), and ensure the build directory is writable."
+                )
             }
         }
         return null
