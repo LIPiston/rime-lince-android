@@ -99,6 +99,9 @@ interface FcitxAPI : FcitxImmediateState {
     /** Run Rime's user-dictionary sync and return the exact root it wrote to. */
     suspend fun synchronizeUserDataAndGetDirectory(): String? = null
 
+    /** Recheck a background trigger on the owner immediately before starting native sync. */
+    suspend fun synchronizeUserDataIfAllowed(allowed: () -> Boolean): Boolean = false
+
     /**
      * Save the input method profile and non-Rime addon state.
      *

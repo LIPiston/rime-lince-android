@@ -595,7 +595,14 @@ class SettingsEntryNavigationTest {
         val backup = current() as DataBackupFragment
         val categories = backup.preferenceScreen.entries().filterIsInstance<PreferenceGroup>()
         assertEquals(activity.getString(R.string.webdav_sync_category), categories.last().title)
-        assertEquals(listOf("userdb_import", "webdav_sync"), categories.last().entries().map { it.key })
+        assertEquals(listOf("rime_sync_manual", "rime_sync_interval", "userdb_import", "webdav_sync"),
+            categories.last().entries().map { it.key })
+        val interval = backup.findPreference<androidx.preference.EditTextPreference>("rime_sync_interval")!!
+        assertEquals("6", interval.text)
+        assertTrue(interval.summary.toString().contains("5 分钟"))
+        assertFalse(interval.callChangeListener("0"))
+        assertTrue(interval.callChangeListener("12"))
+        assertEquals(12, org.fcitx.fcitx5.android.data.sync.RimeUserSyncScheduler.intervalHours)
         val importer = backup.preferenceScreen.findPreference<Preference>("userdb_import")!!
         assertEquals("userdb.txt导入", importer.title)
         importer.performClick()

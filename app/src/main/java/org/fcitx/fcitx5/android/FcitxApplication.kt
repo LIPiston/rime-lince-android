@@ -197,6 +197,9 @@ class FcitxApplication : Application(), androidx.work.Configuration.Provider {
             hadInitializedSettings = appPrefs.internal.settingsInitialized.getValue() ||
                 !appPrefs.internal.firstRun.getValue()
         )
+        if (!isDirectBootMode) {
+            org.fcitx.fcitx5.android.data.sync.RimeUserSyncScheduler.initialize(this)
+        }
         // Smart settings initialization (on first install)
         SmartDefaultInitializer.initialize(this, appPrefs)
         // record last pid for crash logs

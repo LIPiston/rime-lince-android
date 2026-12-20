@@ -16,6 +16,11 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.preference.Preference
+import androidx.preference.EditTextPreference
+import android.text.InputType
+import org.fcitx.fcitx5.android.data.sync.RimeUserSyncScheduler
+import org.fcitx.fcitx5.android.data.sync.RimeUserSyncWorker
+import org.fcitx.fcitx5.android.ui.main.settings.search.scrollToPendingPreference
 import androidx.preference.PreferenceCategory
 import androidx.work.WorkInfo
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -57,7 +62,8 @@ import java.util.UUID
  * 而「高级」剩下的都是开关（兼容性变通、引擎配置入口）；两类操作的心智模型
  * 不同，混在一页会让「高级」既不像是「危险操作区」也不像是「设置区」。
  *
- * 本页没有 managed preference（三项都是纯动作，不对应任何 AppPrefs 字段），
+ * 备份动作与用户数据同步共用此页；本地同步间隔单独保存到 AppPrefs。
+ * 本页手工建条目，
  * 因此直接继承 [PaddingPreferenceFragment] 手工建条目，不必绕道
  * `ManagedPreferenceFragment` 再删掉它注入的项。
  */
@@ -117,6 +123,25 @@ class DataBackupFragment : PaddingPreferenceFragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        scrollToPendingPreference(viewModel)
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                RimeUserSyncScheduler.manualWorkFlow(requireContext()).collect { jobs ->
+                    val job = jobs.firstOrNull { !it.state.isFinished } ?: jobs.lastOrNull()
+                    findPreference<Preference>("rime_sync_manual")?.apply {
+                        isEnabled = job == null || job.state.isFinished
+                        summary = when (job?.state) {
+                            WorkInfo.State.ENQUEUED, WorkInfo.State.RUNNING, WorkInfo.State.BLOCKED ->
+                                getString(R.string.rime_sync_running)
+                            WorkInfo.State.SUCCEEDED -> getString(R.string.synced)
+                            WorkInfo.State.FAILED -> job.outputData.getString(RimeUserSyncWorker.ERROR)
+                                ?: getString(R.string.unknown_error)
+                            else -> getString(R.string.rime_sync_manual_summary)
+                        }
+                    }
+                }
+            }
+        }
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 combine(
@@ -378,6 +403,41 @@ class DataBackupFragment : PaddingPreferenceFragment() {
                 isIconSpaceReserved = false
             }
             addPreference(webDavCategory)
+            webDavCategory.addPreference(Preference(ctx).apply {
+                key = "rime_sync_manual"
+                setTitle(R.string.rime_sync_manual)
+                setSummary(R.string.rime_sync_manual_summary)
+                isIconSpaceReserved = false
+                setOnPreferenceClickListener {
+                    RimeUserSyncScheduler.enqueueManual(ctx)
+                    true
+                }
+            })
+            webDavCategory.addPreference(EditTextPreference(ctx).apply {
+                key = "rime_sync_interval"
+                setTitle(R.string.rime_sync_interval)
+                setDialogTitle(R.string.rime_sync_interval)
+                setDialogMessage(R.string.rime_sync_interval_hint)
+                isPersistent = false
+                isIconSpaceReserved = false
+                text = RimeUserSyncScheduler.intervalHours.toString()
+                summary = getString(R.string.rime_sync_interval_summary, RimeUserSyncScheduler.intervalHours)
+                setOnBindEditTextListener { edit ->
+                    edit.inputType = InputType.TYPE_CLASS_NUMBER
+                    edit.selectAll()
+                }
+                setOnPreferenceChangeListener { _, next ->
+                    val hours = next.toString().toIntOrNull()
+                    if (hours == null || hours !in 1..168) {
+                        ctx.toast(R.string.rime_sync_interval_invalid)
+                        false
+                    } else {
+                        RimeUserSyncScheduler.setInterval(ctx, hours)
+                        summary = getString(R.string.rime_sync_interval_summary, hours)
+                        true
+                    }
+                }
+            })
             webDavCategory.addPreference(Preference(ctx).apply {
                 key = "userdb_import"
                 setTitle(R.string.userdb_import_title)

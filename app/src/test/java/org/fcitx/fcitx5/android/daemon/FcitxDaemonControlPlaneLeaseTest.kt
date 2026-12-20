@@ -20,6 +20,7 @@ import org.fcitx.fcitx5.android.data.webdav.WebDavConfig
 import org.fcitx.fcitx5.android.data.webdav.WebDavRimeSync
 import org.fcitx.fcitx5.android.data.webdav.WebDavSyncPreferences
 import org.fcitx.fcitx5.android.data.webdav.WebDavSyncWorker
+import org.fcitx.fcitx5.android.data.sync.RimeUserSyncWorker
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.editor.EditorApplicationShadow
 import org.junit.After
 import org.junit.Assert.*
@@ -177,6 +178,40 @@ class FcitxDaemonControlPlaneLeaseTest {
         try {
             awaitDrain()
             assertEquals(0, stops.get())
+            sync.cancelAndJoin()
+            backup.get(5, TimeUnit.SECONDS)
+            assertNull(FcitxDaemon.getFirstConnectionOrNull())
+            assertEquals(1, stops.get())
+            FcitxDaemon.finishUserDataBackup()
+        } finally {
+            sync.cancelAndJoin()
+            backup.cancel(true)
+        }
+    }
+
+    @Test fun localSyncReportsBackupBeforeWaitingForEngineReadiness() = runBlocking {
+        val request = TestListenableWorkerBuilder.from(RuntimeEnvironment.getApplication(), RimeUserSyncWorker::class.java)
+            .setInputData(workDataOf(RimeUserSyncWorker.MANUAL to true)).build()
+        FcitxDaemon.beginUserDataBackup()
+        try {
+            val result = withTimeout(5_000) { request.doWork() }
+            assertTrue(result is ListenableWorker.Result.Failure)
+            assertEquals("用户数据正在备份或恢复，请完成后重试",
+                (result as ListenableWorker.Result.Failure).outputData.getString(RimeUserSyncWorker.ERROR))
+            assertNull(FcitxDaemon.getFirstConnectionOrNull())
+            assertEquals(0, starts.get())
+        } finally { FcitxDaemon.finishUserDataBackup() }
+    }
+
+    @Test fun cancellingLocalSyncWhileWaitingForReadyLetsBackupProceed() = runBlocking {
+        val request = TestListenableWorkerBuilder.from(RuntimeEnvironment.getApplication(), RimeUserSyncWorker::class.java)
+            .setInputData(workDataOf(RimeUserSyncWorker.MANUAL to true)).build()
+        val sync = launch(start = CoroutineStart.UNDISPATCHED) { request.doWork() }
+        assertEquals(1, starts.get())
+        assertEquals(1, lock.withLock { leaseCount() })
+        val backup = beginBackup()
+        try {
+            awaitDrain()
             sync.cancelAndJoin()
             backup.get(5, TimeUnit.SECONDS)
             assertNull(FcitxDaemon.getFirstConnectionOrNull())

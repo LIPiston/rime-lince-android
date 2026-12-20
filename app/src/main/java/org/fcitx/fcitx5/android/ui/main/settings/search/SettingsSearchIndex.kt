@@ -1243,6 +1243,12 @@ object SettingsSearchIndex {
             listOf("data dir", "用户数据目录", "文件", "目录"),
             route = SettingsRoute.DataBackup
         ),
+        SettingsSearchEntry(R.string.rime_sync_manual, P_DATA + R.string.webdav_sync_category,
+            listOf("sync", "同步用户数据", "用户词库"), route = SettingsRoute.DataBackup,
+            preferenceKey = "rime_sync_manual"),
+        SettingsSearchEntry(R.string.rime_sync_interval, P_DATA + R.string.webdav_sync_category,
+            listOf("自动同步", "间隔", "6 小时", "熄屏", "5 分钟"), route = SettingsRoute.DataBackup,
+            preferenceKey = "rime_sync_interval"),
         SettingsSearchEntry(
             R.string.webdav_sync_title, P_DATA + R.string.webdav_sync_category,
             listOf("webdav", "用户词库", "同步", "sync", "坚果云", "nutstore", "nextcloud", "备份", "backup"),

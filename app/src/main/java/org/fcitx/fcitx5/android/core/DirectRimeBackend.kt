@@ -992,7 +992,23 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
         if (started) check(Native.deploy()) { "部署失败，请检查方案文件后重新部署" }
         else restartNative()
     }
-    private suspend fun synchronize() = maintain { check(Native.sync()) { "用户词典同步失败" } }
+    private suspend fun synchronize() = maintain {
+        check(Native.sync()) { "用户词典同步失败" }
+        org.fcitx.fcitx5.android.data.sync.RimeUserSyncScheduler.recordSuccess()
+    }
+
+    override suspend fun synchronizeUserDataIfAllowed(allowed: () -> Boolean): Boolean {
+        if (!allowed()) return false
+        var completed = false
+        maintain {
+            if (started && !directBootMode && allowed()) {
+                check(Native.sync()) { "用户词典同步失败" }
+                org.fcitx.fcitx5.android.data.sync.RimeUserSyncScheduler.recordSuccess()
+                completed = true
+            }
+        }
+        return completed
+    }
 
     /**
      * Apply the selection already committed by [RimeEngineRepository] without restarting Android.
@@ -1032,6 +1048,7 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
         maintain {
             check(started && !directBootMode) { "Rime engine is unavailable" }
             check(Native.sync()) { "用户词典同步失败" }
+            org.fcitx.fcitx5.android.data.sync.RimeUserSyncScheduler.recordSuccess()
             syncDirectory = Native.syncDir()
         }
         return checkNotNull(syncDirectory)

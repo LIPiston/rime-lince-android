@@ -1156,7 +1156,7 @@
     <string name="settings_group_appearance_summary">主题和字体</string>
     <string name="settings_group_convenience">便捷功能</string>
     <string name="settings_group_convenience_summary">剪贴板、文本编辑、表情符号与插件设置</string>
-    <string name="settings_group_data">数据备份与词库同步</string>
+    <string name="settings_group_data">数据备份与数据同步</string>
     <string name="settings_group_data_summary">应用数据管理、用户词库同步</string>
     <string name="data_backup_user_data_category">应用数据管理</string>
     <string name="settings_group_advanced">高级</string>
@@ -1322,7 +1322,7 @@
     <string name="rime_engine_capabilities_value">检测到的能力：%1$s</string>
     <string name="webdav_sync_title">同步到 WebDAV 服务器</string>
     <string name="webdav_sync_summary">将 Rime 用户词库同步目录与 WebDAV 服务器双向同步</string>
-    <string name="webdav_sync_category">用户词库同步</string>
+    <string name="webdav_sync_category">用户数据同步</string>
     <string name="userdb_import_title">userdb.txt导入</string>
     <string name="userdb_import_summary">导入 Rime 用户词库快照，合并已有词条与学习记录</string>
     <string name="userdb_import_description">选择 Rime 同步生成的 *.userdb.txt 文件。导入会按文件中记录的词库名，将词条与学习记录合并到当前工作目录的同名用户词库。请使用与当前输入方案匹配的词库。</string>
@@ -1411,4 +1411,11 @@
     <string name="settings_group_scheme_summary">选择当前使用的输入方案</string>
     <string name="rime_redeploy">重新部署</string>
     <string name="rime_redeploying">正在重新部署…</string>
+    <string name="rime_sync_manual">同步用户数据</string>
+    <string name="rime_sync_manual_summary">合并本机用户词库并生成 Rime 同步快照</string>
+    <string name="rime_sync_interval">自动同步间隔</string>
+    <string name="rime_sync_interval_summary">间隔 %1$d 小时到期后，等待连续熄屏满 5 分钟再同步。系统省电调度可能推迟执行。</string>
+    <string name="rime_sync_interval_hint">间隔小时数（1–168），默认 6 小时</string>
+    <string name="rime_sync_interval_invalid">请输入 1–168 之间的整数小时数</string>
+    <string name="rime_sync_running">正在同步用户数据…</string>
 </resources>
