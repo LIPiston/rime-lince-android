@@ -125,6 +125,11 @@ sealed class FcitxEvent<T>(open val data: T) {
         override fun toString(): String = "ReadyEvent"
     }
 
+    /** Settings invalidation/completion, separate from editor binding and input publication. */
+    data class RimeSettingsEvent(override val data: Boolean) : FcitxEvent<Boolean>(data) {
+        override val eventType = EventType.RimeSettings
+    }
+
     data class KeyEvent(override val data: Data) : FcitxEvent<KeyEvent.Data>(data) {
 
         override val eventType = EventType.Key
@@ -148,7 +153,7 @@ sealed class FcitxEvent<T>(open val data: T) {
 
         override val eventType = EventType.StatusArea
 
-        data class Data(val actions: Array<Action>, val im: InputMethodEntry) {
+        data class Data(val actions: Array<Action>, val im: InputMethodEntry, val displayRevision: Long = 0) {
             override fun equals(other: Any?): Boolean {
                 if (this === other) return true
                 if (javaClass != other?.javaClass) return false
@@ -260,6 +265,7 @@ sealed class FcitxEvent<T>(open val data: T) {
         DeleteSurrounding,
         PagedCandidate,
         SwitchInputMethod,
-        InputBarrier
+        InputBarrier,
+        RimeSettings
     }
 }

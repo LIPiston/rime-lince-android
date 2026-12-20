@@ -7,8 +7,20 @@ package org.fcitx.fcitx5.android.ui.main
 import android.os.SystemClock
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.collectLatest
+import android.content.Context
+import org.fcitx.fcitx5.android.data.RimeAssistantFiles
+import org.fcitx.fcitx5.android.ui.main.wanxiang.WanxiangTarget
 import org.fcitx.fcitx5.android.daemon.FcitxConnection
 import org.fcitx.fcitx5.android.daemon.FcitxDaemon
+import org.fcitx.fcitx5.android.ui.main.settings.RimeSettingsState
+import org.fcitx.fcitx5.android.ui.main.settings.RimeSettingsFiles
 
 class MainViewModel : ViewModel() {
     enum class ButtonMode { NONE, EDIT, DELETE }
@@ -16,6 +28,32 @@ class MainViewModel : ViewModel() {
     val toolbarButton = MutableLiveData(ButtonMode.NONE)
 
     val fcitx: FcitxConnection = FcitxDaemon.connect(javaClass.name)
+
+    internal val rimeFiles = RimeSettingsFiles()
+    internal val rimeSettings by lazy { RimeSettingsState(fcitx, viewModelScope, rimeFiles::invalidate) }
+    private var preloadJob: Job? = null
+
+    internal fun preloadRimeInputSettings(context: Context) {
+        if (preloadJob != null) return
+        val appContext = context.applicationContext
+        preloadJob = viewModelScope.launch {
+            rimeFiles.invalidations.collectLatest { invalidation ->
+                if (!invalidation.available) return@collectLatest
+                try {
+                    val raw = fcitx.runOnReady { getAddonSubConfig("rime", "profile-manager") }
+                    val target = withContext(Dispatchers.IO) {
+                        FcitxDaemon.requireUserDataAvailable()
+                        WanxiangTarget.from(appContext, raw)
+                    }
+                    rimeFiles.snapshot(RimeAssistantFiles.Target(target.profile, target.path))
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    // Optional preparation. The destination reports errors and permits retry.
+                }
+            }
+        }
+    }
 
     /**
      * 搜索跳转后需要滚动到的偏好键。

@@ -4,6 +4,7 @@ package org.fcitx.fcitx5.android.ui.main
 import android.content.Intent
 import android.content.SharedPreferences
 import android.os.Build
+import android.os.Bundle
 import android.os.Looper
 import android.os.UserManager
 import android.widget.TextView
@@ -11,6 +12,9 @@ import android.widget.FrameLayout
 import android.view.View
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.view.menu.MenuItemImpl
+import androidx.lifecycle.ViewModelProvider
+import androidx.fragment.app.Fragment
+import androidx.fragment.app.FragmentManager
 import androidx.navigation.fragment.NavHostFragment
 import androidx.navigation.fragment.findNavController
 import androidx.preference.ListPreference
@@ -21,8 +25,10 @@ import androidx.preference.PreferenceCategory
 import androidx.preference.PreferenceGroupAdapter
 import androidx.preference.PreferenceManager
 import androidx.preference.SwitchPreferenceCompat
+import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.appbar.MaterialToolbar
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -36,11 +42,13 @@ import org.fcitx.fcitx5.android.core.DirectRimeInputMethodEntryCache
 import org.fcitx.fcitx5.android.core.FcitxEvent
 import org.fcitx.fcitx5.android.core.RimeSwitchSettings
 import org.fcitx.fcitx5.android.core.RimeSwitchTarget
+import org.fcitx.fcitx5.android.core.RimeSwitchUpdate
 import org.fcitx.fcitx5.android.core.RimeSwitches
 import org.fcitx.fcitx5.android.daemon.FcitxConnection
 import org.fcitx.fcitx5.android.testing.FcitxDaemonTestDelegate
 import org.fcitx.fcitx5.android.testing.FcitxDaemonTestShadow
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
+import org.fcitx.fcitx5.android.data.RimeAssistantFiles
 import org.fcitx.fcitx5.android.input.keyboard.StrokeGestureSensitivityLevel
 import org.fcitx.fcitx5.android.ui.main.modified.MyListPreferenceDialogFragment
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.KeyboardGroupFragment
@@ -61,6 +69,8 @@ import org.junit.Assert.*
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
@@ -70,12 +80,14 @@ import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowDialog
 import org.robolectric.util.ReflectionHelpers
 import java.lang.reflect.Proxy
+import java.io.File
 import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [23, 35], application = FcitxApplication::class,
     shadows = [EditorApplicationShadow::class, FcitxDaemonTestShadow::class])
 class SettingsEntryNavigationTest {
+    @get:Rule val temp = TemporaryFolder()
     private var originalAppPrefs: AppPrefs? = null
     private lateinit var navigationStorage: SharedPreferences
 
@@ -108,9 +120,10 @@ class SettingsEntryNavigationTest {
         }
     }
 
-    private fun page(block: (MainActivity, () -> PreferenceFragmentCompat) -> Unit) {
+    private fun page(resumed: Boolean = false, block: (MainActivity, () -> PreferenceFragmentCompat) -> Unit) {
         // STARTED is enough to navigate; About's foreground release check is outside this test.
         val controller = Robolectric.buildActivity(MainActivity::class.java, Intent()).create().start().visible()
+        if (resumed) controller.resume()
         try {
             val activity = controller.get()
             val nav = activity.supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as NavHostFragment
@@ -119,7 +132,10 @@ class SettingsEntryNavigationTest {
                 return nav.childFragmentManager.primaryNavigationFragment as PreferenceFragmentCompat
             }
             block(activity, ::current)
-        } finally { controller.stop().destroy() }
+        } finally {
+            if (resumed) controller.pause()
+            controller.stop().destroy()
+        }
     }
 
     private fun PreferenceGroup.entries(): List<Preference> = (0 until preferenceCount).map(::getPreference)
@@ -179,6 +195,7 @@ class SettingsEntryNavigationTest {
 
     @Test fun schemaSwitchGroupReflectsEngineChangesAndHasNoToolbarVisibilityOptions() {
         var enabled = true
+        var reads = 0
         val flow = MutableSharedFlow<FcitxEvent<*>>(extraBufferCapacity = 8)
         val calls = mutableListOf<RimeSwitchTarget>()
         fun actions() = DirectRimeStatusMenu.build(DirectRimeStatusMenu.State("lince", "猞猁拼音", false),
@@ -189,11 +206,12 @@ class SettingsEntryNavigationTest {
         val api = Proxy.newProxyInstance(FcitxAPI::class.java.classLoader, arrayOf(FcitxAPI::class.java)) { _, method, args ->
             when (method.name) {
                 "getEventFlow" -> flow
-                "rimeSwitchSettings" -> RimeSwitchSettings(8, actions())
-                "setRimeSwitchIfCurrent" -> {
+                "getInputSession" -> 8L
+                "rimeSwitchSettings" -> { reads++; RimeSwitchSettings(8, actions()) }
+                "updateRimeSwitch" -> {
                     calls += args!![0] as RimeSwitchTarget
                     enabled = args[1] as Boolean
-                    true
+                    RimeSwitchUpdate(true, RimeSwitchSettings(8, actions()))
                 }
                 else -> error("Unexpected engine operation: ${method.name}")
             }
@@ -201,8 +219,19 @@ class SettingsEntryNavigationTest {
         FcitxDaemonTestShadow.install(SettingsNavigationDaemonDelegate(api))
         page { activity, current ->
             val host = activity.supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as NavHostFragment
+            shadowOf(Looper.getMainLooper()).idle()
+            var keysBeforeView: List<String?>? = null
+            host.childFragmentManager.registerFragmentLifecycleCallbacks(object : FragmentManager.FragmentLifecycleCallbacks() {
+                override fun onFragmentCreated(fm: FragmentManager, fragment: Fragment, savedInstanceState: Bundle?) {
+                    if (fragment is SettingsGroupFragment) {
+                        keysBeforeView = fragment.findPreference<PreferenceCategory>("rime_switches")?.entries()?.map { it.key }
+                    }
+                }
+            }, false)
             host.navController.navigate(SettingsRoute.SettingsGroup(SettingsGroupSpecs.ID_INPUT))
             val fragment = current()
+            assertTrue("Prepared switches must exist before the list view is created",
+                keysBeforeView?.contains("rime_switch_option:prediction") == true)
             fun awaitUi(condition: () -> Boolean) {
                 val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
                 do {
@@ -215,6 +244,8 @@ class SettingsEntryNavigationTest {
             }
             awaitUi { fragment.findPreference<SwitchPreferenceCompat>("rime_switch_option:prediction") != null }
             fun prediction() = fragment.findPreference<SwitchPreferenceCompat>("rime_switch_option:prediction")!!
+            val original = prediction()
+            assertEquals(1, reads)
             val category = fragment.findPreference<PreferenceCategory>("rime_switches")!!
             assertTrue(category.entries().contains(prediction()))
             assertTrue(prediction().isChecked)
@@ -225,15 +256,25 @@ class SettingsEntryNavigationTest {
 
             enabled = true // A native state change is reflected on the settings page.
             assertTrue(flow.tryEmit(FcitxEvent.StatusAreaEvent(FcitxEvent.StatusAreaEvent.Data(
-                actions(), DirectRimeInputMethodEntryCache().get(false, "lince", "猞猁拼音", "猞猁拼音")))))
+                actions(), DirectRimeInputMethodEntryCache().get(false, "lince", "猞猁拼音", "猞猁拼音"))).apply { inputSession = 8 }))
             awaitUi { prediction().isChecked }
             assertTrue(prediction().isChecked)
+            assertSame(original, prediction())
+            assertEquals(1, reads)
             assertNull(fragment.findPreference<Preference>("rime_switch_visible_option:prediction"))
             assertTrue(RimeSwitches.toolbarActions(actions(), 8).isEmpty())
             assertEquals(1, calls.size)
             assertTrue(SettingsSearchIndex.entries(activity).any {
                 it.titleRes == R.string.rime_switch_prediction && it.preferenceKey == "rime_switches"
             })
+            host.navController.navigate(SettingsRoute.SettingsGroup(SettingsGroupSpecs.ID_SCHEME))
+            current()
+            assertTrue(host.navController.popBackStack())
+            val revisited = current()
+            val restored = revisited.findPreference<PreferenceCategory>("rime_switches")!!
+            assertEquals(restored.preferenceCount, restored.entries().map { it.key }.distinct().size)
+            assertSame(original, revisited.findPreference<Preference>(original.key))
+            assertEquals(1, reads)
         }
     }
 
@@ -242,17 +283,19 @@ class SettingsEntryNavigationTest {
         val choices = listOf("lince" to "猞猁拼音", "lince_flypy" to "小鹤双拼")
         val calls = mutableListOf<Pair<String, Long>>()
         val flow = MutableSharedFlow<FcitxEvent<*>>()
+        fun settings() = RimeSwitchSettings(11, DirectRimeStatusMenu.build(
+            DirectRimeStatusMenu.State(selected, choices.single { it.first == selected }.second, false),
+            choices, listOf(listOf("prediction", "联想开 → 联想关", "1", "")),
+            DirectRimeStatusMenu.Labels("英文", "中文", "猞猁拼音")))
         val api = Proxy.newProxyInstance(FcitxAPI::class.java.classLoader, arrayOf(FcitxAPI::class.java)) { _, method, args ->
             when (method.name) {
                 "getEventFlow" -> flow
-                "rimeSwitchSettings" -> RimeSwitchSettings(11, DirectRimeStatusMenu.build(
-                    DirectRimeStatusMenu.State(selected, choices.single { it.first == selected }.second, false),
-                    choices, listOf(listOf("prediction", "联想开 → 联想关", "1", "")),
-                    DirectRimeStatusMenu.Labels("英文", "中文", "猞猁拼音")))
-                "selectRimeSchemaIfCurrent" -> {
+                "getInputSession" -> 11L
+                "rimeSwitchSettings" -> settings()
+                "updateRimeSchema" -> {
                     selected = args!![0] as String
                     calls += selected to args[1] as Long
-                    true
+                    RimeSwitchUpdate(true, settings())
                 }
                 else -> error("Unexpected engine operation: ${method.name}")
             }
@@ -280,6 +323,86 @@ class SettingsEntryNavigationTest {
             awaitChoice("lince_flypy")
             assertEquals(listOf("lince_flypy" to 11L), calls)
             assertEquals("小鹤双拼", fragment.findPreference<ListPreference>("rime_schema_selection")!!.summary)
+        }
+    }
+
+    @Test fun fuzzyPageUsesPreparedYamlAndRetainsWidgetsAcrossMaintenance() {
+        val user = temp.newFolder()
+        val source = File(user, "lince.schema.yaml").apply {
+            writeText("speller:\n  algebra:\n    - 'derive/^l/n/'\n")
+        }
+        val raw = RawConfig(arrayOf(RawConfig("Current", "rime"), RawConfig("Profiles", "rime"),
+            RawConfig("Paths", "rime|${user.canonicalPath}")))
+        val flow = MutableSharedFlow<FcitxEvent<*>>(extraBufferCapacity = 8)
+        val api = Proxy.newProxyInstance(FcitxAPI::class.java.classLoader, arrayOf(FcitxAPI::class.java)) { _, method, _ ->
+            when (method.name) {
+                "getEventFlow" -> flow
+                "getInputSession" -> 8L
+                "rimeSwitchSettings" -> null
+                "getAddonSubConfig" -> raw
+                else -> error("Unexpected engine operation: ${method.name}")
+            }
+        } as FcitxAPI
+        var configGate: CompletableDeferred<Unit>? = null
+        var gatedReads = 0
+        val gatedApi = object : FcitxAPI by api {
+            override suspend fun getAddonSubConfig(addon: String, path: String): RawConfig {
+                configGate?.let { gatedReads++; it.await() }
+                return raw
+            }
+        }
+        FcitxDaemonTestShadow.install(SettingsNavigationDaemonDelegate(gatedApi))
+        page(resumed = true) { activity, current ->
+            val model = ViewModelProvider(activity)[MainViewModel::class.java]
+            val preloadDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            while (model.rimeFiles.peek() == null && System.nanoTime() < preloadDeadline) {
+                shadowOf(Looper.getMainLooper()).idle()
+                Thread.sleep(10)
+            }
+            val prepared = requireNotNull(model.rimeFiles.peek()) { "Settings entry must prepare YAML before navigation" }
+            configGate = CompletableDeferred()
+            val host = activity.supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as NavHostFragment
+            host.navController.navigate(SettingsRoute.LinceInputSettings("initials"))
+            val fragment = current()
+            fun option() = fragment.findPreference<SwitchPreferenceCompat>("lince_fuzzy_l_n")!!
+            fun awaitUi(condition: () -> Boolean) {
+                val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+                do {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    if (condition()) return
+                    Thread.sleep(10)
+                } while (System.nanoTime() < deadline)
+                fail("Timed out waiting for YAML state: ${fragment.findPreference<Preference>("lince_scope")?.summary}")
+            }
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue("Cached values must stay enabled while the background check is pending", option().isEnabled)
+            assertEquals(1, gatedReads)
+            val original = option()
+            assertTrue(original.isChecked)
+            assertSame(prepared, model.rimeFiles.peek())
+            val adapter = fragment.listView.adapter!!
+            var notifications = 0
+            val observer = object : RecyclerView.AdapterDataObserver() {
+                override fun onChanged() { notifications++ }
+                override fun onItemRangeChanged(positionStart: Int, itemCount: Int) { notifications++ }
+                override fun onItemRangeInserted(positionStart: Int, itemCount: Int) { notifications++ }
+                override fun onItemRangeRemoved(positionStart: Int, itemCount: Int) { notifications++ }
+            }
+            adapter.registerAdapterDataObserver(observer)
+            configGate!!.complete(Unit)
+            configGate = null
+            awaitUi { ReflectionHelpers.getField<kotlinx.coroutines.Job?>(fragment, "validationJob") == null }
+            shadowOf(Looper.getMainLooper()).idle()
+            adapter.unregisterAdapterDataObserver(observer)
+            assertEquals("An unchanged background check must not rebind the displayed list", 0, notifications)
+            assertTrue(flow.tryEmit(FcitxEvent.RimeSettingsEvent(false)))
+            awaitUi { !option().isEnabled }
+            assertTrue(option().isChecked)
+            source.writeText("speller:\n  algebra:\n    - 'derive/^n/l/'\n")
+            assertTrue(flow.tryEmit(FcitxEvent.RimeSettingsEvent(true)))
+            awaitUi { option().isEnabled && !option().isChecked }
+            assertSame(original, option())
+            assertNotSame(prepared, model.rimeFiles.peek())
         }
     }
 

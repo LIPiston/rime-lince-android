@@ -84,6 +84,24 @@ class RimeSwitchOwnerTest {
         assertEquals(2, native.calls.count { it.startsWith("set:") })
     }
 
+    @Test fun idleMutationReturnsTheNewValuesWithoutOpeningAnotherSession() = runBlocking {
+        val target = target()
+        native.calls.clear()
+        val result = backend.updateRimeSwitch(target, false)
+        assertTrue(result.applied)
+        assertFalse(result.settings!!.actions.single { it.name == "prediction" }.isChecked)
+        assertEquals(listOf("settings:begin", "set:prediction:false", "settings:end"), native.calls)
+        assertFalse(backend.updateRimeSwitch(target.copy(schema = "stale"), true).applied)
+        assertFalse(native.enabled)
+        assertNull(ReflectionHelpers.getField<Snapshot?>(backend, "snapshot"))
+    }
+
+    @Test fun editorChangeDuringOptionsReadNeverRelabelsTheOldSettings() = runBlocking {
+        native.onOptions = { backend.invalidateInputSession() }
+        assertNull(backend.rimeSwitchSettings())
+        assertEquals(listOf("settings:begin", "settings:end"), native.calls)
+    }
+
     @Test fun inactiveBindingCanReadSwitchesAndStillPromoteOnTheFirstKey() = runBlocking {
         val generation = backend.invalidateInputSession()
         backend.prepareInputSession(generation, "terminal", CapabilityFlags.DefaultFlags, false)
@@ -142,6 +160,7 @@ class RimeSwitchOwnerTest {
         var program = ""
         val calls = mutableListOf<String>()
         var onSettingsBegin: (() -> Unit)? = null
+        var onOptions: (() -> Unit)? = null
         private fun snapshot(ready: Boolean = true) = Snapshot(generation, ++revision, revision, false,
             if (ready) 0 else 2, "", "", "lince", false, 0, true, 0,
             emptyArray(), emptyArray(), emptyArray(), "猞猁拼音", 0, "", emptyArray())
@@ -170,7 +189,10 @@ class RimeSwitchOwnerTest {
             calls += "set:$name:$enabled"
             return snapshot()
         }
-        override fun options() = arrayOf("prediction", if (enabled) "联想开 → 联想关" else "联想关 → 联想开",
-            if (enabled) "1" else "0", "")
+        override fun options(): Array<String> {
+            onOptions?.invoke()
+            return arrayOf("prediction", if (enabled) "联想开 → 联想关" else "联想关 → 联想开",
+                if (enabled) "1" else "0", "")
+        }
     }
 }

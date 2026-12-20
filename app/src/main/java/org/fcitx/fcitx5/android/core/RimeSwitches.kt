@@ -9,7 +9,10 @@ data class RimeSwitchTarget(
     val group: Set<String> = emptySet(),
 )
 
-data class RimeSwitchSettings(val inputSession: Long, val actions: Array<Action>)
+data class RimeSwitchSettings(val inputSession: Long, val actions: Array<Action>, val displayRevision: Long = 0)
+
+/** Read back on the same owner/session as the attempted change, including rejected changes. */
+data class RimeSwitchUpdate(val applied: Boolean, val settings: RimeSwitchSettings?)
 
 /** Presentation only; the backend's native owner remains the authority for switch values. */
 object RimeSwitches {

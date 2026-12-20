@@ -3,6 +3,7 @@ package org.fcitx.fcitx5.android.ui.main.settings.behavior
 
 import android.os.Bundle
 import android.view.View
+import androidx.fragment.app.activityViewModels
 import androidx.lifecycle.lifecycleScope
 import androidx.preference.ListPreference
 import androidx.preference.Preference
@@ -11,7 +12,9 @@ import androidx.work.WorkManager
 import androidx.work.WorkInfo
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -25,6 +28,7 @@ import org.fcitx.fcitx5.android.daemon.FcitxDaemon
 import org.fcitx.fcitx5.android.data.*
 import org.fcitx.fcitx5.android.ui.common.PaddingPreferenceFragment
 import org.fcitx.fcitx5.android.ui.main.LicenseNoticeViewer
+import org.fcitx.fcitx5.android.ui.main.MainViewModel
 import org.fcitx.fcitx5.android.ui.main.rimeupdate.RimeSchemeRequest
 import org.fcitx.fcitx5.android.ui.main.rimeupdate.RimeSchemeUpdates
 import org.fcitx.fcitx5.android.ui.main.rimeupdate.RimeSchemeUpdateWorker
@@ -42,9 +46,16 @@ class LinceInputSettingsFragment : PaddingPreferenceFragment() {
     private val args by lazyRoute<SettingsRoute.LinceInputSettings>()
     private val connectionName = "LinceInputSettings-${UUID.randomUUID()}"
     private val connection by lazy { FcitxDaemon.connect(connectionName) }
+    private val viewModel: MainViewModel by activityViewModels()
+    private val widgets = linkedMapOf<String, Preference>()
     private var schema = "lince"
     private var snapshot: RimeAssistantFiles.Snapshot? = null
     private var busy = false
+    private var validated = false
+    private var reloadPending = false
+    private var loadedVersion = -1L
+    private var readingVersion = -1L
+    private var validationJob: Job? = null
     private var status = ""
     private var downloadStatus = ""
     private var downloading = false
@@ -58,15 +69,37 @@ class LinceInputSettingsFragment : PaddingPreferenceFragment() {
 
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         schema = savedInstanceState?.getString("schema") ?: "lince"
+        snapshot = viewModel.rimeFiles.peek()
+        snapshot?.let {
+            target = WanxiangTarget(it.target.profile, it.target.path)
+            validated = true
+            loadedVersion = viewModel.rimeFiles.invalidations.value.version
+            if ("$schema.schema.yaml" !in it.files) {
+                schema = LinceInputSettings.schemas.keys.firstOrNull { name -> "$name.schema.yaml" in it.files } ?: "lince"
+            }
+        }
         render()
     }
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putString("schema", schema)
         super.onSaveInstanceState(outState)
     }
-    override fun onResume() { super.onResume(); if (!busy) load() }
+    override fun onResume() {
+        super.onResume()
+        if (!busy && validationJob == null) load(showLoading = snapshot == null || !validated)
+    }
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewModel.rimeFiles.invalidations.collect {
+                if (!it.available) {
+                    validated = false
+                    render()
+                } else if (isResumed && it.version != loadedVersion && it.version != readingVersion) {
+                    load(showLoading = snapshot == null || !validated)
+                }
+            }
+        }
         if (args.section == "grammar") viewLifecycleOwner.lifecycleScope.launch {
             RimeSchemeUpdates.observe(requireContext()).collectLatest { infos ->
                 val requests = withContext(Dispatchers.IO) {
@@ -101,36 +134,36 @@ class LinceInputSettingsFragment : PaddingPreferenceFragment() {
         modelDownloadPreference = null
         modelCancelPreference = null
         modelEnabledPreference = null
-        preferenceScreen = preferenceManager.createPreferenceScreen(ctx).apply {
-            addPreference(Preference(ctx).apply {
+        preferenceScreen = (preferenceScreen ?: preferenceManager.createPreferenceScreen(ctx)).apply {
+            addPreference(widget("lince_scope") { Preference(ctx) }.apply {
                 title = getString(R.string.lince_input_scope)
-                summary = status.ifBlank { getString(R.string.lince_input_scope_summary, target?.profile.orEmpty()) }
+                summary = status.ifBlank { if (snapshot == null && busy) getString(R.string.loading)
+                    else getString(R.string.lince_input_scope_summary, target?.profile.orEmpty()) }
                 isIconSpaceReserved = false
                 isSelectable = false
             })
             val source = snapshot
             val available = LinceInputSettings.schemas.filterKeys { source?.files?.containsKey("$it.schema.yaml") == true }
-            addPreference(ListPreference(ctx).apply {
-                key = "lince_schema"
+            addPreference(widget("lince_schema") { ListPreference(ctx) }.apply {
                 isPersistent = false
                 setTitle(R.string.lince_input_schema)
                 entries = available.values.toTypedArray()
                 entryValues = available.keys.toTypedArray()
                 value = schema
                 summary = available[schema].orEmpty()
-                isEnabled = !busy && available.isNotEmpty()
+                isEnabled = !busy && validated && available.isNotEmpty()
                 isIconSpaceReserved = false
                 setOnPreferenceChangeListener { _, next -> schema = next as String; render(); true }
             })
             val document = source?.let { runCatching { LinceInputSettings.document(it, schema) }.getOrNull() }
             if (args.section == "grammar") {
-                addPreference(Preference(ctx).apply {
+                addPreference(widget("lince_model_download") { Preference(ctx) }.apply {
                     setTitle(R.string.lince_model_download)
                     isIconSpaceReserved = false
                     modelDownloadPreference = this
                     setOnPreferenceClickListener { chooseDownload(); true }
                 })
-                addPreference(Preference(ctx).apply {
+                addPreference(widget("lince_model_cancel") { Preference(ctx) }.apply {
                     setTitle(R.string.lince_model_cancel)
                     isIconSpaceReserved = false
                     isVisible = downloading
@@ -140,8 +173,7 @@ class LinceInputSettingsFragment : PaddingPreferenceFragment() {
                         true
                     }
                 })
-                addPreference(SwitchPreferenceCompat(ctx).apply {
-                    key = "lince_model_enabled"
+                addPreference(widget("lince_model_enabled") { SwitchPreferenceCompat(ctx) }.apply {
                     isPersistent = false
                     setTitle(R.string.lince_model_enabled)
                     setSummary(if (downloaded) R.string.lince_model_enabled_summary else R.string.lince_model_missing)
@@ -173,13 +205,13 @@ class LinceInputSettingsFragment : PaddingPreferenceFragment() {
                             render()
                             return@setOnPreferenceChangeListener false
                         }
-                        save({ it.model(turningOn, baseline) }) {
+                        save({ it.model(turningOn, baseline) }, requireModel = turningOn) {
                             if (!turningOn) preferences.edit().remove(key).commit()
                         }
                         false
                     }
                 })
-                addPreference(Preference(ctx).apply {
+                addPreference(widget("lince_model_license") { Preference(ctx) }.apply {
                     setTitle(R.string.lince_model_license)
                     setSummary(R.string.lince_model_license_summary)
                     isIconSpaceReserved = false
@@ -187,13 +219,12 @@ class LinceInputSettingsFragment : PaddingPreferenceFragment() {
                 })
             } else LinceInputSettings.groups[args.section].orEmpty().forEach { rule ->
                 val checked = document?.let { runCatching { it.enabled(rule) }.getOrNull() }
-                addPreference(SwitchPreferenceCompat(ctx).apply {
-                    key = "lince_fuzzy_${rule.id}"
+                addPreference(widget("lince_fuzzy_${rule.id}") { SwitchPreferenceCompat(ctx) }.apply {
                     isPersistent = false
                     title = rule.title
                     setSummary(R.string.lince_fuzzy_direction)
                     isChecked = checked == true
-                    isEnabled = !busy && checked != null
+                    isEnabled = !busy && validated && checked != null
                     isIconSpaceReserved = false
                     setOnPreferenceChangeListener { _, enabled ->
                         save({ doc -> doc.toggle(rule, enabled as Boolean) })
@@ -204,6 +235,10 @@ class LinceInputSettingsFragment : PaddingPreferenceFragment() {
         }
         updateDownloadUi()
     }
+    @Suppress("UNCHECKED_CAST")
+    private fun <T : Preference> widget(key: String, create: () -> T): T =
+        widgets.getOrPut(key) { create().apply { this.key = key } } as T
+
     private fun updateDownloadUi() {
         if (!isAdded) return
         modelDownloadPreference?.apply {
@@ -212,7 +247,7 @@ class LinceInputSettingsFragment : PaddingPreferenceFragment() {
                 updateQueueBusy && !downloading -> getString(R.string.lince_model_waiting_other_download)
                 else -> getString(R.string.lince_model_download_summary)
             }
-            isEnabled = !busy && !updateQueueBusy && target != null
+            isEnabled = !busy && validated && !updateQueueBusy && target != null
         }
         modelCancelPreference?.isVisible = downloading
         modelEnabledPreference?.apply {
@@ -221,37 +256,90 @@ class LinceInputSettingsFragment : PaddingPreferenceFragment() {
             isChecked = currentSnapshot?.let {
                 runCatching { LinceInputSettings.document(it, schema).modelEnabled() }.getOrDefault(false)
             } == true
-            isEnabled = !busy && !updateQueueBusy && currentSnapshot != null && (downloaded || isChecked)
+            isEnabled = !busy && validated && !updateQueueBusy && currentSnapshot != null && (downloaded || isChecked)
         }
     }
     private fun load() {
-        if (busy) return
-        busy = true
-        lifecycleScope.launch {
+        load(showLoading = snapshot == null || !validated)
+    }
+    private fun load(showLoading: Boolean, forceRender: Boolean = false) {
+        if (busy || validationJob != null) { reloadPending = true; return }
+        reloadPending = false
+        val invalidation = viewModel.rimeFiles.invalidations.value
+        if (!invalidation.available) {
+            validated = false
+            render()
+            return
+        }
+        readingVersion = invalidation.version
+        if (showLoading) {
+            busy = true
+            render()
+        }
+        var needsRender = forceRender || showLoading
+        validationJob = lifecycleScope.launch(start = CoroutineStart.LAZY) {
             try {
                 val ctx = requireContext().applicationContext
                 val raw = connection.runOnReady { getAddonSubConfig("rime", "profile-manager") }
-                val next = withContext(Dispatchers.IO) {
+                val actual = withContext(Dispatchers.IO) {
                     FcitxDaemon.requireUserDataAvailable()
-                    val actual = WanxiangTarget.from(ctx, raw)
-                    val captured = RimeAssistantFiles.capture(RimeAssistantFiles.Target(actual.profile, actual.path))
-                    val model = WanxiangPayload.child(File(actual.path), LinceInputSettings.MODEL_FILE)
-                    Triple(actual, captured, model.isFile && model.length() == LinceInputSettings.MODEL_SIZE &&
-                        DownloadFiles.digest(model) == LinceInputSettings.MODEL_SHA256)
+                    WanxiangTarget.from(ctx, raw)
                 }
+                val captured = viewModel.rimeFiles.snapshot(RimeAssistantFiles.Target(actual.profile, actual.path))
+                val modelValid = args.section == "grammar" && withContext(Dispatchers.IO) {
+                    FcitxDaemon.requireUserDataAvailable()
+                    val model = WanxiangPayload.child(File(actual.path), LinceInputSettings.MODEL_FILE)
+                    model.isFile && model.length() == LinceInputSettings.MODEL_SIZE &&
+                        DownloadFiles.digest(model) == LinceInputSettings.MODEL_SHA256
+                }
+                if (invalidation != viewModel.rimeFiles.invalidations.value) {
+                    validated = false
+                    reloadPending = viewModel.rimeFiles.invalidations.value.available
+                    return@launch
+                }
+                val next = Triple(actual, captured, modelValid)
+                needsRender = needsRender || target != next.first || snapshot !== next.second || downloaded != next.third
                 target = next.first; snapshot = next.second; downloaded = next.third
+                validated = true
+                loadedVersion = invalidation.version
                 val available = LinceInputSettings.schemas.keys.filter { "$it.schema.yaml" in next.second.files }
                 if (schema !in available) schema = available.firstOrNull() ?: "lince"
                 status = if (available.isEmpty()) getString(R.string.lince_input_no_schemas) else ""
                 // Report unsupported custom patch syntax instead of silently guessing its state.
                 if (available.isNotEmpty()) LinceInputSettings.document(next.second, schema)
             } catch (error: CancellationException) { throw error }
-            catch (error: Exception) { snapshot = null; target = null; status = error.message.orEmpty() }
-            finally { busy = false; if (isAdded) render() }
+            catch (error: Exception) {
+                validated = false
+                needsRender = true
+                if (invalidation != viewModel.rimeFiles.invalidations.value) {
+                    reloadPending = viewModel.rimeFiles.invalidations.value.available
+                } else {
+                    snapshot = null; target = null; status = error.message.orEmpty()
+                }
+            }
+            finally {
+                if (validationJob === coroutineContext[Job]) {
+                    readingVersion = -1L
+                    validationJob = null
+                    if (showLoading) busy = false
+                    if (isAdded) {
+                        if (needsRender) render()
+                        if (reloadPending) load(showLoading = snapshot == null || !validated)
+                    }
+                }
+            }
         }
+        validationJob?.start()
     }
-    private fun save(change: (LinceInputSettings.Document) -> String, onSaved: () -> Unit = {}) {
+    private fun save(change: (LinceInputSettings.Document) -> String, requireModel: Boolean = false, onSaved: () -> Unit = {}) {
+        if (busy || !validated) return
         val source = snapshot ?: return
+        // A silent page check must not publish over the explicit save or its readback.
+        val validation = validationJob
+        validationJob = null
+        readingVersion = -1L
+        reloadPending = false
+        validation?.cancel()
         val selected = schema
         val ctx = requireContext().applicationContext
         busy = true; status = getString(R.string.lince_input_saving); render()
@@ -259,6 +347,13 @@ class LinceInputSettingsFragment : PaddingPreferenceFragment() {
             try {
                 withContext(Dispatchers.IO) {
                     FcitxDaemon.requireUserDataAvailable()
+                    if (requireModel) {
+                        val model = WanxiangPayload.child(File(source.target.path), LinceInputSettings.MODEL_FILE)
+                        check(model.isFile && model.length() == LinceInputSettings.MODEL_SIZE &&
+                            DownloadFiles.digest(model) == LinceInputSettings.MODEL_SHA256) {
+                            ctx.getString(R.string.lince_model_missing)
+                        }
+                    }
                     val text = change(LinceInputSettings.document(source, selected))
                     val root = File(ctx.noBackupFilesDir, RimeAssistantFiles.DIRECTORY)
                     val id = RimeAssistantFiles.stage(root, source, mapOf("$selected.custom.yaml" to text))
@@ -280,10 +375,11 @@ class LinceInputSettingsFragment : PaddingPreferenceFragment() {
             } catch (error: CancellationException) { throw error }
             catch (error: Exception) { status = error.message.orEmpty() }
             finally {
+                viewModel.rimeFiles.invalidate()
                 busy = false
                 if (isAdded) {
                     val message = status
-                    load()
+                    load(showLoading = false, forceRender = true)
                     // Keep errors visible while permitting a fresh capture and retry.
                     if (message != getString(R.string.lince_input_saved))
                         MaterialAlertDialogBuilder(requireContext()).setMessage(message)

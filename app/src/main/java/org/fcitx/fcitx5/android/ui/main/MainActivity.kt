@@ -48,6 +48,11 @@ class MainActivity : SettingsUiActivity() {
         super.onCreate(savedInstanceState)
         val binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        viewModel.rimeSettings.start()
+        // Prepare the bounded configuration snapshot while the settings graph is being created.
+        // The input page can then bind its first frame from the cache instead of showing a
+        // loading render after navigation.
+        viewModel.preloadRimeInputSettings(this)
         navController = binding.navHostFragment.getFragment<NavHostFragment>().navController
         navController.graph = SettingsRoute.createGraph(navController)
         shareReceiveManager = ShareReceiveManager(this) { message, action ->
@@ -69,6 +74,7 @@ class MainActivity : SettingsUiActivity() {
 
     override fun onResume() {
         super.onResume()
+        viewModel.rimeSettings.ensureLoaded()
         ThemeManager.addOnChangedListener(onKeyboardThemeChanged)
         window.decorView.post(refreshKeyboardColors)
     }

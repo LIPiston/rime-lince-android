@@ -7,125 +7,111 @@ import androidx.preference.ListPreference
 import androidx.preference.Preference
 import androidx.preference.PreferenceCategory
 import androidx.preference.SwitchPreferenceCompat
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.fcitx.fcitx5.android.R
-import org.fcitx.fcitx5.android.core.FcitxEvent
-import org.fcitx.fcitx5.android.core.RimeSwitchTarget
 import org.fcitx.fcitx5.android.core.RimeSwitches
-import org.fcitx.fcitx5.android.daemon.FcitxDaemon
-import java.util.UUID
+import org.fcitx.fcitx5.android.ui.main.settings.RimeSettingsState
 
-/** Settings read and mutate scheme state through the single native owner. */
-internal class RimeSwitchPreferences(private val category: PreferenceCategory, private val schemeOnly: Boolean = false) {
+/** Stable widgets over the settings activity's shared display state. */
+internal class RimeSwitchPreferences(
+    private val category: PreferenceCategory,
+    private val model: RimeSettingsState,
+    private val schemeOnly: Boolean = false,
+) {
     private val context get() = category.context
-    private val connectionName = "RimeSwitchSettings-${UUID.randomUUID()}"
-    private val connection = FcitxDaemon.connect(connectionName)
-    private var lifecycleOwner: LifecycleOwner? = null
-    private var busy = false
-    private var error: String? = null
-    private var controls = emptyList<RimeSwitches.Control>()
-    private var refreshVersion = 0
-    private var state: org.fcitx.fcitx5.android.core.RimeSwitchSettings? = null
+    private val widgets = linkedMapOf<String, Preference>()
+
+    init {
+        // PreferenceFragment retains its screen when a child page replaces only its view.
+        repeat(category.preferenceCount) { index ->
+            val preference = category.getPreference(index)
+            preference.key?.let { widgets[it] = preference }
+        }
+        // Populate before PreferenceFragment binds its adapter, not after the empty group is shown.
+        render(model.state.value)
+    }
 
     fun bind(owner: LifecycleOwner) {
-        lifecycleOwner = owner
-        render()
-        refresh()
-        owner.lifecycleScope.launch {
-            connection.runImmediately { eventFlow }.collect { event ->
-                if (event is FcitxEvent.StatusAreaEvent || event is FcitxEvent.ReadyEvent) refresh()
-            }
-        }
+        model.start()
+        model.ensureLoaded()
+        owner.lifecycleScope.launch { model.state.collect { render(it) } }
     }
 
-    fun refresh() {
-        val owner = lifecycleOwner ?: return
-        val version = ++refreshVersion
-        owner.lifecycleScope.launch {
-            try {
-                val state = connection.runOnReady { rimeSwitchSettings() }
-                if (version != refreshVersion || lifecycleOwner == null) return@launch
-                this@RimeSwitchPreferences.state = state
-                error = null
-                controls = state?.let { RimeSwitches.controls(it.actions, it.inputSession) }.orEmpty()
-                render()
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                if (version == refreshVersion && lifecycleOwner != null) {
-                    error = failure.message ?: context.getString(R.string.unknown_error)
-                    render()
-                }
-            }
-        }
-    }
-
-    private fun render() {
-        category.removeAll()
+    private fun render(state: RimeSettingsState.State) {
+        val error = state.error ?: if (state.rejected) context.getString(R.string.rime_switch_stale) else null
+        val enabled = state.available && !state.busy
+        val emptySummary = error ?: context.getString(if (state.loading)
+            R.string.loading else R.string.rime_switch_unavailable)
         if (schemeOnly) {
-            val schemas = state?.actions?.firstOrNull { it.name == "rime" }?.menu.orEmpty()
+            val schemas = state.settings?.actions?.firstOrNull { it.name == "rime" }?.menu.orEmpty()
                 .filter { it.isCheckable && it.name != "ascii_mode" }
-            category.addPreference(ListPreference(context).apply {
-                key = "rime_schema_selection"
-                setTitle(R.string.lince_input_schema)
-                isPersistent = false
-                isIconSpaceReserved = false
-                entries = schemas.map { it.shortText }.toTypedArray()
-                entryValues = schemas.map { it.name }.toTypedArray()
-                value = schemas.firstOrNull { it.isChecked }?.name
-                summary = error ?: schemas.firstOrNull { it.isChecked }?.shortText
-                    ?: context.getString(R.string.rime_switch_unavailable)
-                isEnabled = !busy && schemas.isNotEmpty()
-                setOnPreferenceChangeListener { _, next ->
-                    val session = state?.inputSession
-                    if (session != null) mutate {
-                        selectRimeSchemaIfCurrent(next as String, session)
-                    }
-                    false
-                }
-            })
+            val chooser = widget("rime_schema_selection", list = true) as ListPreference
+            chooser.setTitle(R.string.lince_input_schema)
+            chooser.updateChoices(schemas.map { it.shortText }, schemas.map { it.name })
+            chooser.value = schemas.firstOrNull { it.isChecked }?.name
+            chooser.summary = error ?: schemas.firstOrNull { it.isChecked }?.shortText ?: emptySummary
+            chooser.isEnabled = enabled && schemas.isNotEmpty()
+            chooser.setOnPreferenceChangeListener { _, next ->
+                state.settings?.let { model.selectSchema(next as String, it.inputSession) }
+                false
+            }
             return
         }
-        category.addPreference(Preference(context).apply {
-            key = "rime_switch_scope"
+        val controls = state.settings?.let { RimeSwitches.controls(it.actions, it.inputSession) }.orEmpty()
+        val keys = controls.map { "rime_switch_${it.key}" }.toSet() + "rime_switch_scope"
+        val obsolete = widgets.keys.filter { it !in keys }
+        obsolete.forEach { key -> widgets.remove(key)?.let(category::removePreference) }
+        widget("rime_switch_scope").apply {
+            order = 0
             setTitle(R.string.rime_switch_scope)
-            summary = error ?: context.getString(if (controls.isEmpty())
-                R.string.rime_switch_unavailable else R.string.rime_switch_scope_summary)
+            summary = error ?: if (controls.isEmpty()) emptySummary else context.getString(R.string.rime_switch_scope_summary)
             isSelectable = false
-            isIconSpaceReserved = false
-        })
-        controls.forEach { control ->
+        }
+        controls.forEachIndexed { index, control ->
             val action = control.action
-            val label = title(control)
             val choices = action.menu.orEmpty().filter { it.isCheckable && !it.isSeparator }
-            val preference = if (choices.isEmpty()) SwitchPreferenceCompat(context).apply {
-                isPersistent = false
-                isChecked = action.isChecked
-                summary = action.shortText.substringBefore(" → ")
-                setOnPreferenceChangeListener { _, next ->
-                    change(control.targets.single(), next as Boolean)
-                    false
-                }
-            } else ListPreference(context).apply {
-                isPersistent = false
-                entries = choices.map { it.shortText }.toTypedArray()
-                entryValues = choices.map { it.name }.toTypedArray()
-                value = choices.firstOrNull { it.isChecked }?.name
-                summary = choices.firstOrNull { it.isChecked }?.shortText.orEmpty()
-                setOnPreferenceChangeListener { _, next ->
-                    control.targets.firstOrNull { it.option == next }?.let { change(it, true) }
-                    false
+            widget("rime_switch_${control.key}", list = choices.isNotEmpty(), toggle = choices.isEmpty()).apply {
+                order = index + 1
+                title = title(control)
+                isEnabled = enabled
+                if (this is SwitchPreferenceCompat) {
+                    isChecked = action.isChecked
+                    summary = action.shortText.substringBefore(" → ")
+                    setOnPreferenceChangeListener { _, next ->
+                        model.setSwitch(control.targets.single(), next as Boolean)
+                        false
+                    }
+                } else if (this is ListPreference) {
+                    updateChoices(choices.map { it.shortText }, choices.map { it.name })
+                    value = choices.firstOrNull { it.isChecked }?.name
+                    summary = choices.firstOrNull { it.isChecked }?.shortText.orEmpty()
+                    setOnPreferenceChangeListener { _, next ->
+                        control.targets.firstOrNull { it.option == next }?.let { model.setSwitch(it, true) }
+                        false
+                    }
                 }
             }
-            category.addPreference(preference.apply {
-                key = "rime_switch_${control.key}"
-                title = label
-                isIconSpaceReserved = false
-                isEnabled = !busy
-            })
-
         }
+    }
+
+    private fun widget(key: String, list: Boolean = false, toggle: Boolean = false): Preference {
+        val previous = widgets[key]
+        if (previous != null && (previous is ListPreference) == list &&
+            (previous is SwitchPreferenceCompat) == toggle) return previous
+        previous?.let(category::removePreference)
+        return (if (list) ListPreference(context) else if (toggle) SwitchPreferenceCompat(context)
+            else Preference(context)).apply {
+            this.key = key
+            isPersistent = false
+            isIconSpaceReserved = false
+            widgets[key] = this
+            category.addPreference(this)
+        }
+    }
+
+    private fun ListPreference.updateChoices(labels: List<String>, values: List<String>) {
+        if (entries?.map { it.toString() } != labels) entries = labels.toTypedArray()
+        if (entryValues?.map { it.toString() } != values) entryValues = values.toTypedArray()
     }
 
     private fun title(control: RimeSwitches.Control): String = when (control.action.name) {
@@ -143,33 +129,4 @@ internal class RimeSwitchPreferences(private val category: PreferenceCategory, p
             } else it }
     }
 
-    private fun change(target: RimeSwitchTarget, enabled: Boolean) = mutate {
-        setRimeSwitchIfCurrent(target, enabled)
-    }
-
-    private fun mutate(operation: suspend org.fcitx.fcitx5.android.core.FcitxAPI.() -> Boolean) {
-        if (busy) return
-        val owner = lifecycleOwner ?: return
-        busy = true
-        error = null
-        render()
-        owner.lifecycleScope.launch {
-            try {
-                if (!connection.runOnReady { operation() })
-                    error = context.getString(R.string.rime_switch_stale)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                error = failure.message ?: context.getString(R.string.unknown_error)
-            } finally {
-                busy = false
-                if (lifecycleOwner != null) refresh()
-            }
-        }
-    }
-
-    fun close() {
-        lifecycleOwner = null
-        FcitxDaemon.disconnect(connectionName)
-    }
 }

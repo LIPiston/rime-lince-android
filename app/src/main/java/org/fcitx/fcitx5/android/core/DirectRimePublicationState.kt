@@ -34,6 +34,10 @@ internal class DirectRimePublicationState(
     private var publishedGeneration = Long.MIN_VALUE
     val lastCandidateEvent get() = frontendFrame.candidateEvent
     private val frameLock = Any()
+    private var settingsDisplayRevision = 0L
+
+    /** Orders settings readbacks against queued status publications, independently of input versions. */
+    fun nextSettingsDisplayRevision(): Long = synchronized(frameLock) { ++settingsDisplayRevision }
     @Volatile var candidateVersion = 0L
         private set
     private var beforeCorrection: Pair<CandidateActionContext, CandidateActionContext>? = null
@@ -106,7 +110,8 @@ internal class DirectRimePublicationState(
         candidateEvent.inputSession = value.generation
         if (invalidateCandidates || forceCandidates) batch += candidateEvent
         if (imeChanged) batch += FcitxEvent.IMChangeEvent(ime)
-        if (statusChanged) batch += FcitxEvent.StatusAreaEvent(FcitxEvent.StatusAreaEvent.Data(actions, ime))
+        if (statusChanged) batch += FcitxEvent.StatusAreaEvent(
+            FcitxEvent.StatusAreaEvent.Data(actions, ime, nextSettingsDisplayRevision()))
         batch.forEach { it.inputSession = value.generation }
         publishedGeneration = value.generation
         frontendFrame = FrontendPublicationFrame(ime, actions, client, panel, candidateEvent)

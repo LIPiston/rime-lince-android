@@ -201,11 +201,16 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
                     next to previous
                 }
             }
-            override fun leaveMaintenance() { maintenance = false; keyGate.running(started) }
+            override fun leaveMaintenance() {
+                maintenance = false
+                keyGate.running(started)
+                events.offer(listOf(FcitxEvent.RimeSettingsEvent(started)))
+            }
             override suspend fun <T> onOwner(operation: () -> T) = this@DirectRimeBackend.onOwner(operation)
             override fun clearBinding(generation: Long) = this@DirectRimeBackend.clearBinding(generation)
             override fun publishMaintenanceStatus(generation: Long) {
                 publicationState.clearStatusActions()
+                events.offer(listOf(FcitxEvent.RimeSettingsEvent(false)))
                 events.offer(listOf(FcitxEvent.StatusAreaEvent(
                     FcitxEvent.StatusAreaEvent.Data(statusAreaActionsCached, inputMethodEntryCached)
                 ).apply { inputSession = generation }))
@@ -306,6 +311,7 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
         onStopping = {
             invalidateInputSession()
             keyGate.stop()
+            events.offer(listOf(FcitxEvent.RimeSettingsEvent(false)))
         },
         finalize = {
             statusHints.clear()
@@ -954,36 +960,55 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
     }
 
     override suspend fun rimeSwitchSettings(): RimeSwitchSettings? = onOwner {
-        withSwitchSession { current, _ ->
-            val rows = Native.options().toList().chunked(4)
-            RimeSwitchSettings(inputSession, buildStatusActions(current, rows))
+        val generation = inputSession
+        withSwitchSession(generation) { current, _ ->
+            readSwitchSettings(current, generation)
         }
     }
 
-    override suspend fun setRimeSwitchIfCurrent(target: RimeSwitchTarget, enabled: Boolean): Boolean = onOwner {
-        if (target.inputSession != inputSession) return@onOwner false
-        withSwitchSession(target.inputSession) { current, idle ->
-            if (target.schema != current.schema) return@withSwitchSession false
-            val rows = if (idle) Native.options().toList().chunked(4) else optionRows
-            val changes = RimeSwitches.changes(target, enabled, rows) ?: return@withSwitchSession false
-            var revision = current.revision
-            changes.all {
-                if (target.inputSession != inputSession) return@all false
-                val result = if (idle) Native.action(current.generation, revision, 8,
-                    if (it.enabled) 1 else 0, it.name) else act(8, if (it.enabled) 1 else 0, it.name)
-                if (result != null) revision = result.revision
-                result?.ready == true
-            }
-        } == true
+    private fun readSwitchSettings(current: Snapshot, generation: Long): RimeSwitchSettings? {
+        if (generation != inputSession) return null
+        val rows = Native.options().toList().chunked(4)
+        return RimeSwitchSettings(generation, buildStatusActions(current, rows),
+            publicationState.nextSettingsDisplayRevision()).takeIf { generation == inputSession }
     }
 
-    override suspend fun selectRimeSchemaIfCurrent(schema: String, expectedSession: Long): Boolean = onOwner {
-        if (expectedSession != inputSession || schemas.none { it.first == schema }) return@onOwner false
+    override suspend fun setRimeSwitchIfCurrent(target: RimeSwitchTarget, enabled: Boolean): Boolean =
+        updateRimeSwitch(target, enabled).applied
+
+    override suspend fun updateRimeSwitch(target: RimeSwitchTarget, enabled: Boolean): RimeSwitchUpdate = onOwner {
+        if (target.inputSession != inputSession) return@onOwner RimeSwitchUpdate(false, null)
+        withSwitchSession(target.inputSession) { current, idle ->
+            if (target.schema != current.schema) return@withSwitchSession RimeSwitchUpdate(false, readSwitchSettings(current, target.inputSession))
+            val rows = if (idle) Native.options().toList().chunked(4) else optionRows
+            val changes = RimeSwitches.changes(target, enabled, rows)
+                ?: return@withSwitchSession RimeSwitchUpdate(false, readSwitchSettings(current, target.inputSession))
+            var updated = current
+            val applied = changes.all {
+                if (target.inputSession != inputSession) return@all false
+                val result = if (idle) Native.action(current.generation, updated.revision, 8,
+                    if (it.enabled) 1 else 0, it.name) else act(8, if (it.enabled) 1 else 0, it.name)
+                if (result != null) updated = result
+                result?.ready == true
+            }
+            RimeSwitchUpdate(applied, if (updated.ready && target.inputSession == inputSession)
+                readSwitchSettings(updated, target.inputSession) else null)
+        } ?: RimeSwitchUpdate(false, null)
+    }
+
+    override suspend fun selectRimeSchemaIfCurrent(schema: String, expectedSession: Long): Boolean =
+        updateRimeSchema(schema, expectedSession).applied
+
+    override suspend fun updateRimeSchema(schema: String, expectedSession: Long): RimeSwitchUpdate = onOwner {
+        if (expectedSession != inputSession || schemas.none { it.first == schema })
+            return@onOwner RimeSwitchUpdate(false, null)
         withSwitchSession(expectedSession) { current, idle ->
-            if (expectedSession != inputSession) false
-            else if (idle) Native.action(current.generation, current.revision, 3, 0, schema).ready
-            else act(3, value = schema)?.ready == true
-        } == true
+            if (expectedSession != inputSession) return@withSwitchSession RimeSwitchUpdate(false, null)
+            val updated = if (idle) Native.action(current.generation, current.revision, 3, 0, schema)
+                else act(3, value = schema)
+            RimeSwitchUpdate(updated?.ready == true, if (updated?.ready == true && expectedSession == inputSession)
+                readSwitchSettings(updated, expectedSession) else null)
+        } ?: RimeSwitchUpdate(false, null)
     }
 
     private suspend fun maintain(refreshAfterOperation: Boolean = true, operation: () -> Unit) =

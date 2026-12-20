@@ -195,6 +195,12 @@ interface FcitxAPI : FcitxImmediateState {
 
     suspend fun selectRimeSchemaIfCurrent(schema: String, expectedSession: Long): Boolean = false
 
+    suspend fun updateRimeSwitch(target: RimeSwitchTarget, enabled: Boolean): RimeSwitchUpdate =
+        RimeSwitchUpdate(setRimeSwitchIfCurrent(target, enabled), rimeSwitchSettings())
+
+    suspend fun updateRimeSchema(schema: String, expectedSession: Long): RimeSwitchUpdate =
+        RimeSwitchUpdate(selectRimeSchemaIfCurrent(schema, expectedSession), rimeSwitchSettings())
+
     suspend fun getCandidates(offset: Int, limit: Int): Array<CandidateWord>
 
     suspend fun getCandidateActions(idx: Int): Array<CandidateAction>

@@ -180,6 +180,19 @@ internal object RimeAssistantFiles {
         return Document(text, digest(data), data.size, data)
     }
 
+    data class FileStamp(val name: String, val bytes: Long, val modified: Long)
+
+    /** Display-cache hint only. Save/restore still verify the complete content hashes. */
+    fun metadata(target: Target): List<FileStamp> {
+        require(RimeDataDirectoryState.isValidName(target.profile))
+        val root = File(target.path)
+        require(root.canonicalPath == target.path) { "Rime configuration target is not canonical" }
+        return names(root).sorted().map { name ->
+            val file = child(root, name)
+            FileStamp(name, file.length(), file.lastModified())
+        }
+    }
+
     fun capture(target: Target): Snapshot {
         require(RimeDataDirectoryState.isValidName(target.profile))
         val root = File(target.path)

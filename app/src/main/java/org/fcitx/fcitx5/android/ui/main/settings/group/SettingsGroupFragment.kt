@@ -93,6 +93,9 @@ class SettingsGroupFragment : PaddingPreferenceFragment() {
                 })
             }
         }
+        rimeSwitches = findPreference<PreferenceCategory>("rime_switches")?.let {
+            RimeSwitchPreferences(it, viewModel.rimeSettings, args.id == SettingsGroupSpecs.ID_SCHEME)
+        }
     }
 
     /**
@@ -105,18 +108,15 @@ class SettingsGroupFragment : PaddingPreferenceFragment() {
      */
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
-        rimeSwitches = findPreference<PreferenceCategory>("rime_switches")?.let { RimeSwitchPreferences(it, args.id == SettingsGroupSpecs.ID_SCHEME) }
+        // The preference screen survives a child-page round trip; reuse its existing widgets.
+        if (rimeSwitches == null) rimeSwitches = findPreference<PreferenceCategory>("rime_switches")?.let {
+            RimeSwitchPreferences(it, viewModel.rimeSettings, args.id == SettingsGroupSpecs.ID_SCHEME)
+        }
         rimeSwitches?.bind(viewLifecycleOwner)
         scrollToPendingPreference(viewModel)
     }
 
-    override fun onResume() {
-        super.onResume()
-        rimeSwitches?.refresh()
-    }
-
     override fun onDestroyView() {
-        rimeSwitches?.close()
         rimeSwitches = null
         super.onDestroyView()
     }
