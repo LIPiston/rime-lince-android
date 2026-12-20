@@ -47,6 +47,8 @@ SDK 提供四 ABI 的 librime、Lua／octagram／predict、依赖静态库、公
 
 applicationId 为 `io.github.lipiston.rimelince`，Debug 为 `io.github.lipiston.rimelince.debug`，与中州鹅数据独立。启用并选中“猞猁拼音”后，首次解锁会为空的内部 profile 或仅含个人数据的内部恢复目录离线安装、部署内置方案。准备状态及失败原因保留在面板／日志，可经通用引擎设置重新部署。
 
+Manifest 保留 `${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` 的签名权限声明和请求，供 AndroidX 在 API 23–32 上注册非导出广播接收器使用。启动初始化与自动同步均依赖它；不可当作未使用权限裁掉。该权限由安装时授予，不需要用户手动授权。`BroadcastReceiverCompatibilityTest` 核对合并后的声明与跨版本注册路径。
+
 应用版本或资源变更时，安装器完整替换受管理 profile 的方案树，并清理旧 custom、词典、脚本和编译缓存；用户编辑过的内置文件也以新版为准。userdb、同步词库快照、短语、统计、模型文件与安装标识保留，模型启用／模糊音等 custom 设置需要重新配置。相同版本与资源不重复替换。新备份不携带方案树，内部恢复后部署当前资源；外部自管方案不自动替换。
 
 设备安装前核对包名、签名、目标及数据影响；不用卸载或清数据处理问题。四方案输入、升级保护及界面验收按[规则总表](../RULES.zh-CN.md)的设备门禁执行，具体手测材料保存在本地 `docs/testing/`；当前发行条件见 [规则总表](../RULES.zh-CN.md#许可签名与发行)与[许可审计](../LICENSE_AUDIT.zh-CN.md)。

@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing stable tag, e.g. 0.2.0
+        description: Existing stable tag, e.g. 0.2.0 or 0.2.2-hotfix.1
         type: string
         required: true
 permissions:
@@ -15,7 +15,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   publish:
-    if: github.event_name == 'workflow_dispatch' || !contains(github.ref_name, '-')
+    if: github.event_name == 'workflow_dispatch' || (!contains(github.ref_name, '-alpha.') && !contains(github.ref_name, '-beta.') && !contains(github.ref_name, '-rc.'))
     permissions:
       contents: write
     uses: ./.github/workflows/release-publish.yml

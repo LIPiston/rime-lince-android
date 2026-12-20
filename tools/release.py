@@ -15,7 +15,8 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 ABI_IDS = {'armeabi-v7a': 1, 'arm64-v8a': 2, 'x86': 3, 'x86_64': 4}
-TAG = re.compile(r'((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(?:alpha|beta|rc)\.[1-9]\d*)?)')
+TAG = re.compile(r'(?P<base>(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)'
+                 r'(?:-hotfix\.[1-9]\d*)?)(?:-(?P<prerelease>alpha|beta|rc)\.[1-9]\d*)?')
 APPLICATION_ID = 'io.github.lipiston.rimelince'
 
 
@@ -49,12 +50,12 @@ def versions():
 def tag_version(tag, channel=None):
     match = TAG.fullmatch(tag)
     if match is None:
-        raise ValueError('Expected X.Y.Z or X.Y.Z-{alpha,beta,rc}.N (without a v prefix)')
-    version = match[1]
-    actual = 'prerelease' if '-' in version else 'stable'
+        raise ValueError('Expected X.Y.Z or X.Y.Z-hotfix.N, optionally followed by -{alpha,beta,rc}.N (without a v prefix)')
+    version = match[0]
+    actual = 'prerelease' if match['prerelease'] else 'stable'
     if channel is not None and channel != actual:
         raise ValueError('Tag does not match requested release channel')
-    if version.split('-')[0] != versions()('baseVersionName'):
+    if match['base'] != versions()('baseVersionName'):
         raise ValueError('Tag does not match Versions.baseVersionName')
     return version
 
@@ -90,8 +91,15 @@ def changelog(tag, output):
     output.write_text(text, encoding='utf-8')
 
 
+def release_order(tag):
+    """Order a numbered hotfix after its base release and before the next X.Y.Z."""
+    base = TAG.fullmatch(tag)['base']
+    core, _, hotfix = base.partition('-hotfix.')
+    return (*map(int, core.split('.')), int(hotfix or 0))
+
+
 def commit_changelog(tag, repository, commit):
-    version = tuple(map(int, tag.split('-')[0].split('.')))
+    version = release_order(tag)
     pages = json.loads(run('gh', 'api', f'repos/{repository}/releases?per_page=100', '--paginate', '--slurp'))
     candidates = []
     for page in pages:
@@ -99,9 +107,10 @@ def commit_changelog(tag, repository, commit):
             previous = item['tag_name']
             if item['draft'] or item['prerelease'] or not item['published_at']:
                 continue
-            if TAG.fullmatch(previous) is None or '-' in previous:
+            match = TAG.fullmatch(previous)
+            if match is None or match['prerelease']:
                 continue
-            previous_version = tuple(map(int, previous.split('.')))
+            previous_version = release_order(previous)
             if previous_version < version:
                 candidates.append((previous_version, previous))
     for _, previous in sorted(candidates, reverse=True):

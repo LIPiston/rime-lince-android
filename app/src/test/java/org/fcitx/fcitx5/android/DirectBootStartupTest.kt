@@ -52,7 +52,7 @@ import java.io.File
 
 /** Exercise the real Application startup; do not replace onCreate with an editor-test shadow. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [28, 35], application = Application::class, shadows = [StartupExitShadow::class])
+@Config(sdk = [28, 31, 33, 35], application = Application::class, shadows = [StartupExitShadow::class])
 class DirectBootStartupTest {
     private var application: FcitxApplication? = null
     private var startupComplete = false
@@ -66,7 +66,11 @@ class DirectBootStartupTest {
 
     /** Robolectric does not enforce Android's CE lock, so enforce it at the Context boundary. */
     private class StorageContext(base: Context, val access: StorageAccess) :
-        ContextWrapper(hostDatabaseContext(base)) {
+        ContextWrapper(hostDatabaseContext(base)), androidx.work.Configuration.Provider {
+        // getApplicationContext deliberately returns this storage guard. Match the real
+        // Application's on-demand WorkManager configuration when startup is unlocked.
+        override val workManagerConfiguration: androidx.work.Configuration
+            get() = androidx.work.Configuration.Builder().setMinimumLoggingLevel(android.util.Log.WARN).build()
         private val unlocked get() = Build.VERSION.SDK_INT < Build.VERSION_CODES.N ||
             getSystemService(UserManager::class.java).isUserUnlocked
 
@@ -122,6 +126,13 @@ class DirectBootStartupTest {
     }
 
     private fun startApplication(context: Context): FcitxApplication {
+        // Signature permissions are granted at install time on devices, but not by Robolectric.
+        val base = RuntimeEnvironment.getApplication()
+        val permission = "${base.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+        base.packageManager.getPermissionInfo(permission, 0)
+        assertTrue(permission in base.packageManager.getPackageInfo(base.packageName,
+            android.content.pm.PackageManager.GET_PERMISSIONS).requestedPermissions.orEmpty())
+        shadowOf(base).grantPermissions(permission)
         val app = FcitxApplication().also { application = it }
         ReflectionHelpers.callInstanceMethod<Unit>(app, "attachBaseContext", ClassParameter.from(Context::class.java, context))
         app.onCreate()

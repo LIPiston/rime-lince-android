@@ -23,16 +23,17 @@ class ReleaseTest(unittest.TestCase):
         self.commit = 'a' * 40
         self.certificate = 'b' * 64
 
-    def fixture(self):
+    def fixture(self, prerelease=True):
+        self.tag = self.version + '-rc.1' if prerelease else self.version
         (self.directory / 'CHANGELOG.md').write_text('## 更新日志\n\n- 提交记录\n', encoding='utf-8')
         selected = dict(commit='d' * 40, resourceEpoch=8000002)
         release.write(self.directory / 'resource-selection.json', selected)
         for abi, index in release.ABI_IDS.items():
-            apk = self.directory / f'rime-lince-{self.version}-rc.1-{abi}.apk'
+            apk = self.directory / f'rime-lince-{self.tag}-{abi}.apk'
             apk.write_bytes(('apk-' + abi).encode())
             manifest = self.directory / f'resources-{abi}.json'
             release.write(manifest, selected)
-            release.write(self.directory / f'apk-{abi}.json', dict(abi=abi, version=self.version + '-rc.1',
+            release.write(self.directory / f'apk-{abi}.json', dict(abi=abi, version=self.tag,
                 versionCode=int(release.versions()('baseVersionCode')) * 10 + index, commit=self.commit,
                 certificateSha256=self.certificate, file=apk.name, sha256=release.digest(apk),
                 resourceManifestSha256=release.digest(manifest), resourceCommit=selected['commit']))
@@ -59,6 +60,26 @@ class ReleaseTest(unittest.TestCase):
             release.tag_version(self.tag, 'stable')
         with self.assertRaises(ValueError):
             release.tag_version(self.version, 'prerelease')
+
+    def test_plain_and_hotfix_version_identity(self):
+        for base in ('0.2.2', '0.2.2-hotfix.1', '0.2.2-hotfix.10'):
+            with self.subTest(base=base), patch.object(release, 'versions', return_value=lambda key: base):
+                self.assertEqual(release.tag_version(base, 'stable'), base)
+                self.assertEqual(release.tag_version(base + '-rc.1', 'prerelease'), base + '-rc.1')
+                for tag, channel in ((base, 'prerelease'), (base + '-rc.1', 'stable'),
+                                     ('0.2.3-hotfix.1', 'stable')):
+                    with self.assertRaises(ValueError):
+                        release.tag_version(tag, channel)
+        for tag in ('0.2.2-hotfix.0', '0.2.2-hotfix.01', '0.2.2-hotfix',
+                    '0.2.2-hotfix.1.2', 'v0.2.2-hotfix.1', '0.2.2-hotfix.1\n'):
+            with self.subTest(tag=tag), self.assertRaises(ValueError):
+                release.tag_version(tag)
+
+    def test_stable_matrix_finalize_and_verify(self):
+        self.fixture(prerelease=False)
+        with patch.object(release, 'run', return_value=self.commit):
+            release.finalize(self.directory, self.tag)
+        release.verify(self.directory, self.tag, self.commit)
 
     def test_matrix_finalize_and_verify(self):
         self.fixture()
@@ -206,6 +227,29 @@ class ChangelogTest(unittest.TestCase):
         self.pages.append([self.published('0.1.9')])
         release.changelog('0.2.0', self.output)
         self.assertIn('自正式版 `0.1.0`', self.output.read_text())
+
+    def test_first_hotfix_starts_at_published_base_release(self):
+        self.commit('fix: 旧 Android 启动权限', '0.2.0-hotfix.1')
+        release.changelog('0.2.0-hotfix.1', self.output)
+        text = self.output.read_text()
+        self.assertIn('自正式版 `0.2.0` 至 `0.2.0-hotfix.1`', text)
+        self.assertIn('fix: 旧 Android 启动权限', text)
+        self.assertNotIn('feat: 新功能', text)
+        self.assertEqual(self.errors.getvalue(), '')
+
+    def test_hotfix_order_and_next_plain_release(self):
+        for tag in ('0.2.0-hotfix.2', '0.2.0-hotfix.10', '0.2.0-hotfix.20-rc.1'):
+            self.commit('fix: ' + tag, tag)
+            self.pages[0].append(self.published(tag))
+        self.pages[0].append(self.published('0.3.0'))
+        self.commit('fix: 最新修复', '0.2.0-hotfix.11')
+        release.changelog('0.2.0-hotfix.11', self.output)
+        self.assertIn('自正式版 `0.2.0-hotfix.10` 至 `0.2.0-hotfix.11`', self.output.read_text())
+        self.pages[0].append(self.published('0.2.0-hotfix.11'))
+        self.commit('feat: 下个普通版本', '0.3.0')
+        release.changelog('0.3.0', self.output)
+        self.assertIn('自正式版 `0.2.0-hotfix.11` 至 `0.3.0`', self.output.read_text())
+        self.assertEqual(self.errors.getvalue(), '')
 
     def test_no_previous_stable_leaves_placeholder_without_dumping_upstream(self):
         self.pages = [[]]

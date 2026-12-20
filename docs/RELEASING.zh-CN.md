@@ -62,17 +62,17 @@ Base64 只是编码，该文件与私钥同样保密；配置后删除这份中�
 
 ## 版本与触发
 
-版本号在 [Versions.kt](../build-logic/convention/src/main/kotlin/Versions.kt)：`baseVersionName` 是显示版本，`baseVersionCode` 控制升级顺序，每个公开版本（包括预发布升为正式版）都递增 code。先在 `main` 更新并完成验证，再创建指向该提交的标签。标签不带 `v` 前缀，必须属于远端 `main` 的历史；预发布和正式版的标签主体须与 `baseVersionName` 一致。
+版本号在 [Versions.kt](../build-logic/convention/src/main/kotlin/Versions.kt)：`baseVersionName` 是显示版本，`baseVersionCode` 控制升级顺序，每个公开版本（包括预发布升为正式版）都递增 code。先在 `main` 更新并完成验证，再创建指向该提交的标签。标签不带 `v` 前缀，必须属于远端 `main` 的历史；预发布和正式版的标签主体须与 `baseVersionName` 一致。`X.Y.Z-hotfix.N`（N 为正整数）作为正式修复版，完整写入 `baseVersionName`，发布为 Latest；仅 alpha／beta／rc 后缀属于预发布。
 
 | 入口 | 标签示例 | 行为 |
 | --- | --- | --- |
 | [release-prepare.yml](../.github/workflows/release-prepare.yml) 手动运行 | 已存在的 `0.2.0-rc.1` 或 `0.2.0`，选择对应 channel | 检查、签名、审计和归档；只上传 Actions artifact |
 | [pre-release.yml](../.github/workflows/pre-release.yml) 标签推送／手动运行 | `0.2.0-alpha.1`、`0.2.0-beta.1`、`0.2.0-rc.1` | 准备完成后公开 GitHub pre-release，不标为 Latest |
-| [release.yml](../.github/workflows/release.yml) 标签推送／手动运行 | `0.2.0` | 准备完成后公开正式 Release，标为 Latest |
+| [release.yml](../.github/workflows/release.yml) 标签推送／手动运行 | `0.2.0`、`0.2.2-hotfix.1` | 准备完成后公开正式 Release，标为 Latest |
 
 手动发布入口接收已存在的标签，不自动建标签。推送上述标签会触发公开发布，应在设备验收及该版本的来源／交付检查完成后操作。工作流文件的本地编辑不会触发这些动作。
 
-更新日志直接读取 Git 提交标题，逐条附提交链接。准备阶段从本仓库已公开的正式 Release 中，选择版本号低于本次、且提交为本次祖先的最高版本，列出 `上版提交..本次提交` 的全部作者提交；草稿、预发布和只有标签而未发布的版本均不作起点。日志只生成一次，后续作为 artifact 传递，不调用 GitHub 的自动 PR 日志生成器。仓库内不另行维护手写版本摘要或更新日志，见[规则总表 DOC-11](RULES.zh-CN.md#文档维护)。
+更新日志直接读取 Git 提交标题，逐条附提交链接。准备阶段从本仓库已公开的正式 Release 中，选择版本号低于本次、且提交为本次祖先的最高版本，列出 `上版提交..本次提交` 的全部作者提交；同一 X.Y.Z 内按原版、hotfix.1、hotfix.2 等数字顺序比较，修复版也可作后续版本的起点。草稿、预发布和只有标签而未发布的版本均不作起点。日志只生成一次，后续作为 artifact 传递，不调用 GitHub 的自动 PR 日志生成器。仓库内不另行维护手写版本摘要或更新日志，见[规则总表 DOC-11](RULES.zh-CN.md#文档维护)。
 
 自动日志因查询失败、比较标签缺失或没有上一正式版等原因无法生成时，在 Actions 日志记录失败原因，更新日志正文统一写为「请自行添加本版本的更新内容。」，继续发行流程，由维护者发布后编辑 Release。所有版本使用同一回退规则，不展开全部上游历史；本次标签与检出提交的一致性、签名、资源及附件校验仍须通过。
 
