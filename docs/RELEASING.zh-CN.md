@@ -18,6 +18,43 @@
 
 Actions variable `RELEASE_CERT_SHA256` 填正式签名证书的 SHA-256，可含冒号。它是公开证书指纹，不是 keystore 文件摘要。工作流拒绝未签名、Debug 证书或与此指纹不符的 APK；不会创建或更换正式密钥。后续版本继续使用同一签名身份。
 
+### 生成与备份签名密钥
+
+首次发行可自行生成长期签名密钥，无需购买证书。以下命令在 Linux 终端交互执行；如果已有正式密钥，继续使用原密钥。
+
+```sh
+umask 077
+mkdir -p "$HOME/.local/share/rime-lince-signing"
+keytool -genkeypair -v -storetype JKS \
+  -keystore "$HOME/.local/share/rime-lince-signing/lince-release.jks" \
+  -alias lince-release -keyalg RSA -keysize 3072 -validity 10000 \
+  -dname "CN=LIPiston"
+```
+
+按提示设置 keystore 密码；询问别名密码时直接回车，使用同一密码。`CN=LIPiston` 是公开证书署名，可在生成前改成自己的署名。密码只在终端输入，不放进命令、源码或聊天。预发布、正式版及后续升级共用此密钥。
+
+将 JKS 保存两份独立备份，密码存入密码管理器。对备份执行下列命令，确认密码可用、别名正确，并记录输出中的 **SHA256 证书指纹**：
+
+```sh
+keytool -list -v \
+  -keystore "$HOME/.local/share/rime-lince-signing/lince-release.jks" \
+  -alias lince-release
+```
+
+这里的路径可替换为备份文件路径。私钥丢失会影响现有安装的后续升级；JKS 和密码都应长期保存。[Android 官方签名说明](https://developer.android.com/build/building-cmdline#sign_cmdline)介绍了生成与签名流程。
+
+### 接入 GitHub Actions
+
+在仓库 **Settings → Secrets and variables → Actions** 配置上表的三个 Repository secrets 和一个 Repository variable。`KEY_ALIAS` 为 `lince-release`，`KEY_PASSWORD` 为刚才设置的共用密码。可在本机生成单行 Base64 文件，打开后将其内容填入 `SIGNING_KEY`：
+
+```sh
+umask 077
+base64 -w 0 "$HOME/.local/share/rime-lince-signing/lince-release.jks" \
+  > "$HOME/.local/share/rime-lince-signing/lince-release.base64"
+```
+
+Base64 只是编码，该文件与私钥同样保密；配置后删除这份中转文件即可，保留 JKS 及备份。`RELEASE_CERT_SHA256` 填 `keytool -list -v` 输出的证书指纹。配置完成后先使用“仅准备材料”入口构建和核对四 ABI 签名 APK，再进行对应版本的设备验收；公开发布另走下文入口。
+
 ## 版本与触发
 
 版本号在 [Versions.kt](../build-logic/convention/src/main/kotlin/Versions.kt)：`baseVersionName` 是显示版本，`baseVersionCode` 控制升级顺序，每个公开版本（包括预发布升为正式版）都递增 code。先在 `main` 更新并完成验证，再创建指向该提交的标签。标签必须属于远端 `main` 的历史；预发布和正式版的标签主体须与 `baseVersionName` 一致。
@@ -47,3 +84,5 @@ python3 -B -m unittest discover -s tools -p 'test_release.py' -v
 2026-12-19 本地验证：actionlint、7项发行工具测试、27项资源／声明测试通过；Maven 和 SDK 源码收集、Android 归档生成与展开核验、随包声明及本地链接检查通过。未触发 GitHub CI，未执行本次四 ABI 正式签名构建、公开发布或设备验收。
 
 2026-12-20 自动资源与目录补验：33项资源测试、8项发行工具测试、24项 build-logic 测试和13项安装器测试通过。隔离 checkout 实际获取资源 `45d50affa4f3f00f516ea7f39e6bafd9e1a7513a`，派生序号 `8000002`；展开源码重建的资源清单逐字节一致。ARM64 Debug、AndroidTest 和未签名 Release 构建成功，APK 分别输出到 `apk/debug/`、`apk/androidTest/debug/`、`apk/release/`，资源、原生白名单及链接审计通过。actionlint 和随包声明／链接检查通过，Maven source JAR 仍为136／138项。未执行本轮四 ABI 正式签名、设备验收或远端 CI／发布。
+
+2026-12-20 分支合入补验：`feat/ngram` 原提交 `6efedc93fa5086dac3ecc4645213e4eea2c533c9` 已线性移植到 `b4158d08e` 并合入 main，本地分支及工作树已清理。资源基线为 `45d50affa4f3f00f516ea7f39e6bafd9e1a7513a`，基线序号递增为9；保留主线许可处理并补入 Qwen 按需模型声明。54项 Python 测试、90项 Java 17 JVM 测试通过，失败／错误／跳过均为0；ARM64 Debug、68项资源分发、36份实际 APK 声明及链接、原生白名单／16 KiB 与链接审计通过。初次 JVM 运行遇到临时目录配额耗尽，迁移测试临时目录后复测；另修正关于页旧名称断言并通过。CI 纳入模糊音、下载校验和配置事务测试，修正不存在的配置测试类名。尚未验证合入后的四 ABI Release、正式签名或设备，未触发远端 CI／发布。

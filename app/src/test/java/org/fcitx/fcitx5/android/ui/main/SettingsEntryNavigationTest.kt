@@ -337,7 +337,7 @@ class SettingsEntryNavigationTest {
         about.preferenceScreen.find("作者").performClick()
         assertEquals("https://github.com/LIPiston", shadowOf(activity).nextStartedActivity.data.toString())
         val sources = about.preferenceScreen.find(activity.getString(R.string.source_code)) as PreferenceGroup
-        sources.find("猞猁拼音").performClick()
+        sources.find("猞猁拼音 Android").performClick()
         assertEquals(Const.githubRepo, shadowOf(activity).nextStartedActivity.data.toString())
         sources.find("雾凇拼音 / rime-ice").performClick()
         assertEquals("https://github.com/iDvel/rime-ice", shadowOf(activity).nextStartedActivity.data.toString())

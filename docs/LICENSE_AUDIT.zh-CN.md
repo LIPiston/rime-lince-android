@@ -72,6 +72,8 @@ Emoji 和笔画数据的既有版权声明保持原样，未重复审核其数�
 
 ## 2026-12-20 后续范围变更
 
+以下两节保留 `feat/ngram` 合入前的分支记录，包含当时的资源序号、门禁状态和验证；当前状态以本文开头的来源补充、资源策略和合入补验为准。
+
 此节更新当前工作树的资源范围，不改写上文 2026-12-19 的历史审计结论。固定 `rime-lince` GitLink 更新到 `d4ec98f902f4813b5923ce5811c5dacf906ed0b3`，资源 `resourceEpoch` 从 5 增至 6。新版本将旧 Google/Norvig 英语主词库整体替换为固定 SCOWL/ESDB 词表；其完整原始版权条款随资源生成包逐字节保留，策略按独立 `english-scowl` 条目记录。英语主词库不再是当前分发阻塞，仍有四项数据阻塞，见当前 [资源策略](../rime/bundle-policy.json)。
 
 长句模型来源按当前 helper 更新到 lotem/rime-octagram-data 的 `20260712` 发布。发布资产 `zh-hans-t-essay-bgw.gram` 为 206,396,460 字节，SHA-256 为 `b91e4be2d9fee62bfda0aa0d87df94ef95c8d7ffd7302365b90a3e888dc60773`；与发布页摘要及 HEAD 响应大小相符。应用固定校验大小和摘要，并在目标目录检查已安装文件。上游该版本 README 指向 `LICENSE`，其原文为 GNU LGPL Version 3；应用按 tag 原样附带，SHA-256 为 `da7eabb7bafdf7d3ae5e9f223aa5bdc1eece45ac569dc21b3b037520b4464768`。模型二进制仍由用户按需下载，不进入 APK 或应用资源包。
