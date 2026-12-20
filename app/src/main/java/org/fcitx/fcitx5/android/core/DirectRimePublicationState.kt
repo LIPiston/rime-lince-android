@@ -57,6 +57,8 @@ internal class DirectRimePublicationState(
         pagingMode: Int,
         optionsChanged: Boolean,
         forceCandidates: Boolean = false,
+        correctionLoading: Boolean = false,
+        includeCommit: Boolean = true,
     ): List<FcitxEvent<*>> = synchronized(frameLock) {
         val newSession = isNewSession(value.generation)
         val currentFrame = frontendFrame
@@ -67,7 +69,7 @@ internal class DirectRimePublicationState(
         val panelChanged = newSession || panel != currentFrame.inputPanel
 
         val batch = mutableListOf<FcitxEvent<*>>()
-        if (value.commit.isNotEmpty()) {
+        if (includeCommit && value.commit.isNotEmpty()) {
             batch += FcitxEvent.CommitStringEvent(FcitxEvent.CommitStringEvent.Data(value.commit, -1)).apply {
                 commitProducedNanos = commitClock.now()
             }
@@ -75,7 +77,7 @@ internal class DirectRimePublicationState(
         if (clientChanged) batch += FcitxEvent.ClientPreeditEvent(client)
         if (panelChanged) batch += FcitxEvent.InputPanelEvent(panel)
 
-        val candidates = DirectRimePresentation.candidates(value)
+        val candidates = DirectRimePresentation.candidates(value, correctionLoading)
         val candidateEvent = DirectRimePresentation.candidateEvent(value, pagingMode, candidates)
         // The unchanged first page can still hide a changed lazy tail. Preserve invalidation for
         // handled operations and composition changes independently of visible candidate equality.
@@ -88,7 +90,10 @@ internal class DirectRimePublicationState(
         val candidateContext = CandidateActionContext(value.generation, candidateVersion)
         candidates.forEachIndexed { index, candidate ->
             // Native snapshots always contain a local Rime page, regardless of frontend layout.
-            candidate.selectionTarget = CandidateSelectionTarget(candidateContext, index, global = false)
+            if (!candidate.isCorrectionLoading) {
+                val nativeIndex = index - if (correctionLoading && index > 1) 1 else 0
+                candidate.selectionTarget = CandidateSelectionTarget(candidateContext, nativeIndex, global = false)
+            }
         }
         candidateEvent.candidateActionContext = candidateContext
         // A deduplicated page is still replayable even when it is absent from this batch.

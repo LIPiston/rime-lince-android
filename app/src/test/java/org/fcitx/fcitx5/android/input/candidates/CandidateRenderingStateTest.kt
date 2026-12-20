@@ -115,6 +115,19 @@ class CandidateRenderingStateTest {
         assertTrue("The correction marker must be above the baseline", markerPaint.baselineShift < 0)
     }
 
+    @Test fun correctionLoadingUsesTheCandidateSlotWithoutShowingTextOrIndexBadge() = fixture { ui, text ->
+        ui.setIndexBadge("2", CandidateIndexBadgePosition.TopLeft)
+        ui.updateCandidate(CandidateWord("2", "", "", false, isCorrectionLoading = true))
+
+        val content = ui.root.getChildAt(0) as ViewGroup
+        val loading = content.getChildAt(1) as CorrectionLoadingView
+        val badge = ui.root.getChildAt(1)
+        assertEquals(View.GONE, text.visibility)
+        assertEquals(View.VISIBLE, loading.visibility)
+        assertFalse(loading.isClickable)
+        assertEquals(View.GONE, badge.visibility)
+    }
+
     private fun fixture(block: (CandidateItemUi, AutoScaleTextView) -> Unit) {
         val controller = Robolectric.buildActivity(Activity::class.java).setup()
         try {

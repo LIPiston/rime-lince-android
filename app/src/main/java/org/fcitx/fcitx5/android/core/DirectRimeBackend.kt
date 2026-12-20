@@ -39,9 +39,13 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
     private val interactivePriority = InteractiveThreadPriority()
     private val engineScope = CoroutineScope(SupervisorJob() + owner)
     private var correctionJob: Job? = null
+    // Published while the delayed correction probe is pending. The placeholder occupies the
+    // correction's eventual slot so later candidate targets do not shift under a tap.
+    private var correctionLoading = false
     private val correctionPreferenceListener = ManagedPreference.OnChangeListener<Boolean> { _, _ ->
         engineScope.launch {
             correctionJob?.cancel()
+            correctionLoading = false
             if (started && !maintenance) act(20)
         }
     }
@@ -465,6 +469,7 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
     }
     private fun clearBinding(generation: Long) {
         correctionJob?.cancel()
+        correctionLoading = false
         assetPrewarmer.invalidate()
         snapshot?.let { if (started) Native.end(it.generation) }
         snapshot = null
@@ -477,7 +482,10 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
         Logx.i(LogTag.RimeLifecycle, "binding_inactive generation=$generation native_create=false")
     }
     private fun act(action: Int, index: Int = 0, value: String = "", forceCandidates: Boolean = false): Snapshot? {
-        if (action != 19) correctionJob?.cancel()
+        if (action != 19) {
+            correctionJob?.cancel()
+            correctionLoading = false
+        }
         val previous = snapshot ?: return null
         if (!started || maintenance || previous.generation != inputSession) return null
         return interactivePriority.run {
@@ -487,7 +495,12 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
         }
     }
 
-    private fun publish(value: Snapshot, release: Boolean = false, forceCandidates: Boolean = false) {
+    private fun publish(
+        value: Snapshot,
+        release: Boolean = false,
+        forceCandidates: Boolean = false,
+        includeCommit: Boolean = true,
+    ) {
         if (value.generation != inputSession || value.gate == 3) return
         val previous = snapshot
         snapshot = value
@@ -528,7 +541,7 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
         )
         val batch = publicationState.buildBatch(
             value, previous, client, panel, entry(value), pagingMode, optionsChanged,
-            forceCandidates,
+            forceCandidates, correctionLoading, includeCommit,
         )
         if (batch.isNotEmpty()) events.offer(batch)
         if (previous == null || previous.ready != value.ready || previous.schema != value.schema || previous.ascii != value.ascii) {
@@ -582,6 +595,9 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
         val admittedAt = if (BuildConfig.INPUT_DIAGNOSTICS) SystemClock.elapsedRealtimeNanos() else 0L
         onOwner {
             if (expected != inputSession || maintenance || !started) return@onOwner
+            // A new key invalidates the pending probe before native publishes its new menu.
+            // Releases belong to the same input and must keep the reserved slot visible.
+            if (!up) correctionLoading = false
             val ownerAt = if (BuildConfig.INPUT_DIAGNOSTICS) SystemClock.elapsedRealtimeNanos() else 0L
             val bypass = bypassesRime()
             if (!up) statusHints.clear()
@@ -589,9 +605,9 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
             val result = if (bypass) null else interactivePriority.run { Native.key(expected, sym, states.toInt(), up) }
             val nativeAt = if (BuildConfig.INPUT_DIAGNOSTICS) SystemClock.elapsedRealtimeNanos() else 0L
             if (result != null) {
+                if (!up) scheduleCorrection(result)
                 publish(result, release = up)
             }
-            if (!up) scheduleCorrection()
             if (!up && result?.ready == true) {
                 bindingKeys++
                 if (BuildConfig.INPUT_DIAGNOSTICS && (bindingKeys <= 3 || nativeAt - queuedAt >= 100_000_000L))
@@ -620,22 +636,46 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
             AppPrefs.isInitialized() && AppPrefs.getInstance().keyboard.autoCorrection.getValue()
 
     /** Existing owner/scope only. A key release may advance native revision while this job waits. */
-    private fun scheduleCorrection() {
+    private fun scheduleCorrection(current: Snapshot) {
         correctionJob?.cancel()
-        val current = snapshot ?: return
+        correctionLoading = false
         if (!correctionAllowed(current)) return
+        correctionLoading = true
         val generation = inputSession
         correctionJob = engineScope.launch {
-            delay(PinyinCorrection.DELAY_MS)
-            val latest = snapshot ?: return@launch
-            if (generation != inputSession || !correctionAllowed(latest)) return@launch
-            val raw = Native.rawInput(latest.generation, latest.revision) ?: return@launch
-            if (raw.caretBytes != raw.text.length) return@launch // ASCII codes only; middle edits stay manual.
-            val variants = PinyinCorrection.variants(raw.text, latest.schema)
-            if (variants.isNotEmpty()) {
-                try { act(19, value = variants.joinToString("\n")) }
-                catch (cancelled: CancellationException) { throw cancelled }
-                catch (error: Exception) { Timber.w("Automatic correction lookup unavailable: %s", error.javaClass.simpleName) }
+            try {
+                delay(PinyinCorrection.DELAY_MS)
+                val latest = snapshot ?: return@launch
+                if (generation != inputSession || !correctionAllowed(latest)) {
+                    correctionLoading = false
+                    publish(latest, forceCandidates = true, includeCommit = false)
+                    return@launch
+                }
+                val raw = Native.rawInput(latest.generation, latest.revision)
+                if (raw == null || raw.caretBytes != raw.text.length) {
+                    // ASCII codes only; middle edits stay manual.
+                    correctionLoading = false
+                    publish(latest, forceCandidates = true, includeCommit = false)
+                    return@launch
+                }
+                val variants = PinyinCorrection.variants(raw.text, latest.schema)
+                if (variants.isNotEmpty()) {
+                    correctionLoading = false
+                    if (act(19, value = variants.joinToString("\n")) == null) {
+                        publish(latest, forceCandidates = true, includeCommit = false)
+                    }
+                } else {
+                    correctionLoading = false
+                    publish(latest, forceCandidates = true, includeCommit = false)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                correctionLoading = false
+                Timber.w("Automatic correction lookup unavailable: %s", error.javaClass.simpleName)
+                snapshot?.takeIf { it.generation == generation }?.let {
+                    publish(it, forceCandidates = true, includeCommit = false)
+                }
             }
         }
     }
@@ -736,12 +776,45 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
             onOwner {
                 if (!interactionTargets.candidatePageStillCurrent(expected, expectedVersion)) return@onOwner null
                 trace("rime.direct.candidate_batch") {
-                    Native.candidates(expected.generation, start, size).toList().chunked(2)
-                        .mapIndexed { index, word ->
-                            CandidateWord("", word[0], word[1]).apply {
-                                selectionTarget = CandidateSelectionTarget(selectionContext, start + index, global = true)
+                    val loading = correctionLoading && expected.candidates.isNotEmpty() &&
+                        expected.comments.none { it.startsWith("纠错 · ") }
+                    if (!loading) {
+                        Native.candidates(expected.generation, start, size).toList().chunked(2)
+                            .mapIndexed { index, word ->
+                                CandidateWord("", word[0], word[1]).apply {
+                                    selectionTarget = CandidateSelectionTarget(selectionContext, start + index, global = true)
+                                }
                             }
+                    } else {
+                        val end = start + size
+                        val result = ArrayList<CandidateWord>(size)
+                        fun appendNative(displayStart: Int, count: Int) {
+                            if (count <= 0) return
+                            val nativeStart = displayStart - if (displayStart > 1) 1 else 0
+                            Native.candidates(expected.generation, nativeStart, count).toList().chunked(2)
+                                .forEachIndexed { index, word ->
+                                    result += CandidateWord("", word[0], word[1]).apply {
+                                        selectionTarget = CandidateSelectionTarget(
+                                            selectionContext,
+                                            nativeStart + index,
+                                            global = true,
+                                        )
+                                    }
+                                }
                         }
+                        var cursor = start
+                        if (cursor < 1) {
+                            val count = minOf(end, 1) - cursor
+                            appendNative(cursor, count)
+                            cursor += count
+                        }
+                        if (cursor == 1 && cursor < end) {
+                            result += CandidateWord("", "", "", false, isCorrectionLoading = true)
+                            cursor++
+                        }
+                        appendNative(cursor, end - cursor)
+                        result
+                    }
                 }
             }
         }.toTypedArray()
