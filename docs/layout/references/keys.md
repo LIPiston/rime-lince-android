@@ -1,5 +1,7 @@
 # 键型与字段权威表
 
+导航：[布局说明](../README.md) · [文档索引](../../DOCUMENTATION.zh-CN.md)
+
 本页依据手机 `parseKeyJson/createKeyDef` 与预设行为；网页表单更严格的要求单独标明。来源：[P1](<sources.md#p1>)、[P4](<sources.md#p4>)、[E1](<sources.md#e1>)。本文的“必填”是建议生成并能经原生编辑器保存的规范要求，不表示所有读取入口都会拒绝省略项。
 
 ## 支持的 14 种 type

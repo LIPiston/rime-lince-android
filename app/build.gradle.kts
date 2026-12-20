@@ -1,9 +1,6 @@
 import groovy.json.JsonOutput
 import groovy.json.JsonSlurper
 import java.io.ByteArrayInputStream
-import java.nio.ByteBuffer
-import java.nio.charset.CodingErrorAction
-import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipFile
@@ -94,60 +91,6 @@ tasks.withType<Test>().configureEach {
     maxHeapSize = "1536m"
     maxParallelForks = 1
 }
-
-// Validate only checked-in assets; builds never depend on a maintainer's skill directory.
-val verifyAssistantAssets = tasks.register("verifyAssistantAssets") {
-    group = "verification"
-    description = "Verify bundled layout skill manifest"
-    val assistantRoot = layout.projectDirectory.dir("../docs/assistants")
-    inputs.dir(assistantRoot)
-    doLast {
-        fun verify(kind: String, manifestName: String, canonicalLf: Boolean) {
-            val root = assistantRoot.dir(kind).asFile
-            val manifest = JsonSlurper().parse(root.resolve(manifestName)) as? Map<*, *>
-                ?: error("Invalid $kind assistant manifest")
-            require(manifest["version"].toString() == "1") { "Unsupported $kind assistant manifest" }
-            val rawFiles = manifest["files"] as? Map<*, *>
-                ?: error("Missing $kind assistant manifest files")
-            require(rawFiles.isNotEmpty()) { "Empty $kind assistant manifest" }
-            val files = rawFiles.entries.associate { (path, hash) ->
-                require(path is String && path.isNotBlank() && !path.startsWith("/") &&
-                    !path.contains('\\') && path.split('/').none { it.isEmpty() || it == "." || it == ".." }) {
-                    "Invalid $kind assistant asset path: $path"
-                }
-                require(hash is String && hash.matches(Regex("[0-9a-f]{64}"))) {
-                    "Invalid $kind assistant asset hash: $path"
-                }
-                path to hash
-            }
-            val actual = fileTree(root).files.filter { it.isFile }.map {
-                it.relativeTo(root).invariantSeparatorsPath
-            }.filterNot { kind == "layout" && it in setOf("system.md", manifestName) }.toSet()
-            require(files.keys == actual) {
-                "$kind assistant manifest differs from bundled files: missing=${actual - files.keys}, extra=${files.keys - actual}"
-            }
-            files.forEach { (path, expected) ->
-                val file = root.resolve(path)
-                require(file.canonicalFile.toPath().startsWith(root.canonicalFile.toPath())) {
-                    "$kind assistant asset escapes its bundle: $path"
-                }
-                val bytes = file.readBytes().let {
-                    if (!canonicalLf) it else StandardCharsets.UTF_8.newDecoder()
-                        .onMalformedInput(CodingErrorAction.REPORT)
-                        .onUnmappableCharacter(CodingErrorAction.REPORT)
-                        .decode(ByteBuffer.wrap(it)).toString().replace("\r\n", "\n")
-                        .toByteArray(StandardCharsets.UTF_8)
-                }
-                val actualHash = MessageDigest.getInstance("SHA-256").digest(bytes)
-                    .joinToString("") { "%02x".format(it.toInt() and 0xff) }
-                require(actualHash == expected) { "$kind assistant asset changed: $path" }
-            }
-            logger.lifecycle("Verified $kind assistant assets: ${files.size} files")
-        }
-        verify("layout", "skill-manifest.json", canonicalLf = true)
-    }
-}
-tasks.named("preBuild") { dependsOn(verifyAssistantAssets) }
 
 // Preserve license and notice files from the exact resolved runtime artifacts. Android Gradle
 // normally strips META-INF license resources, and the legacy packaging exclusion also removed
@@ -505,7 +448,6 @@ run {
     val directAssets = layout.buildDirectory.dir("generated/direct-assets")
     val prepareDirectRimeAssets = tasks.register<Sync>("prepareDirectRimeAssets") {
         dependsOn(
-            verifyAssistantAssets,
             prepareLinceBundle,
             prepareProjectLicenseNotices,
             rootProject.tasks.named("prepareRimeSdk"),
@@ -516,11 +458,10 @@ run {
         from(noticeAssets)
         from("src/main/assets") { include("bundled/themes/LIPiston.json") }
         from("src/main/assets") {
-            exclude("usr/**", "descriptor.json", "assistants/rime/**", "bundled/themes/**",
+            exclude("usr/**", "descriptor.json", "assistants/**", "bundled/themes/**",
                 "bundled/icon_themes/**", "bundled/fonts/**", "bundled/skins/**", "bundled/icon_sources/**")
             exclude("bundled/keyboard_layouts/TextKeyboardLayout.*")
         }
-        into("assistants/layout") { from(rootProject.file("docs/assistants/layout")) }
         into("usr/share/rime-data") {
             from(rootProject.file("native/rime-data"))
             from(rootProject.file("native/rime-prelude")) { include("key_bindings.yaml", "punctuation.yaml", "symbols.yaml") }
@@ -566,7 +507,6 @@ generateDataDescriptor {
     excludes.addAll(
         listOf(
             "clearurls", // Host-only catalog/licenses; read from APK, never copied to Rime data.
-            "assistants", // Native assistant prompts/skills are loaded from APK, outside Rime data.
             "bundled",
             "bundled/keyboard_layouts",
             "bundled/keyboard_layouts/PopupPreset.json",

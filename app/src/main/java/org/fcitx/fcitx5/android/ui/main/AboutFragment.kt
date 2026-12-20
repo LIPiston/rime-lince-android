@@ -79,7 +79,9 @@ class AboutFragment : PaddingPreferenceFragment() {
                     LicenseNoticeViewer(requireContext()).showAsset(LicenseNoticeViewer.SOURCE_DELIVERY)
                 }
                 addPreference(R.string.privacy_policy, R.string.direct_rime_about_privacy_summary) {
-                    open(Const.privacyPolicyUrl)
+                    val path = LicenseNoticeViewer.PRIVACY_POLICY
+                    val text = context.assets.open(path).bufferedReader().use { it.readText() }
+                    LicenseNoticeViewer(context).showText(getString(R.string.privacy_policy), text, path, markdown = true)
                 }
                 addPreference(R.string.license, Const.licenseSpdxId) { open(Const.licenseUrl) }
                 addPreference(R.string.open_source_licenses, R.string.licenses_of_third_party_libraries) {

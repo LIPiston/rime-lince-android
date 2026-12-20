@@ -889,7 +889,6 @@ internal class NativePanelDialog(
         setOnClickListener { action() }
     }
     private fun icon(name: String) = when (name) {
-        "assistant" -> R.drawable.ic_auto_awesome_24
         "close" -> R.drawable.ic_settings_close
         "send" -> R.drawable.ic_baseline_send_24
         "check" -> R.drawable.ic_baseline_check_24

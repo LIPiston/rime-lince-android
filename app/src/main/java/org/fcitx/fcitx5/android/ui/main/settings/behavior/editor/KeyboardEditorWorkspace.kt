@@ -18,8 +18,6 @@ internal class KeyboardEditorWorkspace(
     private val preview: View,
     properties: View,
     private val tabs: View? = null,
-    private val assistant: View? = null,
-    private val assistantHeader: ViewGroup? = null,
 ) : LinearLayout(context) {
     internal var expandedTitleHeight = 0
         set(value) {
@@ -28,24 +26,9 @@ internal class KeyboardEditorWorkspace(
             previewViewport.requestLayout()
         }
 
-    private var showingAssistant = false
-    private var previewLimit = 0
-    private val previewHost = object : FrameLayout(context) {
-        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
-            val keyboard = getChildAt(0) ?: return
-            // Preserve native key geometry. Only the assistant scales the whole board to fit.
-            val scale = if (showingAssistant) (previewLimit.toFloat() / measuredHeight.coerceAtLeast(1)).coerceAtMost(1f) else 1f
-            keyboard.pivotX = measuredWidth / 2f
-            keyboard.pivotY = 0f
-            keyboard.scaleX = scale
-            keyboard.scaleY = scale
-            if (showingAssistant) setMeasuredDimension(measuredWidth, minOf(measuredHeight, previewLimit))
-        }
-
-        override fun onInterceptTouchEvent(event: android.view.MotionEvent): Boolean =
-            showingAssistant || super.onInterceptTouchEvent(event)
-    }.apply { addView(preview, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)) }
+    private val previewHost = FrameLayout(context).apply {
+        addView(preview, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+    }
 
     private val previewViewport = object : NestedScrollView(context) {
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -54,13 +37,6 @@ internal class KeyboardEditorWorkspace(
                 return
             }
             val available = (MeasureSpec.getSize(heightMeasureSpec) - expandedTitleHeight).coerceAtLeast(0)
-            if (showingAssistant) {
-                val limit = minOf(available * 2 / 5, (available - context.dp(236)).coerceAtLeast(available / 6))
-                if (previewLimit != limit) {
-                    previewLimit = limit
-                    previewHost.forceLayout()
-                }
-            }
             val editorReserve = context.dp(144).coerceIn(available / 3, available - available / 3)
             super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(available - editorReserve, MeasureSpec.AT_MOST))
         }
@@ -91,47 +67,13 @@ internal class KeyboardEditorWorkspace(
         orientation = VERTICAL
         addView(previewViewport, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         addView(propertiesScroll, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
-        assistant?.let {
-            it.visibility = View.GONE
-            addView(it, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
-        }
-    }
-
-    /** Both pages scroll their own tabs below the same fixed keyboard. */
-    fun showAssistantPanel(show: Boolean) {
-        if (showingAssistant == show) return
-        if (show && pendingPreviewScroll == null) pendingPreviewScroll = previewViewport.scrollY
-        showingAssistant = show
-        if (show) previewViewport.scrollTo(0, 0) else showProposalPreview(null)
-        previewHost.requestLayout()
-        val tabHost = if (show) requireNotNull(assistantHeader) else content
-        tabs?.let {
-            if (it.parent !== tabHost) {
-                (it.parent as? ViewGroup)?.removeView(it)
-                tabHost.addView(it, 0,
-                    LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-            }
-        }
-        editorContent.visibility = if (show) View.GONE else View.VISIBLE
-        propertiesScroll.visibility = if (show) View.GONE else View.VISIBLE
-        assistant?.visibility = if (show) View.VISIBLE else View.GONE
-        requestLayout()
-    }
-
-    fun showProposalPreview(proposal: View?) {
-        val next = proposal ?: preview
-        if (previewHost.getChildAt(0) === next) return
-        previewHost.removeAllViews()
-        previewHost.addView(next, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
     }
 
     internal fun setVisibleTitleHeight(height: Int) {
-        listOfNotNull(propertiesScroll, assistant).forEach { page ->
-            val params = page.layoutParams as LayoutParams
-            if (params.bottomMargin != height) {
-                params.bottomMargin = height
-                page.layoutParams = params
-            }
+        val params = propertiesScroll.layoutParams as LayoutParams
+        if (params.bottomMargin != height) {
+            params.bottomMargin = height
+            propertiesScroll.layoutParams = params
         }
     }
 
@@ -147,7 +89,7 @@ internal class KeyboardEditorWorkspace(
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         super.onLayout(changed, left, top, right, bottom)
-        if (!showingAssistant && previewViewport.height > 0) pendingPreviewScroll?.let {
+        if (previewViewport.height > 0) pendingPreviewScroll?.let {
             previewViewport.scrollTo(0, it)
             pendingPreviewScroll = null
         }

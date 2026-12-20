@@ -12,7 +12,7 @@ class PrChecksTest(unittest.TestCase):
                                         ".gitignore", "docs/manual.md"]), set())
 
     def test_packaged_documentation_keeps_application_checks(self):
-        for path in ("docs/assistants/layout/SKILL.md", "docs/assistants/layout/examples/00-minimal.json",
+        for path in ("docs/PRIVACY.zh-CN.md",
                      "docs/CREDITS.zh-CN.md", "docs/branding/NOTICE.md",
                      "docs/notices/clearurls/NOTICE.md", "docs/tools/stroke-data/NOTICE.md"):
             with self.subTest(path=path):
@@ -22,7 +22,7 @@ class PrChecksTest(unittest.TestCase):
         cases = [
             ("app/src/test/resources/wanxiang/catalog.txt", {"jvm"}),
             ("app/src/androidTest/java/FrontendTest.kt", {"debug", "frontend_device"}),
-            ("app/src/main/assets/assistants/rime/SKILL.md", APP),
+            ("app/src/main/assets/bundled/keyboard_layouts/TextKeyboardLayout.json", APP),
             ("codegen/src/main/kotlin/Processor.kt", APP),
             ("direct-rime/src/main/java/Runtime.kt", ENGINE),
             ("direct-rime/src/test/java/SnapshotTest.kt", {"prototype"}),

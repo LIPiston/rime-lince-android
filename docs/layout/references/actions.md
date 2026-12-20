@@ -1,5 +1,7 @@
 # 宏、手势与层切换
 
+导航：[布局说明](../README.md) · [文档索引](../../DOCUMENTATION.zh-CN.md)
+
 本页只维护 TextKeyboardLayout 的动作格式。工具栏/状态区 macroSteps 另见[关联文件](<special-layouts.md#buttons>)，两种线格式不能互抄。依据：[P1](<sources.md#p1>)、[P4](<sources.md#p4>)、[P6](<sources.md#p6>)。
 
 ## 动作与键事件
@@ -87,4 +89,4 @@ TO 的 Symbol、Emoji、Kaomoji 是内置选择窗口特殊目标，OSL 不走�
 
 这个字段替代该键原来的长按动作和连发，保留点击。要恢复原行为，移除该引用。一个 `longPress` 只能包含 `popupKey` 或宏中的一种。占位键和文本编辑网格不可用。不要在按键上写 `popup` 数组。普通字母跟随键名时可直接改 [PopupPreset](<special-layouts.md#popup-presets>) 中的 `g`，无需给每个键都加引用。
 
-应用内布局助手先请求 `{"type":"popupKeys"}` 或 `{"type":"toolbarContainers"}`，再加 `name` 精确查询。绑定菜单用 `update_key` 的 `set.longPress`。直接打开已有文件夹用其 `actionId`，例如 `{"swipeUp":{"macro":[{"type":"app","id":"toolbar_folder:common"}]}}` 仅适用于支持上下滑的键且 `common` 存在时。展开状态区用 `id:"more"`。工具栏配置、菜单内容和键盘设置只读。目标缺失时让用户先在相应编辑器创建或选择已有目标，避免猜测 ID。
+绑定长按菜单前，先在相应编辑器确认已有菜单或工具栏文件夹。直接打开已有文件夹使用其 `actionId`，例如 `{"swipeUp":{"macro":[{"type":"app","id":"toolbar_folder:common"}]}}`，仅适用于支持上下滑的键且 `common` 存在时。展开状态区使用 `id:"more"`。

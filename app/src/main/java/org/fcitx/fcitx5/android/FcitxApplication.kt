@@ -181,6 +181,7 @@ class FcitxApplication : Application(), androidx.work.Configuration.Provider {
         }
 
         instance = this
+        if (!isDirectBootMode) org.fcitx.fcitx5.android.data.RetiredLayoutAiData.clear(this)
         // we don't have AppPrefs available yet
         val sharedPrefs = PreferenceManager.getDefaultSharedPreferences(ctx)
         Timber.setupForest(verbose = sharedPrefs.getBoolean("verbose_log", false))

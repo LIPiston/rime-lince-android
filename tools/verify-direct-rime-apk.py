@@ -176,7 +176,7 @@ def verify(path):
             "Lorg/fcitx/fcitx5/android/data/stats/InputStats",
             "Lorg/fcitx/fcitx5/android/data/stats/StatsDatabase",
             "Lorg/fcitx/fcitx5/android/ui/main/settings/icon/",
-            "Lorg/fcitx/fcitx5/android/ui/main/settings/assistant/rime/",
+            "Lorg/fcitx/fcitx5/android/ui/main/settings/assistant/",
             "Lorg/fcitx/fcitx5/android/data/theme/IconTheme",
             "Lorg/fcitx/fcitx5/android/data/theme/ThemeRandomizer",
             "Lorg/fcitx/fcitx5/android/data/theme/ThemeAestheticScore",
@@ -194,7 +194,7 @@ def verify(path):
         removed_features = sorted(name for name in classes if name.startswith(retired_features))
         assert not removed_features, f"Removed Lince feature classes remain: {removed_features}"
         retired_assets = ("assets/bundled/js-apps/", "assets/bundled/js-voice/",
-                          "assets/bundled/icon_themes/", "assets/assistants/rime/",
+                          "assets/bundled/icon_themes/", "assets/assistants/",
                           "assets/bundled/fonts/", "assets/bundled/icon_sources/")
         assert not any(name.startswith(retired_assets) for name in names), "Removed feature assets remain"
         assert "assets/bundled/project-licenses/FONT_ORIGIN.md" not in names, "Removed font notice remains"

@@ -1,5 +1,7 @@
 # 验证方法与证据范围
 
+导航：[布局说明](../README.md) · [文档索引](../../DOCUMENTATION.zh-CN.md)
+
 更新日期：2026-12-19。以当前 Android parser/runtime 为行为依据；版本和源码定位见[来源](sources.md)。本页提供可在本仓库复核的入口，不把继承材料的历史通过数量视为本次验证。
 
 ## 仓库内检查
@@ -7,12 +9,11 @@
 从本仓库根目录使用 Java 17：
 
 ```sh
-./gradlew -PbuildABI=arm64-v8a :app:verifyAssistantAssets
-./gradlew -PbuildABI=arm64-v8a :app:testDebugUnitTest --tests '*LayoutJsonUtilsTest' --tests '*LayoutVariantResolverTest' --tests '*LayoutAssistantWorkspaceTest' --tests '*LayoutAssistantPatchTest'
+./gradlew -PbuildABI=arm64-v8a :app:testDebugUnitTest --tests '*LayoutJsonUtilsTest' --tests '*LayoutVariantResolverTest' --tests '*KeyboardEditorWorkspaceTest'
 python3 tools/check-junit-results.py
 ```
 
-资产任务核对清单 SHA-256 及标准 UTF-8/LF 内容，不代替布局 parser、设备或浏览器验证。修改清单内文档时同步 `skill-manifest.json`，使用本仓库的实际文件，不调用维护者私有脚本。五份示例还需严格 JSON 解析并按对应 schema/layer、键型、宏、grid 和 split 逐项检查。
+五份示例还需严格 JSON 解析并按对应 schema/layer、键型、宏、grid 和 split 逐项检查。
 
 辅助栏/T9 改动按范围增加 `AuxBarT9ConfigTest`、`AuxBarT9LayoutTest`、`AuxBarT9JsonTest`、`LayoutAuxBarOptionsRoundTripTest`、`LayoutAuxBarSharingTest`、`VerticalAuxBarPinnedKeyTest`、`AuxiliaryT9ModeTest`。宏与键型须验证当前不支持动作的整条拒绝行为，防止部分执行；支持范围变化时同步兼容处理和测试。
 
@@ -31,4 +32,4 @@ python3 tools/check-junit-results.py
 
 ## 结果记录
 
-每项记录命令、完整源码 SHA、未提交覆盖、示例文件和实际执行数量。网页 parser、Android parser、编辑器保存、profile 激活、设备输入分别写通过/失败/未测；JUnit 核对 failures/errors/skipped，本地预期跳过按[验证规则](../../../RULES.zh-CN.md#构建与最低验证)登记并披露，保留原始失败和未完成项。资产摘要检查、构建成功、网页能导入和真实输入正确分别陈述。
+每项记录命令、完整源码 SHA、未提交覆盖、示例文件和实际执行数量。网页 parser、Android parser、编辑器保存、profile 激活、设备输入分别写通过/失败/未测；JUnit 核对 failures/errors/skipped，本地预期跳过按[验证规则](../../RULES.zh-CN.md#构建与最低验证)登记并披露，保留原始失败和未完成项。资产摘要检查、构建成功、网页能导入和真实输入正确分别陈述。

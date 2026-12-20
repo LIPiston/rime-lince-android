@@ -38,9 +38,6 @@ import androidx.activity.addCallback
 import androidx.activity.viewModels
 import androidx.appcompat.widget.PopupMenu
 import com.google.android.material.snackbar.Snackbar
-import org.fcitx.fcitx5.android.ui.main.settings.assistant.AssistantPanel
-import org.fcitx.fcitx5.android.ui.main.settings.assistant.layout.LayoutAssistantState
-import org.fcitx.fcitx5.android.ui.main.settings.assistant.layout.LayoutAssistantWorkspace
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.data.LayoutDocument
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.data.LayoutEditTarget
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.data.LayoutEditorHistoryModel
@@ -124,7 +121,7 @@ import splitties.views.dsl.core.wrapContent
 import timber.log.Timber
 import java.io.File
 
-/** The editor and assistant previews use the same metadata owner for split entries. */
+/** Split entries share the same metadata owner as their ordinary layout. */
 internal fun resolveLayoutPreviewHeightPercent(
     entryKey: String,
     landscape: Boolean,
@@ -380,100 +377,9 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
     private var pendingInlineKeyState: Bundle? = null
     private var pendingEditorSelection: Bundle? = null
     private var selectedLayoutKey: String? = null
-    private enum class EditorPanel { KEY, STRUCTURE, ASSISTANT }
+    private enum class EditorPanel { KEY, STRUCTURE }
     private var editorPanel = EditorPanel.KEY
     private var restoreEditorPanel = EditorPanel.KEY
-    private var applyingAssistantDocument = false
-    private val layoutAssistantWorkspaceDelegate = lazy {
-        LayoutAssistantWorkspace(
-            this,
-            finishEditing = ::finishInlineEdit,
-            currentState = ::captureLayoutAssistantState,
-            renderPreview = ::renderLayoutAssistantPreview,
-            applyDocument = { _, document ->
-                applyingAssistantDocument = true
-                try {
-                    document.restore(dataManager)
-                    clearKeySelection()
-                    buildRows()
-                    previewManager.clear()
-                    currentLayout?.let { previewManager.updatePreview(it, resolvePreviewLabel(), fcitxConnection) }
-                    updateSaveButtonState()
-                } finally {
-                    applyingAssistantDocument = false
-                }
-            },
-        )
-    }
-    private val layoutAssistantWorkspace by layoutAssistantWorkspaceDelegate
-    private var pendingAssistantUiState: Bundle? = null
-    private val layoutAssistantPanelDelegate = lazy {
-        AssistantPanel(this, lifecycleScope, layoutAssistantWorkspace, scrollingActions = true).also { panel ->
-            panel.showKeyboardPreview = { workspace.showProposalPreview(it) }
-            pendingAssistantUiState?.let(panel::restoreUiState)
-            pendingAssistantUiState = null
-            panel.setDraftUndo(stateLoaded && hasChanges() && (editHistory.canUndo || inlineTransactionActive)) {
-                restoreHistory(false)
-            }
-        }
-    }
-    private val layoutAssistantPanel by layoutAssistantPanelDelegate
-
-    private fun captureLayoutAssistantState(): LayoutAssistantState? {
-        if (!stateLoaded || isFinishing || isDestroyed) return null
-        val entry = currentEditingLayoutKey()?.takeIf { it in entries } ?: return null
-        return LayoutAssistantState(
-            currentLayoutProfile,
-            entry,
-            editTarget(),
-            selectedKey.takeIf { selectedLayoutKey == entry },
-            if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) "landscape" else "portrait",
-            previewComposing,
-            LayoutDocument.capture(dataManager),
-            textEditing = isTextEditingLayoutKey(entry),
-        )
-    }
-
-    private fun invalidateLayoutAssistant(restoredHistory: Boolean = false) {
-        if (applyingAssistantDocument || restoringHistory || !layoutAssistantWorkspaceDelegate.isInitialized()) return
-        if (layoutAssistantWorkspace.invalidateIfChanged(restoredHistory) && layoutAssistantPanelDelegate.isInitialized()) {
-            if (layoutAssistantWorkspace.hasCurrentTarget()) layoutAssistantPanel.refreshProposals()
-            else layoutAssistantPanel.invalidateRequest()
-        }
-    }
-
-    private fun renderLayoutAssistantPreview(source: LayoutAssistantState, document: LayoutDocument): View {
-        val frame = FrameLayout(this)
-        val renderer = KeyboardPreviewManager(
-            this@TextKeyboardLayoutEditorActivity,
-            frame,
-            document.entries,
-            layoutHeightPercentOverrideProvider = { key ->
-                resolveLayoutPreviewHeightPercent(
-                    key, source.orientation == "landscape",
-                    document.heights, document.landscapeHeights
-                )
-            },
-            layoutAuxBarConfigProvider = { key ->
-                document.auxConfigs[LayoutJsonUtils.auxBarOwnerKey(key)]
-                    ?: document.auxConfigs[LayoutJsonUtils.baseLayoutNameFromEntryKey(key)]
-            },
-            layoutAuxBarKeysProvider = { key ->
-                document.auxKeys[LayoutJsonUtils.auxBarOwnerKey(key)].orEmpty().ifEmpty {
-                    document.auxKeys[LayoutJsonUtils.baseLayoutNameFromEntryKey(key)].orEmpty()
-                }
-            },
-            subModeNameToIdProvider = { subModeManager.nameToIdMap },
-            forcedVariantProvider = { if (source.target.split) LayoutVariant.Split else LayoutVariant.Docked },
-            composingPreviewProvider = { source.composing },
-        )
-        frame.tag = renderer
-        // The snapshot has just been rechecked on Main, so this label still resolves to its entry.
-        renderer.updatePreview(source.target.layout ?: LayoutJsonUtils.baseLayoutNameFromEntryKey(source.entryKey),
-            resolvePreviewLabel(), fcitxConnection)
-        return frame
-    }
-
     private var pendingWorkspaceScroll: IntArray? = null
     private var imeVisible = false
     private val inspector: KeyboardKeyInspector by lazy {
@@ -546,7 +452,6 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
             layoutParams = LinearLayout.LayoutParams(matchParent, wrapContent).apply { bottomMargin = dp(12) }
             addTab(newTab().setText(R.string.layout_editor_canvas))
             addTab(newTab().setText(R.string.layout_editor_structure))
-            addTab(newTab().setText(R.string.layout_assistant_tab))
             addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
                 override fun onTabSelected(tab: TabLayout.Tab) {
                     if (!finishInlineEdit()) {
@@ -554,9 +459,6 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
                         return
                     }
                     val next = EditorPanel.entries.getOrElse(tab.position) { EditorPanel.KEY }
-                    if (editorPanel == EditorPanel.ASSISTANT && next != editorPanel && layoutAssistantPanelDelegate.isInitialized()) {
-                        layoutAssistantPanel.invalidateRequest()
-                    }
                     editorPanel = next
                     updateEditorPanel()
                 }
@@ -576,8 +478,7 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
         }
     }
     private val workspace: KeyboardEditorWorkspace by lazy {
-        KeyboardEditorWorkspace(this, contextContainer, actionStrip, previewFrame, listContainer, viewTabs, layoutAssistantPanel,
-            layoutAssistantPanel.scrollingHeaderHost)
+        KeyboardEditorWorkspace(this, contextContainer, actionStrip, previewFrame, listContainer, viewTabs)
     }
     private val ui by lazy {
         KeyboardEditorChrome(this, toolbar, workspace).apply {
@@ -589,9 +490,6 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
         rowsRecyclerView.visibility = if (editorPanel == EditorPanel.STRUCTURE) View.VISIBLE else View.GONE
         inspector.visibility = if (editorPanel == EditorPanel.KEY) View.VISIBLE else View.GONE
         canvasHint.visibility = if (selectedKey == null && editorPanel == EditorPanel.KEY) View.VISIBLE else View.GONE
-        canvasOverlay.visibility = if (editorPanel == EditorPanel.ASSISTANT) View.GONE else View.VISIBLE
-        workspace.showAssistantPanel(editorPanel == EditorPanel.ASSISTANT)
-        if (editorPanel == EditorPanel.ASSISTANT) layoutAssistantPanel.restorePendingProposal()
     }
 
     private fun selectKey(position: EditorKeyPosition, reveal: Boolean = true, formState: Bundle? = null): Boolean {
@@ -604,7 +502,6 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
         val key = currentRowsRef.getOrNull(position.row)?.getOrNull(position.key) ?: return false
         selectedKey = position
         selectedLayoutKey = currentEditingLayoutKey()
-        invalidateLayoutAssistant()
         bindKeyInspector(position, key, formState)
         canvasOverlay.selected = position
         updateEditingChrome()
@@ -656,7 +553,6 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
     private fun clearKeySelection() {
         selectedKey = null
         selectedLayoutKey = null
-        invalidateLayoutAssistant()
         inspector.clear()
         canvasOverlay.selected = null
         (getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager)
@@ -704,7 +600,6 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
     private fun onComposingPreviewToggled(isChecked: Boolean) {
         if (previewComposing == isChecked) return
         previewComposing = isChecked
-        invalidateLayoutAssistant()
         currentLayout?.let { previewManager.updatePreview(it, resolvePreviewLabel(), fcitxConnection) }
         canvasOverlay.refresh()
     }
@@ -1154,7 +1049,6 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        pendingAssistantUiState = savedInstanceState?.getBundle(STATE_ASSISTANT_UI)
         restoreEditorPanel = EditorPanel.entries.getOrElse(savedInstanceState?.getInt(STATE_EDITOR_PANEL,
             if (savedInstanceState?.getBoolean(STATE_STRUCTURE_PANEL) == true) EditorPanel.STRUCTURE.ordinal else 0) ?: 0) { EditorPanel.KEY }
         pendingWorkspaceScroll = savedInstanceState?.getIntArray(STATE_WORKSPACE_SCROLL)
@@ -1297,7 +1191,6 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
      */
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        invalidateLayoutAssistant()
         val layoutName = currentLayout ?: return
         // clear() also resets the short-circuit signature, which is required here: the layout
         // JSON is unchanged, so updatePreview alone would return early.
@@ -1306,10 +1199,6 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
-        val assistantUiState = if (layoutAssistantPanelDelegate.isInitialized()) {
-            layoutAssistantPanel.saveUiState()
-        } else pendingAssistantUiState
-        assistantUiState?.let { outState.putBundle(STATE_ASSISTANT_UI, it) }
         // A second recreation can happen before the first asynchronous restore finishes.
         // Keep both the selected form and any already-delivered nested result in that window.
         if (!stateLoaded) pendingInlineKeyState?.let(outState::putAll)
@@ -1493,7 +1382,6 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
     override fun onDestroy() {
         // A finishing editor's draft can never be restored, so do not leave the file behind.
         if (isFinishing) discardPendingDraft()
-        if (layoutAssistantPanelDelegate.isInitialized()) layoutAssistantPanel.close()
         runCatching { FcitxDaemon.disconnect(FCITX_CONNECTION_NAME) }
         super.onDestroy()
     }
@@ -2315,7 +2203,6 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
     }
 
     override fun onStop() {
-        if (layoutAssistantPanelDelegate.isInitialized()) layoutAssistantPanel.invalidateRequest()
         ThemeManager.removeOnChangedListener(editorThemeChangeListener)
         super.onStop()
     }
@@ -2353,7 +2240,6 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
         }
 
         currentRowsRef = rows
-        invalidateLayoutAssistant()
 
         // Setup views (only once)
         if (rowsAdapter == null) {
@@ -4499,7 +4385,6 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
             saveMenuItem?.isEnabled = false
             return
         }
-        invalidateLayoutAssistant()
         if (!restoringHistory && !inlineTransactionActive) {
             val document = LayoutDocument.capture(dataManager)
             if (document != editHistory.current?.document) deleteSnackbar?.dismiss()
@@ -4518,9 +4403,6 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
         saveStatus.setText(if (dirty) R.string.layout_editor_dirty else R.string.layout_editor_saved)
         undoButton.isEnabled = editHistory.canUndo || inlineTransactionActive
         redoButton.isEnabled = editHistory.canRedo && !inlineTransactionActive
-        if (layoutAssistantPanelDelegate.isInitialized()) {
-            layoutAssistantPanel.setDraftUndo(dirty && undoButton.isEnabled) { restoreHistory(false) }
-        }
         undoButton.alpha = if (undoButton.isEnabled) 1f else 0.35f
         redoButton.alpha = if (redoButton.isEnabled) 1f else 0.35f
         updateLayoutButtonBehavior()
@@ -4545,25 +4427,9 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
             previewManager.clear()
             currentLayout?.let { previewManager.updatePreview(it, resolvePreviewLabel(), fcitxConnection) }
             refreshAuxBarKeysInDialog()
-            if (!redo && layoutAssistantWorkspaceDelegate.isInitialized() && layoutAssistantPanelDelegate.isInitialized() &&
-                layoutAssistantPanel.hasAppliedProposal()) {
-                layoutAssistantWorkspace.sourceForHistoryRestore()?.let { source ->
-                    source.selectedKey?.let { position ->
-                        currentRowsRef.getOrNull(position.row)?.getOrNull(position.key)?.let { key ->
-                            selectedKey = position
-                            selectedLayoutKey = source.entryKey
-                            bindKeyInspector(position, key)
-                            canvasOverlay.selected = position
-                            updateEditingChrome()
-                        }
-                    }
-                }
-            }
             updateSaveButtonState()
         } finally {
             restoringHistory = false
-            invalidateLayoutAssistant(restoredHistory = true)
-            if (layoutAssistantPanelDelegate.isInitialized()) layoutAssistantPanel.refreshProposals()
         }
     }
 
@@ -4905,7 +4771,6 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
         private const val STATE_LAYOUT_PROFILE = "layout_profile"
         private const val STATE_STRUCTURE_PANEL = "layout_editor_structure_panel"
         private const val STATE_EDITOR_PANEL = "layout_editor_panel"
-        private const val STATE_ASSISTANT_UI = "layout_assistant_ui"
         private const val STATE_WORKSPACE_SCROLL = "layout_editor_workspace_scroll"
 
         /** Draft snapshots live here, under noBackupFilesDir: transient, never worth backing up. */

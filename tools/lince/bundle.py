@@ -398,8 +398,8 @@ def main():
         generate(args.output, args.release)
     elif args.target.suffix == '.apk':
         with zipfile.ZipFile(args.target) as apk:
-            if any('assistants/rime/' in p for p in apk.namelist()):
-                raise ValueError('Excluded Rime assistant material in APK')
+            if any(p.startswith('assets/assistants/') for p in apk.namelist()):
+                raise ValueError('Excluded AI assistant material in APK')
             validate_optional_presets(apk.read, apk.namelist())
             prefix = 'assets/bundled/rime-lince/'
             if len(apk.namelist()) != len(set(apk.namelist())):

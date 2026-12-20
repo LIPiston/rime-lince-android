@@ -41,8 +41,8 @@
 | 改动 | 必读 |
 | --- | --- |
 | 输入、候选、生命周期、Direct Boot、配置、同步、统计与方案更新 | 规则总表 ENG／DATA 条目及对应生产调用和测试 |
-| 设置、布局、主题、辅助面板 | [DESIGN.md](docs/development/DESIGN.md)、规则总表 UI／LAYOUT 条目 |
-| 外部语音服务、原生布局 AI、网络授权与回填 | [语音 AIDL](lib/common/src/main/aidl/org/fcitx/fcitx5/android/common/ipc/)、语音生产调用与测试、[布局宿主协议](docs/assistants/layout/system.md)、规则总表 VOICE／LAYOUT 条目 |
+| 设置、布局、主题、辅助面板 | [DESIGN.md](docs/development/DESIGN.md)、[布局说明](docs/layout/README.md)、规则总表 UI／LAYOUT 条目 |
+| 外部语音服务、授权与回填 | [语音 AIDL](lib/common/src/main/aidl/org/fcitx/fcitx5/android/common/ipc/)、语音生产调用与测试、规则总表 VOICE／LAYOUT 条目 |
 | SDK、引擎变体与依赖 | [native/README.md](docs/native/README.md)、规则总表 BUILD／ENG 条目 |
 | 备份与恢复 | 规则总表 DATA 条目及 `UserDataRestore*`／`ProtectedBackup*` 生产实现和测试 |
 | 文档、历史和分支整理 | [文档索引](docs/DOCUMENTATION.zh-CN.md)、规则总表 DOC／GIT 条目 |

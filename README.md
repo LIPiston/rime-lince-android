@@ -13,7 +13,7 @@
 - “进阶 → 数据备份与数据同步 → 用户数据同步”提供独立同步按钮和可设置的自动间隔，默认每 6 小时到期后，连续熄屏满 5 分钟再执行。
 - 提供词库导入与同步；备份软件设置、皮肤、布局和 userdb 等个人数据，不导出 Rime 方案配置。升级统一部署新版内置方案。
 
-[文档](docs/DOCUMENTATION.zh-CN.md) · [构建指南](docs/native/README.md) · [致谢与许可](docs/CREDITS.zh-CN.md)
+[文档](docs/DOCUMENTATION.zh-CN.md) · [构建指南](docs/native/README.md) · [隐私政策](docs/PRIVACY.zh-CN.md) · [致谢与许可](docs/CREDITS.zh-CN.md)
 
 前端许可证见 [LICENSE](LICENSE)，输入方案与第三方组件遵循各自许可。应用图标由 Gemini 生成，来源见[图标说明](docs/branding/NOTICE.md)。
 

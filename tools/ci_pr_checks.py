@@ -9,6 +9,7 @@ APP = {"jvm", "debug", "frontend_device"}
 ENGINE = {"prototype", "engine_device"}
 ALL = APP | ENGINE | {"tools"}
 PACKAGED_DOCS = {
+    "docs/PRIVACY.zh-CN.md",
     "docs/CREDITS.zh-CN.md",
     "docs/branding/NOTICE.md",
     "docs/notices/clearurls/NOTICE.md",
@@ -17,7 +18,7 @@ PACKAGED_DOCS = {
 
 
 def is_packaged_document(path):
-    return path.startswith("docs/assistants/") or path in PACKAGED_DOCS
+    return path in PACKAGED_DOCS
 
 
 def android_checks(path):
