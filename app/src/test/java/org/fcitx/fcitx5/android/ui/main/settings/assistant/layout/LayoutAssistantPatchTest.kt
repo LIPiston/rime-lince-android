@@ -10,6 +10,10 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LayoutAssistantPatchTest {
+    @Test fun retiredFontEditorCannotBeProposedAsAnAppAction() {
+        rejected(document(), """[{"type":"update_key","row":0,"column":0,"set":{"tap":{"macro":[{"type":"app","id":"edit_fontset"}]}}}]""")
+    }
+
     @Test fun menuBindingsRequireExactExistingTargetsAndCannotChangeTheMenu() {
         val targets = LayoutMenuTargets(setOf("tools"), setOf("toolbar_folder:common"))
         val base = document(rows = listOf(listOf(mapOf("type" to "ReturnKey"))))

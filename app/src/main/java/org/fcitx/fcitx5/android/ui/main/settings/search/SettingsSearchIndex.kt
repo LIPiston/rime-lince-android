@@ -12,7 +12,6 @@ import androidx.core.os.ConfigurationCompat
 import java.util.Locale
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.ui.main.settings.SettingsRoute
-import org.fcitx.fcitx5.android.ui.main.settings.behavior.FontsetEditorActivity
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.KeyboardGroupFragment
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.PopupEditorActivity
 import org.fcitx.fcitx5.android.ui.main.settings.group.SettingsGroupSpecs
@@ -37,7 +36,7 @@ data class SettingsSearchEntry(
     val keywords: List<String> = emptyList(),
     /** 跳转目标之一：导航图内的路由。 */
     val route: SettingsRoute? = null,
-    /** 跳转目标之二：独立 Activity（如字体设定）。 */
+    /** 跳转目标之二：独立 Activity。 */
     val activityClass: Class<out Activity>? = null,
     /**
      * 目标页内要滚动定位到的偏好键。
@@ -862,9 +861,7 @@ object SettingsSearchIndex {
             route = keyboard(TOOLBAR)
         ),
         // 用户想"让工具栏更高/按钮更大"时会来搜这些词。
-        // 注意同义词里**保留**了「候选栏」「候选项」「候选大小」这类说法：用户想放大候选项时
-        // 直觉上会这么搜，而这里的正解是先把它调高（给字腾出高度），再去「字体设定」调大
-        // `cand_font`——工具栏百分比本身不再改候选字号（见 ToolbarMetrics 类注释）。
+        // 工具栏尺寸控制栏高与按钮，候选项字号独立设置。
         SettingsSearchEntry(
             R.string.toolbar_height_percent, P_KEYBOARD,
             listOf(
@@ -952,15 +949,6 @@ object SettingsSearchIndex {
             R.string.keyboard_category_editors, P_KEYBOARD,
             listOf("editors", "自定义", "键盘布局自定义", "键盘自定义", "增强选项", "工具"),
             route = keyboard(EDITORS)
-        ),
-        // 「字体设定」原先藏在「增强选项」这个空容器里，2026-09-28 移到「外观」分组下。
-        // 「弹出字符设定」2026-09-29 又移到「键盘 → 键盘布局自定义」：它编辑的是长按按键
-        // 弹出的字符映射，属于键盘的内容定义，不是外观。
-        // 两项都是 Activity，搜索结果直接拉起编辑器本身，不经分组页中转（少一层点击）。
-        SettingsSearchEntry(
-            R.string.edit_fontset, P_APPEARANCE,
-            listOf("font", "字体", "ziti", "字型"),
-            activityClass = FontsetEditorActivity::class.java
         ),
         SettingsSearchEntry(
             R.string.edit_popup_preset, P_KEYBOARD,

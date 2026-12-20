@@ -57,7 +57,6 @@
 | [notices/native-headers/NOTICE.md](notices/native-headers/NOTICE.md) | Darts Clone／RapidJSON 头文件代码的原始声明 |
 | [notices/okhttp/NOTICE.md](notices/okhttp/NOTICE.md) | OkHttp 内 Public Suffix List 的 MPL 2.0 范围及待办 |
 | [notices/long-sentence-model/NOTICE.md](notices/long-sentence-model/NOTICE.md) | Qwen 长句模型固定下载文件的来源、摘要、上游许可原文及教师／语料范围 |
-| [FONT_ORIGIN.md](notices/FONT_ORIGIN.md) | 字体模块继承来源，旧品牌表示历史实现 |
 | [SOURCE_DELIVERY.md](notices/SOURCE_DELIVERY.md) | 本次 Android 修改及组件对应源码的交付状态、获取与核对说明 |
 | [clearurls/NOTICE.md](notices/clearurls/NOTICE.md) | ClearURLs 随包数据来源与许可 |
 | [BUNDLED_FIXTURES.md](testing/BUNDLED_FIXTURES.md) | 历史升级夹具的固定字节和摘要约束 |

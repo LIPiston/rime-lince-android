@@ -5,13 +5,8 @@
 package org.fcitx.fcitx5.android.input.config
 
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
-import kotlinx.serialization.json.encodeToJsonElement
-import kotlinx.serialization.json.jsonPrimitive
 import timber.log.Timber
 import java.io.File
 
@@ -126,56 +121,4 @@ object UserJsonConfigStore {
         }
     }
 
-    fun readFontsetPathMapSnapshot(
-        file: File? = UserConfigFiles.fontsetJson()
-    ): Result<JsonSnapshot<Map<String, List<String>>>?> = runCatching {
-        val source = file?.takeIf { it.exists() }
-            ?: return@runCatching null
-        val content = cleanJson(
-            timeP4ConfigWork("config.file_read", "fontset") { source.readText() },
-            stripLineComments = true
-        )
-        val json = timeP4ConfigWork("config.json_decode", "fontset-string") {
-            parser.parseToJsonElement(content)
-        }
-        val jsonObject = timeP4ConfigWork("config.json_decode", "fontset-element") {
-            parser.decodeFromJsonElement<JsonObject>(json)
-        }
-        val parsed = jsonObject.toMap().mapNotNull { (key, value) ->
-            val raw = when (value) {
-                is JsonPrimitive -> value.content
-                is JsonArray -> {
-                    if (value.any { it !is JsonPrimitive }) return@mapNotNull null
-                    value.joinToString(",") { it.jsonPrimitive.content }
-                }
-                else -> return@mapNotNull null
-            }
-            key to raw.split(",")
-                .map(String::trim)
-                .filter(String::isNotEmpty)
-        }.toMap()
-        JsonSnapshot(
-            value = parsed,
-            lastModified = source.lastModified(),
-            file = source
-        )
-    }
-
-    fun writeFontsetPathMap(
-        pathMap: Map<String, List<String>>,
-        file: File? = UserConfigFiles.fontsetJson(),
-    ): Result<File> = runCatching {
-        val target = file
-            ?: error("Cannot resolve fontset.json path")
-        target.parentFile?.mkdirs()
-        val json = buildJsonObject {
-            pathMap.forEach { (key, values) ->
-                if (values.isNotEmpty()) {
-                    put(key, JsonPrimitive(values.joinToString(",")))
-                }
-            }
-        }
-        target.writeText(parser.encodeToJsonElement(json).toString() + "\n")
-        target
-    }
 }

@@ -126,8 +126,8 @@ class CandidateOverflowTest {
         return CandidateItemUi(
             targetContext,
             ThemePreset.MaterialLight,
-            Typeface.MONOSPACE,
         ).also { ui ->
+            views(ui).second.typeface = Typeface.MONOSPACE
             ui.root.longPressEnabled = false
             if (enableOverflow) ui.enableHorizontalOverflow()
             ui.configureHighlightSpacing(0, 0)

@@ -72,7 +72,7 @@ TO 的 Symbol、Emoji、Kaomoji 是内置选择窗口特殊目标，OSL 不走�
 ## App 动作 ID
 
 
-设置入口：browse_user_data_dir、settings_global_options、settings_input_methods、settings_candidates_window、settings_clipboard、settings_symbol、settings_scheme_updates、settings_data_backup、settings_advanced、settings_developer、settings_about、settings_license、edit_fontset。more 是历史兼容 ID，不能据此推导新的任意命令。只使用已列出的原生动作和已存在的工具栏文件夹。([P9](<sources.md#p9>))
+设置入口：browse_user_data_dir、settings_global_options、settings_input_methods、settings_candidates_window、settings_clipboard、settings_symbol、settings_scheme_updates、settings_data_backup、settings_advanced、settings_developer、settings_about、settings_license。自定义字体功能及 edit_fontset 入口已移除。more 是历史兼容 ID，不能据此推导新的任意命令。只使用已列出的原生动作和已存在的工具栏文件夹。([P9](<sources.md#p9>))
 
 示例 `{"type":"app","id":"clipboard"}` 是宏步骤，仍需包在某动作的 macro 数组里。不要把工具栏专用扩展 ID 自动当作键盘宏已支持动作。
 

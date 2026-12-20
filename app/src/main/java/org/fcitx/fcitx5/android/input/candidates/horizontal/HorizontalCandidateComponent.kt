@@ -14,7 +14,6 @@ import android.content.res.Configuration
 import android.graphics.drawable.ShapeDrawable
 import android.graphics.drawable.shapes.RectShape
 import android.text.style.AbsoluteSizeSpan
-import androidx.core.content.ContextCompat
 import androidx.core.text.buildSpannedString
 import androidx.core.text.inSpans
 import androidx.core.view.updateLayoutParams
@@ -42,7 +41,8 @@ import org.fcitx.fcitx5.android.input.candidates.CandidateIndexBadgeContent
 import org.fcitx.fcitx5.android.input.candidates.CandidateIndexBadgePosition
 import org.fcitx.fcitx5.android.input.candidates.CandidateItemUi
 import org.fcitx.fcitx5.android.input.candidates.CandidateViewHolder
-import org.fcitx.fcitx5.android.input.candidates.CustomTypefaceSpan
+import org.fcitx.fcitx5.android.input.candidates.DEFAULT_CANDIDATE_TEXT_SIZE_SP
+import org.fcitx.fcitx5.android.input.candidates.candidateCommentSizePx
 import org.fcitx.fcitx5.android.input.candidates.expanded.CandidateGenerationTracker
 import org.fcitx.fcitx5.android.input.candidates.expanded.ExpandedCandidateRefreshRequest
 import org.fcitx.fcitx5.android.input.candidates.expanded.decoration.FlexboxVerticalDecoration
@@ -54,7 +54,6 @@ import org.fcitx.fcitx5.android.input.dependency.context
 import org.fcitx.fcitx5.android.input.dependency.inputMethodService
 import org.fcitx.fcitx5.android.input.dependency.inputView
 import org.fcitx.fcitx5.android.input.dependency.theme
-import org.fcitx.fcitx5.android.input.font.FontProviders
 import org.mechdancer.dependency.manager.must
 import splitties.dimensions.dp
 import kotlin.math.max
@@ -181,19 +180,6 @@ class HorizontalCandidateComponent :
     private var lastRenderedCandidatesSnapshot: Array<CandidateWord> = emptyArray()
     private var lastRenderedActiveIndex = Int.MIN_VALUE
 
-    /**
-     * 最近一次真正渲染候选时所用的字体数据版本号（见 [FontProviders.fontGeneration]）。
-     *
-     * 本文件里的两道去重早退只看「候选内容 + 高亮」，在用户只改了「字体设定」里的
-     * 候选字体/字号、而候选内容一个字都没变的场景下会把刷新整个吃掉 —— 候选栏就会
-     * 一直停在旧字号上，直到用户打出下一个编码（即「换一部分、打几个字才好」的那一半）。
-     * 所以去重必须把版本号一并纳入比较。
-     */
-    private var lastRenderedFontGeneration = FontProviders.fontGeneration
-
-    private fun fontDataChanged(): Boolean =
-        FontProviders.fontGeneration != lastRenderedFontGeneration
-
     private var pendingLegacyCandidateUpdate: Runnable? = null
 
     /**
@@ -219,20 +205,6 @@ class HorizontalCandidateComponent :
         // 会继续显示旧会话分页到的那一段候选。
         candidateGeneration.onSessionStart()
         lastExpandedRefreshRequest = null
-        // 候选侧没有「字体设定已保存」的事件入口：KeyboardWindow.checkAndApplyFontRefresh()
-        // 只重建按键行，而候选内容没变时上面的去重会把候选栏继续钉在旧字号上，只有下一个
-        // 编码（新候选事件）才会换 —— 用户看到的正是「换一部分、打几个字才好」。
-        // 这里搭上键盘侧同一趟 preload 的回调：新的字体/字号真正发布（版本号前进）后再重下发
-        // 一次当前候选。版本号没动时 adapter.updateCandidates 会立刻早退，无额外开销。
-        FontProviders.preloadFontsAsync {
-            ContextCompat.getMainExecutor(context).execute {
-                val current = adapter
-                current.updateCandidates(
-                    current.candidates, current.total,
-                    current.activeIndex, current.indexOffset
-                )
-            }
-        }
     }
 
     // Since expanded candidate window is created once the expand button was clicked,
@@ -251,10 +223,10 @@ class HorizontalCandidateComponent :
     private fun refreshExpanded(childCount: Int) {
         val expandedOffset = (adapter.indexOffset + childCount).coerceAtLeast(0)
         val request = ExpandedCandidateRefreshRequest(
-            expandedOffset, candidateGeneration.value, FontProviders.fontGeneration,
+            expandedOffset, candidateGeneration.value,
         )
         // 一次按键可以触发多个布局 pass（双斜杠期间每个 pass 都会走到这里），
-        // 取数起点、候选版本或字体版本变化时才下发。
+        // 取数起点或候选版本变化时才下发。
         // 另外注意：下发失败时不能记账，否则一次真正需要的刷新会被吞掉。
         if (
             ExpandedCandidateRefreshRequest.shouldEmit(lastExpandedRefreshRequest, request) &&
@@ -469,7 +441,6 @@ class HorizontalCandidateComponent :
     private data class CandidateTextEpoch(
         val candidateFont: Typeface?,
         val candidateSizePx: Float,
-        val commentFont: Typeface,
         val commentSizePx: Int,
     )
 
@@ -478,16 +449,14 @@ class HorizontalCandidateComponent :
     private val candidateTextWidthCache = HashMap<CandidateWord, Int>()
 
     private fun candidateTextWidth(candidate: CandidateWord): Int {
-        val candidateFont = FontProviders.resolveTypeface("cand_font", null)
-        // CandidateItemUi resolves the same fallback chain when it creates the comment span.
-        val commentFont = FontProviders.resolveCommentTypeface(null)
+        val candidateFont = Typeface.DEFAULT
         val candidateSizePx = TypedValue.applyDimension(
             TypedValue.COMPLEX_UNIT_SP,
-            FontProviders.getFontSize("cand_font", FontProviders.DEFAULT_CANDIDATE_FONT_SIZE),
+            DEFAULT_CANDIDATE_TEXT_SIZE_SP,
             context.resources.displayMetrics
         )
-        val commentSizePx = FontProviders.commentFontSizePx(context)
-        val epoch = CandidateTextEpoch(candidateFont, candidateSizePx, commentFont, commentSizePx)
+        val commentSizePx = candidateCommentSizePx(context)
+        val epoch = CandidateTextEpoch(candidateFont, candidateSizePx, commentSizePx)
         if (epoch != candidateTextEpoch) {
             candidateTextEpoch = epoch
             candidateTextWidthCache.clear()
@@ -503,7 +472,6 @@ class HorizontalCandidateComponent :
                 if (candidate.displayComment.isNotBlank()) {
                     if (candidate.spaceBetweenComment) append(' ')
                     inSpans(
-                        CustomTypefaceSpan(commentFont),
                         AbsoluteSizeSpan(commentSizePx, false),
                     ) {
                         append(candidate.displayComment)
@@ -662,8 +630,7 @@ class HorizontalCandidateComponent :
 
         val samePresentation =
             candidates.contentEquals(lastRenderedCandidatesSnapshot) &&
-            effectiveActiveIndex == lastRenderedActiveIndex &&
-            !fontDataChanged()
+            effectiveActiveIndex == lastRenderedActiveIndex
 
         // Keep direct array references as snapshots; contentEquals avoids the
         // per-keystroke asList() wrapper allocations.
@@ -689,8 +656,7 @@ class HorizontalCandidateComponent :
         activeIndex: Int,
     ) {
         val sameWindow = adapter.indexOffset == 0 && adapter.total == total &&
-            adapter.activeIndex == activeIndex && adapter.candidates.contentEquals(candidates) && !fontDataChanged()
-        lastRenderedFontGeneration = FontProviders.fontGeneration
+            adapter.activeIndex == activeIndex && adapter.candidates.contentEquals(candidates)
         // 先推进 generation 再更新 adapter：adapter 的 notify 会触发一次布局，
         // 那次布局的 onLayoutCompleted 正是读取 generation 的地方。
         // 候选内容没变（例如只移动了高亮）时 generation 不动，展开面板就不会重新分页。

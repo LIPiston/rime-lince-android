@@ -12,7 +12,6 @@ frontend_test_classes=(
   org.fcitx.fcitx5.android.ui.main.settings.behavior.AuxBarT9SettingsUiTest
   org.fcitx.fcitx5.android.ui.main.MaterialSettingsPagesTest
   'org.fcitx.fcitx5.android.ui.main.wanxiang.WanxiangSettingsUiTest#advancedFileMenuOpensFromTheLabelAndArrow'
-  org.fcitx.fcitx5.android.input.candidates.CandidateTypefaceTest
   org.fcitx.fcitx5.android.input.candidates.CandidateRenderingTest
   org.fcitx.fcitx5.android.input.candidates.CandidateIndexBadgeTest
   org.fcitx.fcitx5.android.input.candidates.CandidateOverflowTest

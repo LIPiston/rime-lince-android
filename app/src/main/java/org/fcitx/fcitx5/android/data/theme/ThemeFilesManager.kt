@@ -521,6 +521,7 @@ object ThemeFilesManager {
             var entryCount = 0
             var totalBytes = 0L
             while (entry != null) {
+                rejectRetiredFontEntry(entry.name)
                 entryCount++
                 if (entryCount > MAX_IMPORT_ENTRIES) rejectTooManyEntries()
                 if (!entry.isDirectory && entry.name.endsWith(".json")) {
@@ -636,6 +637,13 @@ object ThemeFilesManager {
         return canonicalTarget
     }
 
+    private fun rejectRetiredFontEntry(entryName: String) {
+        val normalized = entryName.replace('\\', '/')
+        if (normalized.split('/').any { it.equals("fonts", ignoreCase = true) } ||
+            normalized.substringAfterLast('.', "").lowercase() in setOf("ttf", "otf", "ttc", "otc")
+        ) throw ThemeArchiveRejectedException("此版本不支持自定义字体，无法导入含字体文件的主题包")
+    }
+
     /** 丢弃一个条目的内容，最多 [limit] 字节，超限即失败；返回实际丢弃的字节数。 */
     private fun InputStream.discardAtMost(limit: Long, entryName: String): Long {
         val chunk = ByteArray(DEFAULT_BUFFER_SIZE)
@@ -698,6 +706,7 @@ object ThemeFilesManager {
                 var entryCount = 0
                 var totalBytes = 0L
                 while (entry != null) {
+                    rejectRetiredFontEntry(entry.name)
                     if (++entryCount > MAX_IMPORT_ENTRIES) rejectTooManyEntries()
                     if (entry.isDirectory) {
                         // ZIP directory entries can carry data too; nextEntry must not drain it unbounded.

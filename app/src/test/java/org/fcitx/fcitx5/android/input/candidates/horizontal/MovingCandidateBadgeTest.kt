@@ -2,7 +2,7 @@
 package org.fcitx.fcitx5.android.input.candidates.horizontal
 
 import android.app.Activity
-import android.graphics.Typeface
+import kotlin.math.roundToInt
 import android.os.Looper
 import android.text.Spanned
 import android.text.TextPaint
@@ -20,8 +20,6 @@ import org.fcitx.fcitx5.android.data.theme.ThemePreset
 import org.fcitx.fcitx5.android.input.AutoScaleTextView
 import org.fcitx.fcitx5.android.input.candidates.CandidateIndexBadgeContent
 import org.fcitx.fcitx5.android.input.candidates.CandidateViewHolder
-import org.fcitx.fcitx5.android.input.font.FontProviders
-import org.fcitx.fcitx5.android.input.font.FontProviderApi
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.editor.EditorApplicationShadow
 import org.junit.Assert.*
 import org.junit.Test
@@ -218,111 +216,62 @@ class MovingCandidateBadgeTest {
         assertEquals("5", badge(movedE).text.toString())
     }
 
-    @Test fun changingFontAndCandidateContentTogetherRefreshesTheRetainedSuffix() {
-        val original = FontProviders.provider
-        val fonts = object : FontProviderApi {
-            override fun clearCache() {}
-            override val fontTypefaceMap = mutableMapOf<String, Typeface?>()
-            override val fontSizeMap = mutableMapOf<String, Float>()
-            override var fontDataVersion = 1L
-        }
-        try {
-            FontProviders.provider = fonts
-            fixture { view, adapter ->
-                adapter.updateCandidates(arrayOf(word("a"), word("b")), 10)
-                layout(view)
-                var fullChanges = 0
-                adapter.registerAdapterDataObserver(object : RecyclerView.AdapterDataObserver() {
-                    override fun onChanged() { fullChanges++ }
-                })
-                fonts.fontTypefaceMap["cand_font"] = Typeface.MONOSPACE
-                fonts.fontDataVersion++
-                adapter.fullBinds = 0
-                adapter.updateCandidates(arrayOf(word("x"), word("a"), word("b")), 10)
-                layout(view)
-                assertEquals(1, fullChanges)
-                assertEquals(3, adapter.fullBinds)
+    @Test fun bindingOneRowBeforeIdenticalCandidateUpdateKeepsCurrentTargets() =
+        assertTargetUpdateAfterOneRowBinds(insertAtHead = false)
+
+    @Test fun bindingOneRowBeforeStructuralUpdateKeepsRetainedTargets() =
+        assertTargetUpdateAfterOneRowBinds(insertAtHead = true)
+
+    private fun assertTargetUpdateAfterOneRowBinds(insertAtHead: Boolean) = fixture { view, adapter ->
+        val initial = arrayOf(commentedCandidate("a", 1, 5), commentedCandidate("b", 1, 6))
+        adapter.updateCandidates(initial, 10, indexOffset = 5)
+        layout(view)
+        val first = view.findViewHolderForAdapterPosition(0) as CandidateViewHolder
+        val second = view.findViewHolderForAdapterPosition(1) as CandidateViewHolder
+        adapter.onBindViewHolder(first, 0)
+        adapter.fullBinds = 0
+        var fullChanges = 0
+        adapter.registerAdapterDataObserver(object : RecyclerView.AdapterDataObserver() {
+            override fun onChanged() { fullChanges++ }
+        })
+
+        val texts = if (insertAtHead) listOf("x", "a", "b") else listOf("a", "b")
+        val next = texts.mapIndexed { position, text ->
+            commentedCandidate(text, 2, position + 5)
+        }.toTypedArray()
+        adapter.updateCandidates(next, 10, indexOffset = 5)
+        layout(view)
+
+        assertEquals(0, fullChanges)
+        assertEquals(if (insertAtHead) 1 else 0, adapter.fullBinds)
+        assertSame(second, view.findViewHolderForAdapterPosition(if (insertAtHead) 2 else 1))
+        assertEquals(5, adapter.indexOffset)
+        next.forEachIndexed { position, candidate ->
+            val holder = view.findViewHolderForAdapterPosition(position) as CandidateViewHolder
+            val text = candidateText(holder)
+            assertEquals(candidate.text + " comment", text.text.toString())
+            assertEquals(AutoScaleTextView(text.context).typeface, text.typeface)
+            assertEquals(20f * text.resources.displayMetrics.scaledDensity, text.textSize, 0.01f)
+            val commentStart = candidate.text.length + 1
+            val commentPaint = TextPaint(text.paint).apply {
+                // Robolectric legacy Paint copies omit its shadow-held typeface.
+                typeface = text.typeface
+                (text.text as Spanned).getSpans(commentStart, commentStart + 1,
+                    CharacterStyle::class.java).forEach { it.updateDrawState(this) }
             }
-        } finally { FontProviders.provider = original }
-    }
-
-    @Test fun bindingOneRowBeforeIdenticalCandidateUpdateStillRefreshesAllFonts() =
-        assertFontRefreshAfterOneRowBinds(insertAtHead = false)
-
-    @Test fun bindingOneRowBeforeStructuralUpdateStillRefreshesRetainedFonts() =
-        assertFontRefreshAfterOneRowBinds(insertAtHead = true)
-
-    private fun assertFontRefreshAfterOneRowBinds(insertAtHead: Boolean) {
-        val original = FontProviders.provider
-        val fonts = object : FontProviderApi {
-            override fun clearCache() {}
-            override val fontTypefaceMap = mutableMapOf<String, Typeface?>(
-                "cand_font" to Typeface.MONOSPACE, "comment_font" to Typeface.SERIF,
-            )
-            override val fontSizeMap = mutableMapOf("cand_font" to 20f, "comment_font" to 12f)
-            override var fontDataVersion = 1L
+            assertEquals(text.typeface, commentPaint.typeface)
+            assertEquals((14f * text.resources.displayMetrics.scaledDensity).roundToInt().toFloat(),
+                commentPaint.textSize, 0.01f)
+            assertEquals(candidate.selectionTarget, holder.selectionFor(adapter.candidates[position]))
+            assertEquals(position + 5, holder.idx)
+            assertNull(holder.selectionFor(null))
+            assertNull(holder.selectionFor(commentedCandidate("not-yet-displayed", 2, position + 5)))
         }
-        try {
-            FontProviders.provider = fonts
-            fixture { view, adapter ->
-                val initial = arrayOf(commentedCandidate("a", 1, 5), commentedCandidate("b", 1, 6))
-                adapter.updateCandidates(initial, 10, indexOffset = 5)
-                layout(view)
-                val first = view.findViewHolderForAdapterPosition(0) as CandidateViewHolder
-                val second = view.findViewHolderForAdapterPosition(1) as CandidateViewHolder
-                assertEquals(Typeface.MONOSPACE, candidateText(second).typeface)
-
-                fonts.fontTypefaceMap["cand_font"] = Typeface.SERIF
-                fonts.fontTypefaceMap["comment_font"] = Typeface.MONOSPACE
-                fonts.fontSizeMap["cand_font"] = 28f
-                fonts.fontSizeMap["comment_font"] = 18f
-                fonts.fontDataVersion++
-                FontProviders.provider = fonts
-                // Rebinding one existing holder must not consume the whole row's invalidation.
-                adapter.onBindViewHolder(first, 0)
-                assertEquals(Typeface.SERIF, candidateText(first).typeface)
-                assertEquals(Typeface.MONOSPACE, candidateText(second).typeface)
-                adapter.fullBinds = 0
-                var fullChanges = 0
-                adapter.registerAdapterDataObserver(object : RecyclerView.AdapterDataObserver() {
-                    override fun onChanged() { fullChanges++ }
-                })
-
-                val texts = if (insertAtHead) listOf("x", "a", "b") else listOf("a", "b")
-                val next = texts.mapIndexed { position, text ->
-                    commentedCandidate(text, 2, position + 5)
-                }.toTypedArray()
-                adapter.updateCandidates(next, 10, indexOffset = 5)
-                layout(view)
-
-                assertEquals(1, fullChanges)
-                assertEquals(next.size, adapter.fullBinds)
-                assertEquals(5, adapter.indexOffset)
-                next.forEachIndexed { position, candidate ->
-                    val holder = view.findViewHolderForAdapterPosition(position) as CandidateViewHolder
-                    val text = candidateText(holder)
-                    assertEquals(candidate.text + " comment", text.text.toString())
-                    assertEquals(Typeface.SERIF, text.typeface)
-                    assertEquals(28f * text.resources.displayMetrics.scaledDensity, text.textSize, 0.01f)
-                    val commentStart = candidate.text.length + 1
-                    val commentPaint = TextPaint(text.paint).apply {
-                        (text.text as Spanned).getSpans(commentStart, commentStart + 1,
-                            CharacterStyle::class.java).forEach { it.updateDrawState(this) }
-                    }
-                    assertEquals(Typeface.MONOSPACE, commentPaint.typeface)
-                    assertEquals(FontProviders.commentFontSizePx(text.context).toFloat(), commentPaint.textSize, 0.01f)
-                    assertEquals(candidate.selectionTarget, holder.selectionFor(adapter.candidates[position]))
-                    assertEquals(position + 5, holder.idx)
-                    assertNull(holder.selectionFor(null))
-                    assertNull(holder.selectionFor(commentedCandidate("not-yet-displayed", 2, position + 5)))
-                }
-                adapter.fullBinds = 0
-                adapter.updateCandidates(next, 10, indexOffset = 5)
-                layout(view)
-                assertEquals(1, fullChanges)
-                assertEquals(0, adapter.fullBinds)
-            }
-        } finally { FontProviders.provider = original }
+        adapter.fullBinds = 0
+        adapter.updateCandidates(next, 10, indexOffset = 5)
+        layout(view)
+        assertEquals(0, fullChanges)
+        assertEquals(0, adapter.fullBinds)
     }
 
     private fun commentedCandidate(text: String, version: Long, index: Int) =

@@ -2,7 +2,7 @@
 package org.fcitx.fcitx5.android.input.candidates.expanded
 
 import android.app.Activity
-import android.graphics.Typeface
+import kotlin.math.roundToInt
 import android.os.Looper
 import android.text.Spanned
 import android.text.TextPaint
@@ -23,8 +23,6 @@ import org.fcitx.fcitx5.android.data.theme.ThemePreset
 import org.fcitx.fcitx5.android.input.AutoScaleTextView
 import org.fcitx.fcitx5.android.input.candidates.CandidateViewHolder
 import org.fcitx.fcitx5.android.input.candidates.expanded.window.BaseExpandedCandidateWindow
-import org.fcitx.fcitx5.android.input.font.FontProviderApi
-import org.fcitx.fcitx5.android.input.font.FontProviders
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.editor.EditorApplicationShadow
 import org.junit.Assert.*
 import org.junit.Test
@@ -37,72 +35,64 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [23, 28], application = FcitxApplication::class, shadows = [EditorApplicationShadow::class])
 class PagingCandidateViewAdapterTest {
-    @Test fun fontChangeStillAcceptsTheNewOffsetBeforeAnyHolderConsumesIt() = fixture { view, adapter, fonts, candidates ->
-        fonts.publish()
-        adapter.fullBinds = 0
+    @Test fun newOffsetIsAcceptedAndRebindingKeepsTheDisplayedSelectionTarget() = fixture { view, adapter, candidates ->
+        val holder = view.findViewHolderForAdapterPosition(0) as CandidateViewHolder
         adapter.refreshWithOffset(8, 11)
         assertEquals(8, adapter.offset)
         assertEquals(11L, adapter.generation)
-        layout(view)
-        assertEquals(2, adapter.fullBinds)
-        val holder = view.findViewHolderForAdapterPosition(0) as CandidateViewHolder
+        assertEquals(candidates[0].selectionTarget, holder.selectionFor(adapter.peek(0)))
+        adapter.onBindViewHolder(holder, 0)
         assertEquals(8, holder.idx)
-        assertFontAndTarget(holder, adapter, candidates)
+        assertRenderingAndTarget(holder, adapter, candidates)
     }
 
-    @Test fun fontChangeStillAcceptsANewCandidateGenerationAtTheSameOffset() = fixture { view, adapter, fonts, candidates ->
-        fonts.publish()
-        adapter.fullBinds = 0
+    @Test fun newCandidateGenerationIsAcceptedAtTheSameOffset() = fixture { view, adapter, candidates ->
         adapter.refreshWithOffset(5, 12)
         assertEquals(5, adapter.offset)
         assertEquals(12L, adapter.generation)
-        layout(view)
-        assertEquals(2, adapter.fullBinds)
-        assertFontAndTarget(view.findViewHolderForAdapterPosition(0) as CandidateViewHolder, adapter, candidates)
+        val holder = view.findViewHolderForAdapterPosition(0) as CandidateViewHolder
+        adapter.onBindViewHolder(holder, 0)
+        assertEquals(5, holder.idx)
+        assertRenderingAndTarget(holder, adapter, candidates)
     }
 
-    @Test fun fontOnlyRefreshRebindsEqualTextAndAnIdenticalRequestDoesNotRebindAgain() = fixture { view, adapter, fonts, candidates ->
-        fonts.publish()
-        adapter.fullBinds = 0
-        adapter.refreshWithOffset(5, 11)
-        layout(view)
-        assertEquals(2, adapter.fullBinds)
-        assertFontAndTarget(view.findViewHolderForAdapterPosition(0) as CandidateViewHolder, adapter, candidates)
+    @Test fun identicalRequestDoesNotRebindTheDisplayedPage() = fixture { view, adapter, candidates ->
         adapter.fullBinds = 0
         adapter.refreshWithOffset(5, 11)
         layout(view)
         assertEquals(0, adapter.fullBinds)
+        assertRenderingAndTarget(view.findViewHolderForAdapterPosition(0) as CandidateViewHolder, adapter, candidates)
     }
 
-    @Test fun bindingOneRowBeforeTheNewOffsetDoesNotConsumeThePageFontRefresh() = fixture { view, adapter, fonts, candidates ->
-        fonts.publish()
+    @Test fun bindingOneRowDoesNotConsumeTheNewOffsetRequest() = fixture { view, adapter, candidates ->
         adapter.onBindViewHolder(view.findViewHolderForAdapterPosition(0) as CandidateViewHolder, 0)
-        adapter.fullBinds = 0
         adapter.refreshWithOffset(8, 11)
-        layout(view)
         assertEquals(8, adapter.offset)
         assertEquals(11L, adapter.generation)
-        assertEquals(2, adapter.fullBinds)
-        assertFontAndTarget(view.findViewHolderForAdapterPosition(0) as CandidateViewHolder, adapter, candidates)
-        assertFontAndTarget(view.findViewHolderForAdapterPosition(1) as CandidateViewHolder, adapter, candidates, 1)
+        for (position in candidates.indices) {
+            val holder = view.findViewHolderForAdapterPosition(position) as CandidateViewHolder
+            adapter.onBindViewHolder(holder, position)
+            assertEquals(8 + position, holder.idx)
+            assertRenderingAndTarget(holder, adapter, candidates, position)
+        }
     }
 
-    @Test fun samePagingRequestReachesTheAdapterThroughTheRealWindowAfterOneRowBinds() = fixture { view, adapter, fonts, candidates ->
+    @Test fun pagingRequestReachesTheAdapterThroughTheExistingWindowAfterOneRowBinds() = fixture { view, adapter, candidates ->
         val window = Window(adapter, view.layoutManager!!)
-        fonts.publish()
         adapter.onBindViewHolder(view.findViewHolderForAdapterPosition(0) as CandidateViewHolder, 0)
-        adapter.fullBinds = 0
-        val request = ExpandedCandidateRefreshRequest(5, 11, fonts.fontDataVersion)
+        val request = ExpandedCandidateRefreshRequest(5, 12)
         val runRefresh = BaseExpandedCandidateWindow::class.java.getDeclaredMethod(
             "runOffsetRefresh", ExpandedCandidateRefreshRequest::class.java,
         ).apply { isAccessible = true }
         runRefresh.invoke(window, request)
-        layout(view)
         assertEquals(5, adapter.offset)
-        assertEquals(11L, adapter.generation)
-        assertEquals(2, adapter.fullBinds)
-        assertFontAndTarget(view.findViewHolderForAdapterPosition(0) as CandidateViewHolder, adapter, candidates)
-        assertFontAndTarget(view.findViewHolderForAdapterPosition(1) as CandidateViewHolder, adapter, candidates, 1)
+        assertEquals(12L, adapter.generation)
+        for (position in candidates.indices) {
+            val holder = view.findViewHolderForAdapterPosition(position) as CandidateViewHolder
+            adapter.onBindViewHolder(holder, position)
+            assertEquals(5 + position, holder.idx)
+            assertRenderingAndTarget(holder, adapter, candidates, position)
+        }
         adapter.fullBinds = 0
         runRefresh.invoke(window, request)
         layout(view)
@@ -113,23 +103,25 @@ class PagingCandidateViewAdapterTest {
         override val adapter: PagingCandidateViewAdapter,
         override val layoutManager: RecyclerView.LayoutManager,
     ) : BaseExpandedCandidateWindow<Window>(Window::class) {
-        override fun onCreateCandidateLayout(): ExpandedCandidateLayout = error("font refresh must preserve the existing layout")
+        override fun onCreateCandidateLayout(): ExpandedCandidateLayout = error("offset refresh must preserve the existing layout")
         override fun prevPage() {}
         override fun nextPage() {}
     }
 
-    private fun assertFontAndTarget(holder: CandidateViewHolder, adapter: PagingCandidateViewAdapter,
+    private fun assertRenderingAndTarget(holder: CandidateViewHolder, adapter: PagingCandidateViewAdapter,
         candidates: List<CandidateWord>, position: Int = 0) {
         val candidate = candidates[position]
         val text = (holder.ui.root.getChildAt(0) as ViewGroup).getChildAt(0) as AutoScaleTextView
         assertEquals("body comment", text.text.toString())
-        assertEquals(Typeface.SERIF, text.typeface)
-        assertEquals(28f * text.resources.displayMetrics.scaledDensity, text.textSize, 0.01f)
+        assertEquals(AutoScaleTextView(text.context).typeface, text.typeface)
+        assertEquals(20f * text.resources.displayMetrics.scaledDensity, text.textSize, 0.01f)
         val commentPaint = TextPaint(text.paint).apply {
+            // Robolectric legacy Paint copies omit its shadow-held typeface.
+            typeface = text.typeface
             (text.text as Spanned).getSpans(5, 6, CharacterStyle::class.java).forEach { it.updateDrawState(this) }
         }
-        assertEquals(Typeface.MONOSPACE, commentPaint.typeface)
-        assertEquals(FontProviders.commentFontSizePx(text.context).toFloat(), commentPaint.textSize, 0.01f)
+        assertEquals(text.typeface, commentPaint.typeface)
+        assertEquals((14f * text.resources.displayMetrics.scaledDensity).roundToInt().toFloat(), commentPaint.textSize, 0.01f)
         // Styling/offset changes never manufacture a target for the still displayed page.
         assertEquals(candidate.selectionTarget, holder.selectionFor(adapter.peek(position)))
         assertNull(holder.selectionFor(null))
@@ -146,34 +138,14 @@ class PagingCandidateViewAdapterTest {
         }
     }
 
-    private class Fonts : FontProviderApi {
-        override fun clearCache() {}
-        override val fontTypefaceMap = mutableMapOf<String, Typeface?>(
-            "cand_font" to Typeface.MONOSPACE, "comment_font" to Typeface.SERIF,
-        )
-        override val fontSizeMap = mutableMapOf("cand_font" to 20f, "comment_font" to 12f)
-        override var fontDataVersion = 1L
-        fun publish() {
-            fontTypefaceMap["cand_font"] = Typeface.SERIF
-            fontTypefaceMap["comment_font"] = Typeface.MONOSPACE
-            fontSizeMap["cand_font"] = 28f
-            fontSizeMap["comment_font"] = 18f
-            fontDataVersion++
-            FontProviders.provider = this
-        }
-    }
-
     private class Owner : LifecycleOwner {
         override val lifecycle = LifecycleRegistry(this)
     }
 
-    private fun fixture(block: (RecyclerView, Adapter, Fonts, List<CandidateWord>) -> Unit) {
-        val previousFonts = FontProviders.provider
+    private fun fixture(block: (RecyclerView, Adapter, List<CandidateWord>) -> Unit) {
         val controller = Robolectric.buildActivity(Activity::class.java).setup()
         val owner = Owner()
         try {
-            val fonts = Fonts()
-            FontProviders.provider = fonts
             val adapter = Adapter()
             adapter.refreshWithOffset(5, 11)
             val candidates = (5..6).mapIndexed { position, index ->
@@ -193,12 +165,11 @@ class PagingCandidateViewAdapterTest {
             assertEquals(2, adapter.itemCount)
             assertNotNull(view.findViewHolderForAdapterPosition(0))
             assertNotNull(view.findViewHolderForAdapterPosition(1))
-            block(view, adapter, fonts, candidates)
+            block(view, adapter, candidates)
         } finally {
             owner.lifecycle.currentState = Lifecycle.State.DESTROYED
             shadowOf(Looper.getMainLooper()).idle()
             controller.pause().stop().destroy()
-            FontProviders.provider = previousFonts
         }
     }
 

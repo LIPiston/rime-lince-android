@@ -131,7 +131,6 @@ object IconSlots {
         "toolbar.settings_global",
         "toolbar.settings_ime",
         "toolbar.edit_layout",
-        "toolbar.edit_fontset"
     )
 
     /**

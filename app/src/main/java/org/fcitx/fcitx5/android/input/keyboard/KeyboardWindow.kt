@@ -31,7 +31,6 @@ import org.fcitx.fcitx5.android.data.theme.DefaultIcons
 import org.fcitx.fcitx5.android.input.dependency.fcitx
 import org.fcitx.fcitx5.android.input.dependency.inputMethodService
 import org.fcitx.fcitx5.android.input.dependency.theme
-import org.fcitx.fcitx5.android.input.font.FontProviders
 import org.fcitx.fcitx5.android.input.InputViewTaskDispatcher
 import org.fcitx.fcitx5.android.input.dependency.inputView
 import org.fcitx.fcitx5.android.input.picker.PickerWindow
@@ -177,8 +176,6 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(KeyboardWin
     private var oneShotLayerKey: String? = null
     private val layerHistory = ArrayDeque<String>()
     private var noConfigAuxBarFallbackActive = false
-    private var fontRefreshPending = false
-    private var lastRefreshedFontGeneration = -1L
     private var companionHeightPercentOverride: Int? = null
     private var companionHeightPxOverride: Int? = null
     private val inputLifecycleTracker = KeyboardInputLifecycleTracker()
@@ -260,45 +257,6 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(KeyboardWin
         reapplyReturnKeyDrawable()
     }
 
-    /**
-     * Check and apply font refresh if needed.
-     * Call this when keyboard is about to show.
-     */
-    fun checkAndApplyFontRefresh() {
-        if (FontProviders.checkAndClearRefreshFlag()) {
-            // Keep the visible keyboard intact until the new font cache is ready. Rebuilding
-            // immediately would force cache-miss lookups onto the first input frame.
-            keyboards.values.forEach { it.clearReusableRowsCache() }
-            preloadFontsForKeyboard()
-        }
-    }
-
-    private fun preloadFontsForKeyboard() {
-        // Resolve ownership while this window still belongs to its dependency scope.
-        val tasks = viewTasks
-        FontProviders.preloadFontsAsync {
-            tasks.post {
-                // The completion may also fire for reloads that produced identical font
-                // data (e.g. retry ticks while a configured font file is still missing).
-                // Gate on the served-data revision so rows are rebuilt exactly once per
-                // real font change; a stale callback can no longer drop the refresh (the
-                // old token was invalidated by onStartInput running right after
-                // checkAndApplyFontRefresh, which silently killed this path).
-                val generation = FontProviders.fontGeneration
-                if (generation == lastRefreshedFontGeneration) return@post
-                lastRefreshedFontGeneration = generation
-                fontRefreshPending = true
-                applyPendingFontRefresh()
-            }
-        }
-    }
-
-    private fun applyPendingFontRefresh() {
-        if (!fontRefreshPending || !::keyboardView.isInitialized || !keyboardView.isAttachedToWindow) return
-        fontRefreshPending = false
-        refreshCurrentKeyboard()
-    }
-
     private val keyActionListener = KeyActionListener { it, source ->
         when (it) {
             is KeyAction.LayoutSwitchAction -> switchLayout(it.act, fromUserKey = true)
@@ -359,7 +317,6 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(KeyboardWin
         getOrCreateKeyboard(TextKeyboard.Name)
         getOrCreateKeyboard(NumberKeyboard.Name)
         attachLayout(TextKeyboard.Name, initialDisplayFrame)
-        preloadFontsForKeyboard()
         Logx.i(LogTag.ColdStart, "KeyboardWindow.onCreateView duration=${SystemClock.elapsedRealtime() - startedAt}ms")
         return keyboardView
     }
@@ -946,8 +903,6 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(KeyboardWin
             }
             it.onAttach()
         }
-        applyPendingFontRefresh()
-        viewTasks.post { applyPendingFontRefresh() }
         applyAuxActions(lastAuxActions)
         notifyBarLayoutChanged()
         service.inputView?.requestBlurRefresh(retryFrames = 8)

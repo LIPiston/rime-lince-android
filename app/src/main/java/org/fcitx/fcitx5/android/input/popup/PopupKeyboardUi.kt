@@ -4,7 +4,6 @@
  */
 package org.fcitx.fcitx5.android.input.popup
 
-import org.fcitx.fcitx5.android.input.font.FontProviders
 import android.content.Context
 import android.graphics.Rect
 import android.util.TypedValue
@@ -58,8 +57,7 @@ class PopupKeyboardUi(
         val textView = view(::AutoScaleTextView) {
             text = this@PopupKeyUi.text
             scaleMode = AutoScaleTextView.Mode.Proportional
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, FontProviders.getFontSize("popup_key_font", 23f))
-            setFontTypeFace("popup_key_font")
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 23f)
             gravity = gravityCenter
             setPadding(dp(6), 0, dp(6), 0)
             setTextColor(theme.popupTextColor)

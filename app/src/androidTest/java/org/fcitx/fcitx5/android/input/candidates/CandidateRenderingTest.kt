@@ -22,11 +22,10 @@ import org.fcitx.fcitx5.android.core.CandidateWord
 import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.data.theme.ThemePreset
 import org.fcitx.fcitx5.android.input.AutoScaleTextView
-import org.fcitx.fcitx5.android.input.font.FontProviderApi
-import org.fcitx.fcitx5.android.input.font.FontProviders
 import org.fcitx.fcitx5.android.ui.main.update.UpdateMirrorListActivity
 import org.junit.Assert.*
 import org.junit.Test
+import kotlin.math.roundToInt
 
 /** Android component rendering and cache regression; these are not input latency measurements. */
 class CandidateRenderingTest {
@@ -81,41 +80,12 @@ class CandidateRenderingTest {
         }
     }
 
-    @Test fun fontRefreshAndBlankCommentTransitionsKeepMetricsAndPixels() = withWindow { host ->
+    @Test fun blankCommentTransitionsKeepDefaultMetricsAndPixels() = withWindow { host ->
         val fixture = createFixture(host, ThemePreset.MaterialLight, overflow = true)
         try {
             val plain = CandidateWord("1", "MMMMMMMM", "")
-            fixture.ui.updateCandidate(plain)
-            assertOriginalRendering(fixture, plain, active = false)
-            val oldWidth = fixture.text.measuredWidth
-            val original = fixture.text.text
-
-            installFonts(body = Typeface.SERIF, bodySize = 28f, commentSize = 18f)
-            fixture.ui.refreshConfiguredFont()
-            fixture.reference.typeface = Typeface.SERIF
-            assertEquals(fixture.reference.typeface, fixture.text.typeface)
-            assertEquals(
-                TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 28f, fixture.text.resources.displayMetrics),
-                fixture.text.textSize,
-                0.01f,
-            )
-            assertEquals(original.toString(), fixture.text.text.toString())
-            assertTrue("Changing fonts must still invalidate text metrics", fixture.text.isLayoutRequested)
-            assertOriginalRendering(fixture, plain, active = false)
-            assertNotEquals("The font fixture must change natural width", oldWidth, fixture.text.measuredWidth)
-
             val commented = CandidateWord("1", "MMMMMMMM", "iiii", true)
-            fixture.ui.updateCandidate(commented)
-            fixture.ui.setActive(true)
-            assertOriginalRendering(fixture, commented, active = true)
-            val oldCommentWidth = fixture.text.measuredWidth
-            installFonts(body = Typeface.SERIF, bodySize = 28f, comment = Typeface.MONOSPACE, commentSize = 24f)
-            fixture.ui.applyConfiguredCommentTypeface(Typeface.MONOSPACE)
-            fixture.ui.refreshConfiguredFont()
-            assertOriginalRendering(fixture, commented, active = true)
-            assertNotEquals("Comment font/size refresh must update natural width", oldCommentWidth, fixture.text.measuredWidth)
-
-            for (word in listOf(plain.copy(comment = " \n"), commented, plain)) {
+            for (word in listOf(plain, commented, plain.copy(comment = " \n"), commented, plain)) {
                 fixture.ui.updateCandidate(word)
                 for (active in listOf(false, true, false)) {
                     fixture.ui.setActive(active)
@@ -138,14 +108,12 @@ class CandidateRenderingTest {
     }
 
     private fun createFixture(host: FrameLayout, theme: Theme, overflow: Boolean): Fixture {
-        installFonts()
         val context = ContextThemeWrapper(host.context, R.style.Theme_InputViewTheme)
         val ui = CandidateItemUi(context, theme).apply {
             root.layoutDirection = View.LAYOUT_DIRECTION_LTR
             root.longPressEnabled = false
             setHorizontalOverflowEnabled(overflow)
             configureHighlightSpacing(0, 0)
-            applyConfiguredCommentTypeface(Typeface.SERIF)
         }
         val text = (ui.root.getChildAt(0) as ViewGroup).getChildAt(0) as AutoScaleTextView
         val reference = AutoScaleTextView(context).apply {
@@ -170,8 +138,8 @@ class CandidateRenderingTest {
         val commentColor = if (active) theme.genericActiveForegroundColor else theme.candidateCommentColor
         // Resolve the controlled fixture independently, rather than copying potentially
         // stale metrics from the product. Let TextView apply system font adjustments once.
-        reference.typeface = FontProviders.resolveTypeface("cand_font")
-        reference.setTextSize(TypedValue.COMPLEX_UNIT_SP, FontProviders.getFontSize("cand_font", 20f))
+        reference.typeface = Typeface.DEFAULT
+        reference.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
         assertEquals(reference.typeface, text.typeface)
         assertEquals(reference.textSize, text.textSize, 0.01f)
         reference.setTextColor(foreground)
@@ -181,8 +149,7 @@ class CandidateRenderingTest {
             if (word.displayComment.isNotBlank()) {
                 if (word.spaceBetweenComment) append(" ")
                 inSpans(
-                    CustomTypefaceSpan(FontProviders.resolveCommentTypeface(text.typeface)),
-                    AbsoluteSizeSpan(FontProviders.commentFontSizePx(text.context), false),
+                    AbsoluteSizeSpan((14f * text.resources.displayMetrics.scaledDensity).roundToInt(), false),
                 ) { color(commentColor) { append(word.displayComment) } }
             }
         }
@@ -220,15 +187,6 @@ class CandidateRenderingTest {
         view.draw(Canvas(it))
     }
 
-    private fun installFonts(body: Typeface = Typeface.MONOSPACE, bodySize: Float = 20f,
-        comment: Typeface = Typeface.SERIF, commentSize: Float = 12f) {
-        FontProviders.provider = object : FontProviderApi {
-            override fun clearCache() {}
-            override val fontTypefaceMap = mutableMapOf<String, Typeface?>("cand_font" to body, "comment_font" to comment)
-            override val fontSizeMap = mutableMapOf("cand_font" to bodySize, "comment_font" to commentSize)
-        }
-    }
-
     private fun withWindow(block: (FrameLayout) -> Unit) {
         // This existing page only reads its configuration when opened; no action is invoked.
         // It supplies a real window without creating an editor or starting an input session.
@@ -237,7 +195,6 @@ class CandidateRenderingTest {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK),
         )
         instrumentation.waitForIdleSync()
-        val originalFonts = FontProviders.provider
         try {
             onMain {
                 val host = FrameLayout(activity)
@@ -247,7 +204,6 @@ class CandidateRenderingTest {
             }
         } finally {
             onMain {
-                FontProviders.provider = originalFonts
                 activity.finish()
             }
             instrumentation.waitForIdleSync()

@@ -5,7 +5,6 @@ import kotlinx.serialization.json.*
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.input.config.ConfigurableButton
-import org.fcitx.fcitx5.android.input.font.FontProviders
 import org.fcitx.fcitx5.android.input.popup.FOLDER_PREFIX
 import org.fcitx.fcitx5.android.input.popup.PopupProfiles
 import org.fcitx.fcitx5.android.input.popup.toolbarButtons
@@ -32,7 +31,7 @@ internal class LayoutMenuCapabilities(
             "popupDefinitions" -> definitions.keys
             "toolbarProfiles" -> setOf("default")
             "toolbarContainers" -> folders.keys
-            "keyboardSettings" -> setOf("gestures", "theme", "keyboardSize", "fonts", "voice")
+            "keyboardSettings" -> setOf("gestures", "theme", "keyboardSize", "voice")
             else -> error("Unknown menu capability")
         }
         if (name == null) return buildJsonObject {
@@ -90,10 +89,6 @@ internal class LayoutMenuCapabilities(
             "keyboardSize" -> {
                 put("portraitPercent", keyboard.keyboardHeightPercent.getValue())
                 put("landscapePercent", keyboard.keyboardHeightPercentLandscape.getValue())
-            }
-            "fonts" -> {
-                put("customSizes", FontProviders.hasCustomFontSizes())
-                put("popupKeySp", FontProviders.getFontSize("popup_key_font", 23f))
             }
             "voice" -> put("showVoiceInputButton", keyboard.showVoiceInputButton.getValue())
         }

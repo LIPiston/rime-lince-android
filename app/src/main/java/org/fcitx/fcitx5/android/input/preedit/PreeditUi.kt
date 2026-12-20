@@ -26,9 +26,6 @@ import org.fcitx.fcitx5.android.core.FcitxEvent
 import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.input.bar.ContinuousCornerGeometry
 import org.fcitx.fcitx5.android.input.bar.PreeditShapeDrawable
-import org.fcitx.fcitx5.android.input.font.FontProviders
-import org.fcitx.fcitx5.android.input.font.FontFaceSpans
-import org.fcitx.fcitx5.android.input.font.FontRole
 import org.fcitx.fcitx5.android.input.strokeSequenceGlyphs
 import splitties.dimensions.dp
 import splitties.views.dsl.core.Ui
@@ -57,60 +54,15 @@ open class PreeditUi(
         override fun getDrawable() = drawable
     }
 
-    /**
-     * 光标条的绘制度量取自 [upView] 的字体度量，字号一变就必须重建，
-     * 否则改完「字体设定」里的预编辑字号后，光标条还按旧字号的高度画。
-     */
-    private var cursorSpanCache: CursorSpan? = null
-
-    private val cursorSpan: CursorSpan
-        get() = cursorSpanCache
-            ?: CursorSpan(ctx, theme.candidateTextColor, upView.paint.fontMetricsInt)
-                .also { cursorSpanCache = it }
-
-    /**
-     * [applyConfiguredFont] 最近一次应用到的字体数据版本号
-     * （见 [org.fcitx.fcitx5.android.input.font.FontProviders.fontGeneration]）。
-     *
-     * 预编辑视图只在构造时读一次 `preedit_font` 的字号与字体，而 `PreeditUi` 实例会长期
-     * 存活（`PreeditComponent.ui` 与浮动候选窗的 `CandidatesView` 各持一个），所以在
-     * 「字体设定」保存后，不改字号就只能等下一个输入会话重建视图 —— 与候选栏同类的问题。
-     */
-    private var appliedFontGeneration = FontProviders.fontGeneration
-
-    private fun applyConfiguredFont(view: TextView) {
-        // Apply preedit font settings after external setup to avoid being overridden
-        // by candidate window style hooks.
-        val fontSize = FontProviders.getFontSize("preedit_font", 16f)
-        view.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, fontSize)
-        view.typeface = FontProviders.resolveTypeface("preedit_font", view.typeface)
-        FontFaceSpans.bind(view, FontRole.Preedit, view.typeface.style)
+    /** 光标条使用 [upView] 的系统字体度量。 */
+    private val cursorSpan: CursorSpan by lazy {
+        CursorSpan(ctx, theme.candidateTextColor, upView.paint.fontMetricsInt)
     }
 
     private fun createTextView() = textView {
         setTextColor(theme.candidateTextColor)
         setupTextView?.invoke(this)
-        applyConfiguredFont(this)
-    }
-
-    /**
-     * 字体数据版本号前进时重读 `preedit_font` 的字号与字体。
-     *
-     * 挂在 [update] 上（每次输入面板事件都会走），因为预编辑只在合成中可见：用户改完
-     * 字体设定回到键盘、打出第一个编码时，这一帧就会用上新字号，不会先按旧字号画一次。
-     * 无变化时只做一次 [FontProviders.fontGeneration] 读，开销可忽略。
-     */
-    private fun refreshConfiguredFontIfNeeded(): Boolean {
-        val generation = FontProviders.fontGeneration
-        if (generation == appliedFontGeneration) return false
-        appliedFontGeneration = generation
-        applyConfiguredFont(upView)
-        applyConfiguredFont(downView)
-        // 度量变了，光标条重建；两个视图都要重新测高。
-        cursorSpanCache = null
-        upView.requestLayout()
-        downView.requestLayout()
-        return true
+        setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 16f)
     }
 
     private val upView = createTextView()
@@ -270,14 +222,12 @@ open class PreeditUi(
      *
      * [update] is called for candidate-only events too, where the panel is the very object that
      * was rendered a moment ago; rebuilding its spans and re-setting both text views then only
-     * costs a relayout. Cleared whenever the configured font changes, because the rendered spans
-     * were built for the old font.
+     * costs a relayout.
      */
     private var appliedPanel: FcitxEvent.InputPanelEvent.Data? = null
 
     fun update(inputPanel: FcitxEvent.InputPanelEvent.Data) {
         pendingHintId = inputPanel.statusHintId.takeIf { inputPanel.auxUp.isNotEmpty() } ?: 0
-        if (refreshConfiguredFontIfNeeded()) appliedPanel = null
         if (appliedPanel == inputPanel) return
         appliedPanel = inputPanel
         val activeBkg = theme.genericActiveBackgroundColor

@@ -94,4 +94,15 @@ class ButtonsLayoutConfigTest {
         assertEquals(listOf(old, native), saved.kawaiiBarButtons.single().members)
     }
 
+    @Test fun retiredFontEditorDoesNotChangeOrRedirectSavedFolders() {
+        val old = ConfigurableButton("edit_fontset")
+        val native = ConfigurableButton("clipboard")
+        val folder = ConfigurableButton("group_1", members = listOf(old, native), tapFirst = true)
+        val saved = ButtonsLayoutConfig(listOf(old, folder), emptyList())
+        val visible = saved.displayedKawaiiBarButtons().single()
+        assertEquals(listOf(native), visible.members)
+        assertFalse(visible.tapFirst)
+        assertEquals(listOf(old, folder), saved.kawaiiBarButtons)
+    }
+
 }

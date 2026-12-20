@@ -306,7 +306,6 @@ class MacroEditorDialogFragment : DialogFragment() {
             "edit_text_keyboard_layout",
             "text_keyboard_layout_file_select",
             "text_keyboard_layout_profiles",
-            "edit_fontset",
             "edit_buttons",
             "split_keyboard_calibration",
             "web_editor_bridge"
@@ -1500,7 +1499,6 @@ class MacroEditorDialogFragment : DialogFragment() {
                 "settings_license" -> getString(R.string.license)
                 "edit_text_keyboard_layout" -> getString(R.string.edit_text_keyboard_layout)
                 "text_keyboard_layout_file_select" -> getString(R.string.text_keyboard_layout_file_select_title)
-                "edit_fontset" -> getString(R.string.edit_fontset)
                 "addon_list" -> getString(R.string.rime_settings)
                 "table_input_methods" -> getString(R.string.macro_editor_table_input_methods)
                 "pinyin_custom_phrase" -> getString(R.string.macro_editor_pinyin_custom_phrase)

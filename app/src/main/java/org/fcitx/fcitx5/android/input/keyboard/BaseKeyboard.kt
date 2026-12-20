@@ -74,7 +74,6 @@ import org.fcitx.fcitx5.android.data.theme.ThemePrefs.KeyRippleMode
 import org.fcitx.fcitx5.android.input.keyboard.AuxBarPosition
 import org.fcitx.fcitx5.android.input.AutoScaleTextView
 import org.fcitx.fcitx5.android.input.FcitxInputMethodService
-import org.fcitx.fcitx5.android.input.font.FontProviders
 import org.fcitx.fcitx5.android.input.keyboard.CustomGestureView.GestureType
 import org.fcitx.fcitx5.android.input.keyboard.CustomGestureView.OnGestureListener
 import org.fcitx.fcitx5.android.input.keyboard.CustomGestureView.SwipeAxis
@@ -731,10 +730,6 @@ abstract class BaseKeyboard(
             append("|expandKeys:").append(AppPrefs.getInstance().keyboard.expandKeypressArea.getValue())
             append("|splitGap:").append(splitGapPercent())
             append("|splitKeyAreaScale:").append(splitKeyAreaScale)
-            // Rows are baked with the typefaces served at build time. Bump the signature
-            // whenever the served font data changes so rows built while a font reload was
-            // still in flight are rebuilt with the new fonts instead of being reused.
-            append("|fontGen:").append(FontProviders.fontGeneration)
         }
     }
 
@@ -884,9 +879,6 @@ abstract class BaseKeyboard(
                     createKeyView(def).apply {
                         themeKeyAddress = "$themeKeyGroup/${rowIndex + 1}/${sourceIndex + 1}"
                     }
-                }.apply {
-                    // Batch apply fontset mappings for all key labels.
-                    forEach(::applyConfiguredFonts)
                 }
                 if (splitLayout && SplitRowLayoutPolicy.shouldSplit(row)) {
                     buildSplitRow(row, keyViews, splitKeyAreaScale)
@@ -978,7 +970,6 @@ abstract class BaseKeyboard(
                                 composeAwareKeys += ComposeAwareKey(def, keyView, baseline)
                             }
                         }
-                        applyConfiguredFonts(keyView)
                         val onCancel = keyView.onCancelGesturesListener
                         keyView.onCancelGesturesListener = { current ->
                             onCancel?.invoke(current)
@@ -1132,16 +1123,6 @@ abstract class BaseKeyboard(
             // Keep aux bar usable before first candidate update (e.g. in preview or idle startup):
             // if no tabs are available, show configured fallback keys immediately.
             applyAuxBarContent(emptyList(), emptyList())
-            if (!isVertical) {
-                post {
-                    auxBarScrollableAdapter?.let { adapter ->
-                        auxBarScrollableRv?.let { rv -> adapter.applyConfiguredFonts(rv) }
-                    }
-                    auxBarPinnedAdapter?.let { adapter ->
-                        auxBarScrollableRv?.let { rv -> adapter.applyConfiguredFonts(rv) }
-                    }
-                }
-            }
         } else {
             keyRows.forEachIndexed { index, row ->
                 add(row, lParams {
@@ -2146,18 +2127,6 @@ abstract class BaseKeyboard(
     }
 
     /**
-     * Drop all cached row sets. Call before a reload that must rebuild rows even though
-     * the layout/style signature did not change (e.g. font set refresh whose flag was
-     * already consumed).
-     */
-    fun clearReusableRowsCache() {
-        reusableRowsCache.clear()
-        lastRowsSignature = null
-        splitRowsSource = null
-        splitRowsCached = null
-    }
-
-    /**
      * Lightweight style refresh, updates colors without rebuilding layout
      */
     fun refreshStyleLight() {
@@ -2333,8 +2302,7 @@ abstract class BaseKeyboard(
                 activeAppearance,
                 horizontalGapScale,
                 activeDef.effectiveIconSlot,
-                // 语言键在 ASCII 态换另一枚图标（与工具栏语言切换按钮同款逻辑），
-                // 其余图标键没有 ASCII 变体。
+                // 保留语言键 ASCII 状态槽位；两种状态的默认图形均为地球。
                 if (activeDef is LanguageKey) LanguageKey.ICON_SLOT_ASCII else null,
                 if (activeDef is LanguageKey) LanguageKey.ICON_ASCII else null
             )
@@ -2694,7 +2662,6 @@ abstract class BaseKeyboard(
                 finishT9AuxBarCancelledKey(newView)
             }
         }
-        applyConfiguredFonts(newView)
         newView.layoutMarginLeft = oldView.layoutMarginLeft
         newView.layoutMarginRight = oldView.layoutMarginRight
         // Keep the same identity so sibling constraints (leftToRight/rightToLeft) remain valid.
@@ -2725,26 +2692,6 @@ abstract class BaseKeyboard(
         applyAppearance(newView, appearance)
         // createKeyView 里已经写过一次标签，但这里又 applyAppearance 了一遍，需要再补。
         applySpaceLabelOverride(newView, def)
-    }
-
-    private fun applyConfiguredFonts(keyView: KeyView) {
-        // Check AltTextKeyView before TextKeyView since AltTextKeyView is a subclass of TextKeyView.
-        when (keyView) {
-            // ToolbarTextKeyView keeps the canonical fixed dp size and skips text-scale
-            // settings (fixed height toolbar rows must never be shrunk to invisible), but its
-            // label still follows the user's configured key typeface like every other key.
-            is ToolbarTextKeyView -> keyView.label.setFontTypeFace("key_main_font")
-            is AltTextKeyView -> {
-                keyView.mainText.setFontTypeFace("key_main_font")
-                keyView.altText.setFontTypeFace("key_alt_font")
-                keyView.altText1.setFontTypeFace("key_alt_font")
-            }
-            is ImageAltTextKeyView -> {
-                keyView.altText.setFontTypeFace("key_alt_font")
-                keyView.altText1.setFontTypeFace("key_alt_font")
-            }
-            is TextKeyView -> keyView.mainText.setFontTypeFace("key_main_font")
-        }
     }
 
     private fun resolveComposeActiveDef(baseDef: KeyDef): Pair<KeyDef, KeyDef.Appearance> {
@@ -4578,13 +4525,6 @@ class AuxBarAdapter(
         return true
     }
 
-    fun applyConfiguredFonts(rv: RecyclerView) {
-        for (i in 0 until rv.childCount) {
-            val holder = rv.getChildViewHolder(rv.getChildAt(i)) as? ViewHolder ?: continue
-            holder.label.setFontTypeFace("key_main_font")
-        }
-    }
-
     override fun getItemCount() = actions.size
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
@@ -4600,9 +4540,8 @@ class AuxBarAdapter(
             )
             val label = AutoScaleTextView(ctx).apply {
                 scaleMode = AutoScaleTextView.Mode.Proportional
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, FontProviders.getFontSize("key_main_font", keyTextSize))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, keyTextSize)
                 typeface = Typeface.DEFAULT
-                fontKey = "key_main_font"
                 isSingleLine = true
                 gravity = gravityCenter
                 setTextColor(theme.keyTextColor)
@@ -4633,9 +4572,8 @@ class AuxBarAdapter(
             )
             val label = AutoScaleTextView(ctx).apply {
                 scaleMode = AutoScaleTextView.Mode.Proportional
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, FontProviders.getFontSize("key_main_font", keyTextSize))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, keyTextSize)
                 typeface = Typeface.DEFAULT
-                fontKey = "key_main_font"
                 isSingleLine = true
                 gravity = gravityCenter
                 setTextColor(theme.keyTextColor)
@@ -4656,7 +4594,6 @@ class AuxBarAdapter(
     fun bindItemView(item: View, action: AuxBarAction) {
         val label = item.tag as? AutoScaleTextView ?: return
         label.text = action.text
-        label.setFontTypeFace("key_main_font")
         item.setOnClickListener {
             (item as? AuxBarItemView)?.confirmedTap()
             onTrigger(action)
@@ -4840,7 +4777,6 @@ class AuxBarAdapter(
             trigger = onTrigger
             currentStrokeState = strokeState
             label.text = value.text
-            label.setFontTypeFace("key_main_font")
             view.contentDescription = value.accessibilityLabel
             view.isEnabled = value.enabled
             view.alpha = if (value.enabled) 1f else 0.4f

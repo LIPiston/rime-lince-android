@@ -42,24 +42,21 @@ class DirectBootLayoutSyncTest {
         override fun textKeyboardLayoutFile() = directory?.let { File(it, "TextKeyboardLayout.json") }
         override fun textKeyboardLayoutJson() = if (directory == null) JsonObject(emptyMap()) else null
         override fun popupPresetFile() = directory?.let { File(it, "PopupPreset.json") }
-        override fun fontsetFile(): File? = null
+
         override fun buttonsLayoutConfigFile() = directory?.let { File(it, "ButtonsLayout.json") }
-        override fun writeFontsetPathMap(pathMap: Map<String, List<String>>): Result<File> =
-            Result.failure(UnsupportedOperationException())
+
     }
 
     private class RetargetingProvider(
         private val directory: File,
-        private val fontDirectory: File,
         var layoutName: String = "TextKeyboardLayout.json"
     ) : ConfigProvider {
         override fun textKeyboardLayoutFile(): File = File(directory, layoutName)
         override fun textKeyboardLayoutJson(): JsonObject? = null
         override fun popupPresetFile(): File = File(directory, "PopupPreset.json")
-        override fun fontsetFile(): File = File(fontDirectory, "fontset.json")
+
         override fun buttonsLayoutConfigFile(): File = File(directory, "ButtonsLayout.json")
-        override fun writeFontsetPathMap(pathMap: Map<String, List<String>>): Result<File> =
-            Result.failure(UnsupportedOperationException())
+
     }
 
     private class MountContext(base: Context) : ContextWrapper(base) {
@@ -77,7 +74,7 @@ class DirectBootLayoutSyncTest {
     @After fun close() = runBlocking {
         sync?.close()
         sync?.join()
-        for (field in listOf("textLayoutListeners", "popupPresetListeners", "fontsetListeners",
+        for (field in listOf("textLayoutListeners", "popupPresetListeners",
             "buttonsLayoutListeners", "iconChangeListeners")) {
             ReflectionHelpers.getField<MutableSet<() -> Unit>>(ConfigProviders, field).clear()
         }
@@ -243,19 +240,16 @@ class DirectBootLayoutSyncTest {
     }
 
     private fun verifyConfigTargetRetargeting(syncActive: Boolean) {
-        val fontDirectory = File(root, "fonts").apply { mkdirs() }
         val iconDirectory = File(root, ButtonIconFile.DIR).apply { mkdirs() }
         write()
         write("TextKeyboardLayout.custom.json", second)
         val profile = if (syncActive) start().also { awaitContent(first) } else null
-        val provider = RetargetingProvider(config, fontDirectory)
+        val provider = RetargetingProvider(config)
         val layouts = AtomicInteger()
         ConfigProviders.provider = provider
         ConfigProviders.addTextKeyboardLayoutListener { layouts.incrementAndGet() }
-        ConfigProviders.addFontsetListener { }
         ConfigProviders.addButtonsLayoutListener { }
         val configStarts = DirectoryFileObserverShadow.starts(config)
-        val fontStarts = DirectoryFileObserverShadow.starts(fontDirectory)
         val iconStarts = DirectoryFileObserverShadow.starts(iconDirectory)
 
         provider.layoutName = "TextKeyboardLayout.custom.json"
@@ -266,11 +260,9 @@ class DirectBootLayoutSyncTest {
 
         val expectedConfigStarts = configStarts + if (syncActive) 0 else 1
         assertEquals(expectedConfigStarts, DirectoryFileObserverShadow.starts(config))
-        assertEquals(fontStarts, DirectoryFileObserverShadow.starts(fontDirectory))
         assertEquals(iconStarts, DirectoryFileObserverShadow.starts(iconDirectory))
         ConfigProviders.refreshConfigTargets()
         assertEquals(expectedConfigStarts, DirectoryFileObserverShadow.starts(config))
-        assertEquals(fontStarts, DirectoryFileObserverShadow.starts(fontDirectory))
         assertEquals(iconStarts, DirectoryFileObserverShadow.starts(iconDirectory))
         DirectoryFileObserverShadow.emit(config, FileObserver.CLOSE_WRITE, "TextKeyboardLayout.json")
         shadowOf(Looper.getMainLooper()).idle()
@@ -288,8 +280,7 @@ class DirectBootLayoutSyncTest {
 
     @Test fun inProgressModifyDoesNotNotifyBeforeWriteClose() {
         write()
-        val fontDirectory = File(root, "fonts").apply { mkdirs() }
-        ConfigProviders.provider = RetargetingProvider(config, fontDirectory)
+        ConfigProviders.provider = RetargetingProvider(config)
         val layouts = AtomicInteger()
         ConfigProviders.addTextKeyboardLayoutListener { layouts.incrementAndGet() }
 

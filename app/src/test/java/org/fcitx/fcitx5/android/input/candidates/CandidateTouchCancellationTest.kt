@@ -1,7 +1,6 @@
 /* SPDX-License-Identifier: LGPL-2.1-or-later */
 package org.fcitx.fcitx5.android.input.candidates
 
-import android.graphics.Typeface
 import android.os.Looper
 import android.os.SystemClock
 import android.view.MotionEvent
@@ -67,7 +66,7 @@ class CandidateTouchCancellationTest {
                 val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
                 try {
                     val activity = controller.get()
-                    val ui = CandidateItemUi(activity, ThemePreset.MaterialLight, Typeface.MONOSPACE)
+                    val ui = CandidateItemUi(activity, ThemePreset.MaterialLight)
                     ui.setHorizontalOverflowEnabled(overflow)
                     ui.updateCandidate(CandidateWord("", word, "", false))
                     val touch = Touch(ui.root)

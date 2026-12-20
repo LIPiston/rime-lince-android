@@ -12,7 +12,6 @@ import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.data.theme.DefaultIcons
 import org.fcitx.fcitx5.android.input.broadcast.ReturnKeyDrawableComponent
 import org.fcitx.fcitx5.android.input.dependency.theme
-import org.fcitx.fcitx5.android.input.font.FontProviders
 import org.fcitx.fcitx5.android.input.keyboard.CommonKeyActionListener
 import org.fcitx.fcitx5.android.input.keyboard.KeyAction
 import org.fcitx.fcitx5.android.input.keyboard.KeyActionListener
@@ -94,7 +93,6 @@ class PickerWindow(
     private lateinit var pickerLayout: PickerLayout
     private lateinit var pickerPagesAdapter: PickerPagesAdapter
     private var hasBeenAttached = false
-    private var embeddedFontGeneration = -1L
 
     /** Prepare one page's key views in the pager's existing pool, without binding actions. */
     internal fun preloadNextPage() {
@@ -172,7 +170,6 @@ class PickerWindow(
 
     override fun onCreateView() = PickerLayout(context, theme, switchKey).apply {
         pickerLayout = this
-        embeddedFontGeneration = FontProviders.fontGeneration
         val bordered = followKeyBorder && keyBorder
         pickerPagesAdapter = PickerPagesAdapter(
             theme, keyActionListener, popupActionListener, data(),
@@ -237,12 +234,6 @@ class PickerWindow(
             it.reapplyTextScale()
             it.requestLayout()
             it.invalidate()
-        }
-        val fontGeneration = FontProviders.fontGeneration
-        if (FontProviders.checkAndClearRefreshFlag() || embeddedFontGeneration != fontGeneration) {
-            embeddedFontGeneration = fontGeneration
-            pickerLayout.embeddedKeyboard.refreshStyle()
-            pickerPagesAdapter.notifyDataSetChanged()
         }
     }
 

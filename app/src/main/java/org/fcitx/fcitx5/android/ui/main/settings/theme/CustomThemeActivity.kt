@@ -1152,7 +1152,6 @@ class CustomThemeActivity : SettingsUiActivity() {
             backspaceKeyIconColor = theme.backspaceKeyIconColor,
             standaloneBarBackground = theme.standaloneBarBackground,
             barUsesSurfaceImage = theme.barUsesSurfaceImage,
-            boundFontSet = theme.boundFontSet,
             boundKeyboardLayout = theme.boundKeyboardLayout,
             boundSoundSet = theme.boundSoundSet,
         )

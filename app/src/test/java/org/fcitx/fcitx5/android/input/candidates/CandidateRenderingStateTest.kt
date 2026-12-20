@@ -6,14 +6,14 @@ import android.graphics.Typeface
 import android.text.Spanned
 import android.text.TextPaint
 import android.text.style.CharacterStyle
+import android.util.TypedValue
 import android.view.View
+import kotlin.math.roundToInt
 import android.view.ViewGroup
 import org.fcitx.fcitx5.android.FcitxApplication
 import org.fcitx.fcitx5.android.core.CandidateWord
 import org.fcitx.fcitx5.android.data.theme.ThemePreset
 import org.fcitx.fcitx5.android.input.AutoScaleTextView
-import org.fcitx.fcitx5.android.input.font.FontProviderApi
-import org.fcitx.fcitx5.android.input.font.FontProviders
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.editor.EditorApplicationShadow
 import org.junit.Assert.*
 import org.junit.Test
@@ -57,7 +57,7 @@ class CandidateRenderingStateTest {
             assertEquals(width, text.measuredWidth)
             val expected = if (active) ui.theme.genericActiveForegroundColor else ui.theme.candidateCommentColor
             assertEquals(expected, paintAt(text, 5).color)
-            assertEquals(Typeface.SERIF, paintAt(text, 5).typeface)
+            assertEquals(text.typeface, paintAt(text, 5).typeface)
         }
     }
 
@@ -75,34 +75,32 @@ class CandidateRenderingStateTest {
                         if (active) ui.theme.genericActiveForegroundColor else ui.theme.candidateCommentColor,
                         commentPaint.color,
                     )
-                    assertEquals(Typeface.SERIF, commentPaint.typeface)
+                    assertEquals(text.typeface, commentPaint.typeface)
                 }
             }
         }
     }
 
-    @Test fun plainFontRefreshInvalidatesMetricsAndKeepsContent() = fixture { ui, text ->
+    @Test fun systemTypefaceAndSizeChangesInvalidateMetricsAndKeepContent() = fixture { ui, text ->
         ui.updateCandidate(CandidateWord("1", "MMMMMMMM", ""))
         layout(ui)
         val original = text.text
-        installFonts(body = Typeface.SERIF, bodySize = 28f, commentSize = 18f)
-        ui.refreshConfiguredFont()
+        text.typeface = Typeface.SERIF
+        text.setTextSize(TypedValue.COMPLEX_UNIT_SP, 28f)
         assertEquals(Typeface.SERIF, text.typeface)
         assertEquals(28f * text.resources.displayMetrics.scaledDensity, text.textSize, 0.01f)
         assertEquals(original.toString(), text.text.toString())
         assertTrue("Font and size changes must still remeasure", text.isLayoutRequested)
     }
 
-    @Test fun commentFontRefreshRebuildsMetricsEvenWithUnchangedText() = fixture { ui, text ->
+    @Test fun bodyAndCommentKeepIndependentDefaultSizesAndSystemTypeface() = fixture { ui, text ->
         ui.updateCandidate(CandidateWord("1", "body", "comment", true))
-        val before = text.text
-        installFonts(body = Typeface.MONOSPACE, bodySize = 20f, commentSize = 18f)
-        ui.applyConfiguredCommentTypeface(Typeface.MONOSPACE)
-        ui.refreshConfiguredFont()
-        assertEquals(before.toString(), text.text.toString())
+        assertEquals(AutoScaleTextView(text.context).typeface, text.typeface)
+        assertEquals(20f * text.resources.displayMetrics.scaledDensity, text.textSize, 0.01f)
         val commentPaint = paintAt(text, 5)
-        assertEquals(Typeface.MONOSPACE, commentPaint.typeface)
-        assertEquals(FontProviders.commentFontSizePx(text.context).toFloat(), commentPaint.textSize, 0.01f)
+        assertEquals(text.typeface, commentPaint.typeface)
+        assertEquals((14f * text.resources.displayMetrics.scaledDensity).roundToInt().toFloat(),
+            commentPaint.textSize, 0.01f)
     }
 
     @Test fun correctionCandidateAddsOnlyASuperscriptMarker() = fixture { ui, text ->
@@ -118,26 +116,14 @@ class CandidateRenderingStateTest {
     }
 
     private fun fixture(block: (CandidateItemUi, AutoScaleTextView) -> Unit) {
-        val originalFonts = FontProviders.provider
         val controller = Robolectric.buildActivity(Activity::class.java).setup()
         try {
-            installFonts()
             val ui = CandidateItemUi(controller.get(), ThemePreset.MaterialLight)
-            ui.applyConfiguredCommentTypeface(Typeface.SERIF)
             controller.get().setContentView(ui.root)
             val text = (ui.root.getChildAt(0) as ViewGroup).getChildAt(0) as AutoScaleTextView
             block(ui, text)
         } finally {
             controller.pause().stop().destroy()
-            FontProviders.provider = originalFonts
-        }
-    }
-
-    private fun installFonts(body: Typeface = Typeface.MONOSPACE, bodySize: Float = 20f, commentSize: Float = 12f) {
-        FontProviders.provider = object : FontProviderApi {
-            override fun clearCache() {}
-            override val fontTypefaceMap = mutableMapOf<String, Typeface?>("cand_font" to body, "comment_font" to Typeface.SERIF)
-            override val fontSizeMap = mutableMapOf("cand_font" to bodySize, "comment_font" to commentSize)
         }
     }
 
@@ -148,6 +134,8 @@ class CandidateRenderingStateTest {
     }
 
     private fun paintAt(text: AutoScaleTextView, position: Int): TextPaint = TextPaint(text.paint).apply {
+        // Robolectric legacy Paint copies omit its shadow-held typeface.
+        typeface = text.typeface
         color = text.currentTextColor
         (text.text as? Spanned)?.getSpans(position, position + 1, CharacterStyle::class.java)?.forEach {
             it.updateDrawState(this)

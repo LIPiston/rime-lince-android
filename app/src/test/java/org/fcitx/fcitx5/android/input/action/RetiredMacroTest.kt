@@ -26,12 +26,17 @@ class RetiredMacroTest {
                 calls += text.toString(); return true
             }
         }
-        for (target in listOf("js.calc", "js_app:js:calc/calc", "js_service:calc", "text_processing")) {
+        for (target in listOf("js.calc", "js_app:js:calc/calc", "js_service:calc", "text_processing", "edit_fontset")) {
             executeMacroSteps(listOf(MacroStep.Edit("selectAll"), MacroStep.Text("prefix"),
                 MacroStep.AppAction(target)), service)
             assertTrue(target, calls.isEmpty())
         }
         executeMacroSteps(listOf(MacroStep.Edit("selectAll"), MacroStep.Text("normal")), service)
         assertEquals(listOf("edit:${android.R.id.selectAll}", "normal"), calls)
+    }
+
+    @Test fun fontEditorIsNoLongerOfferedAsAnAction() {
+        assertNull(ButtonAction.fromId("edit_fontset"))
+        assertFalse(org.fcitx.fcitx5.android.ui.main.settings.behavior.dialog.MacroEditorDialogFragment.APP_ACTION_IDS.contains("edit_fontset"))
     }
 }

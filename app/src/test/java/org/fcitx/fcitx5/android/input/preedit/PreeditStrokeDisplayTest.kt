@@ -18,8 +18,6 @@ import org.fcitx.fcitx5.android.core.FormattedText
 import org.fcitx.fcitx5.android.core.StrokeFilterState
 import org.fcitx.fcitx5.android.core.TextFormatFlag
 import org.fcitx.fcitx5.android.data.theme.ThemePreset
-import org.fcitx.fcitx5.android.input.font.FontProviderApi
-import org.fcitx.fcitx5.android.input.font.FontProviders
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.editor.EditorApplicationShadow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
@@ -271,19 +269,7 @@ class PreeditStrokeDisplayTest {
 
     private fun fixture(block: (Fixture) -> Unit) {
         val context = RuntimeEnvironment.getApplication()
-        val originalFonts = FontProviders.provider
-        try {
-            // Like CandidateRenderingStateTest, avoid asynchronous custom-font loading and
-            // restore the global provider so this fixture cannot leak into other tests.
-            FontProviders.provider = object : FontProviderApi {
-                override fun clearCache() {}
-                override val fontTypefaceMap = mutableMapOf<String, Typeface?>("preedit_font" to Typeface.DEFAULT)
-                override val fontSizeMap = mutableMapOf("preedit_font" to 16f)
-            }
-            block(Fixture(PreeditUi(context, ThemePreset.PixelLight)))
-        } finally {
-            FontProviders.provider = originalFonts
-        }
+        block(Fixture(PreeditUi(context, ThemePreset.PixelLight)))
     }
 
     private fun panel(

@@ -399,7 +399,7 @@ class ThemeShareImportManager(
                     org.fcitx.fcitx5.android.data.theme.ThemeBundleArchive.importBundle(zipBytes)
                 }
                 result.onSuccess { imported ->
-                    onImported(true, imported.themes.first(), imported.migratedCount > 0)
+                    onImported(true, imported.themes.first(), false)
                 }.onFailure { ctx.importErrorDialog(it) }
                 return@launch
             }

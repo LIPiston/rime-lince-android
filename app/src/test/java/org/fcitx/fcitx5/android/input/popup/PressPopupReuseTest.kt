@@ -5,14 +5,11 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Typeface
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.TextView
 import org.fcitx.fcitx5.android.FcitxApplication
 import org.fcitx.fcitx5.android.data.theme.ThemePreset
-import org.fcitx.fcitx5.android.input.font.FontProviderApi
-import org.fcitx.fcitx5.android.input.font.FontProviders
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.editor.EditorApplicationShadow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -49,34 +46,6 @@ class PressPopupReuseTest {
         val updated = bitmap(layer)
         assertFalse(first.sameAs(updated))
         assertTrue(bitmap(legacy.root).sameAs(updated))
-    }
-
-    @Test fun reuseFollowsTheConfiguredFontRevision() {
-        val original = FontProviders.provider
-        val fonts = object : FontProviderApi by original {
-            override val fontSizeMap = mutableMapOf("popup_key_font_size" to 20f)
-            override var fontDataVersion = 1L
-            var customTypeface: Typeface = Typeface.MONOSPACE
-            override fun resolveTypeface(key: String, current: Typeface?) = customTypeface
-        }
-        try {
-            FontProviders.provider = fonts
-            val entry = entry()
-            val label = entry.root.getChildAt(0) as TextView
-            assertSame(Typeface.MONOSPACE, label.typeface)
-            val initialSize = label.textSize
-
-            fonts.customTypeface = Typeface.SERIF
-            fonts.fontSizeMap["popup_key_font_size"] = 26f
-            fonts.fontDataVersion++
-            FontProviders.provider = fonts
-            entry.setText("字")
-
-            assertSame(Typeface.SERIF, label.typeface)
-            assertTrue(label.textSize > initialSize)
-        } finally {
-            FontProviders.provider = original
-        }
     }
 
     @Test fun raisingAnAttachedEntryUpdatesDrawingOrderWithoutRequestingLayout() {

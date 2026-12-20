@@ -212,7 +212,7 @@ abstract class BaseExpandedCandidateWindow<T : BaseExpandedCandidateWindow<T>>(t
         updateTabs(panel.tabs)
         offsetJob = service.lifecycleScope.launch {
             // replay 会补发最近一次请求，所以面板构造时就能拿到当前窗口；
-            // 后续请求由候选版本、取数起点或字体代次变化触发；
+            // 后续请求由候选版本或取数起点变化触发；
             // 完全相同的请求不会重复到达（见 refreshExpanded 的去重）。
             horizontalCandidate.expandedCandidateRefresh.collect { request ->
                 // Defer the close decision too: candidate/offset publication can precede
@@ -254,16 +254,14 @@ abstract class BaseExpandedCandidateWindow<T : BaseExpandedCandidateWindow<T>>(t
      * 点击、长按菜单和高亮都依赖这个值。
      *
      * 只有两种情况需要重新取数：起点变了，或候选内容 generation 变了。
-     * 只有字体代次变化时重新绑定可见项，保留取数和滚动位置。
      * 所有版本都没变时跳过，避免一次按键的多个布局 pass 反复
      * `resetPosition()` + `refresh()`，让所有可见项反复 rebind。
      */
     private fun runOffsetRefresh(request: ExpandedCandidateRefreshRequest) {
         val offsetChanged = request.offset != adapter.offset
-        // The adapter also checks font invalidation when the paging pair is unchanged.
         adapter.refreshWithOffset(request.offset, request.generation)
         if (!offsetChanged) {
-            // 起点没变时保留滚动位置；内容版本变化会重新取数，字体变化只重绑。
+            // 起点没变时保留滚动位置；内容版本变化会重新取数。
             return
         }
         // 取数起点变了：列表回到窗口开头（position 0 就是这批数据的第一个候选），

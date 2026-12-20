@@ -31,7 +31,6 @@ import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.input.config.UserConfigFiles
 import org.fcitx.fcitx5.android.input.config.DefaultConfigProvider
 import org.fcitx.fcitx5.android.input.clipboard.ClipboardContent
-import org.fcitx.fcitx5.android.input.font.DefaultFontProvider
 import org.fcitx.fcitx5.android.input.keyboard.AlphabetKey
 import org.fcitx.fcitx5.android.input.keyboard.TextKeyboard
 import org.fcitx.fcitx5.android.input.keyboard.TextKeyboardLayoutState
@@ -50,8 +49,6 @@ import org.robolectric.annotation.Implements
 import org.robolectric.util.ReflectionHelpers
 import org.robolectric.util.ReflectionHelpers.ClassParameter
 import java.io.File
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 
 /** Exercise the real Application startup; do not replace onCreate with an editor-test shadow. */
 @RunWith(RobolectricTestRunner::class)
@@ -192,7 +189,6 @@ class DirectBootStartupTest {
         assertEquals(app.directBootAwareContext.filesDir, config.root)
         assertTrue(config.user.listFiles().isNullOrEmpty())
         assertNull(UserConfigFiles.textKeyboardLayoutJson())
-        assertNull(UserConfigFiles.fontsetJson())
         TextKeyboard.setPasswordDefaultLayout(true)
         try {
             val letters = TextKeyboard.getLayout(TextKeyboardLayoutState()).flatten()
@@ -201,11 +197,8 @@ class DirectBootStartupTest {
         } finally { TextKeyboard.setPasswordDefaultLayout(false) }
         val clipboardPrefs = ClipboardContent.categoryPreferences()
         assertSame(PreferenceManager.getDefaultSharedPreferences(app.directBootAwareContext), clipboardPrefs)
-        val fontLoad = CountDownLatch(1)
-        DefaultFontProvider().preloadFontsAsync { fontLoad.countDown() }
-        assertTrue(fontLoad.await(5, TimeUnit.SECONDS))
         assertTrue("CE reads: ${access.credentialReads}", access.credentialReads.isEmpty())
-        assertEquals("Locked startup uses built-in fonts and icons", 0, access.externalReads)
+        assertEquals("Locked startup uses system fonts and built-in icons", 0, access.externalReads)
 
         StartupExitShadow.exitRequests = 0
         shadowOf(base.getSystemService(UserManager::class.java)).setUserUnlocked(true)

@@ -33,7 +33,6 @@ import org.fcitx.fcitx5.android.data.theme.DefaultIcons
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.input.config.DirectBootLayoutSync
 import org.fcitx.fcitx5.android.input.config.UserConfigFiles
-import org.fcitx.fcitx5.android.input.font.FontProviders
 import org.fcitx.fcitx5.android.ui.main.LogActivity
 import org.fcitx.fcitx5.android.utils.AppUtil
 import org.fcitx.fcitx5.android.utils.Locales
@@ -221,10 +220,6 @@ class FcitxApplication : Application(), androidx.work.Configuration.Provider {
                     ThemeManager.refreshThemes()
                 }
             }
-            // Custom resources live in credential-protected external storage. The unlock
-            // receiver restarts this process before loading them with normal preferences.
-            // Preload off-main so the first keyboard can reuse the cached fonts and icons.
-            FontProviders.preloadFontsAsync()
         }
         Locales.onLocaleChange(resources.configuration)
         registerReceiver(shutdownReceiver, IntentFilter(Intent.ACTION_SHUTDOWN))

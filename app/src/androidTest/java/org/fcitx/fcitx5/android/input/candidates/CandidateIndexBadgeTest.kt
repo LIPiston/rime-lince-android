@@ -150,8 +150,6 @@ class CandidateIndexBadgeTest {
         return CandidateItemUi(
             context,
             ThemePreset.MaterialLight,
-            Typeface.MONOSPACE,
-            Typeface.MONOSPACE,
         ).also { ui ->
             ui.root.minimumWidth = context.dp(40)
             ui.configureHighlightSpacing(context.dp(4), context.dp(8))

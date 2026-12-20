@@ -16,7 +16,6 @@ import android.graphics.drawable.Drawable
 import android.util.TypedValue
 import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.input.AutoScaleTextView
-import org.fcitx.fcitx5.android.input.font.FontProviders
 import splitties.dimensions.dp
 import splitties.views.dsl.core.Ui
 import splitties.views.dsl.core.add
@@ -31,30 +30,11 @@ class PopupEntryUi(override val ctx: Context, theme: Theme, tipHeight: Int, radi
     var lastShowTime = -1L
 
     private val textView = view(::AutoScaleTextView) {
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, resolveConfiguredFontSize())
-        setFontTypeFace("popup_key_font")
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 27f)
         scaleMode = AutoScaleTextView.Mode.Proportional
         gravity = gravityCenter
         setPadding(dp(4), 0, dp(4), 0)
         setTextColor(theme.popupTextColor)
-    }
-
-    private fun resolveConfiguredFontSize(): Float =
-        FontProviders.getFontSize("popup_key_font", 27f)
-
-    /**
-     * [PopupComponent] 把这些气泡放进 `freeEntryUi` 池里循环复用（[PopupComponent.showPopup]
-     * 命中池就不重建），所以构造期读一次 `popup_key_font` 的字号/字体是不够的：改完「字体设定」
-     * 后，被复用的旧实例会一直按旧字号显示。这里在每次真正显示时按字体数据版本号补一次刷新。
-     */
-    private var appliedFontGeneration = FontProviders.fontGeneration
-
-    private fun refreshConfiguredFontIfNeeded() {
-        val generation = FontProviders.fontGeneration
-        if (generation == appliedFontGeneration) return
-        appliedFontGeneration = generation
-        textView.setTextSize(TypedValue.COMPLEX_UNIT_SP, resolveConfiguredFontSize())
-        textView.setFontTypeFace("popup_key_font")
     }
 
     override val root = frameLayout {
@@ -64,7 +44,6 @@ class PopupEntryUi(override val ctx: Context, theme: Theme, tipHeight: Int, radi
     }
 
     fun setText(text: String) {
-        refreshConfiguredFontIfNeeded()
         textView.setTextInFixedBounds(text)
     }
 }

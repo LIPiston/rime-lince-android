@@ -39,8 +39,7 @@ Android 前端及其修改沿用 [LGPL-2.1-or-later](../LICENSE)。Android 侧�
 | Core library desugaring | `com.android.tools:desugar_jdk_libs:2.1.5`，GPL-2.0-only WITH Classpath-exception-2.0；[固定来源与原文](notices/desugar/NOTICE.md) | `aboutlibraries.json`、`bundled/project-licenses/desugar/`，完整许可另供组件页离线显示 |
 | OkHttp 内 Public Suffix List | [原始 NOTICE、MPL-2.0 与来源待办](notices/okhttp/NOTICE.md)；独立于 OkHttp 的 Apache-2.0 代码许可 | `bundled/maven-licenses/com/squareup/okhttp3/okhttp/4.12.0/`、`bundled/spdx-licenses/MPL-2.0.txt` |
 | 设置配色生成 | Google Material Color Utilities，[固定来源、参数](tools/settings-ui-palettes/README.md)及 [Apache-2.0 正文](../tools/settings-ui-palettes/LICENSE-Material-Color-Utilities.txt)；普通构建不运行生成器 | `bundled/project-licenses/LICENSE-Material-Color-Utilities.txt` |
-| 字体模块 | [继承及适配来源](notices/FONT_ORIGIN.md)，前端沿用 LGPL-2.1-or-later，Tigcitr 的确切来源与授权仍待补证；未内置第三方字体二进制 | `bundled/project-licenses/FONT_ORIGIN.md`；用户导入字体遵循各自条款 |
-| 应用与工具栏图标 | 用户提供的 Gemini 生成图、SVG 转换及继承图形，[来源及未闭环条目](branding/NOTICE.md)；不套用历史图标的 CC0 声明 | 图标资源及 `bundled/project-licenses/branding-NOTICE.md` |
+| 应用与工具栏图标 | Gemini 应用图、Material 图形；中／英切换使用 Fcitx5 Android 继承的 Material 地球图标（Apache-2.0）。[图标来源](branding/NOTICE.md)；不套用历史图标的 CC0 声明 | 图标资源及 `bundled/project-licenses/branding-NOTICE.md` |
 | 本次修改对应源码 | [交付状态、获取与核对说明](notices/SOURCE_DELIVERY.md)；公开仓库为 [LIPiston/rime-lince-android](https://github.com/LIPiston/rime-lince-android) | `bundled/project-licenses/SOURCE_DELIVERY.md`；关于页“Android 修改源码” |
 
 声明生成器只调整项目文档链接，第三方许可正文逐字节保留。`link-manifest.json` 记录生成摘要与链接映射；仅存在于源码包的文件用 `lince-source` 标明路径。声明保留在宿主资产中，不安装到用户 Rime 目录。
@@ -98,9 +97,9 @@ Android 基线资源序号为 **9**：英语主词库改为 SCOWL，排除搜狗
 
 ## 字体、图形与发行交付
 
-应用图标由维护者使用 Gemini 生成；[Google 条款及 Android 适配](branding/NOTICE.md)单独记录。另有八份继承的图形文件需补来源：中／英切换、Unicode、汉典、百度百科、Today、哔哩哔哩和有道图标，详见同页清单。部分文件头写有“用户提供”，未记录提供者身份；这些图形与 Gemini 应用图标无关。
+应用图标由维护者使用 Gemini 生成；[Google 条款及 Android 适配](branding/NOTICE.md)单独记录。中／英切换使用 Fcitx5 Android 继承的 Material 地球图标（Apache-2.0），详见同页。
 
-字体集成仍保留 Tigcitr 归属，原仓库与授权链尚未恢复；主题弹窗另有 TigerClaw Contributors 的 LGPL-2.1-or-later 文件头。当前未依赖用户提供的 lvyww/tigerclaw 引擎，也不能认定二者同源。此前决定的字体及主题相关清理尚未实施，详见[继承及适配来源](notices/FONT_ORIGIN.md)。
+界面使用系统字体。
 
 维护者决定继续准备非商业发行。每次发行须配对实际签名 APK、Android 与固定子模块源码、SDK 原生源码／补丁和构建输入、适用的 LGPL 替换或重链接材料，以及 PSL 的 MPL 源形式；交付状态见[源码说明](notices/SOURCE_DELIVERY.md)，检查入口见[发行规则](RULES.zh-CN.md#许可签名与发行)。资源审计已通过；正式签名、计划发行 ABI 及设备验收按实际包记录，不以 ARM64 Debug 结果代替。
 

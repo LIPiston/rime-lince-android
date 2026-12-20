@@ -924,15 +924,7 @@ class ToolbarTextKeyView(
     def: KeyDef.Appearance.ToolbarText,
     horizontalGapScale: Float = 1f
 ) : KeyView(ctx, theme, def, horizontalGapScale) {
-    /**
-     * AutoScale label that keeps the canonical fixed dp size: unlike keyboard keys it never
-     * participates in the configurable text-scale setting (a 40dp toolbar row scaled to a
-     * fraction of 21dp is what made these digits invisible), but it is still a real
-     * [AutoScaleTextView] wired to the "key_main_font" slot, so the user's configured key
-     * typeface and keyboard font size settings keep applying. BaseKeyboard applies the
-     * typeface in batch via [org.fcitx.fcitx5.android.input.keyboard.BaseKeyboard.applyConfiguredFonts];
-     * here we seed the configured size directly so the first frame is already correct.
-     */
+    /** Toolbar labels use their layout size independently of keyboard text scaling. */
     val label = view(::AutoScaleTextView) {
         isClickable = false
         isFocusable = false
@@ -941,12 +933,9 @@ class ToolbarTextKeyView(
         text = def.displayText
         setTextSize(
             TypedValue.COMPLEX_UNIT_SP,
-            org.fcitx.fcitx5.android.input.font.FontProviders.getFontSize(
-                "key_main_font", def.textSize
-            )
+            def.textSize
         )
         textDirection = View.TEXT_DIRECTION_FIRST_STRONG_LTR
-        fontKey = "key_main_font"
         setTypeface(typeface, def.textStyle)
         setTextColor(resolveTextColor(theme.mainTextColorFor(def)))
     }
@@ -959,24 +948,14 @@ class ToolbarTextKeyView(
         }
     }
 
-    /**
-     * Re-read the configured size, ignoring the keyboard text-scale argument.
-     *
-     * [BaseKeyboard.reapplyTextScale] runs after every layout reload, which makes this the
-     * reliable hook for "key_main_font_size" changes: [org.fcitx.fcitx5.android.input.font.FontProviders.fontGeneration]
-     * now covers sizes as well as typefaces, so a size-only edit invalidates the row cache and
-     * the reload re-runs this override with the fresh size. The scale argument is deliberately
-     * ignored — toolbar digits must never be shrunk to invisibility.
-     */
+    /** Keep toolbar labels at the layout size when keyboard text scaling changes. */
     override fun setTextScale(scale: Float) {
         // In a method body `def` is the inherited KeyView.def (KeyDef.Appearance), so smart
         // cast to ToolbarText before reading the size — same idiom as TextKeyView above.
         if (def is KeyDef.Appearance.ToolbarText) {
             label.setTextSize(
                 TypedValue.COMPLEX_UNIT_SP,
-                org.fcitx.fcitx5.android.input.font.FontProviders.getFontSize(
-                    "key_main_font", def.textSize
-                )
+                def.textSize
             )
             label.requestLayout()
             label.invalidate()
@@ -1017,23 +996,8 @@ open class TextKeyView(
      */
     var spaceLabelOverride: String? = null
 
-    /**
-     * 主标签的基准字号（sp），不含手势/单手模式的缩放系数。
-     *
-     * 以前这是 `private val`，即「构造期快照」：KeyView 实例会被长期复用（KeyboardWindow
-     * 把 keyboard 实例缓存进 map，BaseKeyboard 又复用 reusableRowsCache 里的行），所以只在
-     * 构造时读一次配置字号的话，用户改完 fontset 后就必须等「行被真正重建」才能看到新字号
-     * ——候选侧此前那个「保存后不即时生效、要打几个字才好」是同一类问题。
-     * 改成方法后，[setTextScale] 每次都能取到最新配置。
-     * `getFontSize` 自带结果缓存，重复调用开销可忽略。
-     */
-    private fun resolveBaseMainTextSizeSp(): Float = when (textAppearance.viewId) {
-        R.id.button_space -> textAppearance.textSize
-        R.id.button_layout_switch -> textAppearance.textSize
-        else -> org.fcitx.fcitx5.android.input.font.FontProviders.getFontSize(
-            "key_main_font", textAppearance.textSize
-        )
-    }
+    /** 布局定义的主标签基准字号（sp），不含主题与单手模式缩放。 */
+    private fun resolveBaseMainTextSizeSp(): Float = textAppearance.textSize
 
     val mainText = view(::AutoScaleTextView) {
         isClickable = false
@@ -1044,8 +1008,6 @@ open class TextKeyView(
         text = def.displayText
         setTextSize(TypedValue.COMPLEX_UNIT_SP, resolveBaseMainTextSizeSp())
         textDirection = View.TEXT_DIRECTION_FIRST_STRONG_LTR
-        // Set font key for batch setting in BaseKeyboard.reloadLayout()
-        fontKey = "key_main_font"
         setTypeface(typeface, def.textStyle)
         setTextColor(resolveTextColor(theme.mainTextColorFor(def)))
     }
@@ -1163,14 +1125,9 @@ class AltTextKeyView(
         Hidden
     }
 
-    /**
-     * 副标签的基准字号（sp）。与 [TextKeyView.resolveBaseMainTextSizeSp] 同理，不用
-     * 构造期快照，改由 [setTextScale] 每次重读，避免复用旧行时拿不到新字号。
-     */
+    /** 副标签默认基准字号（sp），由 [setTextScale] 应用缩放。 */
     private fun resolveBaseAltTextSizeSp(): Float =
-        org.fcitx.fcitx5.android.input.font.FontProviders.getFontSize(
-            "key_alt_font", 10.666667f
-        )
+        10.666667f
 
     private var lastLayoutMode: AltTextLayoutMode? = null
     private var lastNinePatchHintArea: NinePatchHintArea? = null
@@ -1202,8 +1159,6 @@ class AltTextKeyView(
         gravity = Gravity.CENTER
         setPadding(hMargin, 0, hMargin, 0)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, resolveBaseAltTextSizeSp())
-        // Set font key for batch setting in BaseKeyboard.reloadLayout()
-        fontKey = "key_alt_font"
         setTypeface(typeface, Typeface.BOLD)
         text = def.altText
         textDirection = View.TEXT_DIRECTION_FIRST_STRONG_LTR
@@ -1217,7 +1172,6 @@ class AltTextKeyView(
         gravity = Gravity.CENTER
         setPadding(hMargin, 0, hMargin, 0)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, resolveBaseAltTextSizeSp())
-        fontKey = "key_alt_font"
         setTypeface(typeface, Typeface.BOLD)
         text = def.altText1 ?: ""
         textDirection = View.TEXT_DIRECTION_FIRST_STRONG_LTR
@@ -1787,14 +1741,9 @@ class ImageAltTextKeyView(
         Hidden
     }
 
-    /**
-     * 副标签基准字号（sp）；同 [AltTextKeyView]，每次 [setTextScale] 重读配置，
-     * 不复用构造期快照，这样沿用旧行也能跟上 fontset 的字号改动。
-     */
+    /** 副标签默认基准字号（sp），由 [setTextScale] 应用缩放。 */
     private fun resolveBaseAltTextSizeSp(): Float =
-        org.fcitx.fcitx5.android.input.font.FontProviders.getFontSize(
-            "key_alt_font", 10.666667f
-        )
+        10.666667f
 
     private var currentMainTextScale = 1f
     private var lastLayoutMode: AltTextLayoutMode? = null
@@ -1827,7 +1776,6 @@ class ImageAltTextKeyView(
         gravity = Gravity.CENTER
         setPadding(hMargin, 0, hMargin, 0)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, resolveBaseAltTextSizeSp())
-        fontKey = "key_alt_font"
         setTypeface(typeface, Typeface.BOLD)
         text = def.altText
         textDirection = View.TEXT_DIRECTION_FIRST_STRONG_LTR
@@ -1841,7 +1789,6 @@ class ImageAltTextKeyView(
         gravity = Gravity.CENTER
         setPadding(hMargin, 0, hMargin, 0)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, resolveBaseAltTextSizeSp())
-        fontKey = "key_alt_font"
         setTypeface(typeface, Typeface.BOLD)
         text = def.altText1 ?: ""
         textDirection = View.TEXT_DIRECTION_FIRST_STRONG_LTR
@@ -2172,17 +2119,13 @@ class ImageAltTextKeyView(
                 val drawableIconHeight = img.drawable?.intrinsicHeight?.takeIf { it > 0 } ?: dp(24)
                 val iconHeight = max(measuredIconHeight, drawableIconHeight).toFloat()
                 val mainHeight = cachedMainTextHeight.takeIf { it >= 0f } ?: run {
-                    val mainTextSizeSp = org.fcitx.fcitx5.android.input.font.FontProviders.getFontSize(
-                        "key_main_font",
-                        23f
-                    ) * currentMainTextScale
+                    val mainTextSizeSp = 23f * currentMainTextScale
                     mainTextMeasurePaint.textSize = TypedValue.applyDimension(
                         TypedValue.COMPLEX_UNIT_SP,
                         mainTextSizeSp,
                         resources.displayMetrics
                     )
-                    mainTextMeasurePaint.typeface = org.fcitx.fcitx5.android.input.font.FontProviders
-                        .resolveTypeface("key_main_font", Typeface.DEFAULT)
+                    mainTextMeasurePaint.typeface = Typeface.DEFAULT
                     val h = mainTextMeasurePaint.run { fontMetrics.bottom - fontMetrics.top }
                     cachedMainTextHeight = h
                     h
@@ -2259,17 +2202,13 @@ class ImageAltTextKeyView(
         val drawableIconHeight = img.drawable?.intrinsicHeight?.takeIf { it > 0 } ?: dp(24)
         val iconHeight = max(measuredIconHeight, drawableIconHeight).toFloat()
         val mainHeight = cachedMainTextHeight.takeIf { it >= 0f } ?: run {
-            val mainTextSizeSp = org.fcitx.fcitx5.android.input.font.FontProviders.getFontSize(
-                "key_main_font",
-                23f
-            ) * currentMainTextScale
+            val mainTextSizeSp = 23f * currentMainTextScale
             mainTextMeasurePaint.textSize = TypedValue.applyDimension(
                 TypedValue.COMPLEX_UNIT_SP,
                 mainTextSizeSp,
                 resources.displayMetrics
             )
-            mainTextMeasurePaint.typeface = org.fcitx.fcitx5.android.input.font.FontProviders
-                .resolveTypeface("key_main_font", Typeface.DEFAULT)
+            mainTextMeasurePaint.typeface = Typeface.DEFAULT
             val h = mainTextMeasurePaint.run { fontMetrics.bottom - fontMetrics.top }
             cachedMainTextHeight = h
             h

@@ -2048,9 +2048,8 @@ class TextKeyboard private constructor(
     }
 
     /**
-     * 语言键在 ASCII 态显示另一枚图标，判定与工具栏语言切换按钮一致：
-     * 只有 Rime 的中/西文子模式算 ASCII，其它输入法保持中文态图标。
-     * 主题给了 ASCII 槽位就用主题图标，否则回落到内置的 En/中。
+     * 语言键的 ASCII 槽位判定与工具栏一致：只有 Rime 的中/西文子模式算 ASCII。
+     * 保留状态槽位兼容，两种状态的默认图形均为地球。
      */
     private fun applyLanguageKeyAsciiMode(force: Boolean = false) {
         val ime = layoutState.ime

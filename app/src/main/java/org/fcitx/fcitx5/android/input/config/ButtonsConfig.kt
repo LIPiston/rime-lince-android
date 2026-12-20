@@ -230,5 +230,5 @@ data class StatusAreaButtonsConfig(
 
 /** Removed built-ins and script targets cannot reactivate through an old toolbar backup. */
 internal fun isRetiredButtonId(id: String): Boolean = id in setOf(
-    "random_theme", "icon_theme", "ai_assistant", "js_tools", "text_processing", "settings_js_plugins"
+    "random_theme", "icon_theme", "ai_assistant", "js_tools", "text_processing", "settings_js_plugins", "edit_fontset"
 ) || id.startsWith("js.") || id.startsWith("js_app:") || id.startsWith("js_service:") || id.startsWith("js_service_mode:")

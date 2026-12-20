@@ -3,7 +3,6 @@ package org.fcitx.fcitx5.android.input.keyboard
 
 import android.content.Context
 import android.content.res.Configuration
-import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.StateListDrawable
@@ -24,8 +23,6 @@ import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.data.theme.ThemePreset
 import org.fcitx.fcitx5.android.input.AutoScaleTextView
 import org.fcitx.fcitx5.android.input.candidates.expanded.CandidateTabActionsAdapter
-import org.fcitx.fcitx5.android.input.font.FontProviderApi
-import org.fcitx.fcitx5.android.input.font.FontProviders
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.editor.EditorApplicationShadow
 import org.junit.Assert.*
 import org.junit.Test
@@ -50,7 +47,7 @@ class StrokeFilterBarStyleTest {
     private val descriptions = listOf(R.string.stroke_filter_horizontal, R.string.stroke_filter_vertical,
         R.string.stroke_filter_left_falling, R.string.stroke_filter_dot, R.string.stroke_filter_turn)
 
-    @Test fun everyStyleHasOnlyFiveGlyphsAndNoPersistentBackgroundEvenWithKeyBorders() = fixture {
+    @Test fun everyStyleHasOnlyFiveGlyphsAndNoPersistentBackgroundEvenWithKeyBorders() {
         val border = ThemeManager.prefs.keyBorder
         val oldBorder = border.getValue()
         try {
@@ -87,7 +84,7 @@ class StrokeFilterBarStyleTest {
         } finally { border.setValue(oldBorder) }
     }
 
-    @Test fun expandedMatchesTheSyllableLabelSizeColorAndThirtySixDpRows() = fixture {
+    @Test fun expandedMatchesTheSyllableLabelSizeColorAndThirtySixDpRows() {
         val syllable = CandidateTabActionsAdapter.TabActionUi(context, theme)
         val reference = syllable.root.getChildAt(0) as AutoScaleTextView
         val bar = StrokeFilterBar(context, theme, true, StrokeFilterBar.Style.EXPANDED, keyTextSize = 32f) {}
@@ -106,7 +103,7 @@ class StrokeFilterBarStyleTest {
         }
     }
 
-    @Test fun shortExpandedViewportCanScrollToTheFifthPlainItem() = fixture {
+    @Test fun shortExpandedViewportCanScrollToTheFifthPlainItem() {
         val bar = StrokeFilterBar(context, theme, true, StrokeFilterBar.Style.EXPANDED) {}
         val scroll = ScrollView(context).apply {
             addView(bar, android.widget.FrameLayout.LayoutParams(
@@ -124,7 +121,7 @@ class StrokeFilterBarStyleTest {
         assertNull(last.background)
     }
 
-    @Test fun auxiliaryUsesLayoutFontSizeConfiguredMarginsAndOneRowOrFiveEqualSlots() = fixture {
+    @Test fun auxiliaryUsesLayoutFontSizeConfiguredMarginsAndOneRowOrFiveEqualSlots() {
         for (orientation in listOf(Configuration.ORIENTATION_PORTRAIT, Configuration.ORIENTATION_LANDSCAPE)) {
             val cfg = Configuration(context.resources.configuration).apply { this.orientation = orientation }
             val ctx = context.createConfigurationContext(cfg)
@@ -143,8 +140,7 @@ class StrokeFilterBarStyleTest {
                 assertTrue(keys.all { it.width > 0 && it.height > 0 })
                 keys.forEach { key ->
                     assertEquals(25f * ctx.resources.displayMetrics.scaledDensity, key.textSize, 0.01f)
-                    assertEquals(Typeface.MONOSPACE, key.typeface)
-                    assertEquals("key_main_font", key.fontKey)
+                    assertEquals(AutoScaleTextView(context).typeface, key.typeface)
                     assertEquals(theme.keyTextColor, key.currentTextColor)
                     assertEquals(h + if (vertical) 0 else ctx.dp(12), key.paddingLeft)
                     assertEquals(key.paddingLeft, key.paddingRight)
@@ -162,7 +158,7 @@ class StrokeFilterBarStyleTest {
         }
     }
 
-    @Test fun abovePreeditUsesItsFontEightDpPaddingAndNaturalSingleRowHeight() = fixture {
+    @Test fun abovePreeditUsesDefaultSizeEightDpPaddingAndNaturalSingleRowHeight() {
         val bar = StrokeFilterBar(context, theme, false, StrokeFilterBar.Style.ABOVE_PREEDIT) {}
         bar.measure(View.MeasureSpec.makeMeasureSpec(context.dp(500), View.MeasureSpec.AT_MOST),
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
@@ -170,9 +166,8 @@ class StrokeFilterBarStyleTest {
         assertEquals(LinearLayout.HORIZONTAL, bar.orientation)
         val keys = buttons(bar)
         keys.forEach { key ->
-            assertEquals(21f * context.resources.displayMetrics.scaledDensity, key.textSize, 0.01f)
-            assertEquals(Typeface.SERIF, key.typeface)
-            assertEquals("preedit_font", key.fontKey)
+            assertEquals(16f * context.resources.displayMetrics.scaledDensity, key.textSize, 0.01f)
+            assertEquals(AutoScaleTextView(context).typeface, key.typeface)
             assertEquals(theme.keyTextColor, key.currentTextColor)
             assertEquals(context.dp(8), key.paddingLeft)
             assertEquals(context.dp(8), key.paddingRight)
@@ -194,28 +189,27 @@ class StrokeFilterBarStyleTest {
         assertEquals(1, keys.map { it.top }.distinct().size)
     }
 
-    @Test fun configuredFontsRefreshOnBindWithoutReplacingControls() = fixture {
+    @Test fun bindingKeepsDefaultSizesAndExistingControls() {
         val auxiliary = StrokeFilterBar(context, theme, false, keyTextSize = 25f) {}
         val above = StrokeFilterBar(context, theme, false, StrokeFilterBar.Style.ABOVE_PREEDIT) {}
         val oldAuxiliary = buttons(auxiliary)
         val oldAbove = buttons(above)
-        installFonts(mainSize = 31f, preeditSize = 27f, main = Typeface.SERIF, preedit = Typeface.MONOSPACE)
         listOf(auxiliary, above).forEach { it.bind(StrokeFilterState("hs", true, false, first)) }
         buttons(auxiliary).forEachIndexed { index, key ->
             assertSame(oldAuxiliary[index], key)
             assertEquals(glyphs[index], key.text.toString())
-            assertEquals(31f * context.resources.displayMetrics.scaledDensity, key.textSize, 0.01f)
-            assertEquals(Typeface.SERIF, key.typeface)
+            assertEquals(25f * context.resources.displayMetrics.scaledDensity, key.textSize, 0.01f)
+            assertEquals(AutoScaleTextView(context).typeface, key.typeface)
         }
         buttons(above).forEachIndexed { index, key ->
             assertSame(oldAbove[index], key)
             assertEquals(glyphs[index], key.text.toString())
-            assertEquals(27f * context.resources.displayMetrics.scaledDensity, key.textSize, 0.01f)
-            assertEquals(Typeface.MONOSPACE, key.typeface)
+            assertEquals(16f * context.resources.displayMetrics.scaledDensity, key.textSize, 0.01f)
+            assertEquals(AutoScaleTextView(context).typeface, key.typeface)
         }
     }
 
-    @Test fun bindOnlyEnablesFiveCategoriesAndKeepsTruncationInAccessibleDescriptions() = fixture {
+    @Test fun bindOnlyEnablesFiveCategoriesAndKeepsTruncationInAccessibleDescriptions() {
         val calls = mutableListOf<StrokeActionTarget>()
         val bar = StrokeFilterBar(context, theme, true) { calls += it }
         val keys = buttons(bar)
@@ -243,7 +237,7 @@ class StrokeFilterBarStyleTest {
         assertEquals(operations.map { StrokeActionTarget(next, it) }, calls)
     }
 
-    @Test fun heldTapKeepsDownContextButAccessibilityUsesCurrentContext() = fixture {
+    @Test fun heldTapKeepsDownContextButAccessibilityUsesCurrentContext() {
         val calls = mutableListOf<StrokeActionTarget>()
         val bar = StrokeFilterBar(context, theme, false) { calls += it }
         layout(bar, 500, 80)
@@ -262,7 +256,7 @@ class StrokeFilterBarStyleTest {
         assertEquals(2, calls.size)
     }
 
-    @Test fun cancelledMovedOutDisabledAndFlaggedTouchesNeverSendAReplacementEpoch() = fixture {
+    @Test fun cancelledMovedOutDisabledAndFlaggedTouchesNeverSendAReplacementEpoch() {
         for (cancellation in listOf("cancel", "outside", "disabled", "flagged")) {
             val calls = mutableListOf<StrokeActionTarget>()
             val bar = StrokeFilterBar(context, theme, false) { calls += it }
@@ -293,7 +287,7 @@ class StrokeFilterBarStyleTest {
         }
     }
 
-    @Test fun secondFingerOverAnotherCategoryCancelsTheWholeTouchStream() = fixture {
+    @Test fun secondFingerOverAnotherCategoryCancelsTheWholeTouchStream() {
         val calls = mutableListOf<StrokeActionTarget>()
         val bar = StrokeFilterBar(context, theme, false) { calls += it }
         layout(bar, 500, 80)
@@ -324,30 +318,6 @@ class StrokeFilterBarStyleTest {
         view.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
         view.layout(0, 0, width, height)
-    }
-
-    private fun fixture(block: () -> Unit) {
-        val originalFonts = FontProviders.provider
-        try {
-            installFonts()
-            block()
-        } finally { FontProviders.provider = originalFonts }
-    }
-
-    private fun installFonts(
-        mainSize: Float? = null,
-        preeditSize: Float = 21f,
-        main: Typeface = Typeface.MONOSPACE,
-        preedit: Typeface = Typeface.SERIF
-    ) {
-        FontProviders.provider = object : FontProviderApi {
-            override fun clearCache() {}
-            override val fontTypefaceMap = mutableMapOf<String, Typeface?>(
-                "key_main_font" to main, "preedit_font" to preedit, "font" to Typeface.MONOSPACE)
-            override val fontSizeMap = mutableMapOf("preedit_font" to preeditSize).apply {
-                mainSize?.let { put("key_main_font", it) }
-            }
-        }
     }
 
     private class Touch(private val view: View) {

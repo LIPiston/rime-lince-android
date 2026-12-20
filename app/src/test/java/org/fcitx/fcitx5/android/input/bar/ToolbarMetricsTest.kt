@@ -58,8 +58,7 @@ class ToolbarMetricsTest {
     }
 
     // 这里**刻意没有**「候选项字号随工具栏缩放」的用例：候选项字号已与工具栏解耦，
-    // 完全由「字体设定」的 `cand_font` 决定（ToolbarMetrics 不再提供任何候选字号系数）。
-    // 想放大候选字：先调高工具栏腾出高度，再去字体设定调大 cand_font。
+    // 正文与注释各用自己的默认字号，ToolbarMetrics 不提供候选字号系数。
 
     @Test
     fun `图标在任何百分比下都不撑破格子`() {

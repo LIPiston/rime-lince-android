@@ -48,10 +48,9 @@ class ButtonsCustomizerPersistenceTest {
             override fun textKeyboardLayoutFile(): File? = null
             override fun textKeyboardLayoutJson() = JsonObject(emptyMap())
             override fun popupPresetFile(): File? = null
-            override fun fontsetFile(): File? = null
+
             override fun buttonsLayoutConfigFile() = directory
-            override fun writeFontsetPathMap(pathMap: Map<String, List<String>>): Result<File> =
-                Result.failure(UnsupportedOperationException())
+
         }
         try {
             val controller = Robolectric.buildActivity(ButtonsCustomizerActivity::class.java).setup()
@@ -88,10 +87,9 @@ class ButtonsCustomizerPersistenceTest {
             override fun textKeyboardLayoutFile(): File? = null
             override fun textKeyboardLayoutJson() = JsonObject(emptyMap())
             override fun popupPresetFile(): File? = null
-            override fun fontsetFile(): File? = null
+
             override fun buttonsLayoutConfigFile() = file
-            override fun writeFontsetPathMap(pathMap: Map<String, List<String>>): Result<File> =
-                Result.failure(UnsupportedOperationException())
+
         }
         try {
             val first = Robolectric.buildActivity(ButtonsCustomizerActivity::class.java).setup()
@@ -123,10 +121,9 @@ class ButtonsCustomizerPersistenceTest {
             override fun textKeyboardLayoutFile(): File? = null
             override fun textKeyboardLayoutJson() = JsonObject(emptyMap())
             override fun popupPresetFile(): File? = null
-            override fun fontsetFile(): File? = null
+
             override fun buttonsLayoutConfigFile() = file
-            override fun writeFontsetPathMap(pathMap: Map<String, List<String>>): Result<File> =
-                Result.failure(UnsupportedOperationException())
+
         }
         fun items(activity: ButtonsCustomizerActivity) =
             ReflectionHelpers.getField<List<ButtonsCustomizerActivity.ListItem>>(activity, "items")

@@ -23,7 +23,6 @@ def inventory(root):
         'docs/DOCUMENTATION.zh-CN.md': PROJECT + 'DOCUMENTATION.zh-CN.md',
         'docs/LICENSE_AUDIT.zh-CN.md': PROJECT + 'LICENSE_AUDIT.zh-CN.md',
         'docs/branding/NOTICE.md': PROJECT + 'branding-NOTICE.md',
-        'docs/notices/FONT_ORIGIN.md': PROJECT + 'FONT_ORIGIN.md',
         'docs/notices/SOURCE_DELIVERY.md': PROJECT + 'SOURCE_DELIVERY.md',
         'docs/notices/material-icons/NOTICE.md': PROJECT + 'material-icons-call-NOTICE.md',
         'docs/notices/ndk/NOTICE.md': PROJECT + 'ndk-runtime-NOTICE.md',

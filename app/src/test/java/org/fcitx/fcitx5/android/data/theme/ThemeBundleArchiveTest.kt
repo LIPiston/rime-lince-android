@@ -5,10 +5,9 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 import org.fcitx.fcitx5.android.FcitxApplication
-import org.fcitx.fcitx5.android.input.config.ConfigProviders
-import org.fcitx.fcitx5.android.input.config.UserConfigFiles
-import org.fcitx.fcitx5.android.input.config.UserJsonConfigStore
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.editor.EditorApplicationShadow
 import org.fcitx.fcitx5.android.utils.appContext
 import org.junit.Assert.*
@@ -42,10 +41,13 @@ class ThemeBundleArchiveTest {
         val dark = ThemePreset.PixelDark.deriveCustomNoBackground(name + " Dark")
         val manifest = ThemeBundleArchive.Manifest(
             name = name, darkThemeEntry = "theme_dark/theme.json",
-            fontSet = if (font) ThemeBundleArchive.ComponentRef(name, "fonts/fontset.json", "fonts/files") else null,
         )
+        val manifestJson = Json.parseToJsonElement(Json.encodeToString(manifest)).jsonObject
+        val withLegacyFont = if (font) JsonObject(manifestJson + ("fontSet" to Json.parseToJsonElement(
+            """{"name":"legacy-font","entry":"fonts/fontset.json","filesDir":"fonts/files"}"""
+        ))) else manifestJson
         return linkedMapOf(
-            "manifest.json" to Json.encodeToString(manifest).toByteArray(),
+            "manifest.json" to withLegacyFont.toString().toByteArray(),
             "theme/theme.json" to Json.encodeToString(CustomThemeSerializer, light).toByteArray(),
             "theme_dark/theme.json" to Json.encodeToString(CustomThemeSerializer, dark).toByteArray(),
         ).apply {
@@ -66,27 +68,22 @@ class ThemeBundleArchiveTest {
         assertEquals(active, ThemeManager.activeTheme)
     }
 
-    @Test fun sourceFixtureKitsImportUsableAltFontWithDefaultIconsAndRestoreThePreviousSelection() {
+    @Test fun retiredFontBundlesAreRejectedWithoutChangingExistingUserFontsOrTheActiveTheme() {
         val previous = ThemeManager.activeTheme
-        val previousFonts = ConfigProviders.fontsetFile()
-        try {
-            for ((file, name) in listOf("watercolor.tgskin" to "水彩", "prussian-blue.tgskin" to "普蓝")) {
-                val bytes = File("src/main/assets/bundled/skins/$file").readBytes()
-                val imported = ThemeBundleArchive.importBundle(bytes).getOrThrow()
-                val theme = imported.themes.single()
-                assertEquals(name, theme.name)
-                assertEquals(imported.fontSetName, theme.boundFontSet)
-                ThemeManager.refreshThemes(ThemeFilesManager.listThemes())
-                ThemeManager.selectThemeFamily(ThemeManager.getAllThemeFamilies().single { it.containsName(name) })
-                val fontConfig = requireNotNull(UserConfigFiles.themeFontsetJson(requireNotNull(imported.fontSetName)))
-                assertEquals(fontConfig, ConfigProviders.fontsetFile())
-                assertEquals(listOf("字体图标.otf"), ConfigProviders.readFontsetPathMapSnapshot().getOrThrow()!!.value["key_alt_font"])
-                assertArrayEquals(File("src/main/assets/bundled/fonts/字体图标.otf").readBytes(), File(fontConfig.parentFile, "字体图标.otf").readBytes())
-            }
-        } finally {
-            ThemeManager.setNormalModeTheme(previous)
-        }
-        assertEquals(previousFonts, ConfigProviders.fontsetFile())
+        val root = File(appContext.getExternalFilesDir(null), "fonts").apply { mkdirs() }
+        val existing = File(root, "personal.ttf").apply { writeBytes(byteArrayOf(4, 5, 6)) }
+        val config = File(root, "fontset.json").apply { writeText("personal font configuration") }
+        val before = root.walkTopDown().filter { it.isFile }.associate { it.relativeTo(root).path to it.readBytes().toList() }
+        val themesDir = File(appContext.getExternalFilesDir(null), "theme")
+        val beforeThemes = themesDir.list()?.toSet().orEmpty()
+        val failure = ThemeBundleArchive.importBundle(archive(entries(font = true))).exceptionOrNull()
+        assertNotNull(failure)
+        assertTrue(failure!!.message.orEmpty().contains("不支持自定义字体"))
+        assertEquals(previous, ThemeManager.activeTheme)
+        assertEquals(beforeThemes, themesDir.list()?.toSet().orEmpty())
+        assertEquals(before, root.walkTopDown().filter { it.isFile }.associate { it.relativeTo(root).path to it.readBytes().toList() })
+        assertTrue(existing.isFile)
+        assertTrue(config.isFile)
     }
 
     @Test fun bundledBraunWeChatAndCaramelArchivesImportAsDualModeFamilies() {
@@ -119,14 +116,16 @@ class ThemeBundleArchiveTest {
     }
 
     @Test fun fileIconBindingsAreRejectedBeforeInstallingAnyResources() {
-        val values = entries("file-icons", font = true)
+        val root = appContext.getExternalFilesDir(null)!!
+        val before = root.walkTopDown().filter { it.isFile }.map { it.relativeTo(root).path }.toSet()
+        val values = entries("file-icons")
         values["manifest.json"] = Json.encodeToString(ThemeBundleArchive.Manifest(
-            name = "file-icons", fontSet = ThemeBundleArchive.ComponentRef("file-icons", "fonts/fontset.json"),
+            name = "file-icons",
             iconTheme = ThemeBundleArchive.ComponentRef("file-icons", "icons/icon_theme.json"),
         )).toByteArray()
         values["icons/icon_theme.json"] = """{"name":"file-icons","icons":{"keys.space":"file:button_icons/missing.png"}}""".toByteArray()
         assertTrue(ThemeBundleArchive.importBundle(archive(values)).isFailure)
-        assertFalse(UserConfigFiles.themeFontsetJson("file-icons")!!.parentFile!!.exists())
+        assertEquals(before, root.walkTopDown().filter { it.isFile }.map { it.relativeTo(root).path }.toSet())
     }
 
     @Test fun sameBatchFamilyNamesRemainDistinctEvenWhenOneVariantNameIsOccupied() {
@@ -160,57 +159,42 @@ class ThemeBundleArchiveTest {
         assertArrayEquals(byteArrayOf(4, 5, 6), source.readBytes())
     }
 
-    @Test fun fontSizeIsConfigurationAndOriginalEditorWritesTheBoundProfile() {
-        val imported = ThemeBundleArchive.importBundle(archive(entries(font = true))).getOrThrow()
-        val global = UserConfigFiles.fontsetJson()!!.apply { parentFile!!.mkdirs(); writeText("{\"key_main_font_size\":\"12\"}") }
-        val original = global.readBytes()
-        ConfigProviders.setThemeFontsetName(imported.fontSetName)
-        val selected = ConfigProviders.fontsetFile()!!
-        assertNotEquals(global.canonicalPath, selected.canonicalPath)
-        assertEquals(listOf("30"), ConfigProviders.readFontsetPathMapSnapshot().getOrThrow()!!.value["key_main_font_size"])
-        ConfigProviders.writeFontsetPathMap(mapOf("key_main_font_size" to listOf("24"))).getOrThrow()
-        assertEquals(listOf("24"), UserJsonConfigStore.readFontsetPathMapSnapshot(selected).getOrThrow()!!.value["key_main_font_size"])
-        assertArrayEquals(original, global.readBytes())
-        ConfigProviders.setThemeFontsetName(null)
-        assertEquals(global.canonicalPath, ConfigProviders.fontsetFile()!!.canonicalPath)
-    }
-
-    @Test fun nestedFontConfigImportsWithoutTreatingSizesAsFontNames() {
-        val values = entries(font = true).apply {
-            put("fonts/fontset.json", "{\"fonts\":{\"key_main_font\":[\"letters.ttf\"]},\"sizes\":{\"key_main_font\":30},\"faces\":[],\"facesEnabled\":false}".toByteArray())
+    @Test fun legacyFontManifestAndUnlistedFontFilesAreExplicitlyRejected() {
+        val declared = entries(font = true).apply {
+            remove("fonts/fontset.json")
+            remove("fonts/files/letters.ttf")
         }
-        val imported = ThemeBundleArchive.importBundle(archive(values)).getOrThrow()
-        val file = UserConfigFiles.themeFontsetJson(imported.fontSetName!!)!!
-        val map = UserJsonConfigStore.readFontsetPathMapSnapshot(file).getOrThrow()!!.value
-        assertEquals(listOf("letters.ttf"), map["key_main_font"])
-        assertEquals(listOf("30"), map["key_main_font_size"])
+        assertTrue(ThemeBundleArchive.importBundle(archive(declared)).exceptionOrNull()!!.message.orEmpty().contains("不支持自定义字体"))
+        for (path in listOf("fonts/fontset.json", "nested/Fonts/config.json", "theme/letters.TTF", "other/letters.otf")) {
+            val values = entries().apply { put(path, byteArrayOf(1, 2, 3)) }
+            assertTrue(path, ThemeBundleArchive.importBundle(archive(values)).exceptionOrNull()!!.message.orEmpty().contains("不支持自定义字体"))
+        }
     }
 
-    @Test fun failureInDarkVariantRollsBackLightVariantAndFontProfile() {
-        val values = entries("rollback-bundle", font = true)
+    @Test fun failureInDarkVariantRollsBackLightVariant() {
+        val values = entries("rollback-bundle")
         val broken = ThemePreset.PixelDark.deriveCustomNoBackground("broken Dark").copy(surfaceImages = mapOf(ThemeSurface.KEY to "missing.png"))
         values["theme_dark/theme.json"] = Json.encodeToString(CustomThemeSerializer, broken).toByteArray()
         val themesDir = File(appContext.getExternalFilesDir(null), "theme")
         val before = themesDir.list()?.toSet().orEmpty()
         assertTrue(ThemeBundleArchive.importBundle(archive(values)).isFailure)
         assertEquals(before, themesDir.list()?.toSet().orEmpty())
-        assertFalse(UserConfigFiles.themeFontsetJson("rollback-bundle")!!.parentFile!!.exists())
     }
 
-    @Test fun traversalDuplicateCanonicalPathsAndInvalidProfileNamesAreRejected() {
+    @Test fun traversalDuplicateCanonicalPathsAndInvalidFamilyNamesAreRejected() {
         assertTrue(ThemeBundleArchive.importBundle(archive(entries().apply { put("../escape", byteArrayOf(1)) })).isFailure)
         assertTrue(ThemeBundleArchive.importBundle(archive(entries().apply { put("theme/./theme.json", byteArrayOf(1)) })).isFailure)
-        val values = entries(font = true).apply {
-            put("manifest.json", Json.encodeToString(ThemeBundleArchive.Manifest(name = "bad", fontSet = ThemeBundleArchive.ComponentRef("../escape", "fonts/fontset.json"))).toByteArray())
+        val values = entries().apply {
+            put("manifest.json", Json.encodeToString(ThemeBundleArchive.Manifest(name = "../escape")).toByteArray())
         }
         assertTrue(ThemeBundleArchive.importBundle(archive(values)).isFailure)
     }
 
-    @Test fun exportedFamilyRoundTripsImagesAndBindings() {
+    @Test fun exportedFamilyRoundTripsImagesWithoutFontComponents() {
         val png = ByteArrayOutputStream().also { output ->
             Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, output)
         }.toByteArray()
-        val values = entries("round-trip", font = true)
+        val values = entries("round-trip")
         val light = ThemePreset.PixelLight.deriveCustomNoBackground("round-trip Light").copy(
             standaloneBarBackground = true, barUsesSurfaceImage = true,
             surfaceImages = mapOf(ThemeSurface.BAR to "surfaces/bar.png"),
@@ -225,17 +209,29 @@ class ThemeBundleArchiveTest {
         assertTrue(actual.standaloneBarBackground)
         assertTrue(actual.keySurfaceImages["text/1/1"]!!.joinRight)
         assertArrayEquals(png, File(actual.surfaceImages[ThemeSurface.BAR]!!).readBytes())
-        assertNotNull(again.fontSetName)
+        java.util.zip.ZipInputStream(exported.inputStream()).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                assertFalse(entry.name.startsWith("fonts/"))
+                if (entry.name == "manifest.json") assertFalse(zip.readBytes().decodeToString().contains("fontSet"))
+            }
+        }
     }
 
-    @Test fun sourceBundleFixtureDirectoryImportsEveryCurrentPackageWhenProvided() {
+    @Test fun sourceBundleFixtureDirectoryImportsSupportedPackagesAndRejectsRetiredFontsWhenProvided() {
         // Private artwork stays outside the source PR. CI still runs every synthetic case above.
         val directory = System.getenv("TIGCITR_SKINS_DIR")?.let(::File) ?: return
         val packages = directory.listFiles { file -> file.extension == "tgskin" }!!.sortedBy { it.name }
         assertTrue(packages.isNotEmpty())
         val reserved = mutableSetOf<String>()
         packages.forEach { file ->
-            val result = ThemeBundleArchive.importBundle(file.inputStream().use(ThemeBundleArchive::readArchive), reserved).getOrThrow()
+            val bytes = file.inputStream().use(ThemeBundleArchive::readArchive)
+            val imported = ThemeBundleArchive.importBundle(bytes, reserved)
+            if (imported.isFailure) {
+                assertTrue(file.name, imported.exceptionOrNull()!!.message.orEmpty().contains("不支持自定义字体"))
+                return@forEach
+            }
+            val result = imported.getOrThrow()
             assertEquals(file.name, 2, result.themes.size)
             assertEquals(file.name, 1, ThemeFamily.group(result.themes).size)
             result.themes.forEach { theme ->

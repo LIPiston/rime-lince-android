@@ -433,9 +433,7 @@ class LanguageKey(
     shadowColorMonet: String? = null
 ) : KeyDef(
     Appearance.Image(
-        // 中文态与 ASCII 态各有一枚内置图标（主题没配槽位时用），与工具栏语言切换按钮同款：
-        // 中文态「中/En」、ASCII 态「En/中」。
-        src = R.drawable.ic_language_switch_zh,
+        src = R.drawable.ic_baseline_language_24,
         variant = Variant.AltForeground,
         viewId = R.id.button_lang,
         percentWidth = percentWidth,
@@ -456,15 +454,15 @@ class LanguageKey(
     iconSlot = ICON_SLOT
 ) {
     companion object {
-        /** 图标主题里语言键「中文态」的槽位。沿用旧名，内置主题（谷歌、长日将烬）已覆盖。 */
+        /** 语言键中文态的兼容槽位。 */
         const val ICON_SLOT = "keys.language"
 
-        /** 图标主题里语言键「ASCII 态」的槽位，与 [ICON_SLOT] 成对，主题可分别覆盖。 */
+        /** 语言键 ASCII 态的兼容槽位，与 [ICON_SLOT] 成对。 */
         const val ICON_SLOT_ASCII = "keys.language_ascii"
 
-        /** 主题没配 ASCII 槽位时用的内置图标（En/中）。 */
+        /** 两种语言状态默认使用同一地球图标。 */
         @DrawableRes
-        val ICON_ASCII = R.drawable.ic_language_switch_ascii
+        val ICON_ASCII = R.drawable.ic_baseline_language_24
     }
 }
 

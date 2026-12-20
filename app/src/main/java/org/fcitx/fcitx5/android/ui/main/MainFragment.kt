@@ -285,7 +285,7 @@ class MainFragment : PaddingPreferenceFragment() {
      *
      * 若条目带 [SettingsSearchEntry.preferenceKey]，先把键交给 [MainViewModel]，
      * 目标页建好列表后会自行滚到该项（见 `PreferenceScrollHelper`）。
-     * **只对路由型目标这样做**：Activity 型目标（字体设定等）不是
+     * **只对路由型目标这样做**：独立 Activity 目标不是
      * PreferenceFragment，没人会消费这个键，记下来只会污染下一次跳转。
      */
     private fun launchEntry(entry: SettingsSearchEntry) {

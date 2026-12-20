@@ -2,6 +2,9 @@
 package org.fcitx.fcitx5.android.data.theme
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 import org.fcitx.fcitx5.android.FcitxApplication
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.editor.EditorApplicationShadow
 import org.fcitx.fcitx5.android.utils.appContext
@@ -18,6 +21,49 @@ import java.util.zip.ZipOutputStream
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = FcitxApplication::class, shadows = [EditorApplicationShadow::class])
 class ThemeImportSafetyTest {
+    @Test fun retiredFontBindingIsIgnoredWithoutMigratingTheSavedTheme() {
+        val theme = ThemePreset.PixelLight.deriveCustomNoBackground("retired-font-binding").copy(
+            boundKeyboardLayout = "personal-layout", boundSoundSet = "personal-sounds",
+        )
+        val definition = JsonObject(Json.parseToJsonElement(Json.encodeToString(CustomThemeSerializer, theme)).jsonObject +
+            ("boundFontSet" to JsonPrimitive("personal-fonts"))).toString()
+        val (decoded, migrated) = ThemeFilesManager.decodeDefinition(definition)
+        assertEquals(theme, decoded)
+        assertFalse(migrated)
+        assertFalse(Json.encodeToString(CustomThemeSerializer, decoded).contains("boundFontSet"))
+        ThemeFilesManager.saveThemeFiles(theme)
+        val saved = File(appContext.getExternalFilesDir(null), "theme/${theme.name}.json").apply { writeText(definition) }
+        val before = saved.readBytes()
+        assertEquals(theme, ThemeFilesManager.listThemes().single { it.name == theme.name })
+        assertArrayEquals(before, saved.readBytes())
+    }
+
+    @Test fun legacyZipRejectsFontContentsBeforePublishingAnyTheme() {
+        val theme = ThemePreset.PixelLight.deriveCustomNoBackground("retired-font-archive")
+        val root = File(appContext.getExternalFilesDir(null), "theme")
+        val before = root.walkTopDown().filter { it.isFile }.map { it.relativeTo(root).path }.toSet()
+        for (path in listOf("fonts/personal.ttf", "fonts/fontset.json", "letters.OTF")) {
+            for (fontFirst in listOf(false, true)) {
+                val bytes = ByteArrayOutputStream().also { bytes ->
+                    ZipOutputStream(bytes).use { out ->
+                        val entries = listOf(
+                            "theme.json" to Json.encodeToString(CustomThemeSerializer, theme).toByteArray(),
+                            path to byteArrayOf(1, 2, 3),
+                        ).let { if (fontFirst) it.reversed() else it }
+                        entries.forEach { (name, value) ->
+                            out.putNextEntry(ZipEntry(name)); out.write(value); out.closeEntry()
+                        }
+                    }
+                }.toByteArray()
+                val failure = ThemeFilesManager.importTheme(bytes.inputStream()).exceptionOrNull()
+                assertNotNull(path, failure)
+                assertTrue(path, failure!!.message.orEmpty().contains("不支持自定义字体"))
+                if (fontFirst) assertTrue(ThemeFilesManager.decodeTheme(bytes.inputStream()).isFailure)
+                assertEquals(before, root.walkTopDown().filter { it.isFile }.map { it.relativeTo(root).path }.toSet())
+            }
+        }
+    }
+
     private fun zip(theme: Theme.Custom, includeCrop: Boolean = true, emptyCrop: Boolean = false): ByteArray = ByteArrayOutputStream().also { bytes ->
         ZipOutputStream(bytes).use { out ->
             out.putNextEntry(ZipEntry("theme.json"))

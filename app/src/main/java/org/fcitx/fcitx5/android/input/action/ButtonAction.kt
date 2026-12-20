@@ -26,7 +26,6 @@ import org.fcitx.fcitx5.android.input.wm.InputWindowManager
 import org.fcitx.fcitx5.android.input.voice.VoiceInputProviderManager
 import org.fcitx.fcitx5.android.ui.main.settings.SettingsRoute
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.ButtonsCustomizerActivity
-import org.fcitx.fcitx5.android.ui.main.settings.behavior.FontsetEditorActivity
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.TextKeyboardLayoutEditorActivity
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.TextKeyboardLayoutProfileManagerActivity
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.dialog.TextKeyboardLayoutProfilePickerActivity
@@ -174,7 +173,6 @@ sealed class ButtonAction {
                 EditTextKeyboardLayoutAction,
                 TextKeyboardLayoutFileSelectAction,
                 TextKeyboardLayoutProfilesAction,
-                EditFontsetAction,
                 SwitchInputMethodAction,
                 RimeSchemaMenuAction,
                 MoreAction
@@ -456,10 +454,8 @@ data object ThemeToggleAction : ButtonAction() {
 data object LanguageSwitchAction : ButtonAction() {
     override val id = "language_switch"
 
-    // 中文方案显示「中/En」，ASCII mode 显示「En/中」：两个图标按同一墨迹宽度出图，
-    // 切换时字形大小不跳。
-    override val defaultIcon = R.drawable.ic_language_switch_zh
-    override val defaultIconAlt = R.drawable.ic_language_switch_ascii
+    override val defaultIcon = R.drawable.ic_baseline_language_24
+    override val defaultIconAlt = R.drawable.ic_baseline_language_24
     override val defaultLabelRes = R.string.language_switch
     override val iconSlot = "toolbar.language_switch"
     override val iconSlotAlt = "toolbar.language_switch_ascii"
@@ -936,26 +932,6 @@ data object TextKeyboardLayoutProfilesAction : ButtonAction() {
         onActionComplete: (() -> Unit)?
     ) {
         context.startActivity(Intent(context, TextKeyboardLayoutProfileManagerActivity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        })
-    }
-}
-
-data object EditFontsetAction : ButtonAction() {
-    override val id = "edit_fontset"
-    override val defaultIcon = R.drawable.ic_baseline_text_format_24
-    override val defaultLabelRes = R.string.edit_fontset
-    override val iconSlot = "toolbar.edit_fontset"
-
-    override fun execute(
-        context: Context,
-        service: FcitxInputMethodService,
-        fcitx: FcitxConnection,
-        windowManager: InputWindowManager,
-        view: View?,
-        onActionComplete: (() -> Unit)?
-    ) {
-        context.startActivity(Intent(context, FontsetEditorActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         })
     }

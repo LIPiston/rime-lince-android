@@ -53,7 +53,6 @@ import org.fcitx.fcitx5.android.data.theme.ThemeFilesManager
 import org.fcitx.fcitx5.android.data.theme.ThemeKits
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.input.candidates.candidateSurface
-import org.fcitx.fcitx5.android.input.font.FontRole
 import org.fcitx.fcitx5.android.input.font.ShellFonts
 import org.fcitx.fcitx5.android.ui.common.withLoadingDialog
 import org.fcitx.fcitx5.android.ui.main.withSettingsPage
@@ -688,7 +687,7 @@ class ThemeFragment : Fragment() {
 
     private fun showFamilyMenu(family: ThemeFamily) {
         val ctx = requireContext()
-        val options = mutableListOf<ThemeActionSheetDialog.Option>()
+        val options = mutableListOf<Pair<String, () -> Unit>>()
 
         val lightCustom = family.light as? Theme.Custom
         val darkCustom = family.dark as? Theme.Custom
@@ -696,11 +695,7 @@ class ThemeFragment : Fragment() {
         val darkMonet = family.dark as? Theme.Monet
 
         ThemeKits.kitOf(family.primaryTheme)?.let { kit ->
-            options += ThemeActionSheetDialog.Option(
-                title = "使用配套布局",
-                subtitle = "应用「${kit.layoutProfile}」的键盘布局和操作键形状",
-                iconRes = R.drawable.ic_baseline_keyboard_24,
-            ) {
+            options += "使用配套布局「${kit.layoutProfile}」" to {
                 ThemeKits.applyLayout(kit)
                 onFamilySelected(family)
             }
@@ -708,52 +703,24 @@ class ThemeFragment : Fragment() {
         when {
             lightMonet != null || darkMonet != null -> {
                 lightMonet?.let { m ->
-                    options += ThemeActionSheetDialog.Option(
-                        title = "编辑莫奈浅色",
-                        subtitle = "调整浅色模式动态取色映射",
-                        iconRes = R.drawable.ic_baseline_light_mode_24,
-                    ) { monetEditorLauncher.launch(m) }
+                    options += "编辑莫奈浅色" to { monetEditorLauncher.launch(m) }
                 }
                 darkMonet?.let { m ->
-                    options += ThemeActionSheetDialog.Option(
-                        title = "编辑莫奈深色",
-                        subtitle = "调整深色模式动态取色映射",
-                        iconRes = R.drawable.ic_baseline_dark_mode_24,
-                    ) { monetEditorLauncher.launch(m) }
+                    options += "编辑莫奈深色" to { monetEditorLauncher.launch(m) }
                 }
             }
             lightCustom != null || darkCustom != null -> {
                 if (lightCustom != null && darkCustom != null) {
-                    options += ThemeActionSheetDialog.Option(
-                        title = "编辑浅色版",
-                        subtitle = lightCustom.name,
-                        iconRes = R.drawable.ic_baseline_light_mode_24,
-                    ) { customEditorLauncher.launch(EditorInput.Existing(lightCustom)) }
-                    options += ThemeActionSheetDialog.Option(
-                        title = "编辑深色版",
-                        subtitle = darkCustom.name,
-                        iconRes = R.drawable.ic_baseline_dark_mode_24,
-                    ) { customEditorLauncher.launch(EditorInput.Existing(darkCustom)) }
+                    options += "编辑浅色版「${lightCustom.name}」" to { customEditorLauncher.launch(EditorInput.Existing(lightCustom)) }
+                    options += "编辑深色版「${darkCustom.name}」" to { customEditorLauncher.launch(EditorInput.Existing(darkCustom)) }
                     if (family.isPairGenerated) {
-                        options += ThemeActionSheetDialog.Option(
-                            title = "解散皮肤对",
-                            subtitle = "拆成两个独立皮肤，亮/暗两块都保留",
-                            iconRes = R.drawable.ic_baseline_content_copy_24,
-                        ) { confirmDissolvePair(family) }
+                        options += "解散皮肤对" to { confirmDissolvePair(family) }
                     }
                 } else {
                     val only = lightCustom ?: darkCustom!!
-                    options += ThemeActionSheetDialog.Option(
-                        title = "编辑主题",
-                        subtitle = only.name,
-                        iconRes = R.drawable.ic_baseline_edit_24,
-                    ) { customEditorLauncher.launch(EditorInput.Existing(only)) }
+                    options += "编辑主题「${only.name}」" to { customEditorLauncher.launch(EditorInput.Existing(only)) }
                     val addTitle = if (only.isDark) "添加浅色版" else "添加深色版"
-                    options += ThemeActionSheetDialog.Option(
-                        title = addTitle,
-                        subtitle = "基于当前主题生成配对模式，合并为亮/暗双模主题",
-                        iconRes = if (only.isDark) R.drawable.ic_baseline_light_mode_24 else R.drawable.ic_baseline_dark_mode_24,
-                    ) {
+                    options += addTitle to {
                         viewLifecycleOwner.lifecycleScope.launch {
                             try {
                                 customEditorLauncher.launch(EditorInput.Draft(ThemeManager.createCounterpartDraft(only)))
@@ -764,33 +731,15 @@ class ThemeFragment : Fragment() {
                     }
                 }
                 if (!family.isDualMode || (lightCustom != null && darkCustom != null)) {
-                    options += ThemeActionSheetDialog.Option(
-                        title = if (family.isDualMode) "重命名亮/暗两套主题" else "重命名主题",
-                        subtitle = "只改名称，配色内容不变",
-                        iconRes = R.drawable.ic_baseline_edit_24,
-                    ) { askRenameFamily(family) }
+                    val title = if (family.isDualMode) "重命名亮/暗两套主题" else "重命名主题"
+                    options += title to { askRenameFamily(family) }
                 }
-                options += ThemeActionSheetDialog.Option(
-                    title = "导出主题",
-                    subtitle = if (lightCustom != null && darkCustom != null) {
-                        "导出亮/暗双模 .tgskin 整合包或单主题 ZIP"
-                    } else {
-                        "导出为单主题 ZIP 或 .tgskin 整合包"
-                    },
-                    iconRes = R.drawable.ic_baseline_share_24,
-                ) { showExportDialog(family, lightCustom, darkCustom) }
-                options += ThemeActionSheetDialog.Option(
-                    title = if (lightCustom != null && darkCustom != null) "删除亮/暗两套主题" else "删除主题",
-                    subtitle = "移除自定义皮肤文件",
-                    iconRes = R.drawable.ic_baseline_delete_24,
-                ) { confirmDeleteFamily(family) }
+                options += "导出主题" to { showExportDialog(family, lightCustom, darkCustom) }
+                val deleteTitle = if (lightCustom != null && darkCustom != null) "删除亮/暗两套主题" else "删除主题"
+                options += deleteTitle to { confirmDeleteFamily(family) }
             }
             else -> {
-                options += ThemeActionSheetDialog.Option(
-                    title = "基于此内置皮肤创建自定义",
-                    subtitle = "复制颜色到新主题继续编辑",
-                    iconRes = R.drawable.ic_baseline_content_copy_24,
-                ) {
+                options += "基于此内置皮肤创建自定义" to {
                     val base = family.themeFor(previewDarkMode)
                     openCopyDraft(base)
                 }
@@ -798,7 +747,11 @@ class ThemeFragment : Fragment() {
         }
 
         if (options.isEmpty()) return
-        ThemeActionSheetDialog.show(ctx, family.displayName, options)
+        MaterialAlertDialogBuilder(ctx)
+            .setTitle(family.displayName)
+            .setItems(options.map { it.first }.toTypedArray()) { _, which -> options[which].second() }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 
     private fun confirmDeleteFamily(family: ThemeFamily) {
@@ -1014,38 +967,29 @@ class ThemeFragment : Fragment() {
 
     private fun showAddThemeDialog() {
         val ctx = requireContext()
-        ThemeActionSheetDialog.show(
-            ctx,
-            getString(R.string.new_theme),
-            listOf(
-                ThemeActionSheetDialog.Option(
-                    title = getString(R.string.choose_image).removeSuffix("…").removeSuffix("..."),
-                    subtitle = "从相册选图制作自定义背景主题",
-                    iconRes = R.drawable.ic_baseline_palette_24,
-                ) { customEditorLauncher.launch(null) },
-                ThemeActionSheetDialog.Option(
-                    title = getString(R.string.import_from_file).removeSuffix("…").removeSuffix("..."),
-                    subtitle = getString(R.string.theme_batch_import_hint),
-                    iconRes = R.drawable.ic_baseline_save_24,
-                ) { importLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) },
-                ThemeActionSheetDialog.Option(
-                    title = getString(R.string.duplicate_builtin_theme).removeSuffix("…").removeSuffix("..."),
-                    subtitle = "基于内置或已有配色复制并微调",
-                    iconRes = R.drawable.ic_baseline_content_copy_24,
-                ) {
-                    val all = ThemeManager.getAllThemes()
-                    val names = all.map { it.name }.toTypedArray()
-                    MaterialAlertDialogBuilder(ctx)
-                        .setTitle(R.string.duplicate_builtin_theme)
-                        .setItems(names) { _, which ->
-                            val base = all[which]
-                            openCopyDraft(base)
-                        }
-                        .setNegativeButton(android.R.string.cancel, null)
-                        .show()
-                },
-            )
+        val labels = arrayOf(
+            getString(R.string.choose_image),
+            getString(R.string.import_from_file),
+            getString(R.string.duplicate_builtin_theme),
         )
+        MaterialAlertDialogBuilder(ctx)
+            .setTitle(R.string.new_theme)
+            .setItems(labels) { _, which ->
+                when (which) {
+                    0 -> customEditorLauncher.launch(null)
+                    1 -> importLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
+                    2 -> {
+                        val all = ThemeManager.getAllThemes()
+                        MaterialAlertDialogBuilder(ctx)
+                            .setTitle(R.string.duplicate_builtin_theme)
+                            .setItems(all.map { it.name }.toTypedArray()) { _, index -> openCopyDraft(all[index]) }
+                            .setNegativeButton(android.R.string.cancel, null)
+                            .show()
+                    }
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 
     private fun showExportDialog(family: ThemeFamily, light: Theme.Custom?, dark: Theme.Custom?) {
@@ -1054,31 +998,23 @@ class ThemeFragment : Fragment() {
         val secondary = if (light != null && dark != null) dark else null
         beingExported = primary
         beingExportedDark = secondary
-        ThemeActionSheetDialog.show(
-            ctx,
-            "选择导出方式",
-            listOf(
-                ThemeActionSheetDialog.Option(
-                    title = "仅主题",
-                    subtitle = "导出为 .zip，仅含配色、背景与贴图",
-                    iconRes = R.drawable.ic_baseline_palette_24,
-                ) {
+        val bundleLabel = if (secondary != null) "亮/暗双模主题集合包 (.tgskin)" else "主题集合包 (.tgskin)"
+        MaterialAlertDialogBuilder(ctx)
+            .setTitle("选择导出方式")
+            .setItems(arrayOf("单主题 ZIP（配色、背景与贴图）", bundleLabel)) { _, which ->
+                if (which == 0) {
                     val single = if (previewDarkMode) dark ?: light!! else light ?: dark!!
                     beingExported = single
                     beingExportedDark = null
                     exportAsFullBundle = false
                     exportLauncher.launch("${single.name}.zip")
-                },
-                ThemeActionSheetDialog.Option(
-                    title = if (secondary != null) "亮/暗双模主题集合包" else "主题集合包",
-                    subtitle = "导出为 .${ThemeBundleArchive.FILE_EXTENSION}，含主题、布局、图标、字体与音效",
-                    iconRes = R.drawable.ic_baseline_extension_24,
-                ) {
+                } else {
                     exportAsFullBundle = true
                     exportBundleLauncher.launch("${family.displayName}.${ThemeBundleArchive.FILE_EXTENSION}")
-                },
-            )
-        )
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 
     private fun writeExportedThemeToUri(uri: android.net.Uri, fullBundle: Boolean) {
@@ -1221,42 +1157,35 @@ internal fun bindFloatingCandidatePreview(container: LinearLayout, theme: Theme)
         ctx.getString(R.string.text_keyboard_layout_preview),
         ctx.getString(R.string.custom_theme_preview_candidate)
     )
-    val customTheme = theme as? Theme.Custom
-    org.fcitx.fcitx5.android.input.font.FontSets.withPreviewFontSet(
-        ctx,
-        customTheme?.boundFontSet,
-        null,
-    ) {
-        items.forEachIndexed { index, word ->
-            val active = index == 0
-            val labelFg = if (active) theme.genericActiveForegroundColor else theme.candidateLabelColor
-            val wordFg = if (active) theme.genericActiveForegroundColor else theme.candidateTextColor
-            val tv = TextView(ctx).apply {
-                ShellFonts.apply(this, 16f, role = FontRole.Candidate)
-                isSingleLine = true
-                setPadding(itemH, itemV, itemH, itemV)
-                text = buildSpannedString {
-                    color(labelFg) { append("${index + 1}. ") }
-                    color(wordFg) { append(word) }
-                }
-                val surface = theme.candidateSurface(hiRadius, useNinePatch)
-                if (surface != null) {
-                    background = surface
-                    isSelected = active
-                } else {
-                    background = GradientDrawable().apply {
-                        setColor(if (active) theme.genericActiveBackgroundColor else Color.TRANSPARENT)
-                        cornerRadius = hiRadius
-                    }
+    items.forEachIndexed { index, word ->
+        val active = index == 0
+        val labelFg = if (active) theme.genericActiveForegroundColor else theme.candidateLabelColor
+        val wordFg = if (active) theme.genericActiveForegroundColor else theme.candidateTextColor
+        val tv = TextView(ctx).apply {
+            ShellFonts.apply(this, 16f)
+            isSingleLine = true
+            setPadding(itemH, itemV, itemH, itemV)
+            text = buildSpannedString {
+                color(labelFg) { append("${index + 1}. ") }
+                color(wordFg) { append(word) }
+            }
+            val surface = theme.candidateSurface(hiRadius, useNinePatch)
+            if (surface != null) {
+                background = surface
+                isSelected = active
+            } else {
+                background = GradientDrawable().apply {
+                    setColor(if (active) theme.genericActiveBackgroundColor else Color.TRANSPARENT)
+                    cornerRadius = hiRadius
                 }
             }
-            container.addView(
-                tv,
-                LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT
-                )
-            )
         }
+        container.addView(
+            tv,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
     }
 }

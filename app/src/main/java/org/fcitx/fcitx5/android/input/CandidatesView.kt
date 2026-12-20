@@ -161,7 +161,6 @@ class CandidatesView(
 
     private val setupTextView: TextView.() -> Unit = {
         textSize = fontSize.toFloat()
-        typeface = org.fcitx.fcitx5.android.input.font.FontProviders.resolveTypeface("cand_font", typeface)
         val v = dp(itemPaddingVertical)
         val h = dp(itemPaddingHorizontal)
         setPadding(h, v, h, v)

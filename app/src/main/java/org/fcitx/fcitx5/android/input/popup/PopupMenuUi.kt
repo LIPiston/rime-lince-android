@@ -12,7 +12,6 @@ import android.view.View
 import android.widget.ImageView
 import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.input.AutoScaleTextView
-import org.fcitx.fcitx5.android.input.font.FontProviders
 import org.fcitx.fcitx5.android.input.keyboard.KeyDef
 import splitties.dimensions.dp
 import splitties.resources.drawable
@@ -47,8 +46,7 @@ class PopupMenuUi(
             text = item.label
             contentDescription = item.label
             gravity = Gravity.CENTER
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, FontProviders.getFontSize("popup_key_font", 20f))
-            setFontTypeFace("popup_key_font")
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
             scaleMode = AutoScaleTextView.Mode.Proportional
             setPadding(dp(6), 0, dp(6), 0)
             setTextColor(theme.popupTextColor)

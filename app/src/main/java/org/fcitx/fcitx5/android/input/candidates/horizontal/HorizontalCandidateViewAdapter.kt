@@ -5,7 +5,6 @@
 
 package org.fcitx.fcitx5.android.input.candidates.horizontal
 
-import android.graphics.Typeface
 import android.view.ViewGroup
 import androidx.annotation.CallSuper
 import androidx.recyclerview.widget.RecyclerView
@@ -17,7 +16,6 @@ import org.fcitx.fcitx5.android.input.candidates.CandidateIndexBadgeContent
 import org.fcitx.fcitx5.android.input.candidates.CandidateIndexBadgePosition
 import org.fcitx.fcitx5.android.input.candidates.CandidateItemUi
 import org.fcitx.fcitx5.android.input.candidates.CandidateViewHolder
-import org.fcitx.fcitx5.android.input.font.FontProviders
 import splitties.dimensions.dp
 import splitties.views.dsl.core.matchParent
 import splitties.views.dsl.core.wrapContent
@@ -37,37 +35,6 @@ open class HorizontalCandidateViewAdapter(
     private var candidateIndexBadgeEnabled = initialCandidateIndexBadgeEnabled
     private var candidateIndexBadgePosition = initialCandidateIndexBadgePosition
     private var candidateIndexBadgeContent = initialCandidateIndexBadgeContent
-
-    // Cache candidate/comment fonts and refresh only when font configuration changes.
-    private var candFont: Typeface? = FontProviders.resolveTypeface("cand_font", null)
-    private var commentFont: Typeface? = resolveCommentFont()
-
-    /**
-     * 上面两个字段是在哪个字体数据版本号下解析出来的。
-     *
-     * 版本号由 [FontProviders.fontGeneration] 提供，**同时覆盖字体与字号**。
-     * 旧实现读的是一次性标志 `FontProviders.needsRefresh()`：该标志在
-     * `KeyboardWindow.checkAndApplyFontRefresh()` 里先被消费并清零，候选侧永远读到 false，
-     * 于是只有被回收重建的那部分 ViewHolder 才换上新字，表现为「换一部分、打几个字就好了」。
-     */
-    private var appliedFontGeneration = FontProviders.fontGeneration
-
-    // A local bind may resolve fonts before the next update invalidates every row.
-    private var invalidatedFontGeneration = appliedFontGeneration
-
-    private fun resolveCommentFont(): Typeface? = FontProviders.resolveCommentTypeface(null)
-
-    /**
-     * 字体数据版本号前进时刷新缓存的字体；整表通知由独立的失效代次决定。
-     */
-    private fun refreshCandidateFontIfNeeded(): Boolean {
-        val generation = FontProviders.fontGeneration
-        if (generation == appliedFontGeneration) return false
-        appliedFontGeneration = generation
-        candFont = FontProviders.resolveTypeface("cand_font", null)
-        commentFont = resolveCommentFont()
-        return true
-    }
 
     fun setHorizontalOverflowEnabled(enabled: Boolean) {
         if (horizontalOverflowEnabled == enabled) return
@@ -112,14 +79,10 @@ open class HorizontalCandidateViewAdapter(
         activeIndex: Int = this.activeIndex,
         indexOffset: Int = this.indexOffset,
     ) {
-        refreshCandidateFontIfNeeded()
-        val fontGeneration = FontProviders.fontGeneration
-        val fontChanged = fontGeneration != invalidatedFontGeneration
         val old = candidates
         // Keep fresh selection metadata even when all visible text is unchanged.
         this.candidates = data
         if (
-            !fontChanged &&
             this.total == total &&
             this.indexOffset == indexOffset &&
             old.contentEquals(data)
@@ -133,11 +96,10 @@ open class HorizontalCandidateViewAdapter(
         this.total = total
         this.activeIndex = activeIndex
         this.indexOffset = indexOffset
-        // "content is identical; only metadata (total/indexOffset/font) changed"
+        // "content is identical; only metadata (total/indexOffset) changed"
         // keeps its notifyDataSetChanged: a structural plan would emit no ops at
         // all, and RecyclerView would keep stale ViewHolder styling.
-        if (fontChanged || old.contentEquals(data)) {
-            invalidatedFontGeneration = fontGeneration
+        if (old.contentEquals(data)) {
             trace("notifyDataSetChanged") { notifyDataSetChanged() }
             return
         }
@@ -221,7 +183,7 @@ open class HorizontalCandidateViewAdapter(
 
     @CallSuper
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): CandidateViewHolder {
-        val ui = CandidateItemUi(parent.context, theme, candFont, commentFont, barStyle = true)
+        val ui = CandidateItemUi(parent.context, theme, barStyle = true)
         ui.setHorizontalOverflowEnabled(horizontalOverflowEnabled)
         ui.root.apply {
             minimumWidth = dp(HorizontalCandidateComponent.itemMinWidthDp())
@@ -242,12 +204,7 @@ open class HorizontalCandidateViewAdapter(
 
     @CallSuper
     override fun onBindViewHolder(holder: CandidateViewHolder, position: Int) {
-        refreshCandidateFontIfNeeded()
         holder.ui.setHorizontalOverflowEnabled(horizontalOverflowEnabled)
-        holder.ui.applyConfiguredCommentTypeface(commentFont)
-        // 字体 + 字号一起重读：字号必须在每次绑定时都对齐版本号，否则被复用的
-        // ViewHolder 会一直停在构造时那次求值的旧字号上。
-        holder.ui.refreshConfiguredFont(candFont)
         holder.ui.setActive(position == activeIndex)
         val candidate = candidates[position]
         holder.ui.setIndexBadge(

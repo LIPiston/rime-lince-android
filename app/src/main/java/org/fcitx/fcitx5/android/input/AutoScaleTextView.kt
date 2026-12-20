@@ -13,9 +13,6 @@ import android.util.AttributeSet
 import android.view.Gravity
 import android.widget.TextView
 import androidx.core.graphics.withSave
-import org.fcitx.fcitx5.android.input.font.FontProviders
-import org.fcitx.fcitx5.android.input.font.FontFaceSpans
-import org.fcitx.fcitx5.android.input.font.FontSets
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
@@ -149,9 +146,6 @@ class AutoScaleTextView @JvmOverloads constructor(
     private var textScaleY = 1.0f
 
     companion object {
-        val fontTypefaceMap: MutableMap<String, Typeface?>
-            get() = FontProviders.fontTypefaceMap
-
         /**
          * Measure the horizontal width using the same CharacterStyle runs as drawing.
          * Single-code-point text keeps the existing ink-bounds behavior; longer text uses
@@ -173,42 +167,6 @@ class AutoScaleTextView @JvmOverloads constructor(
             }
             return ceil(width).toInt()
         }
-    }
-
-    fun setFontTypeFace(key: String) {
-        fontTypeFaceKey = key
-        setTypeface(FontProviders.resolveTypeface(key, typeface))
-        FontSets.initialize(context.applicationContext)
-    }
-
-    internal fun invalidateTextMetrics() {
-        needsMeasureText = true
-        needsCalculateTransform = true
-        textRunsDirty = true
-        requestLayout()
-        invalidate()
-    }
-
-    /**
-     * Internal property for BaseKeyboard to set font key without immediately applying font.
-     * Font will be applied in batch by BaseKeyboard.reloadLayout().
-     */
-    internal var fontKey: String
-        get() = fontTypeFaceKey
-        set(value) {
-            fontTypeFaceKey = value
-            FontSets.initialize(context.applicationContext)
-        }
-
-    private var fontTypeFaceKey: String = "font"
-
-    init {
-        // Defer font setup to parent view (BaseKeyboard.reloadLayout()) for better performance
-        // Font will be set in batch when keyboard layout is loaded/reloaded
-    }
-
-    override fun onDetachedFromWindow() {
-        super.onDetachedFromWindow()
     }
 
     override fun setTextSize(unit: Int, size: Float) {
@@ -241,12 +199,11 @@ class AutoScaleTextView @JvmOverloads constructor(
         // setText can be called from the super constructor; guard against the
         // shadowed `text` field not yet being initialized by comparing safely.
         val source = charSequence ?: ""
-        val rendered = runCatching { FontFaceSpans.render(source, typeface.style) }.getOrDefault(source)
-        if (rendered != text) {
+        if (source != text) {
             needsMeasureText = true
             needsCalculateTransform = true
             textRunsDirty = true
-            text = rendered
+            text = source
             plainText = text.toString()
             if (affectsSize) requestLayout()
             invalidate()

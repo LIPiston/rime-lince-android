@@ -95,7 +95,6 @@ import org.fcitx.fcitx5.android.input.floating.FloatingBounds
 import org.fcitx.fcitx5.android.input.floating.FloatingCorner
 import org.fcitx.fcitx5.android.input.floating.FloatingKeyboardChrome
 import org.fcitx.fcitx5.android.input.floating.FloatingKeyboardGeometry
-import org.fcitx.fcitx5.android.input.font.FontProviders
 import org.fcitx.fcitx5.android.input.preedit.PreeditComponent
 import org.fcitx.fcitx5.android.input.status.StatusAreaWindow
 import android.text.TextUtils
@@ -3762,7 +3761,6 @@ class InputView(
         if (isAdjustingMode) {
             exitAdjustingMode()
         }
-        keyboardWindow.checkAndApplyFontRefresh()
         broadcaster.onStartInput(info, capFlags, restarting)
         returnKeyDrawable.updateDrawableOnEditorInfo(info)
         if (focusChangeResetKeyboard || !restarting) {
@@ -4107,7 +4105,7 @@ class InputView(
         val padV = dp(0)
         val gap = dp(4)
         val textColor = theme.keyTextColor
-        val fontSize = FontProviders.getFontSize("preedit_font", 16f)
+        val fontSize = 16f
         visibleActions.forEachIndexed { index, action ->
             val btn = container.getChildAt(index) as? TextView ?: TextView(context).also { created ->
                 val lp = FlexboxLayout.LayoutParams(
@@ -4126,7 +4124,6 @@ class InputView(
                 text = action.text
                 gravity = Gravity.CENTER
                 setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, fontSize)
-                typeface = FontProviders.resolveTypeface("preedit_font", typeface)
                 setTextColor(textColor)
                 setPadding(padH, padV, padH, padV)
                 isSingleLine = true
@@ -4172,36 +4169,18 @@ class InputView(
         lastAuxBarPositionInputs = null
     }
 
-    /**
-     * 「辅助栏放得下一行」所需的最小高度（px），按 `preedit_font` 的字号实测一次。
-     *
-     * 结果依赖字号，所以缓存要按 [FontProviders.fontGeneration] 失效：此前它是
-     * `by lazy`，改完「字体设定」里的预编辑字号后仍按旧字号测高，浮动候选窗模式下
-     * 辅助栏会在明明放得下时被 [positionAuxBarForCandidates] 判为放不下而隐藏。
-     */
-    private var auxBarSingleRowMinHeightCache: Int = 0
-    private var auxBarSingleRowMinHeightGeneration: Long = -1L
-
-    private val auxBarSingleRowMinHeight: Int
-        get() {
-            val generation = FontProviders.fontGeneration
-            if (auxBarSingleRowMinHeightGeneration == generation) {
-                return auxBarSingleRowMinHeightCache
-            }
-            val tv = TextView(context).apply {
-                text = "Mj"
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, FontProviders.getFontSize("preedit_font", 16f))
-                setPadding(0, dp(0), 0, dp(0))
-                measure(
-                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
-                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
-                )
-            }
-            val height = tv.measuredHeight + dp(4) // topMargin + bottomMargin gap
-            auxBarSingleRowMinHeightCache = height
-            auxBarSingleRowMinHeightGeneration = generation
-            return height
-        }
+    /** Minimum height of one auxiliary row at the default 16sp text size. */
+    private val auxBarSingleRowMinHeight: Int by lazy {
+        TextView(context).apply {
+            text = "Mj"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            setPadding(0, 0, 0, 0)
+            measure(
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+            )
+        }.measuredHeight + dp(4)
+    }
 
     private val statusBarHeight: Int by lazy {
         val resourceId = context.resources.getIdentifier("status_bar_height", "dimen", "android")

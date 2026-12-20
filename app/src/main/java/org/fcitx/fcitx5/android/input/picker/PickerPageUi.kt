@@ -5,7 +5,6 @@
 package org.fcitx.fcitx5.android.input.picker
 
 import android.content.Context
-import android.util.TypedValue
 import android.view.View
 import android.view.ViewGroup
 import androidx.constraintlayout.widget.ConstraintLayout
@@ -17,7 +16,6 @@ import org.fcitx.fcitx5.android.core.KeySym
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.input.AutoScaleTextView
-import org.fcitx.fcitx5.android.input.font.FontProviders
 import org.fcitx.fcitx5.android.input.keyboard.CustomGestureView
 import org.fcitx.fcitx5.android.input.keyboard.CustomGestureView.OnGestureListener
 import org.fcitx.fcitx5.android.input.keyboard.ImageKeyView
@@ -187,10 +185,7 @@ class PickerPageUi(
         layoutParams = ViewGroup.LayoutParams(matchParent, matchParent)
     }
 
-    private var appliedFontGeneration = Long.MIN_VALUE
-
     init {
-        applyFontConfig()
         val occluders = ArrayList<View>(keyViews.size + if (density.showBackspace) 1 else 0)
         keyViews.forEach { keyView ->
             bindRipple(keyView)
@@ -201,17 +196,6 @@ class PickerPageUi(
             occluders.add(backspaceKey)
         }
         waterRippleOverlay.setOccluders(occluders)
-    }
-
-    fun applyFontConfig() {
-        val generation = FontProviders.fontGeneration
-        if (appliedFontGeneration == generation) return
-        appliedFontGeneration = generation
-        val textSize = FontProviders.getFontSize("key_main_font", density.textSize)
-        keyViews.forEach { keyView ->
-            keyView.mainText.setTextSize(TypedValue.COMPLEX_UNIT_SP, textSize)
-            keyView.mainText.setFontTypeFace("key_main_font")
-        }
     }
 
     fun refreshIconTheme() {
@@ -252,7 +236,6 @@ class PickerPageUi(
     }
 
     fun setItems(items: List<String>) {
-        applyFontConfig()
         keyViews.forEachIndexed { i, keyView ->
             keyView.apply {
                 if (i >= items.size) {
@@ -272,7 +255,6 @@ class PickerPageUi(
     }
 
     fun setItems(items: List<String>, policy: PickerPolicy) {
-        applyFontConfig()
         keyViews.forEachIndexed { i, keyView ->
             keyView.apply {
                 if (i >= items.size) {

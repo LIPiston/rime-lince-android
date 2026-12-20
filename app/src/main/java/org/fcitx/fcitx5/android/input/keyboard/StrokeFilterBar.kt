@@ -17,7 +17,6 @@ import org.fcitx.fcitx5.android.core.StrokeOperation
 import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.input.AutoScaleTextView
-import org.fcitx.fcitx5.android.input.font.FontProviders
 import org.fcitx.fcitx5.android.input.strokeSequenceGlyphs
 import org.fcitx.fcitx5.android.utils.pressHighlightDrawable
 import splitties.dimensions.dp
@@ -168,12 +167,10 @@ class StrokeFilterBar(
             when (style) {
                 Style.EXPANDED -> button.textSize = 16f
                 Style.AUXILIARY -> {
-                    button.textSize = FontProviders.getFontSize("key_main_font", keyTextSize)
-                    button.setFontTypeFace("key_main_font")
+                    button.textSize = keyTextSize
                 }
                 Style.ABOVE_PREEDIT -> {
-                    button.textSize = FontProviders.getFontSize("preedit_font", 16f)
-                    button.setFontTypeFace("preedit_font")
+                    button.textSize = 16f
                 }
             }
         }

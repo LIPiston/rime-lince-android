@@ -26,7 +26,7 @@ class PackagedNoticesTest(unittest.TestCase):
     def test_offline_license_links_and_source_delivery_are_distinct(self):
         credits = (self.output / notices.PROJECT / 'CREDITS.zh-CN.md').read_text()
         self.assertIn('[根 LICENSE](LICENSE)', credits)
-        self.assertIn('[继承及适配来源](FONT_ORIGIN.md)', credits)
+        self.assertIn('[图标来源](branding-NOTICE.md)', credits)
         self.assertIn('[资源 Credits](../rime-lince/licenses/Credits.md)', credits)
         self.assertIn('[英语主词库说明](../rime-lince/licenses/English-Dictionary.md)', credits)
         self.assertEqual(
@@ -69,7 +69,7 @@ class PackagedNoticesTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Missing packaged notice target'):
             notices.verify_assets(missing.__getitem__, missing)
         changed = dict(contents)
-        changed[notices.PROJECT + 'FONT_ORIGIN.md'] += b'altered'
+        changed[notices.PROJECT + 'branding-NOTICE.md'] += b'altered'
         with self.assertRaisesRegex(ValueError, 'Packaged notice changed'):
             notices.verify_assets(changed.__getitem__, changed)
 

@@ -14,7 +14,6 @@ import android.widget.GridLayout
 import android.widget.PopupWindow
 import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.input.AutoScaleTextView
-import org.fcitx.fcitx5.android.input.font.FontProviders
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -77,7 +76,6 @@ internal class CandidateCharacterPopup(
                     scaleMode = AutoScaleTextView.Mode.Proportional
                     setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 22f)
                     setTextColor(theme.keyTextColor)
-                    typeface = FontProviders.resolveTypeface("popup_key_font", typeface)
                     text = characters.getOrNull(characterIndex).orEmpty()
                 }
                 addView(cell, GridLayout.LayoutParams(

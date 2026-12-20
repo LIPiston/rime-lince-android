@@ -183,12 +183,27 @@ def verify(path):
             "Lorg/fcitx/fcitx5/android/input/action/RandomThemeAction",
             "Lorg/fcitx/fcitx5/android/input/editing/Foxy",
             "Lorg/fcitx/fcitx5/android/input/picker/SymbolPanel",
+            "Lorg/fcitx/fcitx5/android/input/font/Font",
+            "Lorg/fcitx/fcitx5/android/input/font/DefaultFontProvider",
+            "Lorg/fcitx/fcitx5/android/input/candidates/CustomTypefaceSpan",
+            "Lorg/fcitx/fcitx5/android/ui/main/settings/behavior/FontsetEditorActivity",
+            "Lorg/fcitx/fcitx5/android/ui/main/settings/theme/ThemeActionSheetDialog",
+            "Lorg/fcitx/fcitx5/android/data/theme/InlinePngIcon",
+            "Lorg/fcitx/fcitx5/android/input/action/EditFontsetAction",
         )
         removed_features = sorted(name for name in classes if name.startswith(retired_features))
         assert not removed_features, f"Removed Lince feature classes remain: {removed_features}"
         retired_assets = ("assets/bundled/js-apps/", "assets/bundled/js-voice/",
-                          "assets/bundled/icon_themes/", "assets/assistants/rime/")
+                          "assets/bundled/icon_themes/", "assets/assistants/rime/",
+                          "assets/bundled/fonts/", "assets/bundled/icon_sources/")
         assert not any(name.startswith(retired_assets) for name in names), "Removed feature assets remain"
+        assert "assets/bundled/project-licenses/FONT_ORIGIN.md" not in names, "Removed font notice remains"
+        retired_icons = {"ic_logo_unicode", "ic_zdic_24", "ic_baidu_baike_24",
+                         "ic_today_24", "ic_bilibili_24", "ic_youdao_24",
+                         "ic_language_switch_zh", "ic_language_switch_ascii"}
+        remaining_icons = sorted(name for name in names if name.startswith("res/drawable")
+                                 and Path(name).stem in retired_icons)
+        assert not remaining_icons, f"Removed inherited icons remain: {remaining_icons}"
         themes = {n for n in names if n.startswith("assets/bundled/themes/") and not n.endswith("/")}
         assert themes == {"assets/bundled/themes/LIPiston.json"}, f"Unexpected theme assets: {themes}"
         libs = sorted(n for n in names if n.startswith("lib/") and n.endswith(".so"))

@@ -37,6 +37,8 @@ class LayoutMenuCapabilitiesTest {
         assertTrue(duplicate.targets.folderIds.isEmpty())
         assertTrue(runCatching { duplicate.read("toolbarContainers", "tools") }.isFailure)
         assertTrue(runCatching { catalog.read("keyboardSettings", "secrets") }.isFailure)
+        assertTrue(runCatching { catalog.read("keyboardSettings", "fonts") }.isFailure)
+        assertFalse(catalog.read("keyboardSettings", null)["names"]!!.jsonArray.contains(JsonPrimitive("fonts")))
         assertTrue(runCatching { catalog.read("popupKeys", "unknown") }.isFailure)
     }
 }

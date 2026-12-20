@@ -2098,12 +2098,6 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
             if (inputDeviceManager.evaluateOnStartInputView(info, this) ||
                 inputDeviceManager.isPhysicalCandidateBarMode
             ) {
-                // startInput -> KeyboardWindow.checkAndApplyFontRefresh() consumes the font
-                // refresh flag and rebuilds only the key rows. There used to be an extra
-                // whole-tree replacement above this branch; it read the flag without clearing
-                // it, so once a font had been changed *every* later focus event rebuilt
-                // everything, and the replacement also ran inside the input-lifecycle critical
-                // phase that canApplyPendingThemeNow() exists to keep InputView swaps out of.
                 inputView?.startInput(info, capabilityFlags, restarting)
             } else {
                 // Always mode already requested updates and positioned against the keyboard.
@@ -2111,12 +2105,6 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
                 if (mode != FloatingCandidatesMode.Always) {
                     currentInputConnection?.monitorCursorAnchor()
                     updatePhysicalCandidatesAnchor(mode)
-                }
-                // This path never calls startInput, so nothing consumes the font refresh flag
-                // here. Queue a theme-style replacement instead of doing it inline: the finally
-                // block below runs applyPendingThemeIfPossible() once the critical phase ends.
-                if (org.fcitx.fcitx5.android.input.font.FontProviders.checkAndClearRefreshFlag()) {
-                    pendingThemeUpdate = ThemeManager.activeTheme
                 }
             }
         } finally {

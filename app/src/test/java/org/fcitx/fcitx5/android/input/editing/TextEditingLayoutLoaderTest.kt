@@ -50,10 +50,7 @@ class TextEditingLayoutLoaderTest {
             override fun textKeyboardLayoutFile(): File? = null
             override fun textKeyboardLayoutJson(): JsonObject = layout
             override fun popupPresetFile(): File? = null
-            override fun fontsetFile(): File? = null
             override fun buttonsLayoutConfigFile(): File? = null
-            override fun writeFontsetPathMap(pathMap: Map<String, List<String>>): Result<File> =
-                Result.failure(UnsupportedOperationException("unused by layout loader tests"))
         }
         try {
             block()
