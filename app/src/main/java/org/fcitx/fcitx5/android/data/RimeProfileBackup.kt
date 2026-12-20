@@ -26,7 +26,7 @@ internal class BackupFileChangedException(
     val afterModified: Long
 ) : IOException("A data file changed during backup. Please try again.")
 
-/** Archive actual profile files; source paths are hints, never active restore destinations. */
+/** Archive app appearance/settings and personal learning data, never deployed Rime schemes. */
 object RimeProfileBackup {
     const val MANIFEST_NAME = "rime-profiles.json"
 
@@ -55,17 +55,35 @@ object RimeProfileBackup {
             }
         }.toMap()
         BackupFileTree.write(root, "external", zip) { file ->
-            file == File(root, RimeDataDirectoryState.CONFIG_PATH) ||
-                external.keys.any { file == File(root, "data/$it") }
+            val path = file.relativeTo(root).invariantSeparatorsPath
+            path == "data" || path == RimeDataDirectoryState.CONFIG_PATH ||
+                path == "config/lince-bundles" || path == "config/rime-assistant" ||
+                path == "config/conf/rime.conf" ||
+                (file.parentFile == root && file.name !in setOf("config", "theme", "background", "fonts", "button_icons"))
         }
-        external.forEach { (name, source) -> BackupFileTree.write(source, "external/data/$name", zip) }
+        state.profiles.forEach { name ->
+            val source = external[name] ?: File(root, "data/$name")
+            if (source.isDirectory) writePersonalData(source, "external/data/$name", zip)
+        }
         zip.putNextEntry(ZipEntry("external/${RimeDataDirectoryState.CONFIG_PATH}"))
         zip.write(state.portableConfig().toByteArray(Charsets.UTF_8))
         zip.closeEntry()
         zip.putNextEntry(ZipEntry(MANIFEST_NAME))
-        zip.write(Json.encodeToString(Manifest(version = 2, externalProfiles = external.keys.toList(),
+        zip.write(Json.encodeToString(Manifest(version = 3, externalProfiles = external.keys.toList(),
             originalPaths = external.mapValues { it.value.absolutePath })).toByteArray(Charsets.UTF_8))
         zip.closeEntry()
+    }
+
+    private fun writePersonalData(source: File, prefix: String, zip: ZipOutputStream) {
+        val included = mutableSetOf(source.absoluteFile)
+        BackupFileTree.visit(source, skip = { it != source && it.name == "build" && it.parentFile == source }) { file ->
+            if (RimePersonalData.preserves(file.relativeTo(source).invariantSeparatorsPath)) {
+                generateSequence(file) { it.parentFile }.takeWhile { it != source.parentFile }.forEach(included::add)
+            }
+        }
+        BackupFileTree.write(source, prefix, zip) { file ->
+            file !in included
+        }
     }
 
     /** Validate before any live app files are replaced. Old backups remain importable. */
@@ -86,7 +104,7 @@ object RimeProfileBackup {
         }
         if (!manifestFile.exists()) return Manifest(externalProfiles = emptyList())
         val manifest = Json.decodeFromString<Manifest>(manifestFile.readText())
-        require(manifest.version in 1..2 && manifest.externalProfiles.distinct() == manifest.externalProfiles &&
+        require(manifest.version in 1..3 && manifest.externalProfiles.distinct() == manifest.externalProfiles &&
             manifest.externalProfiles.all(RimeDataDirectoryState::isValidName)) {
             "Invalid Rime profile backup manifest."
         }

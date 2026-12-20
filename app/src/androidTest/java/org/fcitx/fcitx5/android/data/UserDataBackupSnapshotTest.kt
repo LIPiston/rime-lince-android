@@ -52,6 +52,11 @@ class UserDataBackupSnapshotTest {
             }
             assertTrue(entries.contains("metadata.json"))
             assertNotNull(manifest)
+            assertEquals(3, manifest!!.version)
+            assertTrue("Never export deployed Rime configuration or caches", entries.none {
+                it.startsWith("external/data/") && !it.endsWith('/') &&
+                    (it.endsWith(".yaml") || "/build/" in it || it.endsWith(".dict.yaml"))
+            })
             val profiles = manifest!!.externalProfiles
             profiles.forEach { name -> assertTrue(entries.contains("external/data/$name/")) }
             InstrumentationRegistry.getInstrumentation().sendStatus(0, Bundle().apply {

@@ -21,7 +21,7 @@ class RimeProfileRestorePlanTest {
 
     private data class Backup(val extracted: File, val source: File, val manifest: RimeProfileBackup.Manifest)
 
-    private fun backup(): Backup {
+    private fun backup(personalOnly: Boolean = false): Backup {
         val app = temp.newFolder("source-app")
         val source = temp.newFolder("source-external")
         write(source, "my.schema.yaml", "backed-up-schema")
@@ -32,6 +32,13 @@ class RimeProfileRestorePlanTest {
         ZipOutputStream(bytes).use { RimeProfileBackup.write(app, state, it) }
         val extracted = temp.newFolder("extracted")
         ZipInputStream(ByteArrayInputStream(bytes.toByteArray())).use { it.extract(extracted) }
+        if (!personalOnly) {
+            // Real legacy v2 archives contained the complete deployed directory.
+            BackupFileTree.copy(source, File(extracted, "external/data/remote"))
+            write(extracted, RimeProfileBackup.MANIFEST_NAME,
+                kotlinx.serialization.json.Json.encodeToString(RimeProfileBackup.Manifest.serializer(),
+                    RimeProfileBackup.Manifest(2, listOf("remote"), mapOf("remote" to source.canonicalPath))))
+        }
         return Backup(extracted, source, RimeProfileBackup.readManifest(extracted))
     }
 
@@ -39,7 +46,7 @@ class RimeProfileRestorePlanTest {
         val plan = RimeProfileRestorePlan(mapOf("remote" to target))
         plan.validate(backup.manifest, listOf(app))
         UserDataRestoreTransaction().use { transaction ->
-            transaction.stage(app) { plan.copyApplicationData(backup.extracted, it) }
+            transaction.stage(app) { plan.copyApplicationData(backup.extracted, it, app) }
             plan.stageExternalProfiles(backup.extracted, transaction)
             transaction.commit()
         }
@@ -49,6 +56,46 @@ class RimeProfileRestorePlanTest {
         assertEquals("backed-up-schema", File(root, "my.schema.yaml").readText())
         assertEquals("compiled-dictionary", File(root, "build/my.table.bin").readText())
         assertEquals("learned-words", File(root, "words.userdb/000001.ldb").readText())
+    }
+
+    @Test fun personalOnlyRestoreToInternalInstallsNoOldSchemeAndResetsBundleRegistration() {
+        val backup = backup(personalOnly = true)
+        val app = temp.newFolder("target-app")
+        write(app, "data/remote/old.schema.yaml", "old scheme")
+        write(app, "data/remote/stale.userdb/CURRENT", "old learning")
+        val restoredKey = LinceBundleInstaller.digest(File(app, "data/remote").canonicalPath.toByteArray())
+        val otherKey = LinceBundleInstaller.digest(File(app, "data/other").canonicalPath.toByteArray())
+        write(app, "config/lince-bundles/$restoredKey/installed.json", "old registration")
+        write(app, "config/lince-bundles/$otherKey/installed.json", "unrelated registration")
+        write(app, "data/other/other.schema.yaml", "unrelated scheme")
+        restore(backup, app, null)
+        assertEquals(3, backup.manifest.version)
+        assertEquals("learned-words", File(app, "data/remote/words.userdb/000001.ldb").readText())
+        assertFalse(File(app, "data/remote/old.schema.yaml").exists())
+        assertFalse(File(app, "data/remote/my.schema.yaml").exists())
+        assertFalse(File(app, "data/remote/build").exists())
+        assertFalse(File(app, "data/remote/stale.userdb").exists())
+        assertFalse(File(app, "config/lince-bundles/$restoredKey").exists())
+        assertEquals("unrelated registration", File(app, "config/lince-bundles/$otherKey/installed.json").readText())
+        assertEquals("unrelated scheme", File(app, "data/other/other.schema.yaml").readText())
+    }
+
+    @Test fun personalOnlyExternalRestoreKeepsInstalledSchemesAndReplacesWholeLearningDatabases() {
+        val backup = backup(personalOnly = true)
+        val app = temp.newFolder("target-app")
+        val target = temp.newFolder("external-target")
+        write(target, "current.schema.yaml", "target scheme")
+        write(target, "words.userdb/000002.ldb", "must not merge database files")
+        write(target, "stale.userdb/CURRENT", "old learning")
+        write(target, "sync/device/lince.userdb.txt", "old sync snapshot")
+        restore(backup, app, target)
+        assertEquals("target scheme", File(target, "current.schema.yaml").readText())
+        assertEquals("learned-words", File(target, "words.userdb/000001.ldb").readText())
+        assertFalse(File(target, "words.userdb/000002.ldb").exists())
+        assertFalse(File(target, "stale.userdb").exists())
+        assertFalse(File(target, "sync/device/lince.userdb.txt").exists())
+        assertFalse(File(target, "my.schema.yaml").exists())
+        assertFalse(File(app, "data/remote").exists())
     }
 
     @Test fun originalDirectoryIsRecordedAndCanBeFullyRestored() {

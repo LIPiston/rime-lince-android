@@ -12,7 +12,8 @@ import org.junit.Test
 import java.io.File
 import java.security.MessageDigest
 
-/** Explicit, disposable-device upgrade fixture. Run seed on epoch 4, install -r, then verify/repeat.
+/** Explicit, disposable-device upgrade fixture. Seed on the historical epoch-4 APK, install -r,
+ * then verify/repeat on the current APK. Historical evidence is not a current passing result.
  * Uses the production daemon's owner; no separate native handle or live database access. */
 class LinceBundleUpgradeDeviceTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -21,6 +22,7 @@ class LinceBundleUpgradeDeviceTest {
     private val retained = setOf("lince", "double_pinyin", "double_pinyin_mspy", "double_pinyin_flypy")
     private val retired = setOf("double_pinyin_abc", "double_pinyin_sogou", "double_pinyin_ziguang", "double_pinyin_jiajia")
     private val edited = "lua/usage_help.lua"
+    private val replaced = setOf("default.custom.yaml", edited, "sync/upgrade-review/sentinel.txt")
     private fun hash(file: File) = MessageDigest.getInstance("SHA-256")
         .digest(file.readBytes()).joinToString("") { "%02x".format(it) }
     private fun manifest() = JSONObject(context.assets.open("bundled/rime-lince/manifest.json")
@@ -49,8 +51,11 @@ class LinceBundleUpgradeDeviceTest {
         assertTrue("$schema / $keys: ${candidates.map { it.text }}", candidates.any { it.text == "你好" })
         assertTrue("Commit through Rime", select(candidates.indexOfFirst { it.text == "你好" }))
     }
-    private fun checkHashes(values: JSONObject) {
-        values.keys().forEach { path -> assertEquals("Preserve $path", values.getString(path), hash(File(root, path))) }
+    private fun checkHashes(values: JSONObject, personalOnly: Boolean = false) {
+        values.keys().forEach { path ->
+            if (!personalOnly || path !in replaced)
+                assertEquals("Preserve $path", values.getString(path), hash(File(root, path)))
+        }
     }
     private fun statisticsTotal(snapshot: String): Long = snapshot.lineSequence().drop(1)
         .filter { it.isNotBlank() }.sumOf { it.split('\t')[2].toLong() }
@@ -61,7 +66,7 @@ class LinceBundleUpgradeDeviceTest {
         val bundle = manifest()
         val old = if (phase == "seed") null else JSONObject(File(evidence, "seed.json").readText())
         if (old != null) {
-            checkHashes(old.getJSONObject("personal"))
+            checkHashes(old.getJSONObject("personal"), personalOnly = phase == "repeat")
             if (phase == "verify") checkHashes(old.getJSONObject("databases")) // Owner has not started yet.
         }
         val before = if (phase == "repeat") stateFile().readBytes() else null
@@ -89,8 +94,7 @@ class LinceBundleUpgradeDeviceTest {
                     assertTrue("Seed a real uvv record", statisticsTotal(snapshot) > 0)
                     choose("double_pinyin_abc")
                 } else {
-                    assertEquals(8, bundle.getInt("resourceEpoch"))
-                    assertEquals("d4ec98f902f4813b5923ce5811c5dacf906ed0b3", bundle.getString("commit"))
+                    assertTrue("Current replacement bundle", bundle.getInt("resourceEpoch") >= 11)
                     typeHello("lince", "nihao")
                     typeHello("double_pinyin", "nihk")
                     typeHello("double_pinyin_mspy", "nihk")
@@ -125,23 +129,25 @@ class LinceBundleUpgradeDeviceTest {
                 .put("statisticsTotal", statisticsTotal(snapshot))
             File(evidence, "seed.json").writeText(report.toString(2))
         } else {
-            checkHashes(old!!.getJSONObject("personal"))
+            checkHashes(old!!.getJSONObject("personal"), personalOnly = true)
             val state = JSONObject(stateFile().readText())
-            assertEquals(7, state.getInt("epoch"))
+            assertEquals(bundle.getInt("resourceEpoch"), state.getInt("epoch"))
             assertEquals(bundle.getString("contentSha256"), state.getString("version"))
+            assertEquals(1, state.getInt("replacementVersion"))
+            assertTrue(state.getString("appVersion").isNotBlank())
             val files = bundle.getJSONArray("files")
             for (index in 0 until files.length()) {
                 val file = files.getJSONObject(index)
                 val path = file.getString("path")
-                if (file.getString("install") == "managed" && path != edited)
+                if (file.getString("install") == "managed")
                     assertEquals("Updated resource $path", file.getString("sha256"), hash(File(root, path)))
             }
             retired.forEach { assertFalse("Remove retired $it", File(root, "$it.schema.yaml").exists()) }
             assertFalse("Remove unchanged retired hotwords", File(root, "cn_dicts/hotwords.dict.yaml").exists())
             assertFalse(File(root, "lince.dict.yaml").readText().contains("cn_dicts/hotwords"))
-            val conflict = File(stateFile().parentFile, "conflicts/${bundle.getString("contentSha256")}/$edited")
-            assertEquals("Incoming Lua kept as a conflict copy", context.assets.open("bundled/rime-lince/data/$edited")
-                .use { it.readBytes().toList() }, conflict.readBytes().toList())
+            assertFalse("Remove old scheme customizations", File(root, "default.custom.yaml").exists())
+            assertFalse("Remove nonpersonal sync remnants", File(root, "sync/upgrade-review/sentinel.txt").exists())
+            assertEquals("Replacement creates no conflicts", 0, state.getJSONArray("conflicts").length())
             if (phase == "repeat") {
                 assertArrayEquals("Identical resource version is a no-op", before, stateFile().readBytes())
                 assertEquals("State not rewritten", beforeModified, stateFile().lastModified())

@@ -15,7 +15,7 @@
     <string name="ui_operation_details">查看详情</string>
     <string name="ui_operation_failed">操作失败</string>
     <string name="ui_operation_cancelled">已取消</string>
-    <string name="ui_backup_ready">导出可创建备份，导入可从备份恢复数据。</string>
+    <string name="ui_backup_ready">备份软件设置、皮肤、布局与个人词库等数据，不包含 Rime 方案和配置；导入后使用当前版本内置方案。</string>
     <string name="ui_backup_preparing">正在准备备份</string>
     <string name="ui_backup_checking">正在检查备份</string>
     <string name="ui_backup_destination">请选择备份保存位置</string>

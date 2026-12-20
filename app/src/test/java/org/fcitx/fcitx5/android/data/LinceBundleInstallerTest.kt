@@ -24,13 +24,13 @@ class LinceBundleInstallerTest {
     private fun metadata(user: File, meta: File) = File(meta, LinceBundleInstaller.digest(user.canonicalPath.toByteArray()))
     private fun bundle(user: File, meta: File, epoch: Int, data: Map<String, String>,
                        seeds: Set<String> = emptySet(), corrupt: String? = null, space: Long = Long.MAX_VALUE,
-                       notice: String = ""): LinceBundleInstaller {
+                       notice: String = "", version: String = ""): LinceBundleInstaller {
         val manifest = LinceBundleInstaller.Manifest(1, 1, epoch,
             LinceBundleInstaller.digest((epoch.toString() + data.toString() + notice).toByteArray()), "lince", listOf("lince"),
             data.map { (path, content) -> LinceBundleInstaller.Resource(path,
                 LinceBundleInstaller.digest(content.toByteArray()), content.toByteArray().size.toLong(),
                 if (path in seeds) "seed" else "managed") })
-        return LinceBundleInstaller(user, meta, { space }) { path ->
+        return LinceBundleInstaller(user, meta, { space }, appVersion = version) { path ->
             (if (path == "manifest.json") json.encodeToString(manifest)
              else if (path == "data/$corrupt") "corrupt" else data.getValue(path.removePrefix("data/"))).byteInputStream()
         }
@@ -61,7 +61,7 @@ class LinceBundleInstallerTest {
         }
     }
 
-    @Test fun upgradesPreserveEditsSeedsDeletionsDatabaseModelsAndCustomSettings() {
+    @Test fun upgradesReplaceAllSchemesButPreservePersonalDataAndSeeds() {
         val user = temp.newFolder(); val meta = temp.newFolder()
         val old = mapOf("default.yaml" to "v1", "lua/mod.lua" to "old code", "gone.txt" to "old",
             "deleted.txt" to "old", "custom_phrase.txt" to "seed", "lua/cold_word_drop/drop_words.lua" to "state")
@@ -70,20 +70,23 @@ class LinceBundleInstallerTest {
         put(user, "lua/mod.lua", "my code"); File(user, "deleted.txt").delete()
         put(user, "custom_phrase.txt", "my phrases"); put(user, "lua/cold_word_drop/drop_words.lua", "my hidden words")
         val personal = mapOf("lince.userdb/data" to "learning", "custom.gram" to "model",
-            "default.custom.yaml" to "patch", "lua/stats.db" to "stats", "sync/device/data" to "sync")
+            "lua/stats.db" to "stats", "sync/device/lince.userdb.txt" to "sync", "lince_stats.txt" to "statistics snapshot")
+        put(user, "default.custom.yaml", "obsolete patch")
+        put(user, "foreign.schema.yaml", "obsolete scheme")
         personal.forEach { (p, c) -> put(user, p, c) }
         assertTrue(install(bundle(user, meta, 2, old.minus("gone.txt").mapValues { it.value + "new" } + ("added.txt" to "added"), seeds)))
         assertEquals("v1new", File(user, "default.yaml").readText())
-        assertEquals("my code", File(user, "lua/mod.lua").readText())
+        assertEquals("old codenew", File(user, "lua/mod.lua").readText())
         assertEquals("my phrases", File(user, "custom_phrase.txt").readText())
         assertEquals("my hidden words", File(user, "lua/cold_word_drop/drop_words.lua").readText())
-        assertFalse(File(user, "gone.txt").exists()); assertFalse(File(user, "deleted.txt").exists())
+        assertFalse(File(user, "gone.txt").exists()); assertTrue(File(user, "deleted.txt").exists())
+        assertFalse(File(user, "default.custom.yaml").exists())
+        assertFalse(File(user, "foreign.schema.yaml").exists())
         personal.forEach { (p, c) -> assertEquals(c, File(user, p).readText()) }
-        assertEquals("old codenew", File(metadata(user, meta), "conflicts").walkTopDown().single { it.name == "mod.lua" }.readText())
         assertTrue(state(user, meta).contains("lua/mod.lua"))
     }
 
-    @Test fun noticeOnlyUpgradeRequiresNewEpochAndPreservesPersonalFilesAndDeletions() {
+    @Test fun noticeOnlyUpgradeRequiresNewEpochAndReplacesSchemeEdits() {
         val user = temp.newFolder(); val meta = temp.newFolder()
         val data = mapOf("default.yaml" to "same", "deleted.txt" to "optional")
         install(bundle(user, meta, 3, data, notice = "old credits"))
@@ -94,13 +97,13 @@ class LinceBundleInstallerTest {
         assertTrue(runCatching { install(bundle(user, meta, 3, data, notice = "fixed credits")) }.isFailure)
         assertEquals(before, state(user, meta))
         assertTrue(install(bundle(user, meta, 4, data, notice = "fixed credits")))
-        assertEquals("personal edit", File(user, "default.yaml").readText())
+        assertEquals("same", File(user, "default.yaml").readText())
         assertEquals("learning", File(user, "lince.userdb/data").readText())
-        assertFalse(File(user, "deleted.txt").exists())
+        assertTrue(File(user, "deleted.txt").exists())
         assertNotEquals(before, state(user, meta))
     }
 
-    @Test fun retiringSogouHotwordsRemovesOnlyUnmodifiedManagedData() {
+    @Test fun retiringSogouHotwordsRemovesEvenModifiedOldSchemeData() {
         val path = "cn_dicts/hotwords.dict.yaml"
         for (edited in listOf(false, true)) {
             val user = temp.newFolder(); val meta = temp.newFolder()
@@ -111,19 +114,61 @@ class LinceBundleInstallerTest {
             val replacement = "import_tables:\n  - cn_dicts/base\n"
             assertTrue(install(bundle(user, meta, 7, mapOf("lince.dict.yaml" to replacement))))
             assertEquals(replacement, File(user, "lince.dict.yaml").readText())
-            assertEquals(edited, File(user, path).exists())
-            if (edited) assertEquals("personal dictionary edits", File(user, path).readText())
+            assertFalse(File(user, path).exists())
             assertEquals("learning", File(user, "lince.userdb/data").readText())
         }
     }
 
-    @Test fun changedOrDeletedFilesDoNotReappearWhenRemovedThenReintroduced() {
+    @Test fun eachUpgradeRestoresTheCompleteLatestScheme() {
         val user = temp.newFolder(); val meta = temp.newFolder()
         install(bundle(user, meta, 1, mapOf("keep.txt" to "a", "deleted.txt" to "x")))
         File(user, "deleted.txt").delete()
         install(bundle(user, meta, 2, mapOf("keep.txt" to "b")))
         install(bundle(user, meta, 3, mapOf("keep.txt" to "c", "deleted.txt" to "new")))
-        assertFalse(File(user, "deleted.txt").exists())
+        assertEquals("new", File(user, "deleted.txt").readText())
+    }
+
+    @Test fun legacyRegistrationMigratesEvenWithTheSameResourceDigest() {
+        val user = temp.newFolder(); val meta = temp.newFolder()
+        val installer = bundle(user, meta, 4, mapOf("default.yaml" to "current"))
+        install(installer)
+        val registration = File(metadata(user, meta), "installed.json")
+        registration.writeText(registration.readText().replace("\"replacementVersion\":1", "\"replacementVersion\":0"))
+        put(user, "default.yaml", "old edited scheme")
+        put(user, "obsolete.custom.yaml", "conflicting patch")
+        put(user, "lince.userdb/CURRENT", "learning")
+        assertTrue(install(installer))
+        assertEquals("current", File(user, "default.yaml").readText())
+        assertFalse(File(user, "obsolete.custom.yaml").exists())
+        assertEquals("learning", File(user, "lince.userdb/CURRENT").readText())
+        assertFalse(install(installer))
+    }
+
+    @Test fun appVersionChangeReplacesOldSchemeEvenWhenResourceDigestIsIdentical() {
+        val user = temp.newFolder(); val meta = temp.newFolder()
+        val data = mapOf("default.yaml" to "latest")
+        install(bundle(user, meta, 4, data, version = "162:old"))
+        put(user, "default.yaml", "edited scheme")
+        put(user, "obsolete.custom.yaml", "conflicting patch")
+        put(user, "sync/device/old.schema.yaml", "old synchronized scheme")
+        put(user, "sync/device/lince.userdb.txt", "learning snapshot")
+        assertTrue(install(bundle(user, meta, 4, data, version = "163:new")))
+        assertEquals("latest", File(user, "default.yaml").readText())
+        assertFalse(File(user, "obsolete.custom.yaml").exists())
+        assertFalse(File(user, "sync/device/old.schema.yaml").exists())
+        assertEquals("learning snapshot", File(user, "sync/device/lince.userdb.txt").readText())
+        assertFalse(install(bundle(user, meta, 4, data, version = "163:new")))
+    }
+
+    @Test fun restoredPersonalDataCanReceiveFreshBundledSchemes() {
+        val user = temp.newFolder(); val meta = temp.newFolder()
+        put(user, "lince.userdb/CURRENT", "restored learning")
+        put(user, "custom_phrase.txt", "restored phrases")
+        assertTrue(install(bundle(user, meta, 1, mapOf("default.yaml" to "fresh", "custom_phrase.txt" to "seed"),
+            seeds = setOf("custom_phrase.txt"))))
+        assertEquals("fresh", File(user, "default.yaml").readText())
+        assertEquals("restored phrases", File(user, "custom_phrase.txt").readText())
+        assertEquals("restored learning", File(user, "lince.userdb/CURRENT").readText())
     }
 
     @Test fun failedInitialDeploymentRestoresPristineDirectoryAndCanRetry() {
@@ -145,6 +190,8 @@ class LinceBundleInstallerTest {
         val oldState = state(user, meta)
         put(user, "build/lince.schema.yaml", "old cache"); put(user, "user.yaml", "double_pinyin_flypy")
         put(user, "lince.userdb/data", "learning")
+        put(user, "default.custom.yaml", "original patch")
+        put(user, "cn_dicts/old.dict.yaml", "original dictionary")
         var stops = 0; var fallback = false; var warning = false
         assertFalse(bundle(user, meta, 2, mapOf("default.yaml" to "new")).activate(true, { changed ->
             if (changed) {
@@ -156,6 +203,8 @@ class LinceBundleInstallerTest {
             assertEquals("double_pinyin_flypy", File(user, "user.yaml").readText()); fallback = true
         }, { stops++ }, { _, first -> assertFalse(first) }, { warning = true }))
         assertTrue(fallback && warning); assertEquals(oldState, state(user, meta))
+        assertEquals("original patch", File(user, "default.custom.yaml").readText())
+        assertEquals("original dictionary", File(user, "cn_dicts/old.dict.yaml").readText())
         assertEquals("learning", File(user, "lince.userdb/data").readText())
     }
 

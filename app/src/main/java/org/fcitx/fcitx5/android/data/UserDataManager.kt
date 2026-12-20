@@ -409,7 +409,7 @@ object UserDataManager {
                 copyDatabases(File(tempDir, "databases"), staged)
             }
             restore.stage(externalDir) { staged ->
-                plan.copyApplicationData(tempDir, staged)
+                plan.copyApplicationData(tempDir, staged, externalDir)
                 normalizeButtonIconPaths(File(staged, "config/ButtonsLayout.json"))
             }
             if (File(tempDir, "recently_used").exists()) {

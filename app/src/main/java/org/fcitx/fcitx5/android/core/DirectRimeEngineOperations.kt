@@ -7,6 +7,7 @@ import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.widget.Toast
 import org.fcitx.fcitx5.android.data.LinceBundleInstaller
+import org.fcitx.fcitx5.android.BuildConfig
 import org.fcitx.fcitx5.android.data.WanxiangAdvancedFiles
 import org.fcitx.directrime.Native
 import org.fcitx.fcitx5.android.core.engine.ResolvedRimeEngine
@@ -294,14 +295,14 @@ internal class DirectRimeEngineOperations(
         // No CE metadata or bundle IO before first unlock. External engines keep their own
         // profiles; only recover an interrupted local file transaction before opening one.
         if (directBootMode) { start(); return }
-        val installer = LinceBundleInstaller(config.user, File(config.root, "config/lince-bundles")) {
+        val installer = LinceBundleInstaller(config.user, File(config.root, "config/lince-bundles"),
+            appVersion = "${BuildConfig.VERSION_CODE}:$versionName") {
             context.assets.open("bundled/rime-lince/$it")
         }
         installer.recover()
         if (activeSelection.kind != RimeEngineKind.BUILTIN) { start(); return }
         installer.activate(
-            eligible = config.current == "rime" &&
-                config.user.absoluteFile == File(config.dataRoot, "rime").absoluteFile,
+            eligible = config.user.absoluteFile == File(config.dataRoot, config.current).absoluteFile,
             start = { changed ->
                 Native.start(shared().absolutePath, config.user.absolutePath, versionName,
                     fullCheck = fullCheck || changed, minLogLevel = DirectRimeEngineLog.minLevel())

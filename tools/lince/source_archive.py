@@ -19,6 +19,7 @@ NEW_ROOTS = ('tools/lince/', 'rime/android/', 'branding/', 'docs/notices/', 'app
              'app/src/main/res/mipmap-hdpi/', 'app/src/main/res/mipmap-xhdpi/',
              'app/src/main/res/mipmap-xxhdpi/', 'app/src/main/res/mipmap-xxxhdpi/')
 NEW_FILES = {
+    'app/src/main/java/org/fcitx/fcitx5/android/data/RimePersonalData.kt',
     '.github/actions/android-setup/action.yml',
     '.github/workflows/pre-release.yml',
     '.github/workflows/release.yml',

@@ -20,7 +20,7 @@ class RimeProfileBackupTest {
         writeText(text)
     }
 
-    @Test fun completeBackupContainsActualExternalDataAndPortableConfiguration() {
+    @Test fun backupContainsSettingsSkinsAndPersonalDataButNoRimeConfiguration() {
         val app = temp.newFolder("app")
         val external = temp.newFolder("syncthing")
         write(app, "data/rime/default.custom.yaml", "internal schema")
@@ -28,13 +28,36 @@ class RimeProfileBackupTest {
         val original = write(app, RimeDataDirectoryState.CONFIG_PATH, "ExternalPaths=remote|source-path\n")
         write(external, "my.schema.yaml", "external schema")
         write(external, "words.userdb/000001.ldb", "learned words")
+        write(app, "theme/custom/background.png", "skin")
+        write(app, "config/keyboard_layouts/custom.json", "layout")
+        write(app, "config/lince-bundles/installed.json", "old scheme metadata")
+        write(app, "data/rime/lince.userdb/CURRENT", "internal learning")
+        write(app, "data/rime/custom_phrase.txt", "phrase")
+        write(app, "data/rime/build/lince.table.bin", "cache")
+        write(app, "data/rime/cn_dicts/base.dict.yaml", "dictionary")
+        write(external, "sync/device/lince.userdb.txt", "synchronized words")
+        write(external, "sync/device/default.custom.yaml", "old sync configuration")
+        write(external, "models/personal.gram", "model")
+        write(external, "lince_stats.txt", "statistics")
         val state = RimeDataDirectoryState("remote", listOf("rime", "remote"),
             mapOf("rime" to File(app, "data/rime").absolutePath, "remote" to external.absolutePath))
         val output = ByteArrayOutputStream()
         ZipOutputStream(output).use { RimeProfileBackup.write(app, state, it) }
         val restored = temp.newFolder("restored")
         ZipInputStream(ByteArrayInputStream(output.toByteArray())).use { it.extract(restored) }
-        assertEquals("external schema", File(restored, "external/data/remote/my.schema.yaml").readText())
+        assertFalse(File(restored, "external/data/remote/my.schema.yaml").exists())
+        assertFalse(File(restored, "external/data/rime/default.custom.yaml").exists())
+        assertFalse(File(restored, "external/data/rime/cn_dicts").exists())
+        assertFalse(File(restored, "external/data/rime/build").exists())
+        assertFalse(File(restored, "external/config/lince-bundles").exists())
+        assertEquals("skin", File(restored, "external/theme/custom/background.png").readText())
+        assertEquals("layout", File(restored, "external/config/keyboard_layouts/custom.json").readText())
+        assertEquals("internal learning", File(restored, "external/data/rime/lince.userdb/CURRENT").readText())
+        assertEquals("phrase", File(restored, "external/data/rime/custom_phrase.txt").readText())
+        assertFalse(File(restored, "external/data/remote/sync/device/default.custom.yaml").exists())
+        assertEquals("model", File(restored, "external/data/remote/models/personal.gram").readText())
+        assertEquals("statistics", File(restored, "external/data/remote/lince_stats.txt").readText())
+        assertEquals("synchronized words", File(restored, "external/data/remote/sync/device/lince.userdb.txt").readText())
         assertEquals("learned words", File(restored, "external/data/remote/words.userdb/000001.ldb").readText())
         assertFalse(File(restored, "external/data/remote/stale.userdb").exists())
         assertEquals(state.portableConfig(), File(restored, "external/${RimeDataDirectoryState.CONFIG_PATH}").readText())

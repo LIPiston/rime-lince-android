@@ -15,6 +15,7 @@ internal class LinceBundleInstaller(
     user: File,
     metadataRoot: File,
     private val freeSpace: (File) -> Long = { it.usableSpace },
+    private val appVersion: String = "",
     private val open: (String) -> InputStream,
 ) {
     @Serializable internal data class Resource(
@@ -29,6 +30,7 @@ internal class LinceBundleInstaller(
     @Serializable internal data class State(
         val profile: String, val version: String, val epoch: Int,
         val files: Map<String, Tracked>, val conflicts: List<String> = emptyList(),
+        val replacementVersion: Int = 0, val appVersion: String = "",
     )
     @Serializable internal data class Change(val path: String, val existed: Boolean, val remove: Boolean = false)
     @Serializable internal data class Journal(
@@ -69,7 +71,9 @@ internal class LinceBundleInstaller(
             require(journal.nativeFiles.map { it.path }.toSet() == setOf("user.yaml", "installation.yaml"))
             journal.directories.forEach { requireResource(it); child(root, it) }
             journal.changes.forEach {
-                requireResource(it.path)
+                if (!it.remove) requireResource(it.path)
+                else require(!RimePersonalData.preserves(it.path) && !RimePersonalData.installationFile(it.path) &&
+                    it.path.substringBefore('/') != "build")
                 child(root, it.path)
                 if (!journal.committed && it.existed) require(child(tx, "old/${it.path}").isFile)
             }
@@ -116,7 +120,7 @@ internal class LinceBundleInstaller(
                  recovered: (Throwable) -> Unit = {}): Boolean {
         recover()
         val previous = readState()
-        if (previous == null && (!eligible || !root.list().isNullOrEmpty())) {
+        if (previous == null && (!eligible || containsSchemeFiles())) {
             start(false)
             return false
         }
@@ -133,7 +137,8 @@ internal class LinceBundleInstaller(
             require(entry.sha256.matches(Regex("[a-f0-9]{64}")) && entry.size in 0..128L * 1024 * 1024)
             require(entry.install in setOf("seed", "managed"))
         }
-        if (previous?.version == manifest.contentSha256) {
+        if (previous?.version == manifest.contentSha256 && previous.replacementVersion == REPLACEMENT_VERSION &&
+            previous.appVersion == appVersion) {
             try { start(false); verify(manifest, false) }
             catch (error: Throwable) {
                 try { stop() } catch (cleanup: Throwable) { if (cleanup !== error) error.addSuppressed(cleanup) }
@@ -141,7 +146,8 @@ internal class LinceBundleInstaller(
             }
             return false
         }
-        require(previous == null || manifest.resourceEpoch > previous.epoch) {
+        require(previous == null || manifest.resourceEpoch > previous.epoch ||
+            (manifest.resourceEpoch == previous.epoch && manifest.contentSha256 == previous.version)) {
             "内置方案版本顺序不兼容，已保留个人数据；请使用较新版本或从备份恢复"
         }
         check(meta.isDirectory || meta.mkdirs())
@@ -149,7 +155,7 @@ internal class LinceBundleInstaller(
         FileUtil.writeAtomically(child(tx, "owner"), OWNER)
         var committed = false
         try {
-            val next = previous?.files?.toMutableMap() ?: linkedMapOf()
+            val next = linkedMapOf<String, Tracked>()
             val changes = mutableListOf<Change>()
             val conflicts = mutableListOf<String>()
             val incoming = manifest.files.associateBy { it.path }
@@ -158,7 +164,6 @@ internal class LinceBundleInstaller(
             manifest.files.forEach { entry ->
                 val target = child(root, entry.path)
                 require(!target.exists() || target.isFile) { "资源目标不是文件：${entry.path}" }
-                val old = previous?.files?.get(entry.path)
                 val current = if (target.exists()) hash(target) else null
                 val staged = child(tx, "new/${entry.path}")
                 staged.parentFile!!.mkdirs()
@@ -180,24 +185,27 @@ internal class LinceBundleInstaller(
                 require(hash(staged) == entry.sha256) { "内置资源校验失败：${entry.path}" }
                 when {
                     current == entry.sha256 -> next[entry.path] = Tracked(entry.sha256, entry.install)
-                    old != null && (entry.install == "seed" || current == null) -> Unit
-                    old == null && current == null || old?.sha256 != null && current == old.sha256 -> {
+                    entry.install == "seed" && target.exists() -> next[entry.path] = Tracked(install = "seed")
+                    else -> {
                         changes += Change(entry.path, target.exists())
                         next[entry.path] = Tracked(entry.sha256, entry.install)
                     }
-                    else -> {
-                        conflicts += entry.path
-                        next.putIfAbsent(entry.path, Tracked(install = entry.install))
-                        copyAtomic(staged, child(meta, "conflicts/${manifest.contentSha256}/${entry.path}"))
-                    }
                 }
             }
-            previous?.files?.forEach { (path, tracked) ->
-                if (path !in incoming && tracked.install != "seed" && tracked.sha256 != null) {
-                    val target = child(root, path)
-                    if (target.isFile && hash(target) == tracked.sha256) changes += Change(path, true, true)
+            // Replace the complete scheme tree, including edits, retired dictionaries and
+            // custom patches. Personal learning data never enters the replacement plan.
+            BackupFileTree.visit(root, skip = { file ->
+                file != root && (file.name == "build" && file.parentFile == root ||
+                    RimePersonalData.preserves(file.relativeTo(root).invariantSeparatorsPath))
+            }) { file ->
+                val path = file.relativeTo(root).invariantSeparatorsPath
+                if (file.isFile && path !in incoming && !RimePersonalData.installationFile(path)) {
+                    changes += Change(path, true, true)
                 }
             }
+            require(changes.size <= 4096) { "旧方案文件过多，无法安全记录升级事务" }
+            require(freeSpace(root) - changes.filter { it.existed }.sumOf { child(root, it.path).length() } -
+                treeSize(child(root, "build")) >= 32L * 1024 * 1024) { "空间不足，无法保留内置方案恢复副本" }
             changes.forEach { if (it.existed) copyAtomic(child(root, it.path), child(tx, "old/${it.path}")) }
             if (stateFile.exists()) copyAtomic(stateFile, child(tx, "installed.json"))
             val nativeFiles = listOf("user.yaml", "installation.yaml").map { path ->
@@ -222,10 +230,11 @@ internal class LinceBundleInstaller(
                 if (change.remove) check(target.delete())
                 else copyAtomic(child(tx, "new/${change.path}"), target)
             }
+            if (build.exists()) removeTree(build)
             start(true)
             verify(manifest, previous == null)
             FileUtil.writeAtomically(stateFile, json.encodeToString(State(root.path, manifest.contentSha256,
-                manifest.resourceEpoch, next, conflicts)))
+                manifest.resourceEpoch, next, conflicts, REPLACEMENT_VERSION, appVersion)))
             FileUtil.writeAtomically(log, json.encodeToString(journal.copy(committed = true)))
             committed = true
             return true
@@ -256,8 +265,20 @@ internal class LinceBundleInstaller(
         }
     }
 
+    private fun containsSchemeFiles(): Boolean {
+        if (!root.exists()) return false
+        var found = false
+        BackupFileTree.visit(root, skip = { file ->
+            file != root && (found || RimePersonalData.preserves(file.relativeTo(root).invariantSeparatorsPath))
+        }) { file ->
+            if (file.isFile && !RimePersonalData.installationFile(file.relativeTo(root).invariantSeparatorsPath)) found = true
+        }
+        return found
+    }
+
     companion object {
         private const val OWNER = "rime-lince-android-bundle-v1\n"
+        private const val REPLACEMENT_VERSION = 1
         internal fun digest(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256")
             .digest(bytes).joinToString("") { "%02x".format(it.toInt() and 255) }
         internal fun hash(file: File): String {

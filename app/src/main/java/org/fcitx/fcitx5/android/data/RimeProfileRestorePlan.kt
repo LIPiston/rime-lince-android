@@ -42,10 +42,19 @@ data class RimeProfileRestorePlan(val destinations: Map<String, File?>) {
             }.toMap()))
     }
 
-    internal fun copyApplicationData(extractedRoot: File, stagedAppRoot: File) {
-        destinations.keys.forEach { name ->
+    internal fun copyApplicationData(extractedRoot: File, stagedAppRoot: File, liveAppRoot: File = stagedAppRoot) {
+        val personalOnly = RimeProfileBackup.readManifest(extractedRoot).version >= 3
+        val replacedProfiles = if (personalOnly)
+            File(extractedRoot, "external/data").listFiles().orEmpty().filter { it.isDirectory }.map { it.name }
+        else destinations.keys
+        replacedProfiles.forEach { name ->
             val old = File(stagedAppRoot, "data/$name")
             if (old.exists() && !old.deleteRecursively()) throw IOException("Unable to prepare restored Rime directory.")
+        }
+        if (personalOnly) replacedProfiles.forEach { name ->
+            val key = LinceBundleInstaller.digest(File(liveAppRoot, "data/$name").canonicalPath.toByteArray())
+            val metadata = File(stagedAppRoot, "config/lince-bundles/$key")
+            if (metadata.exists() && !metadata.deleteRecursively()) throw IOException("Unable to reset bundled scheme registration.")
         }
         BackupFileTree.copy(File(extractedRoot, "external"), stagedAppRoot)
         destinations.forEach { (name, target) ->
@@ -58,8 +67,12 @@ data class RimeProfileRestorePlan(val destinations: Map<String, File?>) {
     }
 
     internal fun stageExternalProfiles(extractedRoot: File, transaction: UserDataRestoreTransaction) {
+        val personalOnly = RimeProfileBackup.readManifest(extractedRoot).version >= 3
         destinations.forEach { (name, target) ->
-            if (target != null) transaction.stage(target, copyExisting = false) { staged ->
+            if (target != null) transaction.stage(target, copyExisting = personalOnly) { staged ->
+                // External schemes are managed by their owner. A personal-only backup must
+                // replace learning data without erasing that directory's installed schemes.
+                if (personalOnly) RimePersonalData.removeFrom(staged)
                 BackupFileTree.copy(File(extractedRoot, "external/data/$name"), staged)
             }
         }
