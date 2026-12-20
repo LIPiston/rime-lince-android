@@ -16,7 +16,7 @@
 
 `native/rime-prelude` 提供共享标点及按键预设。资源子模块 `rime/rime-lince` 通过生成包提供四个中文方案及词典／Lua／OpenCC，范围见 [bundle-policy.json](../../rime/bundle-policy.json)。英语主词库由固定 SCOWL 输出生成，来源、参数、完整声明和重建命令见资源中的 [English-Dictionary.md](../../rime/rime-lince/others/docs/English-Dictionary.md)；该文档和 `SCOWL-Copyright.txt` 会进入 Android 包内 `bundled/rime-lince/licenses/`。
 
-Android 基线资源序号为 9。CI／发行按下述快照规则派生实际序号。`excludedFiles` 明确排除搜狗热词数据，生成副本同时移除 `lince.dict.yaml` 对它的导入；上游已移除此导入时保留原样；格式不兼容或重复导入时失败。[Wiki 词库注释](../../rime/android/notices)补充非商业用途、数据许可、修改说明和页面链接示例，只改生成文件头，保留词条、注音、权重及顺序。香港天文台在指定非商业用途及完整声明范围内已审查，Wiki 词库的来源链接覆盖仍由策略分别记录。Android 源码归档省略搜狗数据，并在 `SOURCE_ARCHIVE.json` 的 `omittedFiles` 记录路径、大小、摘要和原因；其余固定子模块文件保持原字节，归档另含覆盖脚本及注释，可重建相同资源。此范围不修改上游仓库或 Git 历史。
+Android 基线资源序号为 11，本次资源基线为 `3155ce2589dde44c9ba00a908304937c4abca3e4`。CI／发行按下述快照规则派生实际序号。`excludedFiles` 明确排除搜狗热词数据，生成副本同时移除 `lince.dict.yaml` 对它的导入；上游已移除此导入时保留原样；格式不兼容或重复导入时失败。[Wiki 词库注释](../../rime/android/notices)补充非商业用途、数据许可、修改说明和页面链接示例，只改生成文件头，保留词条、注音、权重及顺序。香港天文台在指定非商业用途及完整声明范围内已审查，Wiki 词库的来源链接覆盖仍由策略分别记录。Android 源码归档省略搜狗数据，并在 `SOURCE_ARCHIVE.json` 的 `omittedFiles` 记录路径、大小、摘要和原因；其余固定子模块文件保持原字节，归档另含覆盖脚本及注释，可重建相同资源。此范围不修改上游仓库或 Git 历史。
 
 CI 自动获取 `rime-lince/main`。发行在 identity 阶段只获取一次，生成 `resource-selection.json`；CI 检查、四个 ABI 和源码归档复用该快照，构建中途 main 更新不影响本轮。快照工具仅在构建 checkout 中更新资源子模块、索引 Gitlink 和策略文件，不创建提交、不推送，也不改资源文件。实际序号为基线 `resourceEpoch × 1,000,000 + 基线之后的提交数`；Android 覆盖、声明或基线变更须递增基线序号。只接受基线的后继提交；网络失败、历史改写、资源脏工作区和不兼容覆盖均停止。
 
@@ -45,9 +45,26 @@ SDK 提供四 ABI 的 librime、Lua／octagram／predict、依赖静态库、公
 
 ## 安装与首次初始化
 
-applicationId 为 `io.github.lipiston.rimelince`，Debug 为 `io.github.lipiston.rimelince.debug`，与中州鹅数据独立。启用并选中“猞猁拼音”后，首次解锁会为新的空白内部默认 profile 离线安装、部署内置方案。准备状态及失败原因保留在面板／日志，可经通用引擎设置重新部署。
+applicationId 为 `io.github.lipiston.rimelince`，Debug 为 `io.github.lipiston.rimelince.debug`，与中州鹅数据独立。启用并选中“猞猁拼音”后，首次解锁会为空的内部 profile 或仅含个人数据的内部恢复目录离线安装、部署内置方案。准备状态及失败原因保留在面板／日志，可经通用引擎设置重新部署。
 
-设备安装前核对包名、签名、目标及数据影响；升级保留个人数据，不用卸载或清数据处理问题。四方案输入、升级保护及界面验收见 [手测清单](../testing/MANUAL_TEST.zh-CN.md)，当前发行条件见 [规则总表](../RULES.zh-CN.md#许可签名与发行)与[许可审计](../LICENSE_AUDIT.zh-CN.md)。
+应用版本或资源变更时，安装器完整替换受管理 profile 的方案树，并清理旧 custom、词典、脚本和编译缓存；用户编辑过的内置文件也以新版为准。userdb、同步词库快照、短语、统计、模型文件与安装标识保留，模型启用／模糊音等 custom 设置需要重新配置。相同版本与资源不重复替换。新备份不携带方案树，内部恢复后部署当前资源；外部自管方案不自动替换。
+
+设备安装前核对包名、签名、目标及数据影响；不用卸载或清数据处理问题。四方案输入、升级保护及界面验收见 [手测清单](../testing/MANUAL_TEST.zh-CN.md)，当前发行条件见 [规则总表](../RULES.zh-CN.md#许可签名与发行)与[许可审计](../LICENSE_AUDIT.zh-CN.md)。
+
+## 离线联想资源
+
+SDK 已含 predictor，Android 生成覆盖为四方案追加 `lince_prediction:/patch` 并默认打开联想。覆盖将英文输入和联想加入 `switcher/save_options`，移除联想与 Emoji 的强制 `reset`；native 在创建会话前只为没有保存值的 `switcher/initial_options` 补写默认值到 librime 的 user config，已有关闭选择优先，外部未声明的方案不受影响。受校验的 [prediction 资产](../../rime/android/prediction/manifest.json)提供 `predict.db` 与逆查索引；索引安装为 `lince-prediction-resources/keys.bin`。来源清单、词对、逐句署名压缩表及完整声明放在 APK 的 `bundled/rime-lince/licenses/prediction/`，不复制进用户词库。
+
+当前数据是公开语料试验库：Tatoeba 中文冻结快照统计，加 LufsX 手工会话接续的已审查子集及猞猁原创通用兜底；含8,162个上下文、18,802个去重词对，不使用私人输入。它不代表高质量语言模型。关闭联想、隐私模式或禁止学习时不提供联想；连续选择最多四次。
+
+重建使用固定子模块内的来源锁、原始快照和工具；需要宿主 C++／librime 开发环境及 OpenCC Python binding，普通 APK 构建只校验并使用已登记资产：
+
+```sh
+python3 -B rime/rime-lince/others/scripts/prepare_prediction_native.py --work build/lince/prediction-native
+python3 -B rime/rime-lince/others/scripts/build_prediction_public.py --native-tool build/lince/prediction-native/native_tool --output build/lince/prediction-rebuilt
+```
+
+输出目录须不存在；产物在其 `bundle/` 下。更新 `rime/android/prediction/` 时一并保留 manifest、词对与署名／许可材料，核对全部摘要并递增资源序号。来源和许可见[致谢](../CREDITS.zh-CN.md)。
 
 ## 资源与 JVM 验证
 

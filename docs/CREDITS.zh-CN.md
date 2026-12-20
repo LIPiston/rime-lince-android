@@ -24,6 +24,7 @@ Android 前端及其修改沿用 [LGPL-2.1-or-later](../LICENSE)。Android 侧�
 | --- | --- | --- |
 | Android 前端 | [根 LICENSE](../LICENSE)，LGPL-2.1-or-later；源码版权头保留 Fcitx5 Android／中州鹅／其他贡献者 | `bundled/project-licenses/LICENSE`，本说明在同目录 |
 | 猞猁方案、词库、Lua、OpenCC 映射 | [资源 Credits](../rime/rime-lince/others/docs/Credits.md)、[英语主词库说明](../rime/rime-lince/others/docs/English-Dictionary.md)、[GPLv3](../rime/rime-lince/LICENSE)、[补充条款正文](../rime/rime-lince/others/docs/licenses)；作者包括 LIPiston、Dvel 及其上游贡献者 | `bundled/rime-lince/licenses/`，清单为 `bundled/rime-lince/manifest.json` |
+| 离线联想统计库 | Tatoeba 贡献者（CC BY 2.0 France）、LufsX 及贡献者和猞猁原创兜底（GPL-3.0-only）；[固定来源与修改清单](../rime/android/prediction/manifest.json) | `bundled/rime-lince/licenses/prediction/`，含逐句署名、来源、词对及原始声明；运行数据在资源清单内 |
 | Qwen 长句模型（按需下载） | LufsX 及其贡献者，[固定来源与许可范围](notices/long-sentence-model/NOTICE.md)；仓库声明 GPLv3，教师与语料保留各自条款 | `bundled/project-licenses/long-sentence-model/`，模型二进制不随 APK 打包 |
 | 共享标点、按键及符号预设 | [rime/rime-prelude](https://github.com/rime/rime-prelude)，[LGPL-3.0](../native/rime-prelude/LICENSE)，与 GPLv3 正文一并阅读 | `bundled/project-licenses/rime-prelude-LICENSE`；GPLv3 在 `bundled/rime-lince/licenses/COPYING.lince` |
 | librime、原生扩展和依赖 | [固定 SDK 锁](../native/rime-sdk.lock.json)、[原生说明](native/README.md)；实际版本、补丁和来源以 SDK 的 source-manifest 为准 | `bundled/rime-sdk-licenses/`、`bundled/rime-sdk-manifest.json`、`bundled/rime-sdk-sources/<ABI>/source-manifest.json` |
@@ -44,7 +45,7 @@ Android 前端及其修改沿用 [LGPL-2.1-or-later](../LICENSE)。Android 侧�
 
 声明生成器只调整项目文档链接，第三方许可正文逐字节保留。`link-manifest.json` 记录生成摘要与链接映射；仅存在于源码包的文件用 `lince-source` 标明路径。声明保留在宿主资产中，不安装到用户 Rime 目录。
 
-Android 基线资源序号为 **9**：英语主词库改为 SCOWL，排除搜狗热词及其导入，并补充 Wiki 词库头部声明。APK 和配套 Android 源码归档不含 `cn_dicts/hotwords.dict.yaml`；归档 `omittedFiles` 记录省略项。CI／发行自动选择资源 main；实际提交和派生序号见 `resource-selection.json` 及包内资源清单，流程见[发行说明](RELEASING.zh-CN.md)。升级保护用户修改过的词典，个人保留的旧导入需自行合并。
+Android 基线资源序号为 **11**，新增四方案离线联想数据库、索引与署名材料；继续保留序号9的范围：英语主词库改为 SCOWL，排除搜狗热词及其导入，并补充 Wiki 词库头部声明。APK 和配套 Android 源码归档不含 `cn_dicts/hotwords.dict.yaml`；归档 `omittedFiles` 记录省略项。CI／发行自动选择资源 main；实际提交和派生序号见 `resource-selection.json` 及包内资源清单，流程见[发行说明](RELEASING.zh-CN.md)。应用或资源版本升级统一替换旧方案及词典，移除 custom 和旧导入；userdb、短语、模型、统计等个人数据保留。
 
 ## 原生组件
 
@@ -86,6 +87,10 @@ Android 基线资源序号为 **9**：英语主词库改为 SCOWL，排除搜狗
 萌娘声明要求提供原页面完整 URL；Minecraft 附加条款允许页面链接、等效署名的稳定副本或作者名单。按维护者决定，两份名称词库采用整体署名、许可、修改说明和代表页面链接（[稗田阿求](https://zh.moegirl.org.cn/稗田阿求)、[钻石](https://zh.minecraft.wiki/w/钻石)），注释源见 [Android 覆盖](../rime/android/notices)。未保存逐词页面映射，示例不代表全量对应；上游有简繁转换、名称清理和补充。本次只补注释，不改词条、注音、权重或顺序。
 
 当前[资源策略](../rime/bundle-policy.json)将萌娘、Minecraft 和天文台记为 `reviewed`，并记录上述用途和边界。这是维护者选定的分发处理方式，不是逐项署名的法律保证。北语字频及历史来源缺口如实披露，不据此直接认定禁止发行，也不推定已有授权。
+
+## 联想试验库
+
+联想数据来自 Tatoeba 中文快照（2026-12-19）、LufsX/rime 固定提交 `01f2125a13f0d8feb22c2582d2e2582c133ba320` 的手工接续子集，以及猞猁原创通用兜底。Tatoeba 按 CC BY 2.0 France 保留作者、句子链接和修改说明，完整逐句署名在 `attribution.tsv.bz2`；LufsX 子集及通用兜底按 GPL-3.0-only 保留来源与完整正文。统计规范化、分词与裁剪的细节见 [Tatoeba 声明](../rime/android/prediction/Tatoeba-NOTICE.txt)、[LufsX 声明](../rime/android/prediction/LufsX-rime-NOTICE.txt)及[构建入口](native/README.md#离线联想资源)。数据许可分别适用，不以工具代码许可替代。APK 与对应源码归档包含这些材料；未纳入私人输入，质量仍处于试验阶段。
 
 ## 英语方案与 Lua
 
