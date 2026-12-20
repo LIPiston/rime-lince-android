@@ -81,6 +81,16 @@ def changelog(tag, output):
     commit = run('git', 'rev-parse', 'HEAD')
     if run('git', 'rev-parse', f'refs/tags/{tag}^{{commit}}') != commit:
         raise ValueError('Checkout is not the requested tag')
+    try:
+        text = commit_changelog(tag, repository, commit)
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+        print(f'Automatic changelog generation failed: {error}', file=sys.stderr)
+        text = '## 更新日志\n\n请自行添加本版本的更新内容。\n'
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(text, encoding='utf-8')
+
+
+def commit_changelog(tag, repository, commit):
     version = tuple(map(int, tag.split('-')[0].split('.')))
     pages = json.loads(run('gh', 'api', f'repos/{repository}/releases?per_page=100', '--paginate', '--slurp'))
     candidates = []
@@ -114,8 +124,7 @@ def changelog(tag, output):
     if not records:
         lines.append('此范围内没有新增提交。')
     lines.extend(['', f'[完整差异]({url}/compare/{base}...{commit})', ''])
-    output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text('\n'.join(lines), encoding='utf-8')
+    return '\n'.join(lines)
 
 
 def normalized_certificate(value):

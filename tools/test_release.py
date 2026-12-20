@@ -68,6 +68,20 @@ class ReleaseTest(unittest.TestCase):
         self.assertIn('SHA256SUMS', {p.name for p in self.directory.iterdir()})
         self.assertTrue((self.directory / 'RELEASE_NOTES.md').read_text().startswith('## 更新日志\n\n- 提交记录\n'))
 
+    def test_fallback_notes_reach_release_body_and_checksums(self):
+        self.fixture()
+        with patch.object(release, 'run', return_value=self.commit), \
+                patch.object(release, 'commit_changelog', side_effect=ValueError('No previous release')), \
+                patch.dict(os.environ, GITHUB_REPOSITORY='test/repo'), \
+                patch('sys.stderr', new_callable=io.StringIO):
+            release.changelog(self.tag, self.directory / 'CHANGELOG.md')
+            release.finalize(self.directory, self.tag)
+        release.verify(self.directory, self.tag, self.commit)
+        changes = (self.directory / 'CHANGELOG.md').read_text()
+        self.assertEqual(changes, '## 更新日志\n\n请自行添加本版本的更新内容。\n')
+        self.assertTrue((self.directory / 'RELEASE_NOTES.md').read_text().startswith(changes.strip()))
+        self.assertIn('  CHANGELOG.md\n', (self.directory / 'SHA256SUMS').read_text())
+
     def test_missing_abi_is_rejected(self):
         self.fixture()
         (self.directory / 'apk-x86.json').unlink()
@@ -157,6 +171,7 @@ class ChangelogTest(unittest.TestCase):
         self.enterContext(patch.object(release, 'ROOT', self.root))
         self.enterContext(patch.object(release, 'run', side_effect=run))
         self.enterContext(patch.dict(os.environ, GITHUB_REPOSITORY='test/repo'))
+        self.errors = self.enterContext(patch('sys.stderr', new_callable=io.StringIO))
         self.output = self.root / 'generated/CHANGELOG.md'
 
     def git(self, *args):
@@ -182,6 +197,7 @@ class ChangelogTest(unittest.TestCase):
         self.assertIn(f'https://github.com/test/repo/commit/{self.first}', text)
         self.assertIn(f'/compare/{self.base}...', text)
         self.assertLess(text.index('新功能'), text.index('修复问题'))
+        self.assertEqual(self.errors.getvalue(), '')
 
     def test_non_ancestor_stable_release_is_skipped(self):
         self.git('checkout', '-q', '--orphan', 'other-line')
@@ -191,21 +207,61 @@ class ChangelogTest(unittest.TestCase):
         release.changelog('0.2.0', self.output)
         self.assertIn('自正式版 `0.1.0`', self.output.read_text())
 
-    def test_no_previous_stable_fails_without_dumping_upstream(self):
+    def test_no_previous_stable_leaves_placeholder_without_dumping_upstream(self):
         self.pages = [[]]
-        with self.assertRaisesRegex(ValueError, 'No previous published stable'):
-            release.changelog('0.2.0', self.output)
-        self.assertFalse(self.output.exists())
+        release.changelog('0.2.0', self.output)
+        text = self.output.read_text()
+        self.assertEqual(text, '## 更新日志\n\n请自行添加本版本的更新内容。\n')
+        self.assertNotIn('继承的上游历史', text)
+        self.assertNotIn('新功能', text)
+        self.assertIn('No previous published stable', self.errors.getvalue())
 
-    def test_api_failure_is_not_treated_as_first_release(self):
+    def test_api_failure_is_logged_and_leaves_placeholder(self):
         self.api_error = subprocess.CalledProcessError(1, ['gh'])
-        with self.assertRaises(subprocess.CalledProcessError):
-            release.changelog('0.2.0', self.output)
+        release.changelog('0.2.0', self.output)
+        self.assertIn('请自行添加本版本的更新内容。', self.output.read_text())
+        self.assertIn('returned non-zero exit status 1', self.errors.getvalue())
+        self.assertNotIn('No previous published stable', self.errors.getvalue())
+
+    def test_malformed_api_response_replaces_stale_changelog(self):
+        self.pages = [[{'tag_name': '0.1.0'}]]
+        self.output.parent.mkdir(parents=True)
+        self.output.write_text('旧版日志，不得复用')
+        release.changelog('0.2.0', self.output)
+        self.assertNotIn('旧版日志', self.output.read_text())
+        self.assertIn('请自行添加本版本的更新内容。', self.output.read_text())
+        self.assertIn('Automatic changelog generation failed', self.errors.getvalue())
+
+    def test_missing_comparison_tag_leaves_placeholder(self):
+        self.pages = [[self.published('0.1.9')]]
+        release.changelog('0.2.0', self.output)
+        self.assertIn('请自行添加本版本的更新内容。', self.output.read_text())
+        self.assertIn('rev-parse', self.errors.getvalue())
+
+    def test_future_release_uses_same_placeholder(self):
+        self.pages = [[]]
+        self.git('tag', '0.3.0')
+        release.changelog('0.3.0', self.output)
+        self.assertEqual(self.output.read_text(), '## 更新日志\n\n请自行添加本版本的更新内容。\n')
+
+    def test_output_write_failure_still_fails(self):
+        self.pages = [[]]
+        with patch.object(Path, 'write_text', side_effect=PermissionError('Cannot write artifact')):
+            with self.assertRaises(PermissionError):
+                release.changelog('0.2.0', self.output)
+
+    def test_invalid_tag_or_repository_still_fails(self):
+        with self.assertRaisesRegex(ValueError, 'Invalid release tag'):
+            release.changelog('../0.2.0', self.output)
+        with patch.dict(os.environ, GITHUB_REPOSITORY='test/repo/extra'):
+            with self.assertRaisesRegex(ValueError, 'Invalid GitHub repository'):
+                release.changelog('0.2.0', self.output)
         self.assertFalse(self.output.exists())
 
     def test_checkout_must_match_release_tag(self):
         with self.assertRaisesRegex(ValueError, 'Checkout is not'):
             release.changelog('0.1.0', self.output)
+        self.assertFalse(self.output.exists())
 
 
 if __name__ == '__main__':

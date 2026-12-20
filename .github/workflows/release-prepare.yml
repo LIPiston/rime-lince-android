@@ -51,7 +51,7 @@ jobs:
           RELEASE_TAG: ${{ inputs.tag }}
           CHANNEL: ${{ inputs.channel }}
         run: python3 tools/release.py identity --tag "$RELEASE_TAG" --channel "$CHANNEL" --github-output "$GITHUB_OUTPUT"
-      - name: Freeze commits since the previous published stable release
+      - name: Generate changelog or leave a manual-entry placeholder
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.tag }}
