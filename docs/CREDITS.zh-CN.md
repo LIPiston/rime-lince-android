@@ -2,7 +2,7 @@
 
 导航：[文档索引](DOCUMENTATION.zh-CN.md) · [许可审计](LICENSE_AUDIT.zh-CN.md) · [发行规则](RULES.zh-CN.md#许可签名与发行)
 
-更新日期：2026-12-20。本文列出作者、许可、来源及包内声明；资源明细见固定子模块的 [Credits.md](../rime/rime-lince/others/docs/Credits.md)。
+更新日期：2026-12-21。本文列出作者、许可、来源及包内声明；资源明细见固定子模块的 [Credits.md](../rime/rime-lince/others/docs/Credits.md)。
 
 ## 贡献者说明
 
@@ -45,7 +45,7 @@ Android 前端及其修改沿用 [LGPL-2.1-or-later](../LICENSE)。Android 侧�
 
 声明生成器只调整项目文档链接，第三方许可正文逐字节保留。`link-manifest.json` 记录生成摘要与链接映射；仅存在于源码包的文件用 `lince-source` 标明路径。声明保留在宿主资产中，不安装到用户 Rime 目录。
 
-Android 基线资源序号为 **11**，新增四方案离线联想数据库、索引与署名材料；继续保留序号9的范围：英语主词库改为 SCOWL，排除搜狗热词及其导入，并补充 Wiki 词库头部声明。APK 和配套 Android 源码归档不含 `cn_dicts/hotwords.dict.yaml`；归档 `omittedFiles` 记录省略项。CI／发行自动选择资源 main；实际提交和派生序号见 `resource-selection.json` 及包内资源清单，流程见[发行说明](RELEASING.zh-CN.md)。应用或资源版本升级统一替换旧方案及词典，移除 custom 和旧导入；userdb、短语、模型、统计等个人数据保留。
+Android 基线资源序号为 **12**，生成副本增加首次退格取消当前联想的交互；保留序号11的四方案离线联想数据库、索引与署名材料；继续保留序号9的范围：英语主词库改为 SCOWL，排除搜狗热词及其导入，并补充 Wiki 词库头部声明。APK 和配套 Android 源码归档不含 `cn_dicts/hotwords.dict.yaml`；归档 `omittedFiles` 记录省略项。CI／发行自动选择资源 main；实际提交和派生序号见 `resource-selection.json` 及包内资源清单，流程见[发行说明](RELEASING.zh-CN.md)。应用或资源版本升级统一替换旧方案及词典，移除 custom 和旧导入；userdb、短语、模型、统计等个人数据保留。
 
 ## 原生组件
 

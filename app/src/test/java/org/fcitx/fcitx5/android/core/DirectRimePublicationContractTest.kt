@@ -6,6 +6,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.flow.toList
 import org.fcitx.directrime.Snapshot
 import org.fcitx.fcitx5.android.FcitxApplication
@@ -65,12 +66,46 @@ class DirectRimePublicationContractTest {
         handled: Boolean = false,
         commit: String = "",
         inputStatistics: Long = -1,
-        tabsRevision: Long = 8
+        tabsRevision: Long = 8,
+        preedit: String = "ni",
+        candidates: Array<String> = arrayOf("你")
     ) = Snapshot(
-        generation, revision, 0, handled, gate, commit, "ni", "fixture", false,
-        0, true, 2, arrayOf("你"), arrayOf("注"), arrayOf("同标签"),
-        "Fixture", 0, "你", arrayOf("1"), inputStatistics, tabsRevision
+        generation, revision, 0, handled, gate, commit, preedit, "fixture", false,
+        0, true, preedit.toByteArray().size, candidates, Array(candidates.size) { "注" },
+        if (preedit.isEmpty()) emptyArray() else arrayOf("同标签"),
+        "Fixture", 0, candidates.firstOrNull().orEmpty(), Array(candidates.size) { "${it + 1}" },
+        inputStatistics, tabsRevision
     )
+
+    @Test fun predictionBackspacePublishesEmptyMenuAndOnlyNextPressReachesEditor() = runBlocking {
+        ReflectionHelpers.setField(backend, "snapshot",
+            snapshot(revision = 1, preedit = "", candidates = arrayOf("学习")))
+        val received = async(start = CoroutineStart.UNDISPATCHED) {
+            withTimeout(5_000) {
+                backend.eventFlow.takeWhile {
+                    !(it is FcitxEvent.KeyEvent && it.data.timestamp == 4 && it.data.up)
+                }.toList()
+            }
+        }
+        val dismissed = snapshot(revision = 2, handled = true, preedit = "", candidates = emptyArray())
+        native.nextKey = dismissed
+        backend.sendKey(0xff08, 0u, 0, false, 1)
+        native.nextKey = Snapshot.reusePresentation(dismissed, 3)
+        backend.sendKey(0xff08, 0u, 0, true, 2)
+        native.nextKey = Snapshot.reusePresentation(dismissed, 4)
+        backend.sendKey(0xff08, 0u, 0, false, 3)
+        native.nextKey = Snapshot.reusePresentation(dismissed, 5)
+        backend.sendKey(0xff08, 0u, 0, true, 4)
+
+        val events = received.await()
+        assertFalse(events.any { it is FcitxEvent.CommitStringEvent })
+        val menu = events.filterIsInstance<FcitxEvent.PagedCandidateEvent>().last()
+        assertTrue(menu.data.candidates.isEmpty())
+        val forwarded = events.filterIsInstance<FcitxEvent.KeyEvent>()
+        assertEquals(listOf(3), forwarded.map { it.data.timestamp })
+        assertTrue(forwarded.all { it.data.sym.sym == 0xff08 && !it.data.up })
+        assertTrue(events.all { it.inputSession == generation })
+    }
 
     @Test fun completeBatchKeepsSideEffectsBeforePresentationAndStampsDisplayedTargets() = runBlocking {
         native.nextKey = snapshot(

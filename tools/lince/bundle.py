@@ -217,6 +217,7 @@ def credits_notice(source, commit):
             '> Android 声明补充：萌娘和 Minecraft 词库头加入非商业用途、数据许可、修改说明和页面链接示例；示例不表示完整原页面映射。\n'
             '> Android 排除：搜狗热词 cn_dicts/hotwords.dict.yaml 及其主词典引用；下方原始来源表仍保留上游记录，不表示 Android 包含该词库。\n'
             '> Android 联想：[来源、修改与署名](prediction/Tatoeba-NOTICE.txt)、[LufsX 声明](prediction/LufsX-rime-NOTICE.txt)；完整逐句署名位于同目录 attribution.tsv.bz2。\n'
+            '> Android 联想交互修改：首次退格仅取消当前联想并消费按键，保留已上屏正文及联想开关。\n'
             '> 本声明不表示全部资源已获公开分发授权。\n\n' + text).encode('utf-8')
 
 
@@ -243,6 +244,7 @@ def prediction_assets(data, schemas):
         raise ValueError('Prediction switch overlay target changed')
     # Saved switches must not declare reset, which runs after librime restores user.yaml.
     data['lince_prediction.yaml'] = patch.replace('    reset: 0\n', '').encode()
+    data['lua/lince_prediction.lua'] = prediction_backspace(data['lua/lince_prediction.lua'])
     for schema in schemas:
         path = schema + '.schema.yaml'
         if re.search(r'^__patch:', data[path].decode(), re.M):
@@ -255,6 +257,23 @@ def prediction_assets(data, schemas):
         data[path] += b'\n# Android: activate the bundled offline predictor.\n__patch:\n  - lince_prediction:/patch\n'
     contents['manifest.json'] = (directory / 'manifest.json').read_bytes()
     return {'prediction/' + path: content for path, content in contents.items()}
+
+
+def prediction_backspace(content):
+    """Dismiss the current prediction on BackSpace without deleting editor text."""
+    text = content.decode('utf-8')
+    before = '''        if repr == "Escape" then return 1 end
+        -- kRejected 直接交还宿主，确保一次退格删除编辑器内容。
+        if repr == "BackSpace" or repr == "Delete" then return 0 end
+'''
+    after = '''        -- Android：首次退格只取消当前联想，保留已上屏正文。
+        if repr == "Escape" or repr == "BackSpace" then return 1 end
+        -- Delete 仍交还宿主，保留删除编辑器内容的既有行为。
+        if repr == "Delete" then return 0 end
+'''
+    if text.count(before) != 1 or after in text:
+        raise ValueError('Prediction BackSpace overlay target changed or already patched')
+    return text.replace(before, after, 1).encode('utf-8')
 
 
 def generate(destination, release=False):

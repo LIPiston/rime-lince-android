@@ -49,7 +49,7 @@ class BundleTest(unittest.TestCase):
     def test_baseline_and_snapshot_at_same_commit_generate_identical_manifests(self):
         policy = json.loads((bundle.ROOT / 'rime/bundle-policy.json').read_bytes())
         # Exercise both build modes even when CI itself has selected a snapshot.
-        policy = dict(policy, resourceEpoch=11)
+        policy = dict(policy, resourceEpoch=12)
         path = bundle.ROOT / 'rime/bundle-policy.json'
         read_text = Path.read_text
         def read_policy(file, *args, **kwargs):
@@ -58,13 +58,13 @@ class BundleTest(unittest.TestCase):
             output = Path(folder) / 'bundle'
             with patch.object(Path, 'read_text', read_policy), patch.object(update_source, 'check_snapshot', return_value=None):
                 baseline = bundle.generate(output, release=True)
-            selected_policy = dict(policy, resourceEpoch=11000000)
+            selected_policy = dict(policy, resourceEpoch=12000000)
             with patch.object(Path, 'read_text', lambda file, *args, **kwargs:
                     json.dumps(selected_policy) if file == path else read_text(file, *args, **kwargs)), \
-                    patch.object(update_source, 'check_snapshot', return_value=dict(resourceEpoch=11000000)):
+                    patch.object(update_source, 'check_snapshot', return_value=dict(resourceEpoch=12000000)):
                 frozen = bundle.generate(output, release=True)
-        self.assertEqual(11000000, baseline['resourceEpoch'])
-        self.assertGreater(baseline['resourceEpoch'], 9000001)
+        self.assertEqual(12000000, baseline['resourceEpoch'])
+        self.assertGreater(baseline['resourceEpoch'], 11000000)
         self.assertEqual(baseline, frozen)
 
     def test_exact_schema_inventory_and_seeds(self):
@@ -95,6 +95,18 @@ class BundleTest(unittest.TestCase):
         with patch.object(bundle, 'sha', return_value='invalid'):
             with self.assertRaisesRegex(ValueError, 'Prediction asset checksum'):
                 bundle.prediction_assets(modified, self.manifest['schemas'])
+
+    def test_prediction_backspace_dismisses_without_deleting_editor_text(self):
+        executable = shutil.which('lua')
+        self.assertIsNotNone(executable, 'Install host Lua to check the generated prediction overlay')
+        subprocess.run([executable, str(bundle.ROOT / 'tools/lince/test_prediction_backspace.lua'),
+                        str(self.output / 'data/lua/lince_prediction.lua')], check=True)
+        original = (bundle.ROOT / 'rime/rime-lince/lua/lince_prediction.lua').read_bytes()
+        for incompatible in (b'-- changed upstream', original + original,
+                             self.data['lua/lince_prediction.lua']):
+            with self.subTest(content=incompatible[:40]), \
+                    self.assertRaisesRegex(ValueError, 'BackSpace overlay target'):
+                bundle.prediction_backspace(incompatible)
 
     def test_scowl_dictionary_replaces_retired_google_path_and_keeps_notice(self):
         self.assertIn('en_dicts/scowl.dict.yaml', self.data)
