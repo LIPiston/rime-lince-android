@@ -24,9 +24,31 @@ class PinyinCorrectionTest {
         assertEquals("wojintianqulebeijing", PinyinCorrection.variants("wijinyianqulebeijinf", "lince").first())
     }
 
+    @Test fun `extra key correction is probed before splitting into more syllables`() {
+        for (raw in listOf("mekiyou", "meikyou", "meiykou", "meiyoku", "meiyouk")) {
+            assertEquals(raw, "meiyou", PinyinCorrection.variants(raw, "lince").first())
+        }
+    }
+
+    @Test fun `extra key correction combines with other syllables and explicit boundaries`() {
+        for ((raw, expected) in listOf(
+            "womekiyou" to "womeiyou",
+            "meki'you" to "mei'you",
+            "wo'meki'you" to "wo'mei'you",
+        )) {
+            assertEquals(raw, expected, PinyinCorrection.variants(raw, "lince").first())
+        }
+    }
+
     @Test fun `missing repeated and transposed letters remain available`() {
         for (raw in listOf("niho", "nihaoo", "nihoa")) {
             assertTrue("$raw should offer nihao", "nihao" in PinyinCorrection.variants(raw, "lince"))
+        }
+    }
+
+    @Test fun `repeated and transposed letters outrank dropping a valid vowel`() {
+        for (raw in listOf("nihaoo", "nihoa")) {
+            assertEquals(raw, "nihao", PinyinCorrection.variants(raw, "lince").first())
         }
     }
 

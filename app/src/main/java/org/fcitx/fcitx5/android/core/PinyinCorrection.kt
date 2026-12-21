@@ -8,6 +8,22 @@ internal object PinyinCorrection {
     private const val MAX_EDITS = 3
     // Prefer a nearby key completing one syllable over splitting it into several fragments.
     private const val SYLLABLE_COST = 1.25
+    private data class EditCosts(
+        val duplicate: Double,
+        val deletion: Double,
+        val insertion: Double,
+        val nearbyDeletion: Double = deletion,
+        val transposition: Double = 1.8,
+    )
+    private val doublePinyinCosts = EditCosts(2.0, 3.0, 3.5)
+    // An extra/missing key must compete with a nearby substitution. Otherwise mekiyou
+    // prefers me-ku-you to mei-you, and the native probe may exhaust its time budget
+    // before it reaches the intended two-syllable spelling. Double pinyin keeps its
+    // existing costs: changing the number of keys there also changes pair alignment.
+    private val fullPinyinCosts = EditCosts(
+        duplicate = 1.0, deletion = 1.5, insertion = 1.75,
+        nearbyDeletion = 1.25, transposition = 1.25,
+    )
     private val schemas = setOf(
         "lince", "double_pinyin", "double_pinyin_mspy", "double_pinyin_flypy",
     )
@@ -40,19 +56,28 @@ internal object PinyinCorrection {
             if (value.split('\'').any { it.isEmpty() || it.length % 2 != 0 }) return
             edits[value] = minOf(edits[value] ?: Double.POSITIVE_INFINITY, cost)
         }
-        singleEdits(raw, alphabet, ::add)
+        singleEdits(raw, alphabet, doublePinyinCosts, ::add)
         return edits.entries.sortedWith(compareBy({ it.value }, { it.key })).take(MAX_VARIANTS).map { it.key }
     }
 
-    private inline fun singleEdits(raw: String, alphabet: String, add: (String, Double) -> Unit) {
+    private inline fun singleEdits(raw: String, alphabet: String, costs: EditCosts, add: (String, Double) -> Unit) {
         for (i in raw.indices) {
             val c = raw[i]
             if (c == '\'') continue
             val duplicate = raw.getOrNull(i - 1) == c || raw.getOrNull(i + 1) == c
-            add(raw.removeRange(i, i + 1), if (duplicate) 2.0 else 3.0)
+            // Nearby accidental keys and repeated taps are likelier than arbitrary extras.
+            // Apostrophes are not keys in the position map, so this never crosses a boundary.
+            val nearby = costs.nearbyDeletion < costs.deletion &&
+                (raw.getOrNull(i - 1)?.let { distance(c, it) <= 2.0 } == true ||
+                    raw.getOrNull(i + 1)?.let { distance(c, it) <= 2.0 } == true)
+            add(raw.removeRange(i, i + 1), when {
+                duplicate -> costs.duplicate
+                nearby -> costs.nearbyDeletion
+                else -> costs.deletion
+            })
             val next = raw.getOrNull(i + 1)
             if (next != null && next in alphabet && next != c) {
-                add(raw.take(i) + next + c + raw.drop(i + 2), 1.8)
+                add(raw.take(i) + next + c + raw.drop(i + 2), costs.transposition)
             }
             for (replacement in alphabet) {
                 val d = distance(c, replacement)
@@ -60,7 +85,7 @@ internal object PinyinCorrection {
             }
         }
         for (i in 0..raw.length) for (c in alphabet) {
-            add(raw.take(i) + c + raw.drop(i), 3.5)
+            add(raw.take(i) + c + raw.drop(i), costs.insertion)
         }
     }
 
@@ -81,7 +106,7 @@ internal object PinyinCorrection {
                     val part = raw.substring(start, end)
                     if (part in syllables) matches.add(SyllableEdit(end, part, SYLLABLE_COST, 0))
                     val edits = mutableMapOf<String, Double>()
-                    singleEdits(part, alphabet) { value, cost ->
+                    singleEdits(part, alphabet, fullPinyinCosts) { value, cost ->
                         if (value in syllables) {
                             // For equally close keys, retain the onset of a valid syllable
                             // or short fragment. Longer invalid fragments may have a mistyped

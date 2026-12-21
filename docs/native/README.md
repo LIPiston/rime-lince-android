@@ -53,6 +53,16 @@ Manifest 保留 `${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` 的�
 
 设备安装前核对包名、签名、目标及数据影响；不用卸载或清数据处理问题。四方案输入、升级保护及界面验收按[规则总表](../RULES.zh-CN.md)的设备门禁执行，具体手测材料保存在本地 `docs/testing/`；当前发行条件见 [规则总表](../RULES.zh-CN.md#许可签名与发行)与[许可审计](../LICENSE_AUDIT.zh-CN.md)。
 
+## 输入纠错
+
+全拼由 `PinyinCorrection` 按合法音节组合有界的拼写变体，再由 `Engine::buildCorrection` 在既有 owner 上建立临时、不学习的 Rime 会话查询实际词典。排序综合音节数、邻键替换、漏打、多打、重复及相邻字母颠倒的代价；多打的邻键和重复按键使用较低代价，避免 `mekiyou` 优先探测 `mekuyou` 等三音节拼写而错过 `meiyou`。删除与补字母的代价须与替换接近；颠倒字母也应优先于丢弃有效韵母，回归覆盖 `nihoa → nihao`。全拼和双拼分别维护代价，双拼保留原有完整编码对与排序规则。
+
+拼写列表只用于探测；实际纠错词必须覆盖全部未确认输入，选择时在真实会话重新核对并通过 Rime 选词提交。原始首选保留，纠错词及加载状态沿现有候选版本和过期校验交付；输入长度、编辑次数、变体数量及 native 查询时限继续由代码中的上限约束。
+
+native 继续对已读取的原始候选去重：若纠正后的文字已在该范围中出现，不会再次插入同名纠错词，也不会提升原候选的位置。因此拼写探测排第一不保证该词出现在第 2 位，例如 `meiykou` 的“没有”可能已经是较后的原始候选。
+
+本轮参考调研的 [ComebackGooglePinyinInput](https://github.com/huaxianyan/ComebackGooglePinyinInput/tree/a1187c60179a89eebf0c4f46610813ef8c4d6875) 基于 Google 拼音 4.5.2；其[工程说明](https://github.com/huaxianyan/ComebackGooglePinyinInput/blob/a1187c60179a89eebf0c4f46610813ef8c4d6875/docs/ENGINEERING.md)明确保留原版 native 黑箱，未提供可移植的中文纠错实现。此处拼写代价和回归在猞猁现有实现上维护，未引入 Google 的二进制、词典或模型；不能据此宣称复现其完整解码算法。
+
 ## 离线联想资源
 
 SDK 已含 predictor，Android 生成覆盖为四方案追加 `lince_prediction:/patch` 并默认打开联想。覆盖将英文输入和联想加入 `switcher/save_options`，移除联想与 Emoji 的强制 `reset`；native 在创建会话前只为没有保存值的 `switcher/initial_options` 补写默认值到 librime 的 user config，已有关闭选择优先，外部未声明的方案不受影响。受校验的 [prediction 资产](../../rime/android/prediction/manifest.json)提供 `predict.db` 与逆查索引；索引安装为 `lince-prediction-resources/keys.bin`。来源清单、词对、逐句署名压缩表及完整声明放在 APK 的 `bundled/rime-lince/licenses/prediction/`，不复制进用户词库。
