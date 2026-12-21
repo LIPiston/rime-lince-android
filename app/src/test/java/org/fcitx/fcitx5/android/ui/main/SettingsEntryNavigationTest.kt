@@ -51,6 +51,7 @@ import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.RimeAssistantFiles
 import org.fcitx.fcitx5.android.input.keyboard.StrokeGestureSensitivityLevel
 import org.fcitx.fcitx5.android.ui.main.modified.MyListPreferenceDialogFragment
+import org.fcitx.fcitx5.android.ui.main.modified.restore
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.KeyboardGroupFragment
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.AdvancedSettingsFragment
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.DataBackupFragment
@@ -143,6 +144,42 @@ class SettingsEntryNavigationTest {
         ?: entries().filterIsInstance<PreferenceGroup>().firstNotNullOfOrNull { group ->
             runCatching { group.find(title) }.getOrNull()
         } ?: error("Missing preference: $title")
+
+    @Test fun splitOptionsStayOffOnFirstVisitAndResetWithoutOverwritingSavedChoices() = page { activity, current ->
+        val keyboard = AppPrefs.getInstance().keyboard
+        val options = listOf(keyboard.splitKeyboardUseLandscapeLayout,
+            keyboard.splitKeyboardDuplicateMiddleKey, keyboard.splitKeyboardAlignHalves)
+        assertTrue(navigationStorage.edit().apply { options.forEach { remove(it.key) } }.commit())
+        val host = activity.supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as NavHostFragment
+        fun openOptions(): List<SwitchPreferenceCompat> {
+            host.navController.navigate(SettingsRoute.KeyboardModes)
+            val fragment = current()
+            return options.map { checkNotNull(fragment.findPreference<SwitchPreferenceCompat>(it.key)) }
+        }
+        fun assertOptions(expected: Boolean, switches: List<SwitchPreferenceCompat>) {
+            options.zip(switches).forEach { (option, switch) ->
+                assertFalse(option.key, option.defaultValue)
+                assertSame(navigationStorage, switch.sharedPreferences)
+                assertEquals(option.key, expected, switch.isChecked)
+                assertEquals(option.key, expected, option.getValue())
+                assertEquals(option.key, expected, navigationStorage.getBoolean(option.key, !expected))
+            }
+        }
+
+        val switches = openOptions()
+        assertOptions(false, switches)
+        switches.forEach { it.isChecked = true }
+        assertOptions(true, switches)
+        assertTrue(host.navController.popBackStack())
+        current()
+        val savedSwitches = openOptions()
+        assertOptions(true, savedSwitches)
+        savedSwitches.forEach { it.restore() }
+        assertOptions(false, savedSwitches)
+        assertTrue(host.navController.popBackStack())
+        current()
+        assertOptions(false, openOptions())
+    }
 
     @Test fun appearanceGroupKeepsThemeCustomizationWithoutIconThemeBundles() = page { activity, _ ->
         val entries = requireNotNull(SettingsGroupSpecs.find(SettingsGroupSpecs.ID_APPEARANCE))

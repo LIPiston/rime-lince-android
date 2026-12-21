@@ -421,7 +421,7 @@
     <string name="split_keyboard_duplicate_middle">分体时复制中间字母键</string>
     <string name="split_keyboard_duplicate_middle_summary">当存在奇数按键时，复制处于中间的单个字母按键</string>
     <string name="split_keyboard_align_halves">强制左右两半在中缝处对齐</string>
-    <string name="split_keyboard_align_halves_summary">开启：两侧各占键盘的一半宽，各行断点严格对齐；某一侧键较多时，该侧按键会被压窄以塞进半宽。关闭：每枚键都保持合体时的宽度，两侧各自靠外沿固定，中缝是两侧排完后剩下的空间——在某一行加一枚空白占位键，就能把这一侧往中缝推；代价是各行断点位置可能不一致。</string>
+    <string name="split_keyboard_align_halves_summary">开启后两侧分别缩放为等宽，中缝上下对齐。默认关闭：按原键宽统一缩放，保留短行缩进，每行沿按键间隙分开，中缝随行错位。</string>
     <string name="disable_addon_warn_title">禁用附加组件</string>
     <string name="disable_addon_warn_name">禁用%1$s将同时：</string>
     <string name="disable_addon_warn_dep">禁用%1$s</string>

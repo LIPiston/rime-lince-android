@@ -22,8 +22,8 @@ import org.fcitx.fcitx5.android.ui.main.settings.search.scrollToPendingPreferenc
  * 分体、浮动与单手键盘。
  *
  * 本页集中呈现三种"键盘形态"：
- * - **分体键盘**（`AppPrefs.keyboard` 下的 `split_keyboard_enabled` /
- *   `split_keyboard_use_landscape_layout` 两个开关，加一个校准 Activity 入口）。
+ * - **分体键盘**（`AppPrefs.keyboard` 下的自动分体、横屏布局、中键复制、中缝对齐
+ *   四个开关，加一个校准 Activity 入口）。
  *   这几项原先挂在「键盘尺寸」分组里，2026 年归并到本页——分体同样是一种整体形态，
  *   与浮动/单手同族，放在尺寸几何里并不自解释。
  * - **浮动键盘**：启用开关、横屏自动切换与移动把手自动隐藏。
@@ -64,7 +64,7 @@ class KeyboardModesFragment : PaddingPreferenceFragment() {
         val split = MySwitchPreference(ctx).apply {
             key = keyboard.splitKeyboardEnabled.key
             setTitle(R.string.split_keyboard_enabled)
-            setDefaultValue(true)
+            setDefaultValue(keyboard.splitKeyboardEnabled.defaultValue)
             isIconSpaceReserved = false
             isSingleLineTitle = false
             // 用 onPreferenceChange 读到的是**新值**，可据此联动下属项的可用性。
@@ -76,7 +76,7 @@ class KeyboardModesFragment : PaddingPreferenceFragment() {
         val splitLandscape = MySwitchPreference(ctx).apply {
             key = keyboard.splitKeyboardUseLandscapeLayout.key
             setTitle(R.string.split_keyboard_use_landscape_layout)
-            setDefaultValue(false)
+            setDefaultValue(keyboard.splitKeyboardUseLandscapeLayout.defaultValue)
             isIconSpaceReserved = false
             isSingleLineTitle = false
         }
@@ -84,7 +84,7 @@ class KeyboardModesFragment : PaddingPreferenceFragment() {
             key = keyboard.splitKeyboardDuplicateMiddleKey.key
             setTitle(R.string.split_keyboard_duplicate_middle)
             setSummary(R.string.split_keyboard_duplicate_middle_summary)
-            setDefaultValue(true)
+            setDefaultValue(keyboard.splitKeyboardDuplicateMiddleKey.defaultValue)
             isIconSpaceReserved = false
             isSingleLineTitle = false
         }
@@ -92,7 +92,7 @@ class KeyboardModesFragment : PaddingPreferenceFragment() {
             key = keyboard.splitKeyboardAlignHalves.key
             setTitle(R.string.split_keyboard_align_halves)
             setSummary(R.string.split_keyboard_align_halves_summary)
-            setDefaultValue(true)
+            setDefaultValue(keyboard.splitKeyboardAlignHalves.defaultValue)
             isIconSpaceReserved = false
             isSingleLineTitle = false
         }

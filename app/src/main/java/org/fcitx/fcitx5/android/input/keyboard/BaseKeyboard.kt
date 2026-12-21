@@ -852,7 +852,7 @@ abstract class BaseKeyboard(
         val rows = keyLayout
         val auxBarConfig = auxBarConfig
         val splitKeyAreaScale = auxBarConfig?.resolveKeyAreaScale(currentLayoutVariant, splitGapPercent()) ?: 1f
-        // 分体时对奇数字符行复制中间键，让左右两半对称可触达（见 splitRowsForLayout）。
+        // 分体时将单个空格分成两枚；奇数字符行的中键复制由偏好控制。
         // 非分体用原始行；返回实例按源身份记忆，故行缓存命中率不受影响。
         val effectiveRows = if (splitLayout) splitRowsForLayout(rows) else rows
         editorSourceRowSizes = rows.map { it.size }
@@ -873,9 +873,7 @@ abstract class BaseKeyboard(
         } else {
             val built = effectiveRows.mapIndexed { rowIndex, row ->
                 val keyViews = row.mapIndexed { index, def ->
-                    val originalSize = rows[rowIndex].size
-                    val duplicated = row.size > originalSize
-                    val sourceIndex = if (duplicated && index > originalSize / 2) index - 1 else index
+                    val sourceIndex = editorDisplayIndices[rowIndex][index]
                     createKeyView(def).apply {
                         themeKeyAddress = "$themeKeyGroup/${rowIndex + 1}/${sourceIndex + 1}"
                     }
@@ -1631,26 +1629,27 @@ abstract class BaseKeyboard(
         }
     }
 
-    private fun resolveRowWidths(row: List<KeyDef>): List<Float> {
-        val widths = resolveAbsoluteRowWidths(row)
-        if (widths.isEmpty()) return widths
-        val sum = widths.sum()
-        return if (sum > 0f) {
-            widths.map { it / sum }
-        } else {
-            val equal = 1f / widths.size
-            widths.map { equal }
-        }
+    private fun resolveSplitRowWidths(row: List<KeyDef>): List<Float> {
+        val spacePair = duplicatedSpaceIndex(row) ?: return resolveAbsoluteRowWidths(row)
+        // 两枚空格共用原空格的宽度，固定宽度与弹性空格都不能因复制而挤压其它键。
+        val original = row.toMutableList().apply { removeAt(spacePair + 1) }
+        val widths = resolveAbsoluteRowWidths(original)
+        return widths.take(spacePair) + List(2) { widths[spacePair] / 2f } + widths.drop(spacePair + 1)
     }
+
+    private fun duplicatedSpaceIndex(row: List<KeyDef>): Int? =
+        (0 until row.lastIndex).firstOrNull { i -> row[i].isSpaceKey() && row[i] === row[i + 1] }
+
+    private fun KeyDef.isSpaceKey(): Boolean = this is SpaceKey || this is MiniSpaceKey
 
     private fun chooseSplitIndex(row: List<KeyDef>, normalizedWidths: List<Float>): Int {
         if (row.size <= 1) return 0
         // 布局在键上显式指定了分界（`KeyDef.splitAfter`）时以它为准，不再按宽度猜中点：
-        // 自动分界按"累计宽度首次过半"取断点，遇到空格桥接键还会再挪一次，用户无法预测
-        // 某个自定义行会从哪里断开。同一行有多个标记时取最后一个，见 splitAfter 的说明。
+        // 同一行有多个标记时取最后一个，见 splitAfter 的说明。
         val manual = row.indexOfLast { it.splitAfter && row.size > 1 }
             .takeIf { it in 0 until row.lastIndex }
         if (manual != null) return manual
+        duplicatedSpaceIndex(row)?.let { return it }
         val candidates = (0 until row.lastIndex)
         var prefix = 0f
         var bestIndex = 0
@@ -1658,47 +1657,23 @@ abstract class BaseKeyboard(
         candidates.forEach { i ->
             prefix += normalizedWidths[i]
             val distance = kotlin.math.abs(prefix - 0.5f)
-            if (distance < bestDistance) {
+            // 等距时取靠后的间隙：asdfg|hjkl、Shift zxcv|bnm Backspace。
+            // 容忍累计浮点误差，避免第三行偶发从 C 后断开。
+            if (distance <= bestDistance + 0.00001f && normalizedWidths[i] > 0f) {
                 bestDistance = distance
                 bestIndex = i
             }
         }
 
-        val spaceIndices = row.mapIndexedNotNull { index, def ->
-            if (def is SpaceKey || def is MiniSpaceKey) index else null
-        }.filter { it in 1 until row.lastIndex }
-        if (spaceIndices.isNotEmpty()) {
-            var running = 0f
-            val prefixByBoundary = HashMap<Int, Float>(row.size)
-            for (i in 0 until row.lastIndex) {
-                running += normalizedWidths[i]
-                prefixByBoundary[i] = running
-            }
-            spaceIndices.forEach { spaceIndex ->
-                val aroundSpaceCandidates = listOf(spaceIndex - 1, spaceIndex)
-                    .filter { it in 0 until row.lastIndex }
-                aroundSpaceCandidates.forEach { index ->
-                    val p = prefixByBoundary[index] ?: return@forEach
-                    val d = kotlin.math.abs(p - 0.5f)
-                    if (d <= bestDistance + 0.06f) {
-                        bestDistance = d
-                        bestIndex = index
-                    }
-                }
-            }
-        }
         return bestIndex
     }
 
     // ===== 分体键盘：奇数字符行复制中间键 =====
-    // QWERTY 的 asdfghjkl(9 键)、zxcvbnm(7 键) 等字母行按键数为奇数，无法对半分体——
-    // 中间那枚（g / v）只能落到某一侧，另一只手够不到，影响盲打。做法：分体时把**几何
-    // 中间**的字符键复制一份，左右两半各保留一枚，两侧对称、都能触达（两枚输入同一字符）。
+    // 手动开启时，奇数字符行的几何中间键复制一份，让左右两侧都可触达。
     //
-    // 识别方式刻意**不写死 g / v**，而是「按键数为奇数 + 行内无空格桥接键 + 中间键能产出
+    // 识别方式刻意**不写死 g / v**，而是「按键数为奇数 + 行内无空格键 + 中间键能产出
     // 字符」。好处：Dvorak/Colemak/其它语言/自定义布局同样适用，换布局或改键都不失效；
-    // 偶数行（数字行、QWERTY 顶行 10 键）本就能对半分，不受影响；含空格的行走 bridge
-    // 分支、中缝由空格承担，也跳过。
+    // 偶数行（数字行、QWERTY 顶行 10 键）不受影响；含空格的行另行拆分空格。
     //
     // 「能产出字符」覆盖两类键：
     // - AlphabetKey：内置与 JSON 自定义布局的字母键（见 LayoutJsonUtils.createKeyDef）。
@@ -1707,7 +1682,7 @@ abstract class BaseKeyboard(
     //   字符的键也能复制，而换层、退格之类的功能宏键不会被误复制到两侧。
 
     /**
-     * 分体用的行集合：对满足条件的奇数字符行复制中间键。按 [source] 实例身份记忆并返回
+     * 分体用的行集合：拆分单个空格，按偏好复制奇数字符行的中间键。按 [source] 实例身份记忆并返回
      * 稳定实例，使 reloadLayout 的行缓存（按 `defs` 身份比较）仍能命中、不被破坏。
      * 整层都无需复制时直接返回 [source] 本身。
      */
@@ -1718,12 +1693,22 @@ abstract class BaseKeyboard(
         ) {
             return splitRowsCached!!
         }
-        val transformed = if (dupEnabled) source.map { duplicateMiddleKeyForSplit(it) } else source
+        val transformed = source.map { row ->
+            val spaces = splitSpaceForLayout(row)
+            if (dupEnabled && spaces === row) duplicateMiddleKeyForSplit(row) else spaces
+        }
         val result = if (transformed.indices.all { transformed[it] === source[it] }) source else transformed
         splitRowsSource = source
         splitRowsCached = result
         splitRowsDuplicateEnabled = dupEnabled
         return result
+    }
+
+    private fun splitSpaceForLayout(row: List<KeyDef>): List<KeyDef> {
+        if (!SplitRowLayoutPolicy.shouldSplit(row) || row.any { it.splitAfter }) return row
+        val index = row.indices.singleOrNull { row[it].isSpaceKey() }
+            ?.takeIf { it in 1 until row.lastIndex } ?: return row
+        return row.take(index + 1) + row[index] + row.drop(index + 1)
     }
 
     /** 奇数字符行：在几何中间键之后再插入它自身一份，使左右两半对称。否则原样返回。 */
@@ -1761,112 +1746,11 @@ abstract class BaseKeyboard(
         keyViews.forEach(::bindKeyDecorations)
         if (row.isEmpty()) return@constraintLayout
         val gap = splitGapPercent()
-        // 关闭中缝对齐时用的是**绝对**宽度（= 合体状态下的键宽），见 SplitRowWidths.unalignedWidths。
-        val absoluteWidths = resolveAbsoluteRowWidths(row)
-        // 空白占位键不参与承载键池：它只按自己的宽度占位，不该把同一行的其它键挤窄。
-        // 这正是用户要的手感——往 asdfghjkl 两侧各加一枚占位键，两枚 g 就向中缝凸出，
-        // 而 a~l 本身的宽度一点不变。
+        val absoluteWidths = resolveSplitRowWidths(row)
         val pooled = row.map { it !is PlaceholderKey }
-        val normalizedWidths = resolveRowWidths(row)
-
-        val flexCount = row.count { it.appearance.percentWidth <= 0f }
-        val bridgeIndex = row.indexOfFirst { it is SpaceKey || it is MiniSpaceKey }
-            .takeIf { it in 1 until row.lastIndex && flexCount <= 1 }
-        if (bridgeIndex != null) {
-            val minSideReach = 0.06f
-            val bridgeMinWidth = (gap + minSideReach * 2f).coerceAtMost(0.75f)
-            val bridgeMaxWidth = 0.75f
-            val splitScale = (1f - gap).coerceIn(0.40f, 0.95f)
-
-            val leftIndices = 0 until bridgeIndex
-            val rightIndices = (bridgeIndex + 1)..keyViews.lastIndex
-
-            val nonBridgeIndices = row.indices.filter { it != bridgeIndex }
-            val preferredNormalWidths = nonBridgeIndices.mapNotNull { index ->
-                val width = row[index].appearance.percentWidth
-                if (width > 0f && row[index] !is SpaceKey && row[index] !is MiniSpaceKey) width else null
-            }
-            val fallbackWidths = nonBridgeIndices.mapNotNull { index ->
-                val width = row[index].appearance.percentWidth
-                if (width > 0f) width else null
-            }
-            val referenceNormalWidth = when {
-                preferredNormalWidths.isNotEmpty() -> preferredNormalWidths.sum() / preferredNormalWidths.size
-                fallbackWidths.isNotEmpty() -> fallbackWidths.sum() / fallbackWidths.size
-                else -> 1f / row.size.coerceAtLeast(1)
-            }
-
-            val desiredNonBridgeWidths = mutableMapOf<Int, Float>()
-            nonBridgeIndices.forEach { index ->
-                val width = row[index].appearance.percentWidth
-                val baseWidth = if (width > 0f) width else referenceNormalWidth
-                desiredNonBridgeWidths[index] = baseWidth * splitScale * keyAreaScale
-            }
-
-            val assignedNonBridgeWidths = desiredNonBridgeWidths.toMutableMap()
-            fun sumAssigned(): Float = assignedNonBridgeWidths.values.sum().coerceIn(0f, 1f)
-
-            val flexIndices = nonBridgeIndices.filter { row[it].appearance.percentWidth <= 0f }
-            val fixedIndices = nonBridgeIndices.filter { row[it].appearance.percentWidth > 0f }
-
-            var overflowForMinBridge = (sumAssigned() + bridgeMinWidth - 1f).coerceAtLeast(0f)
-            if (overflowForMinBridge > 0f && flexIndices.isNotEmpty()) {
-                val flexSum = flexIndices.sumOf { (assignedNonBridgeWidths[it] ?: 0f).toDouble() }.toFloat()
-                if (flexSum > 0f) {
-                    val reduce = overflowForMinBridge.coerceAtMost(flexSum)
-                    flexIndices.forEach { index ->
-                        val current = assignedNonBridgeWidths[index] ?: 0f
-                        assignedNonBridgeWidths[index] = current - reduce * (current / flexSum)
-                    }
-                    overflowForMinBridge = (sumAssigned() + bridgeMinWidth - 1f).coerceAtLeast(0f)
-                }
-            }
-            if (overflowForMinBridge > 0f && fixedIndices.isNotEmpty()) {
-                val fixedSum = fixedIndices.sumOf { (assignedNonBridgeWidths[it] ?: 0f).toDouble() }.toFloat()
-                if (fixedSum > 0f) {
-                    fixedIndices.forEach { index ->
-                        val current = assignedNonBridgeWidths[index] ?: 0f
-                        assignedNonBridgeWidths[index] = current - overflowForMinBridge * (current / fixedSum)
-                    }
-                }
-            }
-
-            var bridgeWidth = (1f - sumAssigned()).coerceAtLeast(bridgeMinWidth)
-            if (bridgeWidth > bridgeMaxWidth) {
-                val extra = bridgeWidth - bridgeMaxWidth
-                val growTargets = if (flexIndices.isNotEmpty()) flexIndices else fixedIndices
-                val targetSum = growTargets.sumOf { (assignedNonBridgeWidths[it] ?: 0f).toDouble() }.toFloat()
-                if (targetSum > 0f) {
-                    growTargets.forEach { index ->
-                        val current = assignedNonBridgeWidths[index] ?: 0f
-                        assignedNonBridgeWidths[index] = current + extra * (current / targetSum)
-                    }
-                }
-                bridgeWidth = bridgeMaxWidth
-            }
-
-            keyViews.forEachIndexed { index, view ->
-                add(view, lParams {
-                    centerVertically()
-                    matchConstraintPercentWidth = if (index == bridgeIndex) {
-                        bridgeWidth
-                    } else {
-                        assignedNonBridgeWidths[index] ?: 0f
-                    }
-                    if (index == 0) {
-                        leftOfParent()
-                    } else {
-                        leftToRightOf(keyViews[index - 1])
-                    }
-                    if (index == keyViews.lastIndex) {
-                        rightOfParent()
-                    } else {
-                        rightToLeftOf(keyViews[index + 1])
-                    }
-                })
-            }
-            return@constraintLayout
-        }
+        val total = absoluteWidths.sum()
+        val normalizedWidths = if (total > 0f) absoluteWidths.map { it / total }
+            else List(row.size) { 1f / row.size }
 
         // 断点用"只看承载键"的宽度向量挑：占位键是位移工具而不是内容，不该把断点推偏
         // （否则 asdfghjkl 两端各加一枚占位键后，断点会从两枚 g 之间滑到 f|g）。
@@ -1913,29 +1797,23 @@ abstract class BaseKeyboard(
             rightAdjusted = fitted.second
         }
 
-        // 中缝两侧的定位线按**实际算出的半宽**放，而不是固定的 0.5±中缝/2。
-        // 对齐开启时两者本就相等（两侧都被缩放成恰好半宽），行为与之前一致；关闭时
-        // 定位线落在两侧真实边界上，于是行里多出来的空间全部落进中缝，键宽不再被牵动。
-        // 夹取范围放宽到 [0.02, 0.98]：对齐开启时值域恒在 [0.2, 0.8] 内，不受影响。
-        val leftGuidePercent = leftAdjusted.total.coerceIn(0.02f, 0.98f)
-        val rightGuidePercent = (1f - rightAdjusted.total).coerceIn(0.02f, 0.98f)
-
-        val leftGuide = Guideline(context).apply {
+        // 短行保留合体时两端的留白，避免把 asdfghjkl 拉宽或把所有留白塞进中缝。
+        // 辅助栏释放的空间仍归中缝，行内缩放继续沿用主区基准。
+        val outerInset = if (alignHalves) 0f else
+            (((1f - gap) * keyAreaScale - leftAdjusted.total - rightAdjusted.total) / 2f)
+                .coerceAtLeast(0f)
+        fun guide(percent: Float) = Guideline(context).apply {
             id = View.generateViewId()
             layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
                 orientation = LayoutParams.VERTICAL
-                guidePercent = leftGuidePercent
+                guidePercent = percent.coerceIn(0f, 1f)
             }
+            addView(this)
         }
-        val rightGuide = Guideline(context).apply {
-            id = View.generateViewId()
-            layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-                orientation = LayoutParams.VERTICAL
-                guidePercent = rightGuidePercent
-            }
-        }
-        addView(leftGuide)
-        addView(rightGuide)
+        val leftOuterGuide = guide(outerInset)
+        val leftGuide = guide(outerInset + leftAdjusted.total)
+        val rightGuide = guide(1f - outerInset - rightAdjusted.total)
+        val rightOuterGuide = guide(1f - outerInset)
 
         keyViews.forEachIndexed { index, view ->
             add(view, lParams {
@@ -1948,7 +1826,7 @@ abstract class BaseKeyboard(
                 }
                 if (isLeftGroup) {
                     if (index == 0) {
-                        leftOfParent()
+                        leftToRight = leftOuterGuide.id
                     } else {
                         leftToRightOf(keyViews[index - 1])
                     }
@@ -1964,7 +1842,7 @@ abstract class BaseKeyboard(
                         leftToRightOf(keyViews[index - 1])
                     }
                     if (index == keyViews.lastIndex) {
-                        rightOfParent()
+                        rightToLeft = rightOuterGuide.id
                     } else {
                         rightToLeftOf(keyViews[index + 1])
                     }
