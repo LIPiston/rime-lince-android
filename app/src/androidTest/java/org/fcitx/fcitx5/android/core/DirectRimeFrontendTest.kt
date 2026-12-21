@@ -1331,7 +1331,7 @@ end
         keyboardTouchScenario(false, macroLetters = true)
     }
 
-    @Test fun statusAreaModeMenuFollowsTouchSwitches(): Unit = runBlocking {
+    @Test fun statusAreaOmitsAutomaticSchemaAndOptionMenus(): Unit = runBlocking {
         val component = "${context.packageName}/org.fcitx.fcitx5.android.input.FcitxInputMethodService"
         val previous = shell("settings get secure default_input_method")
         val enabled = component in shell("ime list -s")
@@ -1407,10 +1407,12 @@ end
                 attached
             }
             for (ascii in listOf(false, true)) {
-                connection.runOnReady { expectRimeState("direct_smoke", ascii) }
+                connection.runOnReady {
+                    if (ascii) toggleIme()
+                    expectRimeState("direct_smoke", ascii)
+                }
                 val input = inputView()!!
                 instrumentation.runOnMainSync { input.executeButtonAction("more") }
-                val rootLabel = connection.runImmediately { statusAreaActionsCached.first { it.name == "rime" }.shortText }
                 lateinit var grid: androidx.recyclerview.widget.RecyclerView
                 var position = -1
                 instrumentation.runOnMainSync {
@@ -1419,39 +1421,19 @@ end
                 }
                 // onAttached reads actions on the owner before posting adapter updates to main.
                 // A newly attached status window can therefore still have an empty adapter.
-                await("Status area must contain the Rime menu entry") {
+                await("Status area must load its configured controls") {
                     instrumentation.runOnMainSync {
                         val adapter = grid.adapter as org.fcitx.fcitx5.android.input.status.StatusAreaAdapter
-                        position = adapter.entries.indexOfFirst {
-                            (it as? org.fcitx.fcitx5.android.input.status.StatusAreaEntry.Fcitx)?.action?.name == "rime"
+                        val hidden = connection.runImmediately {
+                            setOf("rime") + RimeSwitches.controls(statusAreaActionsCached, inputSession).map { it.action.name }
                         }
-                        if (position >= 0) grid.scrollToPosition(position)
+                        assertFalse("Scheme/options are managed in settings", adapter.entries.any {
+                            (it as? org.fcitx.fcitx5.android.input.status.StatusAreaEntry.Fcitx)?.action?.name in hidden
+                        })
+                        position = adapter.entries.indexOfFirst { it is org.fcitx.fcitx5.android.input.status.StatusAreaEntry.ActionEntry }
                     }
                     position >= 0
                 }
-                var rootButton: View? = null
-                await("The current Rime menu entry must be visible") {
-                    instrumentation.runOnMainSync {
-                        val holder = grid.findViewHolderForAdapterPosition(position) as?
-                            org.fcitx.fcitx5.android.input.status.StatusAreaAdapter.Holder
-                        rootButton = holder?.itemView?.takeIf {
-                            holder.ui.label.text.toString() == rootLabel && it.isShown && it.getLocalVisibleRect(Rect())
-                        }
-                    }
-                    rootButton != null
-                }
-                // The encoding hint can have the same text as this status-area button.
-                tap(rootButton!!)
-                val target = context.getString(if (ascii) R.string.direct_rime_chinese_mode else R.string.direct_rime_ascii_mode)
-                await("The actual popup must display the target mode") { visibleText(target) != null }
-                shell("screencap -p /data/local/tmp/direct-rime-mode-menu-from-${if (ascii) "english" else "chinese"}.png")
-                tap(visibleText(target)!!)
-                await("Touching the popup must switch the actual Rime option") {
-                    connection.runImmediately {
-                        statusAreaActionsCached.first { it.name == "rime" }.menu!!.first { it.name == "ascii_mode" }.isChecked == !ascii
-                    }
-                }
-                connection.runOnReady { assertEquals(target, inputPanelCached.auxUp.toString()) }
             }
         } finally {
             activity?.let { instrumentation.runOnMainSync { it.finish() } }
@@ -1707,13 +1689,13 @@ end
                 val listener = ViewTreeObserver.OnWindowFocusChangeListener { focused -> if (!focused) focusLosses++ }
                 instrumentation.runOnMainSync { host.window.decorView.viewTreeObserver.addOnWindowFocusChangeListener(listener) }
                 try {
-                    fun assertEditorHeld() {
+                    fun assertEditorHeld(stage: String) {
                         instrumentation.runOnMainSync {
                             assertTrue("Menu must keep host window focus for inputType=$type", host.hasWindowFocus())
                             assertEquals("Menu must not transiently steal password focus", 0, focusLosses)
                             assertTrue(editor.hasFocus())
                             assertEquals("The tested editor type must reach the IME", type, service.currentInputEditorInfo.inputType)
-                            assertTrue("Menu must keep the keyboard visible", service.isInputViewShown)
+                            assertTrue("Menu must keep the keyboard visible: $stage, inputType=$type", service.isInputViewShown)
                             assertEquals("Opening a menu must not change editor text", fixtureText, editor.text.toString())
                         }
                         assertEquals("Opening/closing menus must not rebind the editor", generation,
@@ -1740,7 +1722,7 @@ end
                             assertEquals("AlertDialog must not restore ALT_FOCUSABLE_IM while creating its content",
                                 0, flags and WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
                         }
-                        assertEditorHeld()
+                        assertEditorHeld("menu shown")
                     }
                     openMenu()
                     val bounds = Rect()
@@ -1767,12 +1749,12 @@ end
                         if (type == InputType.TYPE_CLASS_TEXT) "第二方案" else "abc",
                         connection.runImmediately { inputMethodEntryCached.subMode.label })
                     delay(500)
-                    assertEditorHeld()
+                    assertEditorHeld("schema selected")
                     openMenu()
                     shell("input keyevent KEYCODE_BACK")
                     await("Back must dismiss the menu") { menuChoice() == null }
                     delay(500)
-                    assertEditorHeld()
+                    assertEditorHeld("Back dismissed menu")
                     if (type == InputType.TYPE_CLASS_TEXT) {
                         openMenu()
                         val menu = menuChoice()!!
@@ -1804,7 +1786,7 @@ end
                         shell("input tap $x $y")
                         await("Touching outside must dismiss the non-focusable menu") { menuChoice() == null }
                         delay(500)
-                        assertEditorHeld()
+                        assertEditorHeld("outside touch dismissed menu")
                     }
                     instrumentation.runOnMainSync { editor.setSelection(editor.length()) }
                     shell("input text 7")
@@ -1849,8 +1831,12 @@ end
         val oldFloating = prefs.candidates.mode.getValue()
         val oldLayout = prefs.keyboard.textKeyboardLayoutProfile.getValue()
         val oldSymbolLayout = prefs.internal.lastSymbolLayout.getValue()
+        val macroProfile = "frontend-macros-${System.nanoTime()}"
+        val macroFile = if (macroLetters) requireNotNull(
+            org.fcitx.fcitx5.android.input.config.UserConfigFiles.textKeyboardLayoutJson(macroProfile)) else null
         var activity: RimeImportActivity? = null
         var hintView: InputView? = null
+        var hintRoot: View? = null
         var hintListener: ViewTreeObserver.OnPreDrawListener? = null
         val hintFrames = org.json.JSONArray()
         val hintPresentations = org.json.JSONArray()
@@ -1887,9 +1873,22 @@ end
             shell("input keyevent KEYCODE_WAKEUP")
             shell("settings put system screen_off_timeout 1800000")
             shell("settings put secure show_ime_with_hard_keyboard 1")
+            macroFile?.let { file ->
+                file.parentFile!!.mkdirs()
+                file.writeText("""
+                    {
+                      "rime": {
+                        "default": [[
+                          {"type":"MacroKey","label":"n","weight":0.5,"tap":{"macro":[{"type":"tap","keys":[{"fcitx":"N"}]}]}},
+                          {"type":"MacroKey","label":"i","weight":0.5,"tap":{"macro":[{"type":"tap","keys":[{"fcitx":"I"}]}]}}
+                        ]]
+                      }
+                    }
+                """.trimIndent())
+            }
             instrumentation.runOnMainSync {
                 prefs.candidates.mode.setValue(FloatingCandidatesMode.Disabled)
-                prefs.keyboard.textKeyboardLayoutProfile.setValue(if (macroLetters) "水彩" else "default")
+                prefs.keyboard.textKeyboardLayoutProfile.setValue(if (macroLetters) macroProfile else "default")
                 if (pickers) prefs.internal.lastSymbolLayout.setValue(PickerWindow.Key.Symbol.name)
             }
             shell("ime enable $component"); shell("ime set $component")
@@ -2173,7 +2172,7 @@ end
                     val letters = TextKeyboard.getLayout(TextKeyboardLayoutState(TextKeyboard.ime)).flatten()
                         .filterIsInstance<MacroKey>()
                         .mapNotNull { it.textLetterTap }
-                    assertTrue("Watercolor N and I must be eligible letter macros", 'n' in letters && 'i' in letters)
+                    assertTrue("The N and I fixture keys must be eligible letter macros", 'n' in letters && 'i' in letters)
                 }
                 tap("n")
                 expectPreedit("n")
@@ -2368,6 +2367,7 @@ end
                 val view = requireNotNull(hintView)
                 val component = InputView::class.java.getDeclaredField("preedit").apply { isAccessible = true }
                     .get(view) as org.fcitx.fcitx5.android.input.preedit.PreeditComponent
+                hintRoot = component.ui.root
                 val previousPresentation = component.onStatusHintPresented
                 component.onStatusHintPresented = { id, frameTime ->
                     hintPresentations.put(org.json.JSONObject().put("id", id).put("frame_uptime_ms", frameTime))
@@ -2408,7 +2408,7 @@ end
                         if (view is android.widget.TextView && view.text.toString() == text) return true
                         return view is android.view.ViewGroup && (0 until view.childCount).any { contains(view.getChildAt(it)) }
                     }
-                    visible = android.view.inspector.WindowInspector.getGlobalWindowViews().any(::contains)
+                    visible = hintRoot?.let(::contains) == true
                 }
                 return visible
             }
@@ -2493,6 +2493,7 @@ end
                 prefs.keyboard.textKeyboardLayoutProfile.setValue(oldLayout)
                 prefs.internal.lastSymbolLayout.setValue(oldSymbolLayout)
             }
+            macroFile?.delete()
             if (previous.isNotBlank() && previous != "null") shell("ime set $previous")
             if (!enabled) shell("ime disable $component")
             activity?.let { opened ->
@@ -2609,7 +2610,9 @@ end
                 }
                 val visible = titles(about.preferenceScreen)
                 assertTrue(visible.contains(context.getString(R.string.direct_rime_app_name)))
-                assertTrue(visible.contains(context.getString(R.string.direct_rime_about_builds)))
+                assertEquals("Build downloads follow the product update setting",
+                    org.fcitx.fcitx5.android.utils.Const.appUpdatesEnabled,
+                    visible.contains(context.getString(R.string.direct_rime_about_builds)))
                 assertTrue(visible.contains(context.getString(R.string.direct_rime_about_package)))
             }
             page(org.fcitx.fcitx5.android.ui.main.settings.SettingsRoute.Theme, "ThemeFragment", "direct-frontend-themes")
@@ -2684,13 +2687,17 @@ end
                 instrumentation.runOnMainSync { found = horizontal().adapter.candidates.any { it.text == "你" } }
                 found
             }
+            val fixtureSession = connection.runImmediately { inputSession }
+            fun fixtureCandidate(version: Long) = CandidateWord("1", "输入é𠀀", "").apply {
+                selectionTarget = CandidateSelectionTarget(CandidateActionContext(fixtureSession, version), 0, false)
+            }
             instrumentation.runOnMainSync {
                 val input = requireNotNull(view)
                 input.handleEvents = false // No engine events may race these synthetic presentation fixtures.
                 val deliver = InputView::class.java.getDeclaredMethod("handleFcitxEvent", FcitxEvent::class.java)
                     .apply { isAccessible = true }
                 val page = FcitxEvent.PagedCandidateEvent.Data(
-                    arrayOf(CandidateWord("1", "输入é𠀀", "")), 0,
+                    arrayOf(fixtureCandidate(1)), 0,
                     FcitxEvent.PagedCandidateEvent.LayoutHint.NotSet, false, false)
                 deliver.invoke(input, FcitxEvent.PagedCandidateEvent(page))
                 val list = FcitxEvent.CandidateListEvent.Data(-1, arrayOf(CandidateWord("1", "列表", "")))
@@ -2700,7 +2707,7 @@ end
                 assertSame(page.candidates, horizontal().adapter.candidates)
             }
             instrumentation.waitForIdleSync()
-            val afterTouch = arrayOf(CandidateWord("1", "输入é𠀀", ""))
+            val afterTouch = arrayOf(fixtureCandidate(2))
             instrumentation.runOnMainSync {
                 val strip = horizontal().view
                 val beforeTouch = horizontal().adapter.candidates
@@ -2720,7 +2727,11 @@ end
                 assertSame("Drain after dispatch and keep the latest update", beforeTouch, horizontal().adapter.candidates)
             }
             instrumentation.waitForIdleSync()
-            instrumentation.runOnMainSync { assertSame(afterTouch, horizontal().adapter.candidates) }
+            instrumentation.runOnMainSync {
+                assertSame(afterTouch, horizontal().adapter.candidates)
+                assertEquals("Identical text must acquire the latest selection version after touch",
+                    afterTouch[0].selectionTarget, horizontal().adapter.candidates[0].selectionTarget)
+            }
             var root: org.fcitx.fcitx5.android.input.keyboard.CustomGestureView? = null
             await("Displayed fixture holder") {
                 instrumentation.runOnMainSync {

@@ -43,6 +43,7 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InlineSuggestionsRequest
 import android.view.inputmethod.InlineSuggestionsResponse
 import android.view.inputmethod.InputMethodSubtype
+import android.window.OnBackInvokedCallback
 import android.widget.FrameLayout
 import android.widget.inline.InlinePresentationSpec
 import androidx.annotation.Keep
@@ -2562,6 +2563,17 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     internal val toolbarFolderPopup = ToolbarFolderPopup(this)
     internal val isPasswordEditor get() = capabilityFlags.has(CapabilityFlag.Password)
     private var showingDialog: Dialog? = null
+    private var showingDialogBackCallback: Any? = null
+
+    private fun clearShowingDialogBackCallback() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val callback = showingDialogBackCallback as? OnBackInvokedCallback
+            if (callback != null) {
+                window.window?.onBackInvokedDispatcher?.unregisterOnBackInvokedCallback(callback)
+            }
+        }
+        showingDialogBackCallback = null
+    }
 
     // Selection menus keep the editor's window focus. Deliver keys through the
     // IME so Back and keyboard navigation still belong to the open menu. On
@@ -2611,10 +2623,24 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         dialog.setOnDismissListener {
             if (showingDialog === dialog) {
                 showingDialog = null
+                clearShowingDialogBackCallback()
             }
         }
         dialog.show()
         showingDialog = dialog
+        // Android 13+ routes predictive Back through the window dispatcher before
+        // InputMethodService's key callbacks. The IME overlay must consume Back
+        // while its non-focusable selection dialog is open, or the keyboard hides
+        // along with the dialog and the editor loses its active input surface.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val callback = OnBackInvokedCallback {
+                showingDialog?.takeIf { it.isShowing }?.cancel()
+            }
+            window.window?.onBackInvokedDispatcher?.registerOnBackInvokedCallback(
+                android.window.OnBackInvokedDispatcher.PRIORITY_OVERLAY, callback
+            )
+            showingDialogBackCallback = callback
+        }
     }
 
     @Suppress("ConstPropertyName")
