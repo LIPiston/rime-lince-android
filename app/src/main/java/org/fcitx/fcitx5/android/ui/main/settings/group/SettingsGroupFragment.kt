@@ -51,17 +51,12 @@ class SettingsGroupFragment : PaddingPreferenceFragment() {
     private val viewModel: MainViewModel by activityViewModels()
 
     private val spec: SettingsGroupSpec? get() = SettingsGroupSpecs.find(args.id)
+    private var schemeSelection: SchemeSelectionPreferences? = null
     private var rimeSwitches: RimeSwitchPreferences? = null
 
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         preferenceScreen = preferenceManager.createPreferenceScreen(requireContext()).apply {
             val spec = this@SettingsGroupFragment.spec ?: return@apply
-            if (spec.id == SettingsGroupSpecs.ID_SCHEME) {
-                addPreference(PreferenceCategory(context).apply {
-                    key = "rime_switches"
-                    isIconSpaceReserved = false
-                })
-            }
             var activeSection: Int? = null
             spec.entries(requireContext()).forEach { entry ->
                 if (entry.sectionTitle != null && entry.sectionTitle != activeSection) {
@@ -93,8 +88,12 @@ class SettingsGroupFragment : PaddingPreferenceFragment() {
                 })
             }
         }
-        rimeSwitches = findPreference<PreferenceCategory>("rime_switches")?.let {
-            RimeSwitchPreferences(it, viewModel.rimeSettings, args.id == SettingsGroupSpecs.ID_SCHEME)
+        if (args.id == SettingsGroupSpecs.ID_SCHEME) {
+            schemeSelection = SchemeSelectionPreferences(preferenceScreen, viewModel.rimeSettings)
+        } else {
+            rimeSwitches = findPreference<PreferenceCategory>("rime_switches")?.let {
+                RimeSwitchPreferences(it, viewModel.rimeSettings)
+            }
         }
     }
 
@@ -109,14 +108,16 @@ class SettingsGroupFragment : PaddingPreferenceFragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         // The preference screen survives a child-page round trip; reuse its existing widgets.
-        if (rimeSwitches == null) rimeSwitches = findPreference<PreferenceCategory>("rime_switches")?.let {
-            RimeSwitchPreferences(it, viewModel.rimeSettings, args.id == SettingsGroupSpecs.ID_SCHEME)
+        if (rimeSwitches == null && args.id != SettingsGroupSpecs.ID_SCHEME) rimeSwitches = findPreference<PreferenceCategory>("rime_switches")?.let {
+            RimeSwitchPreferences(it, viewModel.rimeSettings)
         }
+        schemeSelection?.bind(viewLifecycleOwner)
         rimeSwitches?.bind(viewLifecycleOwner)
         scrollToPendingPreference(viewModel)
     }
 
     override fun onDestroyView() {
+        schemeSelection?.dispose()
         rimeSwitches = null
         super.onDestroyView()
     }

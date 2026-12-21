@@ -103,6 +103,7 @@ class SettingsEntryNavigationTest {
         navigationStorage = PreferenceManager.getDefaultSharedPreferences(storageContext)
         ReflectionHelpers.setStaticField(AppPrefs::class.java, "instance", null)
         AppPrefs.init(navigationStorage)
+        org.fcitx.fcitx5.android.data.prefs.SplitKeyboardStateManager.init(application)
         FcitxDaemonTestShadow.install(SettingsNavigationDaemonDelegate())
     }
 
@@ -124,6 +125,7 @@ class SettingsEntryNavigationTest {
         // STARTED is enough to navigate; About's foreground release check is outside this test.
         val controller = Robolectric.buildActivity(MainActivity::class.java, Intent()).create().start().visible()
         if (resumed) controller.resume()
+        var failure: Throwable? = null
         try {
             val activity = controller.get()
             val nav = activity.supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as NavHostFragment
@@ -132,9 +134,16 @@ class SettingsEntryNavigationTest {
                 return nav.childFragmentManager.primaryNavigationFragment as PreferenceFragmentCompat
             }
             block(activity, ::current)
+        } catch (error: Throwable) {
+            failure = error
+            throw error
         } finally {
-            if (resumed) controller.pause()
-            controller.stop().destroy()
+            try {
+                if (resumed) controller.pause()
+                controller.stop().destroy()
+            } catch (cleanup: Throwable) {
+                if (failure != null) failure.addSuppressed(cleanup) else throw cleanup
+            }
         }
     }
 
@@ -143,6 +152,22 @@ class SettingsEntryNavigationTest {
         ?: entries().filterIsInstance<PreferenceGroup>().firstNotNullOfOrNull { group ->
             runCatching { group.find(title) }.getOrNull()
         } ?: error("Missing preference: $title")
+
+    @Test fun movedControlsHaveOneSearchDestinationAndKeepTheirScrollTargets() = page { activity, _ ->
+        val entries = SettingsSearchIndex.entries(activity)
+        val preedit = entries.single { it.titleRes == R.string.direct_rime_preedit_mode }
+        assertEquals(SettingsRoute.PreeditMode, preedit.route)
+        assertEquals("PreeditMode", preedit.preferenceKey)
+        assertEquals(listOf(R.string.settings_search_group_android, R.string.settings_group_input,
+            R.string.lince_input_style), preedit.pathRes)
+        val shape = entries.single { it.titleRes == R.string.key_radius }
+        assertEquals(SettingsRoute.KeyboardStyle, shape.route)
+        assertEquals("key_radius", shape.preferenceKey)
+        assertTrue(shape.pathRes.contains(R.string.keyboard_style))
+        val appearance = entries.single { it.titleRes == R.string.follow_system_day_night_theme }
+        assertEquals(SettingsRoute.Theme, appearance.route)
+        assertNull(appearance.preferenceKey)
+    }
 
     @Test fun appearanceGroupKeepsThemeCustomizationWithoutIconThemeBundles() = page { activity, _ ->
         val entries = requireNotNull(SettingsGroupSpecs.find(SettingsGroupSpecs.ID_APPEARANCE))
@@ -278,7 +303,7 @@ class SettingsEntryNavigationTest {
         }
     }
 
-    @Test fun schemeSelectionContainsOnlyTheChooserAndUsesTheDisplayedSession() {
+    @Test fun schemeCardsShowOnlyEnabledChoicesAndUseTheDisplayedSession() {
         var selected = "lince"
         val choices = listOf("lince" to "猞猁拼音", "lince_flypy" to "小鹤双拼")
         val calls = mutableListOf<Pair<String, Long>>()
@@ -309,20 +334,24 @@ class SettingsEntryNavigationTest {
                 val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
                 do {
                     shadowOf(Looper.getMainLooper()).idle()
-                    if (fragment.findPreference<ListPreference>("rime_schema_selection")?.value == value) return
+                    val root = fragment.requireView()
+                    root.measure(View.MeasureSpec.makeMeasureSpec(360, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY))
+                    root.layout(0, 0, 360, 800)
+                    shadowOf(Looper.getMainLooper()).idle()
+                    if (root.findViewWithTag<View>("scheme:$value")?.isSelected == true) return
                     Thread.sleep(10)
                 } while (System.nanoTime() < deadline)
                 fail("Timed out waiting for scheme $value")
             }
             awaitChoice("lince")
-            val category = fragment.findPreference<PreferenceCategory>("rime_switches")!!
-            val chooser = fragment.findPreference<ListPreference>("rime_schema_selection")!!
-            assertEquals(listOf(chooser), category.entries())
-            assertEquals(choices.map { it.first }, chooser.entryValues.toList())
-            assertFalse(chooser.callChangeListener("lince_flypy"))
+            assertFalse(fragment.findPreference<Preference>("rime_schema_selection") is ListPreference)
+            val root = fragment.requireView()
+            assertNull(root.findViewWithTag<View>("scheme:double_pinyin_mspy"))
+            assertTrue(root.findViewWithTag<View>("scheme:lince_flypy").performClick())
             awaitChoice("lince_flypy")
             assertEquals(listOf("lince_flypy" to 11L), calls)
-            assertEquals("小鹤双拼", fragment.findPreference<ListPreference>("rime_schema_selection")!!.summary)
+            assertFalse(root.findViewWithTag<View>("scheme:lince").isSelected)
         }
     }
 
@@ -670,7 +699,7 @@ class SettingsEntryNavigationTest {
 
     @Test fun engineVariantsOpensFromRimeSettingsWhenConfigurationIsUnavailable() = rimePage(RawConfig()) { activity, rime ->
         val variants = rime.preferenceScreen.findPreference<Preference>("rime_engine_variants")!!
-        assertSame(variants, rime.preferenceScreen.entries().first())
+        assertSame(variants, rime.preferenceScreen.entries().first { it.key == "rime_engine_variants" })
         rime.preferenceScreen.find(activity.getString(R.string.direct_rime_config_unavailable))
         variants.performClick()
         assertEquals(RimeEngineManagerActivity::class.java.name, shadowOf(activity).nextStartedActivity.component?.className)
@@ -682,7 +711,7 @@ class SettingsEntryNavigationTest {
             RawConfig("desc", arrayOf(RawConfig("External", "fcitx://test?app_proto=999")))
         ))
         rimePage(raw) { activity, rime ->
-            assertEquals(activity.getString(R.string.rime_engine_variants_title), rime.preferenceScreen.entries().first().title)
+            assertEquals(activity.getString(R.string.rime_engine_variants_title), rime.preferenceScreen.findPreference<Preference>("rime_engine_variants")!!.title)
             rime.preferenceScreen.find(activity.getString(R.string.config_protocol_not_supported_title))
             rime.preferenceScreen.findPreference<Preference>("rime_engine_variants")!!.performClick()
             assertEquals(RimeEngineManagerActivity::class.java.name, shadowOf(activity).nextStartedActivity.component?.className)
@@ -697,7 +726,8 @@ class SettingsEntryNavigationTest {
             ))))))
         ))
         rimePage(raw) { activity, rime ->
-            assertEquals(listOf(activity.getString(R.string.rime_engine_variants_title),
+            assertEquals(listOf(activity.getString(R.string.direct_rime_preedit_mode),
+                activity.getString(R.string.rime_engine_variants_title),
                 "Engine option",
                 activity.getString(R.string.use_single_rime_session),
                 activity.getString(R.string.start_in_chinese_mode),
@@ -716,7 +746,16 @@ class SettingsEntryNavigationTest {
             assertEquals("中州韵引擎设置", rime.getPageTitle())
             listOf("启用的输入方案", "用户数据目录", "数据目录管理", "导入中州韵方案 ZIP",
                 "重新部署", "同步用户词典").forEach { screen.find(it) }
-            val preedit = screen.find("编辑器内预编辑") as ListPreference
+            val redirect = screen.findPreference<Preference>("preedit_mode_redirect")!!
+            assertEquals("编辑器内预编辑", redirect.title)
+            assertFalse(redirect is ListPreference)
+            redirect.performClick()
+            val host = rime.requireActivity().supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as NavHostFragment
+            host.childFragmentManager.executePendingTransactions()
+            val page = host.childFragmentManager.primaryNavigationFragment as org.fcitx.fcitx5.android.ui.main.settings.im.PreeditModeFragment
+            shadowOf(Looper.getMainLooper()).idle()
+            assertNotNull(page.preferenceScreen)
+            val preedit = page.preferenceScreen.find("编辑器内预编辑") as ListPreference
             assertEquals(listOf("不显示", "编码", "候选预览"), preedit.entries.toList())
             assertEquals(listOf("No", "ComposingText", "CommitPreview"), preedit.entryValues.toList())
         }

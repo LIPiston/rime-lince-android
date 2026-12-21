@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ui_theme_preview">预览</string>
+    <string name="ui_preview_only">仅预览</string>
+    <string name="ui_follow_system">跟随系统</string>
+    <string name="ui_keyboard_appearance">键盘外观</string>
+    <string name="ui_my_themes">我的主题</string>
+    <string name="ui_theme_manage">管理</string>
+    <string name="ui_theme_pair">配对浅色与深色主题</string>
+    <string name="ui_builtin_themes">内置与预设</string>
+    <string name="ui_theme_active">当前主题：%1$s</string>
+    <string name="ui_expanded">已展开</string>
+    <string name="ui_collapsed">已收起</string>
+    <string name="ui_selected">已选中</string>
+    <string name="ui_current_scheme">当前方案：%1$s</string>
+    <string name="ui_current_layout">键盘布局：%1$s</string>
+    <string name="ui_scheme_switching">正在切换方案…</string>
+    <string name="ui_scheme_explanation">选择拼音编码方式。键盘排列可在「键盘 → 键盘布局自定义」中调整。</string>
+    <string name="ui_preedit_location">已移至「输入与候选 → 样式 → 编辑器内预编辑」</string>
+    <string name="ui_preedit_summary">选择在编辑器中显示编码或候选预览</string>
+    <string name="ui_appearance_summary">%1$s · %2$s</string>
+    <string name="ui_other_schemes">其他已启用方案</string>
+    <string name="ui_full_pinyin">完整拼音</string>
+    <string name="ui_natural_pinyin">自然码编码</string>
+    <string name="ui_microsoft_pinyin">微软编码</string>
+    <string name="ui_flypy_pinyin">小鹤编码</string>
+</resources>

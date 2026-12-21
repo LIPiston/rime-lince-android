@@ -73,20 +73,12 @@ class ThemeSettingsFragmentTest {
     }
 
     class HostActivity : SettingsUiActivity() {
-        lateinit var viewport: NestedScrollView
+        lateinit var viewport: FrameLayout
             private set
 
         override fun onCreate(savedInstanceState: Bundle?) {
             super.onCreate(savedInstanceState)
-            viewport = NestedScrollView(this)
-            viewport.addView(LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                addView(View(context), LinearLayout.LayoutParams(MATCH_PARENT, 240))
-                addView(
-                    FrameLayout(context).apply { id = R.id.theme_keyboard_style_container },
-                    LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT),
-                )
-            })
+            viewport = FrameLayout(this).apply { id = R.id.theme_keyboard_style_container }
             setContentView(viewport)
         }
 
@@ -100,7 +92,8 @@ class ThemeSettingsFragmentTest {
     @Test
     fun allKeyboardStylePreferencesAreGrouped() {
         val prefs = ThemeManager.prefs
-        val managedKeys = prefs.managedPreferencesUi.map { it.key }.sorted()
+        val appearance = setOf(prefs.followSystemDayNightTheme.key, prefs.lightModeTheme.key, prefs.darkModeTheme.key)
+        val managedKeys = prefs.managedPreferencesUi.map { it.key }.filterNot { it in appearance }.sorted()
         Robolectric.buildActivity(HostActivity::class.java).setup().use { controller ->
             for (followsSystem in listOf(true, false)) {
                 prefs.followSystemDayNightTheme.setValue(followsSystem)
@@ -108,28 +101,20 @@ class ThemeSettingsFragmentTest {
                 val screen = fragment.preferenceScreen
                 val groups = (0 until screen.preferenceCount).map(screen::getPreference)
                     .filterIsInstance<PreferenceCategory>()
-                assertEquals(8, groups.size)
+                assertEquals(7, groups.size)
                 val groupedKeys = groups.flatMap { category ->
                     (0 until category.preferenceCount).map { category.getPreference(it).key }
                 }
                 assertEquals(managedKeys, groupedKeys.filterNot { it == "theme_fixed_appearance_mode" }.sorted())
 
-                val follow = fragment.findPreference<Preference>(prefs.followSystemDayNightTheme.key)!!
-                val fixed = fragment.findPreference<Preference>("theme_fixed_appearance_mode")!!
-                val light = fragment.findPreference<Preference>(prefs.lightModeTheme.key)!!
-                val dark = fragment.findPreference<Preference>(prefs.darkModeTheme.key)!!
-                assertEquals(follow.parent, fixed.parent)
-                assertEquals(follow.parent, light.parent)
-                assertEquals(follow.parent, dark.parent)
-                assertEquals(!followsSystem, fixed.isVisible)
-                assertEquals(followsSystem, light.isVisible)
-                assertEquals(followsSystem, dark.isVisible)
+                appearance.forEach { assertNull(fragment.findPreference<Preference>(it)) }
+                assertNull(fragment.findPreference<Preference>("theme_fixed_appearance_mode"))
             }
         }
     }
 
     @Test
-    fun searchScrollsTheOuterThemeViewportToTheGroupedRow() {
+    fun searchScrollsTheStandaloneStyleListToTheGroupedRow() {
         Robolectric.buildActivity(HostActivity::class.java).setup().use { controller ->
             val activity = controller.get()
             val key = ThemeManager.prefs.landedAllowSymbol.key
@@ -152,10 +137,10 @@ class ThemeSettingsFragmentTest {
             val row = checkNotNull(list.layoutManager?.findViewByPosition(position))
             val bounds = Rect(0, 0, row.width, row.height)
             viewport.offsetDescendantRectToMyCoords(row, bounds)
-            assertTrue(viewport.scrollY > 0)
-            assertTrue("Row $bounds starts above the viewport", bounds.top >= viewport.scrollY)
+            assertTrue(list.computeVerticalScrollOffset() > 0)
+            assertTrue("Row $bounds starts above the viewport", bounds.top >= 0)
             assertTrue("Row $bounds extends below the viewport of height ${viewport.height} at ${viewport.scrollY}",
-                bounds.bottom <= viewport.scrollY + viewport.height)
+                bounds.bottom <= viewport.height)
         }
     }
 

@@ -5,10 +5,8 @@
 package org.fcitx.fcitx5.android.ui.main.settings.theme
 
 import android.content.res.ColorStateList
-import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Rect
-import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
@@ -30,12 +28,14 @@ import androidx.appcompat.app.AlertDialog
 import androidx.core.view.updateLayoutParams
 import androidx.core.text.buildSpannedString
 import androidx.core.text.color
-import androidx.core.widget.NestedScrollView
 import androidx.fragment.app.Fragment
-import androidx.fragment.app.FragmentContainerView
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.GridLayoutManager
-import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.ConcatAdapter
+import org.fcitx.fcitx5.android.utils.applyNavBarInsetsBottomPadding
+import androidx.core.view.isVisible
+import org.fcitx.fcitx5.android.ui.main.settings.SettingsRoute
+import org.fcitx.fcitx5.android.utils.navigateWithAnim
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
@@ -54,6 +54,7 @@ import org.fcitx.fcitx5.android.data.theme.ThemeKits
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.input.candidates.candidateSurface
 import org.fcitx.fcitx5.android.input.font.ShellFonts
+import org.fcitx.fcitx5.android.ui.common.WrappingActionRow
 import org.fcitx.fcitx5.android.ui.common.withLoadingDialog
 import org.fcitx.fcitx5.android.ui.main.withSettingsPage
 import org.fcitx.fcitx5.android.utils.importErrorDialog
@@ -68,12 +69,16 @@ import org.fcitx.fcitx5.android.ui.main.settings.theme.CustomThemeActivity.Edito
 
 class ThemeFragment : Fragment() {
 
-    private var scrollView: NestedScrollView? = null
+    private var libraryList: RecyclerView? = null
+    private var userAdapter: ThemeFamilyAdapter? = null
+    private var appearanceButtons: List<MaterialButton> = emptyList()
+    private var previewExpanded = false
+    private var sectionJob: kotlinx.coroutines.Job? = null
     private var previewUi: KeyboardPreviewUi? = null
     private var activeThemeLabel: TextView? = null
     private var sunButton: ImageView? = null
     private var moonButton: ImageView? = null
-    private var keyboardStyleHeader: View? = null
+
     private var horizontalAdapter: ThemeFamilyAdapter? = null
     private var allThemesDialog: AlertDialog? = null
     private var allThemesGridAdapter: ThemeFamilyAdapter? = null
@@ -106,6 +111,11 @@ class ThemeFragment : Fragment() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // An upgraded process may restore the old embedded style fragment.
+        childFragmentManager.fragments.filterIsInstance<ThemeSettingsFragment>().forEach {
+            childFragmentManager.beginTransaction().remove(it).commitNow()
+        }
+        previewExpanded = savedInstanceState?.getBoolean("preview_expanded") ?: false
         previewDarkMode = savedInstanceState?.getBoolean(STATE_PREVIEW_DARK)
             ?: if (ThemeManager.prefs.followSystemDayNightTheme.getValue()) {
                 resources.configuration.isDarkMode()
@@ -208,6 +218,7 @@ class ThemeFragment : Fragment() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
+        outState.putBoolean("preview_expanded", previewExpanded)
         outState.putBoolean(STATE_PREVIEW_DARK, previewDarkMode)
         outState.putString(STATE_EXPORT_LIGHT, beingExported?.name)
         outState.putString(STATE_EXPORT_DARK, beingExportedDark?.name)
@@ -302,155 +313,149 @@ class ThemeFragment : Fragment() {
             addView(inner, FrameLayout.LayoutParams(matchParent, wrapContent))
         }
 
-        // 中部：主题库（横向滑动）
-        val libraryHeader = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
+        previewCard.isVisible = previewExpanded
+        val previewButton = themeActionButton(R.string.ui_theme_preview, R.drawable.ic_baseline_keyboard_24) {
+            previewExpanded = !previewExpanded
+            previewCard.isVisible = previewExpanded
+            previewButtonState(previewExpanded)
+        }
+        previewButton.tag = "theme_preview_toggle"
+        androidx.core.view.ViewCompat.setStateDescription(previewButton, getString(if (previewExpanded) R.string.ui_expanded else R.string.ui_collapsed))
+        val current = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(16), dp(18), dp(16), dp(10))
-            addView(TextView(this@with).apply {
-                setText(R.string.theme_library)
-                textSize = 17f
-                typeface = Typeface.DEFAULT_BOLD
-                setTextColor(settingsColor(com.google.android.material.R.attr.colorOnSurface))
-            }, LinearLayout.LayoutParams(0, wrapContent, 1f))
-            addView(LinearLayout(this@with).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                addView(TextView(this@with).apply {
-                    text = "配对"
-                    textSize = 14f
-                    typeface = Typeface.DEFAULT_BOLD
-                    setTextColor(settingsColor(android.R.attr.colorAccent))
-                    setPadding(dp(8), dp(4), dp(8), dp(4))
-                }, LinearLayout.LayoutParams(wrapContent, wrapContent))
-                setOnClickListener { showPairDialog() }
-            }, LinearLayout.LayoutParams(wrapContent, wrapContent))
-            addView(LinearLayout(this@with).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(6), dp(4), dp(2), dp(4))
-                addView(TextView(this@with).apply {
-                    text = "全部皮肤"
-                    textSize = 14f
-                    typeface = Typeface.DEFAULT_BOLD
-                setTextColor(settingsColor(android.R.attr.colorAccent))
-                })
-                addView(ImageView(this@with).apply {
-                    setImageResource(R.drawable.ic_settings_chevron)
-                    imageTintList = ColorStateList.valueOf(settingsColor(android.R.attr.colorAccent))
-                }, LinearLayout.LayoutParams(dp(18), dp(18)))
-                setOnClickListener { showAllThemesDialog() }
-            }, LinearLayout.LayoutParams(wrapContent, wrapContent))
+            addView(activeLabel.apply { (parent as? ViewGroup)?.removeView(this); maxLines = Int.MAX_VALUE },
+                LinearLayout.LayoutParams(0, wrapContent, 1f))
+            addView(previewButton)
         }
+        // The footer's switches only change the preview; actual appearance has its own row.
+        previewFooter.addView(TextView(this).apply {
+            setText(R.string.ui_preview_only); textSize = 14f
+            setTextColor(settingsColor(com.google.android.material.R.attr.colorOnSurfaceVariant))
+        }, 0, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        sunBtn.minimumHeight = dp(48)
+        moonBtn.minimumHeight = dp(48)
+        sunBtn.layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
+        moonBtn.layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
 
-        val hAdapter = ThemeFamilyAdapter(
-            horizontal = true,
-            onSelect = { family -> onFamilySelected(family) },
-            onMore = { family, _ -> showFamilyMenu(family) }
-        ).also { horizontalAdapter = it }
-
-        val horizontalList = RecyclerView(this).apply {
-            layoutManager = LinearLayoutManager(this@with, LinearLayoutManager.HORIZONTAL, false)
-            adapter = hAdapter
-            clipToPadding = false
-            setPadding(dp(16), 0, dp(16), 0)
-            isNestedScrollingEnabled = false
-            addItemDecoration(object : RecyclerView.ItemDecoration() {
-                override fun getItemOffsets(outRect: Rect, view: View, parent: RecyclerView, state: RecyclerView.State) {
-                    val pos = parent.getChildAdapterPosition(view)
-                    if (pos > 0) outRect.left = dp(12)
-                }
-            })
-        }
-
-        val swipeHint = TextView(this).apply {
-            text = "左右滑动，选择喜欢的皮肤"
-            textSize = 12.5f
-            gravity = Gravity.CENTER
+        fun heading(title: Int) = TextView(this).apply {
+            setText(title); textSize = 14f
             setTextColor(settingsColor(android.R.attr.colorAccent))
-            setPadding(dp(16), dp(10), dp(16), dp(8))
+            setPadding(0, dp(24), 0, dp(12))
         }
-
-        val actionsRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(16), dp(2), dp(16), dp(8))
-            addView(
-                themeActionButton(R.string.new_theme, R.drawable.ic_baseline_plus_24) { showAddThemeDialog() },
-                LinearLayout.LayoutParams(0, wrapContent, 1f).apply { marginEnd = dp(10) }
-            )
-            addView(
-                themeActionButton(R.string.share, R.drawable.ic_baseline_share_24) {
-                    shareImportManager.shareActiveThemeFromMenu()
-                },
-                LinearLayout.LayoutParams(0, wrapContent, 1f)
-            )
-        }
-
-        // 下部：键盘样式（内嵌 ThemeSettingsFragment）
-        val styleHeader = TextView(this).apply {
-            setText(R.string.keyboard_style)
-            textSize = 17f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(settingsColor(com.google.android.material.R.attr.colorOnSurface))
-            setPadding(dp(16), dp(14), dp(16), dp(4))
-        }.also { keyboardStyleHeader = it }
-
-        val styleContainer = FragmentContainerView(this).apply {
-            id = R.id.theme_keyboard_style_container
-        }
-
-        val contentColumn = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(previewCard, LinearLayout.LayoutParams(matchParent, wrapContent).apply {
-                setMargins(dp(16), dp(8), dp(16), 0)
-            })
-            addView(libraryHeader, LinearLayout.LayoutParams(matchParent, wrapContent))
-            addView(horizontalList, LinearLayout.LayoutParams(matchParent, wrapContent))
-            addView(swipeHint, LinearLayout.LayoutParams(matchParent, wrapContent))
-            addView(actionsRow, LinearLayout.LayoutParams(matchParent, wrapContent))
-            addView(styleHeader, LinearLayout.LayoutParams(matchParent, wrapContent))
-            addView(styleContainer, LinearLayout.LayoutParams(matchParent, wrapContent))
-            setPadding(0, 0, 0, dp(24))
-        }
-
-        val scroll = NestedScrollView(this).apply {
-            isFillViewport = true
-            setBackgroundColor(settingsColor(com.google.android.material.R.attr.colorSurface))
-            addView(contentColumn, FrameLayout.LayoutParams(matchParent, wrapContent))
-            var fittedWidth = 0
-            var fittedHeight = 0
-            addOnLayoutChangeListener { view, left, _, right, _, _, _, _, _ ->
-                val width = right - left
-                // The test sheet's IME resizes the scroll viewport, but the activity's window
-                // configuration still tracks real resizes such as rotation and split screen.
-                val config = resources.configuration
-                val windowHeight = if (config.screenHeightDp > 0) dp(config.screenHeightDp) else resources.displayMetrics.heightPixels
-                val fraction = if (config.orientation == Configuration.ORIENTATION_LANDSCAPE) 0.42f else 0.46f
-                val maxHeight = (windowHeight * fraction).toInt()
-                if (width <= 0 || maxHeight <= 0 || (fittedWidth == width && fittedHeight == maxHeight)) {
-                    return@addOnLayoutChangeListener
-                }
-                fittedWidth = width
-                fittedHeight = maxHeight
-                view.post {
-                    if (view.isAttachedToWindow) fitPreviewWithin((width - dp(56)).coerceAtLeast(1), maxHeight)
+        val appearance = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        appearanceButtons = listOf(R.string.ui_follow_system, R.string.theme_fixed_light, R.string.theme_fixed_dark)
+            .mapIndexed { index, label ->
+                MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+                    setText(label); minHeight = dp(48); isCheckable = true
+                    insetTop = 0; insetBottom = 0
+                    setPadding(dp(4), dp(8), dp(4), dp(8))
+                    setOnClickListener {
+                        val followsSystem = index == 0
+                        if (!followsSystem) ThemeManager.prefs.fixedDarkMode.setValue(index == 2)
+                        ThemeManager.applyFollowSystemChange(followsSystem)
+                        // The old SwitchPreference persisted this after its change listener.
+                        ThemeManager.prefs.followSystemDayNightTheme.setValue(followsSystem)
+                        refreshPreviewAndSelection()
+                    }
+                    appearance.addView(this, LinearLayout.LayoutParams(0, wrapContent, 1f).apply {
+                        marginEnd = if (index < 2) dp(4) else 0
+                    })
                 }
             }
-        }.also { scrollView = it }
-
-        if (childFragmentManager.findFragmentById(R.id.theme_keyboard_style_container) == null) {
-            childFragmentManager.beginTransaction()
-                .replace(R.id.theme_keyboard_style_container, ThemeSettingsFragment())
-                .commitNowAllowingStateLoss()
+        appearance.addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
+            val vertical = right - left < dp((280 * resources.configuration.fontScale).toInt())
+            val orientation = if (vertical) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+            if (appearance.orientation != orientation) {
+                appearance.orientation = orientation
+                appearanceButtons.forEachIndexed { index, button ->
+                    button.layoutParams = LinearLayout.LayoutParams(if (vertical) ViewGroup.LayoutParams.MATCH_PARENT else 0, ViewGroup.LayoutParams.WRAP_CONTENT,
+                        if (vertical) 0f else 1f).apply { marginEnd = if (!vertical && index < 2) dp(4) else 0 }
+                }
+            }
         }
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(current)
+            addView(previewCard)
+            addView(heading(R.string.ui_keyboard_appearance))
+            addView(appearance)
+            addView(heading(R.string.ui_my_themes))
+        }
+        val mine = ThemeFamilyAdapter(false, ::onFamilySelected, { family, _ -> showFamilyMenu(family) }).apply {
+                stateRestorationPolicy = RecyclerView.Adapter.StateRestorationPolicy.PREVENT
+            }
+            .also { userAdapter = it }
+        val presets = ThemeFamilyAdapter(false, ::onFamilySelected, { family, _ -> showFamilyMenu(family) }).apply {
+                stateRestorationPolicy = RecyclerView.Adapter.StateRestorationPolicy.PREVENT
+            }
+            .also { horizontalAdapter = it }
+        val add = themeActionButton(R.string.new_theme, R.drawable.ic_baseline_plus_24) { showAddThemeDialog() }.apply {
+            minimumHeight = dp(144)
+            cornerRadius = dp(20)
+        }
+        val actions = WrappingActionRow(this).apply {
+            gravity = Gravity.END
+            addView(themeActionButton(R.string.import_from_file, R.drawable.ic_baseline_plus_24) {
+                importLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
+            })
+            addView(themeActionButton(R.string.ui_theme_manage, R.drawable.ic_baseline_more_horiz_24) {
+                MaterialAlertDialogBuilder(this@with).setItems(arrayOf(
+                    getString(R.string.theme_all_skins), getString(R.string.ui_theme_pair), getString(R.string.share)
+                )) { _, which -> when (which) {
+                    0 -> showAllThemesDialog()
+                    1 -> showPairDialog()
+                    2 -> shareImportManager.showMenu(view)
+                } }.show()
+            })
+        }
+        val style = themeActionButton(R.string.keyboard_style, R.drawable.ic_baseline_tune_24) {
+            navigateWithAnim(SettingsRoute.KeyboardStyle)
+        }
+        val topAdapter = ThemeLibraryViewAdapter(top)
+        val addAdapter = ThemeLibraryViewAdapter(add)
+        val actionsAdapter = ThemeLibraryViewAdapter(actions)
+        val headingAdapter = ThemeLibraryViewAdapter(heading(R.string.ui_builtin_themes))
+        val styleAdapter = ThemeLibraryViewAdapter(style)
+        val combined = ConcatAdapter(topAdapter, addAdapter, mine, actionsAdapter, headingAdapter, presets, styleAdapter)
+        val grid = GridLayoutManager(this, 2).apply {
+            spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
+                override fun getSpanSize(position: Int): Int {
+                    val adapter = combined.getWrappedAdapterAndPosition(position).first
+                    return if (adapter === mine || adapter === presets || adapter === addAdapter) 1 else spanCount
+                }
+            }
+        }
+        val list = RecyclerView(this).apply {
+            id = R.id.theme_library_list
+            layoutManager = grid
+            itemAnimator = null
+            adapter = combined
+            applyNavBarInsetsBottomPadding()
+            clipToPadding = false
+            setPadding(dp(10), dp(8), dp(10), dp(24))
+            addItemDecoration(object : RecyclerView.ItemDecoration() {
+                override fun getItemOffsets(outRect: Rect, view: View, parent: RecyclerView, state: RecyclerView.State) {
+                    outRect.set(dp(6), 0, dp(6), dp(12))
+                }
+            })
+            addOnLayoutChangeListener { v, left, _, right, _, _, _, _, _ ->
+                val minCard = dp((116 * resources.configuration.fontScale.coerceAtLeast(1f)).toInt())
+                val spans = ((right - left - dp(20)) / minCard).coerceIn(1, 6)
+                if (grid.spanCount != spans) grid.spanCount = spans
+                v.post {
+                    if (v.isAttachedToWindow) fitPreviewWithin((v.width - dp(56)).coerceAtLeast(1),
+                        dp((resources.configuration.screenHeightDp * 0.42f).toInt()))
+                }
+            }
+        }.also { libraryList = it }
+        refreshPreviewAndSelection()
+        withSettingsPage(list)
+    }
 
-        refreshFamilies()
-        updateToggleVisuals()
-
-        if (arguments?.getBoolean("showKeyboardStyle") == true) scroll.post { scrollToKeyboardStyle() }
-
-        withSettingsPage(scroll)
+    private fun previewButtonState(expanded: Boolean) {
+        view?.findViewWithTag<View>("theme_preview_toggle")?.let {
+            androidx.core.view.ViewCompat.setStateDescription(it, getString(if (expanded) R.string.ui_expanded else R.string.ui_collapsed))
+        }
     }
 
     private fun themeActionButton(label: Int, icon: Int, onClick: () -> Unit) =
@@ -464,8 +469,8 @@ class ThemeFragment : Fragment() {
             cornerRadius = dp(12)
             insetTop = 0
             insetBottom = 0
-            minimumHeight = dp(40)
-            minHeight = dp(40)
+            minimumHeight = dp(48)
+            minHeight = dp(48)
             textSize = 13.5f
             backgroundTintList = ColorStateList.valueOf(ctx.settingsColor(com.google.android.material.R.attr.colorSurfaceContainerHigh))
             strokeColor = ColorStateList.valueOf(ctx.settingsColor(com.google.android.material.R.attr.colorOutlineVariant))
@@ -479,10 +484,6 @@ class ThemeFragment : Fragment() {
         previewDarkMode = dark
         updateToggleVisuals()
         val family = ThemeManager.activeThemeFamily()
-        if (userTapped && !ThemeManager.prefs.followSystemDayNightTheme.getValue()) {
-            // 未开启「跟随系统夜间模式」时，点太阳/月亮直接固定为亮色或暗色并立即应用。
-            ThemeManager.setFixedAppearanceDark(dark)
-        }
         if (userTapped && !family.isDualMode) {
             val onlyLabel = if (family.light != null) "浅色" else "深色"
             val missingLabel = if (family.light != null) "深色" else "浅色"
@@ -511,19 +512,29 @@ class ThemeFragment : Fragment() {
     }
 
     private fun refreshFamilies() {
-        val families = ThemeManager.getAllThemeFamilies()
-        val active = ThemeManager.activeThemeFamily(families)
-        horizontalAdapter?.submit(families, active.id)
-        allThemesGridAdapter?.submit(families, active.id)
-        refreshPreviewAndSelection(active)
+        val owner = viewLifecycleOwnerLiveData.value ?: return
+        val ctx = context ?: return
+        sectionJob?.cancel()
+        sectionJob = owner.lifecycleScope.launch {
+            val families = ThemeManager.getAllThemeFamilies()
+            val sections = withContext(Dispatchers.IO) { ThemeLibrarySections.load(ctx, families) }
+            val active = ThemeManager.activeThemeFamily(families)
+            userAdapter?.submit(sections.mine, active.id)
+            horizontalAdapter?.submit(sections.presets, active.id)
+            userAdapter?.stateRestorationPolicy = RecyclerView.Adapter.StateRestorationPolicy.ALLOW
+            horizontalAdapter?.stateRestorationPolicy = RecyclerView.Adapter.StateRestorationPolicy.ALLOW
+            allThemesGridAdapter?.submit(families, active.id)
+            refreshPreviewAndSelection(active)
+        }
     }
 
     private fun refreshPreviewAndSelection(familyOverride: ThemeFamily? = null) {
         val family = familyOverride ?: ThemeManager.activeThemeFamily()
-        if (!ThemeManager.prefs.followSystemDayNightTheme.getValue()) {
-            previewDarkMode = ThemeManager.prefs.fixedDarkMode.getValue()
-        }
-        activeThemeLabel?.text = "使用中 · ${family.displayName}"
+        val prefs = ThemeManager.prefs
+        val appearance = if (prefs.followSystemDayNightTheme.getValue()) 0 else if (prefs.fixedDarkMode.getValue()) 2 else 1
+        appearanceButtons.forEachIndexed { index, button -> button.isChecked = index == appearance }
+        activeThemeLabel?.text = getString(R.string.ui_theme_active, family.displayName)
+        userAdapter?.updateActive(family.id)
         horizontalAdapter?.updateActive(family.id)
         allThemesGridAdapter?.updateActive(family.id)
         previewUi?.setTheme(family.themeFor(previewDarkMode))
@@ -533,7 +544,7 @@ class ThemeFragment : Fragment() {
     private fun onFamilySelected(family: ThemeFamily) {
 
         ThemeManager.selectThemeFamily(family)
-        refreshPreviewAndSelection(family)
+        refreshPreviewAndSelection()
     }
 
     private fun showAllThemesDialog() {
@@ -1085,6 +1096,7 @@ class ThemeFragment : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        refreshFamilies()
         ThemeManager.addOnChangedListener(onThemeChangeListener)
         ThemeManager.addOnThemeListChangedListener(onThemeListChangeListener)
     }
@@ -1101,12 +1113,6 @@ class ThemeFragment : Fragment() {
         refreshFamilies()
     }
 
-    private fun scrollToKeyboardStyle() {
-        val scroll = scrollView ?: return
-        val header = keyboardStyleHeader ?: return
-        scroll.smoothScrollTo(0, header.top)
-    }
-
     override fun onDestroyView() {
         ThemeManager.removeOnChangedListener(onThemeChangeListener)
         ThemeManager.removeOnThemeListChangedListener(onThemeListChangeListener)
@@ -1118,9 +1124,12 @@ class ThemeFragment : Fragment() {
         activeThemeLabel = null
         sunButton = null
         moonButton = null
-        keyboardStyleHeader = null
+        sectionJob?.cancel()
+        sectionJob = null
+        userAdapter = null
+        appearanceButtons = emptyList()
         horizontalAdapter = null
-        scrollView = null
+        libraryList = null
         super.onDestroyView()
     }
 

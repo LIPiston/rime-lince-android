@@ -18,6 +18,7 @@ import org.fcitx.fcitx5.android.data.prefs.ManagedPreference
 import org.fcitx.fcitx5.android.ui.main.modified.MySwitchPreference
 import org.fcitx.fcitx5.android.ui.main.settings.FcitxPreferenceFragment
 import org.fcitx.fcitx5.android.ui.main.settings.SettingsRoute
+import org.fcitx.fcitx5.android.utils.navigateWithAnim
 import org.fcitx.fcitx5.android.utils.lazyRoute
 
 class InputMethodConfigFragment : FcitxPreferenceFragment() {
@@ -26,7 +27,9 @@ class InputMethodConfigFragment : FcitxPreferenceFragment() {
     override fun getPageTitle(): String = args.name
 
     override suspend fun obtainConfig(fcitx: FcitxAPI): RawConfig =
-        fcitx.getImConfig(args.uniqueName)
+        fcitx.getImConfig(args.uniqueName).let {
+            if (args.uniqueName == RIME_UNIQUE_NAME) PreeditModeConfig.filter(it, onlyPreedit = false) else it
+        }
 
     override suspend fun saveConfig(fcitx: FcitxAPI, newConfig: RawConfig) {
         fcitx.setImConfig(args.uniqueName, newConfig)
@@ -34,6 +37,14 @@ class InputMethodConfigFragment : FcitxPreferenceFragment() {
 
     override fun decoratePreferenceScreen(screen: PreferenceScreen) {
         if (args.uniqueName != RIME_UNIQUE_NAME) return
+        screen.addPreference(Preference(screen.context).apply {
+            key = "preedit_mode_redirect"
+            setTitle(R.string.direct_rime_preedit_mode)
+            setSummary(R.string.ui_preedit_location)
+            isIconSpaceReserved = false
+            widgetLayoutResource = R.layout.preference_settings_navigation
+            setOnPreferenceClickListener { navigateWithAnim(SettingsRoute.PreeditMode); true }
+        })
         screen.addPreference(object : Preference(screen.context) {
             override fun onBindViewHolder(holder: PreferenceViewHolder) {
                 super.onBindViewHolder(holder)

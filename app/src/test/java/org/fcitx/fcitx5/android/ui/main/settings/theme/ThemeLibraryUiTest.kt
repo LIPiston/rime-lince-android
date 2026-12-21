@@ -45,6 +45,82 @@ import java.io.File
 @Config(sdk = [35], qualifiers = "zh-rCN-w360dp-h800dp-mdpi", application = FcitxApplication::class,
     shadows = [EditorApplicationShadow::class])
 class ThemeLibraryUiTest {
+    @Test fun previewAppearanceDoesNotWriteTheActualKeyboardModeOrLayout() {
+        val prefs = ThemeManager.prefs
+        val follows = prefs.followSystemDayNightTheme.getValue()
+        val fixed = prefs.fixedDarkMode.getValue()
+        val keyboard = org.fcitx.fcitx5.android.data.prefs.AppPrefs.getInstance().keyboard
+        val profile = keyboard.textKeyboardLayoutProfile.getValue()
+        val controller = Robolectric.buildActivity(Host::class.java).setup()
+        try {
+            val fragment = ThemeFragment()
+            controller.get().supportFragmentManager.beginTransaction().add(android.R.id.content, fragment).commitNow()
+            layout(fragment.requireView(), 360, 800)
+            shadowOf(Looper.getMainLooper()).idle()
+            val preview = fragment.requireView().findViewWithTag<View>("theme_preview_capture")
+            assertEquals(View.GONE, preview.visibility)
+            fragment.requireView().findViewWithTag<View>("theme_preview_toggle").performClick()
+            assertEquals(View.VISIBLE, preview.visibility)
+            for (dark in listOf(true, false)) {
+                ReflectionHelpers.callInstanceMethod<Void>(fragment, "setPreviewMode",
+                    ReflectionHelpers.ClassParameter.from(Boolean::class.javaPrimitiveType!!, dark),
+                    ReflectionHelpers.ClassParameter.from(Boolean::class.javaPrimitiveType!!, false))
+                assertEquals(follows, prefs.followSystemDayNightTheme.getValue())
+                assertEquals(fixed, prefs.fixedDarkMode.getValue())
+                assertEquals(profile, keyboard.textKeyboardLayoutProfile.getValue())
+            }
+            val state = android.os.Bundle()
+            fragment.onSaveInstanceState(state)
+            assertTrue(state.getBoolean("preview_expanded"))
+            assertFalse(state.getBoolean("preview_dark_mode"))
+        } finally { controller.pause().stop().destroy() }
+    }
+
+    @Test fun appearanceButtonsPersistTheStrategyAndApplyTheSelectedVariant() {
+        val prefs = ThemeManager.prefs
+        val follows = prefs.followSystemDayNightTheme.getValue()
+        val fixed = prefs.fixedDarkMode.getValue()
+        val light = prefs.lightModeTheme.getValue()
+        val dark = prefs.darkModeTheme.getValue()
+        val normal = prefs.normalModeTheme.getValue()
+        val active = ThemeManager.activeTheme
+        val controller = Robolectric.buildActivity(Host::class.java).setup()
+        try {
+            ThemeManager.selectThemeFamily(ThemeFamily.group(listOf(ThemePreset.PixelLight, ThemePreset.PixelDark)).single())
+            val fragment = ThemeFragment()
+            controller.get().supportFragmentManager.beginTransaction().add(android.R.id.content, fragment).commitNow()
+            val buttons = ReflectionHelpers.getField<List<com.google.android.material.button.MaterialButton>>(fragment, "appearanceButtons")
+            for (index in listOf(2, 1, 0)) {
+                buttons[index].performClick()
+                shadowOf(Looper.getMainLooper()).idle()
+                assertEquals(index == 0, prefs.followSystemDayNightTheme.getValue())
+                if (index != 0) {
+                    assertEquals(index == 2, prefs.fixedDarkMode.getValue())
+                    assertEquals(index == 2, ThemeManager.activeTheme.isDark)
+                    assertEquals(ThemeManager.activeTheme, prefs.normalModeTheme.getValue())
+                }
+                assertEquals(listOf(index), buttons.indices.filter { buttons[it].isChecked })
+            }
+        } finally {
+            controller.pause().stop().destroy()
+            prefs.lightModeTheme.setValue(light)
+            prefs.darkModeTheme.setValue(dark)
+            prefs.normalModeTheme.setValue(normal)
+            prefs.fixedDarkMode.setValue(fixed)
+            prefs.followSystemDayNightTheme.setValue(follows)
+            ReflectionHelpers.setStaticField(ThemeManager::class.java, "_activeTheme", active)
+        }
+    }
+
+    @Test fun packagedLIPistonDefinitionIsRecognizedAsAPreset() {
+        val ctx = RuntimeEnvironment.getApplication()
+        val theme = kotlinx.serialization.json.Json.decodeFromString(
+            org.fcitx.fcitx5.android.data.theme.CustomThemeSerializer,
+            ctx.assets.open("bundled/themes/LIPiston.json").bufferedReader().use { it.readText() })
+        val family = ThemeFamily.group(listOf(theme)).single()
+        assertEquals(listOf(family), ThemeLibrarySections.load(ctx, listOf(family)).presets)
+    }
+
     @Test fun qrWriteFailureShowsImportErrorWithoutPublishingTheme() = checkQrSave(detach = false)
     @Test fun qrSaveAfterDetachPublishesThemeWithoutCallingTheView() = checkQrSave(detach = true)
 
@@ -117,8 +193,13 @@ class ThemeLibraryUiTest {
         ThemeManager.refreshThemes(ThemeFilesManager.listThemes())
         val fragment = ThemeFragment()
         host.supportFragmentManager.beginTransaction().add(android.R.id.content, fragment).commitNow()
-        val link = fragment.requireView().allViews.filterIsInstance<TextView>().first { it.text == "全部皮肤" }
-        (link.parent as View).performClick()
+        layout(fragment.requireView(), 360, 800)
+        shadowOf(Looper.getMainLooper()).idle()
+        val manage = fragment.requireView().allViews.filterIsInstance<TextView>()
+            .first { it.text == host.getString(R.string.ui_theme_manage) }
+        manage.performClick()
+        val menu = ShadowDialog.getLatestDialog() as AlertDialog
+        menu.listView.performItemClick(null, 0, menu.listView.adapter.getItemId(0))
         return ShadowDialog.getLatestDialog() as AlertDialog
     }
 

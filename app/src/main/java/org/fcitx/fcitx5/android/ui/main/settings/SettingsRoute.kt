@@ -35,6 +35,8 @@ import org.fcitx.fcitx5.android.ui.main.settings.behavior.TextEditingSettingsFra
 import org.fcitx.fcitx5.android.ui.main.settings.group.SettingsGroupFragment
 import org.fcitx.fcitx5.android.ui.main.settings.group.SettingsGroupSpecs
 import org.fcitx.fcitx5.android.ui.main.settings.im.InputMethodConfigFragment
+import org.fcitx.fcitx5.android.ui.main.settings.im.PreeditModeFragment
+import org.fcitx.fcitx5.android.ui.main.settings.theme.ThemeSettingsFragment
 import org.fcitx.fcitx5.android.ui.main.settings.theme.ThemeFragment
 import org.fcitx.fcitx5.android.ui.main.settings.theme.SettingsUiAppearanceFragment
 import org.fcitx.fcitx5.android.ui.main.settings.theme.SettingsUiMotionFragment
@@ -77,6 +79,12 @@ sealed class SettingsRoute : Parcelable {
 
     @Serializable
     data object Theme : SettingsRoute()
+
+    @Serializable
+    data object KeyboardStyle : SettingsRoute()
+
+    @Serializable
+    data object PreeditMode : SettingsRoute()
 
     @Serializable
     data object SettingsUiAppearance : SettingsRoute()
@@ -211,6 +219,10 @@ sealed class SettingsRoute : Parcelable {
             fragment<ThemeFragment, Theme> {
                 label = ctx.getString(R.string.theme)
             }
+            fragment<ThemeSettingsFragment, KeyboardStyle> {
+                label = ctx.getString(R.string.keyboard_style)
+            }
+            fragment<PreeditModeFragment, PreeditMode>()
             fragment<SettingsUiAppearanceFragment, SettingsUiAppearance> {
                 label = ctx.getString(R.string.settings_ui_appearance)
             }
