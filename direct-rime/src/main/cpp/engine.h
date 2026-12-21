@@ -125,6 +125,7 @@ private:
     void buildCorrection(const std::string& variants);
     bool correctionRootMatches() const;
     int correctionIndex(int64_t global) const;
+    int64_t correctionOriginalIndex(int64_t index) const;
     std::vector<std::string> rawCandidates(int offset, int limit);
     std::vector<std::string> correctionCandidates(int offset, int limit);
     void presentCorrection(Snapshot& snapshot, int pageSize, const std::string& selectKeys);
@@ -196,8 +197,13 @@ private:
     size_t strokeRootCaret_ = 0;
     // A key intercepted on press must not invoke a schema binding on its release either.
     std::set<int> strokeSuppressedReleases_;
-    struct CorrectionCandidate { std::string input, text, comment; };
+    struct CorrectionCandidate {
+        std::string input, text, comment;
+        int originalIndex = -1; // Hidden original duplicate; also used for stale checks and deletion.
+        std::optional<double> score;
+    };
     std::vector<CorrectionCandidate> corrections_;
+    std::vector<int> correctionPromoted_;
     std::string correctionInput_, correctionSelectKeys_;
     int64_t correctionOptions_ = 0;
     int correctionInsert_ = 0, correctionPage_ = 0, correctionPageSize_ = 5, correctionHighlight_ = 0;

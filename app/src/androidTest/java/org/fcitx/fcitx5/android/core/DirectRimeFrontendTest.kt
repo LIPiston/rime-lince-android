@@ -281,9 +281,18 @@ class DirectRimeFrontendTest {
             }
             delay(PinyinCorrection.DELAY_MS + 250)
             assertTrue(visibleCandidates().none { it.comment.startsWith("纠错") })
+            connection.runOnReady {
+                reset()
+                "meiykou".forEach { sendKey(it, KeyState.Virtual.state) }
+                assertTrue("Fixture must include a deeper original duplicate",
+                    getCandidates(0, 32).indexOfFirst { it.text == "没有" } > 1)
+            }
             preference.setValue(true)
             instrumentation.waitForIdleSync()
-            for ((raw, expected) in listOf("numenhao" to "你们好", "wijinyianqulebeijinf" to "我今天去了北京")) {
+            for ((raw, expected) in listOf("meiykou" to "没有", "mekiyou" to "没有",
+                    "numenhao" to "你们好", "niho" to "你好",
+                    "wijinyianqulebeijinf" to "我今天去了北京",
+                    "wojjujinrianguoqu" to "我就今天过去", "wojjujinrian" to "我就今天")) {
                 connection.runOnReady {
                     reset()
                     raw.forEach { sendKey(it, KeyState.Virtual.state) }
@@ -296,9 +305,38 @@ class DirectRimeFrontendTest {
                 assertTrue(candidates[1].comment.startsWith("纠错"))
                 assertTrue("$raw: extra corrections must start at slot 7",
                     candidates.drop(2).take(4).none { it.isCorrection })
+                connection.runOnReady {
+                    val expanded = getCandidates(0, 64)
+                    assertTrue("At most three distinct whole-input corrections", expanded.count { it.isCorrection } in 1..3)
+                    assertEquals("Correction texts must be unique", expanded.filter { it.isCorrection }.map { it.text }.distinct().size,
+                        expanded.count { it.isCorrection })
+                    if (raw == "meiykou") assertEquals("Promoted word must appear once in the expanded menu", 1,
+                        expanded.count { it.text == expected })
+                }
+                if (fixtureArchive != null && raw == "wojjujinrian") {
+                    val directory = File(context.getExternalFilesDir(null), "data/$profile")
+                    val report = org.json.JSONObject().apply {
+                        put("fixture", fixtureArchive)
+                        put("ime", connection.runImmediately { inputMethodEntryCached }.toString())
+                        put("modelBytes", File(directory, "qwen-zh-hans.gram").length())
+                        put("modelMappings", File("/proc/self/maps").readLines()
+                            .filter { it.contains(".gram") }.joinToString("\n"))
+                        for (name in listOf("lince.custom.yaml", "build/lince.schema.yaml")) {
+                            put(name, File(directory, name).takeIf { it.isFile }?.readText())
+                        }
+                    }
+                    File(context.filesDir, "correction-model-evidence.json").writeText(report.toString(2))
+                }
                 connection.runOnReady { assertTrue(selectGlobal(1)) }
                 assertEquals(raw, expected, withTimeout(10_000) { commits.receive() })
                 assertNull(withTimeoutOrNull(250) { commits.receive() })
+            }
+            // Optional frozen fixtures exercise the same corrections with the
+            // existing offline grammar model. Check actual loading, not just YAML.
+            if (fixtureArchive != null && File(context.getExternalFilesDir(null),
+                    "data/$profile/qwen-zh-hans.gram").isFile) {
+                assertTrue("The correction fixture must load its long-sentence model",
+                    File("/proc/self/maps").readText().contains("qwen-zh-hans.gram"))
             }
             // A finger may still be on the old menu when idle correction inserts slot 2.
             // Both local and expanded selections must keep that exact displayed target.

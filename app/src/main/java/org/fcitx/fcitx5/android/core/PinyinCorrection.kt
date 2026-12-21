@@ -41,14 +41,20 @@ internal object PinyinCorrection {
         return (p.first - q.first) * (p.first - q.first) + (p.second - q.second) * (p.second - q.second) * 1.5
     }
 
-    fun variants(raw: String, schema: String): List<String> {
+    data class Variant(val input: String, val cost: Double, val editCost: Double = cost)
+
+    fun variants(raw: String, schema: String): List<String> = rankedVariants(raw, schema).map { it.input }
+
+    // Keep the search's keyboard/syllable cost when comparing decoded Chinese
+    // explanations; counting all edits equally loses useful noise information.
+    fun rankedVariants(raw: String, schema: String): List<Variant> {
         if (!supports(schema) || raw.length !in (if (schema == "lince") 3 else 2)..24 || raw.any { it !in 'a'..'z' && it != '\'' && it != ';' } ||
             raw.first() == '\'' || raw.last() == '\'' || "''" in raw) return emptyList()
         val double = schema != "lince"
         val semicolon = schema == "double_pinyin_mspy"
         if (!semicolon && ';' in raw) return emptyList()
         val alphabet = if (semicolon) "abcdefghijklmnopqrstuvwxyz;" else "abcdefghijklmnopqrstuvwxyz"
-        if (!double) return fullPinyinVariants(raw, alphabet)
+        if (!double) return fullPinyinVariants(raw)
         val edits = mutableMapOf<String, Double>()
         fun add(value: String, cost: Double) {
             if (value == raw || value.length !in 2..25) return
@@ -57,7 +63,7 @@ internal object PinyinCorrection {
             edits[value] = minOf(edits[value] ?: Double.POSITIVE_INFINITY, cost)
         }
         singleEdits(raw, alphabet, doublePinyinCosts, ::add)
-        return edits.entries.sortedWith(compareBy({ it.value }, { it.key })).take(MAX_VARIANTS).map { it.key }
+        return edits.entries.sortedWith(compareBy({ it.value }, { it.key })).take(MAX_VARIANTS).map { Variant(it.key, it.value) }
     }
 
     private inline fun singleEdits(raw: String, alphabet: String, costs: EditCosts, add: (String, Double) -> Unit) {
@@ -91,7 +97,45 @@ internal object PinyinCorrection {
 
     private data class SyllableEdit(val end: Int, val text: String, val cost: Double, val edits: Int)
 
-    private fun fullPinyinVariants(raw: String, alphabet: String): List<String> {
+    // Search the small syllable lexicon directly instead of allocating every possible
+    // insertion/replacement string (almost all of which are not valid syllables).
+    private fun syllableEditCost(raw: String, target: String): Double? {
+        var first = 0
+        val common = minOf(raw.length, target.length)
+        while (first < common && raw[first] == target[first]) first++
+        fun sameTail(rawStart: Int, targetStart: Int): Boolean {
+            var i = rawStart
+            var j = targetStart
+            while (i < raw.length && j < target.length) {
+                if (raw[i++] != target[j++]) return false
+            }
+            return i == raw.length && j == target.length
+        }
+        return when (raw.length - target.length) {
+            0 -> {
+                if (first == common) return null // Already added as an unedited syllable.
+                val d = distance(raw[first], target[first])
+                if (d <= 2.0 && sameTail(first + 1, first + 1)) 1.0 + (d - 1.0) * 0.5
+                else if (first + 1 < common && raw[first] == target[first + 1] &&
+                    raw[first + 1] == target[first] && sameTail(first + 2, first + 2)) fullPinyinCosts.transposition
+                else null
+            }
+            1 -> {
+                if (!sameTail(first + 1, first)) return null
+                val c = raw[first]
+                when {
+                    raw.getOrNull(first - 1) == c || raw.getOrNull(first + 1) == c -> fullPinyinCosts.duplicate
+                    raw.getOrNull(first - 1)?.let { distance(c, it) <= 2.0 } == true ||
+                        raw.getOrNull(first + 1)?.let { distance(c, it) <= 2.0 } == true -> fullPinyinCosts.nearbyDeletion
+                    else -> fullPinyinCosts.deletion
+                }
+            }
+            -1 -> if (sameTail(first, first + 1)) fullPinyinCosts.insertion else null
+            else -> null
+        }
+    }
+
+    private fun fullPinyinVariants(raw: String): List<Variant> {
         // A bounded lattice combines local edits across syllables, including inputs whose
         // intermediate spelling is still invalid. Each bucket retains separate edit budgets.
         val paths = Array(raw.length + 1) { Array(MAX_EDITS + 1) { mutableMapOf<String, Double>() } }
@@ -105,9 +149,9 @@ internal object PinyinCorrection {
                 for (end in start + 1..minOf(boundary, start + 7)) {
                     val part = raw.substring(start, end)
                     if (part in syllables) matches.add(SyllableEdit(end, part, SYLLABLE_COST, 0))
-                    val edits = mutableMapOf<String, Double>()
-                    singleEdits(part, alphabet, fullPinyinCosts) { value, cost ->
-                        if (value in syllables) {
+                    for (length in maxOf(1, part.length - 1)..part.length + 1) {
+                        for (value in syllablesByLength[length].orEmpty()) {
+                            val cost = syllableEditCost(part, value) ?: continue
                             // For equally close keys, retain the onset of a valid syllable
                             // or short fragment. Longer invalid fragments may have a mistyped
                             // onset or span several syllables, so do not anchor their first key.
@@ -115,10 +159,9 @@ internal object PinyinCorrection {
                                 (if (part in syllables) 0.125 else if (part.length <= 2) 0.0625 else 0.0) +
                                     (if (part.first() !in "aeiouv" && value.first() in "aeiouv") 0.25 else 0.0)
                             } else 0.0
-                            edits[value] = minOf(edits[value] ?: Double.POSITIVE_INFINITY, cost + initialCost)
+                            matches.add(SyllableEdit(end, value, cost + initialCost + SYLLABLE_COST, 1))
                         }
                     }
-                    edits.forEach { (value, cost) -> matches.add(SyllableEdit(end, value, cost + SYLLABLE_COST, 1)) }
                 }
             }
             for (used in 0..MAX_EDITS) {
@@ -136,7 +179,42 @@ internal object PinyinCorrection {
         paths.last().forEach { bucket -> bucket.forEach { (value, cost) ->
             if (value != raw && value.length in 2..25) results[value] = minOf(results[value] ?: Double.POSITIVE_INFINITY, cost)
         } }
-        return results.entries.sortedWith(compareBy({ it.value }, { it.key })).take(MAX_VARIANTS).map { it.key }
+        return results.entries.sortedWith(compareBy({ it.value }, { it.key })).take(MAX_VARIANTS)
+            .map { Variant(it.key, it.value, keyboardEditCost(raw, it.key)) }
+    }
+
+    // The search's syllable-count penalty prunes fragmented spellings, but must
+    // not favor shorter Chinese text once real candidates are available.
+    private fun keyboardEditCost(raw: String, target: String): Double {
+        val costs = fullPinyinCosts
+        val dp = Array(raw.length + 1) { DoubleArray(target.length + 1) { Double.POSITIVE_INFINITY } }
+        dp[0][0] = 0.0
+        fun deletion(i: Int): Double {
+            val c = raw[i]
+            if (c == '\'') return Double.POSITIVE_INFINITY
+            // Search gives repeated taps an early probe, but decoded ranking treats
+            // repeated and nearby accidental extras alike. A cheap search edge
+            // alone is not evidence for deleting a letter from the final sentence.
+            if (raw.getOrNull(i - 1) == c || raw.getOrNull(i + 1) == c) return costs.nearbyDeletion
+            return if (raw.getOrNull(i - 1)?.let { distance(c, it) <= 2.0 } == true ||
+                raw.getOrNull(i + 1)?.let { distance(c, it) <= 2.0 } == true) costs.nearbyDeletion else costs.deletion
+        }
+        for (i in 0..raw.length) for (j in 0..target.length) {
+            val cost = dp[i][j]
+            if (i < raw.length) dp[i + 1][j] = minOf(dp[i + 1][j], cost + deletion(i))
+            if (j < target.length && target[j] != '\'')
+                dp[i][j + 1] = minOf(dp[i][j + 1], cost + costs.insertion)
+            if (i < raw.length && j < target.length) {
+                val d = distance(raw[i], target[j])
+                val substitution = if (raw[i] == target[j]) 0.0 else if (d <= 2.0) 1.0 + (d - 1.0) * 0.5
+                    else Double.POSITIVE_INFINITY
+                dp[i + 1][j + 1] = minOf(dp[i + 1][j + 1], cost + substitution)
+                if (i + 1 < raw.length && j + 1 < target.length && raw[i] != '\'' && raw[i + 1] != '\'' &&
+                    raw[i] == target[j + 1] && raw[i + 1] == target[j])
+                    dp[i + 2][j + 2] = minOf(dp[i + 2][j + 2], cost + costs.transposition)
+            }
+        }
+        return dp.last().last()
     }
 
     // Standard Mandarin spellings; v represents ü. These only prune full-pinyin probes.
@@ -158,4 +236,5 @@ internal object PinyinCorrection {
         ya yan yang yao ye yi yin ying yo yong you yu yuan yue yun
         za zai zan zang zao ze zei zen zeng zha zhai zhan zhang zhao zhe zhei zhen zheng zhi zhong zhou zhu zhua zhuai zhuan zhuang zhui zhun zhuo zi zong zou zu zuan zui zun zuo
     """).trim().split(Regex("\\s+")).toSet()
+    private val syllablesByLength = syllables.groupBy { it.length }
 }

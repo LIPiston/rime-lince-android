@@ -58,6 +58,31 @@ class PinyinCorrectionTest {
         assertTrue(variants.all { it.count { c -> c == '\'' } == 2 && it.split('\'').none(String::isEmpty) })
     }
 
+    @Test fun `edits can still produce single vowel syllables`() {
+        for ((raw, expected) in listOf("aaa" to "aa", "eee" to "ee", "ooo" to "oo")) {
+            assertTrue(raw, expected in PinyinCorrection.variants(raw, "lince"))
+        }
+    }
+
+    @Test fun `keyboard costs distinguish nearby substitutions from less likely deletions`() {
+        val variants = PinyinCorrection.rankedVariants("wojjujinrian", "lince").associateBy { it.input }
+        val nearby = variants.getValue("wojiujintian")
+        val deletion = variants.getValue("wojiujinian")
+        assertTrue(nearby.editCost < deletion.editCost)
+        assertTrue(variants.values.all { it.editCost.isFinite() && it.editCost >= 0 })
+        // The native protocol is bounded to 4096 bytes, including the costs.
+        assertTrue(variants.values.joinToString("\n") { "${it.input}\t${it.editCost}" }.length <= 4096)
+    }
+
+    @Test fun `keyboard cost excludes syllable penalties and keeps explicit boundaries`() {
+        fun cost(raw: String, target: String) = PinyinCorrection.rankedVariants(raw, "lince")
+            .single { it.input == target }.editCost
+        assertEquals(cost("mekiyou", "meiyou"), cost("wo'meki'you", "wo'mei'you"), 0.0)
+        assertEquals(1.25, cost("nihaoo", "nihao"), 0.0)
+        assertEquals(1.25, cost("nihoa", "nihao"), 0.0)
+        assertEquals(1.75, cost("niho", "nihao"), 0.0)
+    }
+
     @Test fun `all double pinyin schemas retain their alphabet and complete pairs`() {
         for (schema in listOf("double_pinyin", "double_pinyin_mspy", "double_pinyin_flypy")) {
             val variants = PinyinCorrection.variants("ni'hc", schema)

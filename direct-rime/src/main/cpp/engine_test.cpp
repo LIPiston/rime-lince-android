@@ -983,10 +983,11 @@ void testCorrectionMenu() {
     static std::map<std::string, std::string> decoded{{"nimenhao", "你们好"}, {"nimehhao", "你们号"},
         {"nimenha", "你们哈"}, {"nimenma", "你们吗"}, {"nimenba", "你们吧"}, {"wojintianqulebeijing", "我今天去了北京"}};
     static std::string selectedInput;
+    static std::map<std::string, std::string> metadata;
     static bool rejectSelection;
     static bool middleCaret;
     static bool confirmedPrefix;
-    inputs.clear(); options.clear(); selectedInput.clear(); rejectSelection = middleCaret = confirmedPrefix = false;
+    inputs.clear(); options.clear(); metadata.clear(); selectedInput.clear(); rejectSelection = middleCaret = confirmedPrefix = false;
     f = {}; f.schema = "lince"; f.schemas = {{"lince", "Lince"}};
     auto a = api();
     a.create_session = []() -> RimeSessionId { return 6 + ++f.created; };
@@ -1014,6 +1015,8 @@ void testCorrectionMenu() {
         ctx->menu.is_last_page = corrected;
         for (int i = 0; i < ctx->menu.num_candidates; ++i)
             words[i] = {corrected ? found->second.data() : originals[i].data(), nullptr, nullptr};
+        if (corrected && options[id]["_lince_correction_probe"] && metadata.count(input))
+            words[0].comment = metadata[input].data();
         ctx->menu.candidates = words;
         ctx->commit_text_preview = ctx->menu.num_candidates ? words[0].text : nullptr;
         return true;
@@ -1069,32 +1072,33 @@ void testCorrectionMenu() {
     value = engine.action(1, value.revision, 20, 0, "");
     CHECK(value.candidates[1] == originals[1]);
     // Only the best correction interrupts the first six slots. More than three
-    // corrections are allowed, with shared numbering across pages and expanded reads.
+    // corrections are searched, but at most three survive, with shared numbering
+    // across pages and expanded reads even without scoring metadata.
     const std::string variants = "nimenhao\nnimehhao\nnimenha\nnimenma\nnimenba";
     offer("numenhao", variants);
     CHECK(engine.candidates(1, 0, 20) == std::vector<std::string>({
         originals[0], "", "你们好", "纠错 · nimenhao", originals[1], "", originals[2], "",
         originals[3], "", originals[4], "", "你们号", "纠错 · nimehhao", "你们哈", "纠错 · nimenha",
-        "你们吗", "纠错 · nimenma", "你们吧", "纠错 · nimenba", originals[5], "", originals[6], ""}));
+        originals[5], "", originals[6], ""}));
     CHECK(engine.candidates(1, 5, 3) == std::vector<std::string>({
         originals[4], "", "你们号", "纠错 · nimehhao", "你们哈", "纠错 · nimenha"}));
-    value = engine.action(1, value.revision, 11, 9, "");
-    CHECK(selectedInput == "nimenba" && f.selectedGlobal == 0);
+    value = engine.action(1, value.revision, 11, 7, "");
+    CHECK(selectedInput == "nimenha" && f.selectedGlobal == 0);
     offer("numenhao", variants);
     value = engine.action(1, value.revision, 2, 1, "");
     CHECK(value.candidates == std::vector<std::string>({originals[2], originals[3], originals[4]}));
     value = engine.action(1, value.revision, 2, 1, "");
-    CHECK(value.page == 2 && value.candidates == std::vector<std::string>({"你们号", "你们哈", "你们吗"}));
+    CHECK(value.page == 2 && value.candidates == std::vector<std::string>({"你们号", "你们哈", originals[5]}));
     value = engine.key(1, '2', 0, false);
     CHECK(selectedInput == "nimenha" && f.selectedGlobal == 0);
     offer("numenhao", variants);
     value = engine.action(1, value.revision, 11, 5, "");
     CHECK(selectedInput == "numenhao" && f.selectedGlobal == 4);
     offer("numenhao", variants);
-    value = engine.action(1, value.revision, 11, 10, "");
+    value = engine.action(1, value.revision, 11, 8, "");
     CHECK(selectedInput == "numenhao" && f.selectedGlobal == 5);
     offer("numenhao", variants);
-    value = engine.action(1, value.revision, 12, 10, "");
+    value = engine.action(1, value.revision, 12, 8, "");
     CHECK(f.deletedGlobal == 5);
     offer("numenhao", variants);
     value = engine.action(1, value.revision, 12, 6, "");
@@ -1110,9 +1114,92 @@ void testCorrectionMenu() {
     originals.assign(savedOriginals.begin(), savedOriginals.begin() + 5);
     offer("numenhao", variants);
     CHECK(engine.candidates(1, 5, 6) == std::vector<std::string>({originals[4], "",
-        "你们号", "纠错 · nimehhao", "你们哈", "纠错 · nimenha", "你们吗", "纠错 · nimenma", "你们吧", "纠错 · nimenba"}));
-    CHECK(engine.candidates(1, 10, 3).empty());
+        "你们号", "纠错 · nimehhao", "你们哈", "纠错 · nimenha"}));
+    CHECK(engine.candidates(1, 8, 3).empty());
     originals = savedOriginals;
+
+    // Hide promoted duplicates, keeping original indices for deletion, paged reads
+    // and remaining original selections. A matching text may cover only a prefix,
+    // so selecting a correction must still recompose its verified whole spelling.
+    originals[3] = "你们好";
+    originals[5] = "你们号";
+    offer("numenhao", variants);
+    const std::vector<std::string> promotedMenu{
+        originals[0], "", "你们好", "纠错 · nimenhao", originals[1], "", originals[2], "",
+        originals[4], "", originals[6], "", "你们号", "纠错 · nimehhao", "你们哈", "纠错 · nimenha"};
+    CHECK(engine.candidates(1, 0, 30) == promotedMenu);
+    for (int offset = 0; offset <= 11; ++offset) for (int limit = 1; limit <= 6; ++limit) {
+        const auto begin = std::min(static_cast<size_t>(offset * 2), promotedMenu.size());
+        const auto end = std::min(begin + limit * 2, promotedMenu.size());
+        CHECK(engine.candidates(1, offset, limit) ==
+            std::vector<std::string>(promotedMenu.begin() + begin, promotedMenu.begin() + end));
+    }
+    value = engine.action(1, value.revision, 1, 1, "");
+    CHECK(selectedInput == "nimenhao" && f.selectedGlobal == 0);
+    offer("numenhao", variants);
+    value = engine.action(1, value.revision, 2, 1, "");
+    CHECK(value.candidates == std::vector<std::string>({originals[2], originals[4], originals[6]}));
+    value = engine.key(1, '3', 0, false);
+    CHECK(selectedInput == "numenhao" && f.selectedGlobal == 6);
+    offer("numenhao", variants);
+    value = engine.action(1, value.revision, 11, 6, "");
+    CHECK(selectedInput == "nimehhao" && f.selectedGlobal == 0);
+    offer("numenhao", variants);
+    value = engine.action(1, value.revision, 12, 1, "");
+    CHECK(f.deletedGlobal == 3 && inputs[7] == "numenhao");
+    offer("numenhao", variants);
+    originals[3] = "已经变化";
+    const auto previousSelection = f.selectedGlobal;
+    value = engine.action(1, value.revision, 1, 1, "");
+    CHECK(f.selectedGlobal == previousSelection && inputs[7] == "numenhao");
+
+    // An already accessible word in slot 1 or 2 is neither duplicated nor moved.
+    for (int slot : {0, 1}) {
+        originals = savedOriginals;
+        originals[slot] = "你们好";
+        offer("numenhao", "nimenhao");
+        CHECK(value.candidates == std::vector<std::string>(originals.begin(), originals.begin() + 3));
+        CHECK(value.comments == std::vector<std::string>(3, ""));
+    }
+    originals = savedOriginals;
+    originals.resize(3);
+    originals[2] = "你们好";
+    offer("numenhao", variants);
+    CHECK(engine.candidates(1, 0, 20) == std::vector<std::string>({
+        originals[0], "", "你们好", "纠错 · nimenhao", originals[1], ""}));
+    CHECK(value.lastPage);
+    value = engine.action(1, value.revision, 11, 2, "");
+    CHECK(selectedInput == "numenhao" && f.selectedGlobal == 1);
+    originals = savedOriginals;
+    // A later spelling may explain the same text better. Merge it before
+    // trimming; reject much weaker and malformed/unscored results in scored mode.
+    metadata = {{"nimenhao", "LC1:0:8:-30"}, {"nimehhao", "LC1:0:8:-8"},
+        {"nimenha", "LC1:0:7:-10"}, {"nimenma", "LC1:0:7:-40"}, {"nimenba", "LC1:0:7:-1"}};
+    decoded["nimenba"] = "你们号";
+    offer("numenhao", variants);
+    CHECK(value.candidates[1] == "你们号" && value.comments[1] == "纠错 · nimenba");
+    CHECK(engine.candidates(1, 6, 2) == std::vector<std::string>({"你们哈", "纠错 · nimenha", originals[5], ""}));
+    value = engine.action(1, value.revision, 11, 1, "");
+    CHECK(selectedInput == "nimenba" && f.selectedGlobal == 0);
+    for (const auto& invalid : {"LC1:1:8:-1", "LC1:0:7:-1", "LC1:0:8:nan", "LC1:0:8:1", "LC1:0:8:-1 trailing"}) {
+        metadata["nimenhao"] = invalid;
+        offer("numenhao", "nimenhao\nnimenha");
+        CHECK(value.candidates[1] == "你们哈");
+    }
+    // Preserve the weighted keyboard explanation across the frontend/native
+    // boundary, even when the dictionary slightly prefers the other text.
+    metadata = {{"nimenhao", "LC1:0:8:-10"}, {"nimenha", "LC1:0:7:-8"}};
+    offer("numenhao", "nimenha\t2.875\nnimenhao\t2.375");
+    CHECK(value.candidates[1] == "你们好");
+    CHECK(engine.candidates(1, 6, 1) == std::vector<std::string>({"你们哈", "纠错 · nimenha"}));
+    value = engine.action(1, value.revision, 11, 1, "");
+    CHECK(selectedInput == "nimenhao");
+    for (const auto& invalid : {"nan", "inf", "-1", "101", "1 trailing", "1\t2", ""}) {
+        offer("numenhao", std::string("nimenha\t") + invalid + "\nnimenhao\t2.375");
+        CHECK(value.candidates[1] == "你们好");
+        CHECK(engine.candidates(1, 6, 1) == std::vector<std::string>({originals[5], ""}));
+    }
+    metadata.clear(); decoded["nimenba"] = "你们吧";
     value = engine.action(1, value.revision, 20, 0, "");
     const int created = f.created;
     confirmedPrefix = true;

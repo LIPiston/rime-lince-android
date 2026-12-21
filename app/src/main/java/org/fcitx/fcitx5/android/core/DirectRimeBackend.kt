@@ -669,10 +669,10 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
                     publish(latest, forceCandidates = true, includeCommit = false)
                     return@launch
                 }
-                val variants = PinyinCorrection.variants(raw.text, latest.schema)
+                val variants = PinyinCorrection.rankedVariants(raw.text, latest.schema)
                 if (variants.isNotEmpty()) {
                     correctionLoading = false
-                    if (act(19, value = variants.joinToString("\n")) == null) {
+                    if (act(19, value = variants.joinToString("\n") { "${it.input}\t${it.editCost}" }) == null) {
                         publish(latest, forceCandidates = true, includeCommit = false)
                     }
                 } else {
