@@ -39,13 +39,9 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
     private val interactivePriority = InteractiveThreadPriority()
     private val engineScope = CoroutineScope(SupervisorJob() + owner)
     private var correctionJob: Job? = null
-    // Published while the delayed correction probe is pending. The placeholder occupies the
-    // correction's eventual slot so later candidate targets do not shift under a tap.
-    private var correctionLoading = false
     private val correctionPreferenceListener = ManagedPreference.OnChangeListener<Boolean> { _, _ ->
         engineScope.launch {
             correctionJob?.cancel()
-            correctionLoading = false
             if (started && !maintenance) act(20)
         }
     }
@@ -475,7 +471,6 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
     }
     private fun clearBinding(generation: Long) {
         correctionJob?.cancel()
-        correctionLoading = false
         assetPrewarmer.invalidate()
         snapshot?.let { if (started) Native.end(it.generation) }
         snapshot = null
@@ -491,7 +486,6 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
         if (action != 19) {
             correctionJob?.cancel()
             publicationState.clearCorrectionTransition()
-            correctionLoading = false
         }
         val previous = snapshot ?: return null
         if (!started || maintenance || previous.generation != inputSession) return null
@@ -548,10 +542,13 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
             startupError,
             statusHints.id,
             wanxiangSymbolMode = symbolMode,
+            correctionRawInput = if (value.ready && !directInput && appliedNoLearning != true &&
+                value.comments.any { it.startsWith("纠错 · ") })
+                Native.rawInput(value.generation, value.revision)?.text else null,
         )
         val batch = publicationState.buildBatch(
             value, previous, client, panel, entry(value), pagingMode, optionsChanged,
-            forceCandidates, correctionLoading, includeCommit,
+            forceCandidates, includeCommit,
         )
         if (batch.isNotEmpty()) events.offer(batch)
         if (previous == null || previous.ready != value.ready || previous.schema != value.schema || previous.ascii != value.ascii) {
@@ -605,9 +602,8 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
         val admittedAt = if (BuildConfig.INPUT_DIAGNOSTICS) SystemClock.elapsedRealtimeNanos() else 0L
         onOwner {
             if (expected != inputSession || maintenance || !started) return@onOwner
-            // A new key invalidates the pending probe before native publishes its new menu.
-            // Releases belong to the same input and must keep the reserved slot visible.
-            if (!up) correctionLoading = false
+            // Stop obsolete spelling work before a new composition is published.
+            if (!up) correctionJob?.cancel()
             val ownerAt = if (BuildConfig.INPUT_DIAGNOSTICS) SystemClock.elapsedRealtimeNanos() else 0L
             val bypass = bypassesRime()
             if (!up) statusHints.clear()
@@ -646,47 +642,35 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
             value.preedit.isNotEmpty() && PinyinCorrection.supports(value.schema) &&
             AppPrefs.isInitialized() && AppPrefs.getInstance().keyboard.autoCorrection.getValue()
 
-    /** Existing owner/scope only. A key release may advance native revision while this job waits. */
+    /** Start for every edit, without an idle timer. Only pure spelling work leaves the owner. */
     private fun scheduleCorrection(current: Snapshot) {
         correctionJob?.cancel()
-        correctionLoading = false
         if (!correctionAllowed(current)) return
-        correctionLoading = true
         val generation = inputSession
         correctionJob = engineScope.launch {
             try {
-                delay(PinyinCorrection.DELAY_MS)
                 val latest = snapshot ?: return@launch
-                if (generation != inputSession || !correctionAllowed(latest)) {
-                    correctionLoading = false
-                    publish(latest, forceCandidates = true, includeCommit = false)
-                    return@launch
-                }
+                if (generation != inputSession || !correctionAllowed(latest)) return@launch
                 val raw = Native.rawInput(latest.generation, latest.revision)
                 if (raw == null || raw.caretBytes != raw.text.length) {
                     // ASCII codes only; middle edits stay manual.
-                    correctionLoading = false
-                    publish(latest, forceCandidates = true, includeCommit = false)
                     return@launch
                 }
-                val variants = PinyinCorrection.variants(raw.text, latest.schema)
-                if (variants.isNotEmpty()) {
-                    correctionLoading = false
-                    if (act(19, value = variants.joinToString("\n")) == null) {
-                        publish(latest, forceCandidates = true, includeCommit = false)
-                    }
-                } else {
-                    correctionLoading = false
-                    publish(latest, forceCandidates = true, includeCommit = false)
+                val variants = withContext(Dispatchers.Default) {
+                    PinyinCorrection.rankedVariants(raw.text, latest.schema) { ensureActive() }
                 }
+                // withContext returns cancellably on the same native owner. Releases may
+                // advance revision; revalidate the live input instead of using the old one.
+                val live = snapshot ?: return@launch
+                if (variants.isEmpty() || generation != inputSession || !correctionAllowed(live) ||
+                    live.schema != latest.schema) return@launch
+                val liveRaw = Native.rawInput(live.generation, live.revision) ?: return@launch
+                if (liveRaw.text != raw.text || liveRaw.caretBytes != raw.caretBytes) return@launch
+                act(19, value = variants.joinToString("\n") { "${it.input}\t${it.editCost}" })
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                correctionLoading = false
                 Timber.w("Automatic correction lookup unavailable: %s", error.javaClass.simpleName)
-                snapshot?.takeIf { it.generation == generation }?.let {
-                    publish(it, forceCandidates = true, includeCommit = false)
-                }
             }
         }
     }
@@ -729,7 +713,7 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
                 val argument = if (value == null) "" else value() ?: return@onOwner null
                 val ownerAt = if (BuildConfig.INPUT_DIAGNOSTICS) SystemClock.elapsedRealtimeNanos() else 0L
                 if (restoreOriginalMenu) {
-                    // The user tapped the menu displayed before idle correction arrived. Remove
+                    // The user tapped the menu displayed before correction arrived. Remove
                     // only its overlay on this owner, then select the original native index.
                     // Do not publish the intermediate menu or weaken normal stale-target checks.
                     correctionJob?.cancel()
@@ -808,45 +792,12 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
             onOwner {
                 if (!interactionTargets.candidatePageStillCurrent(expected, expectedVersion)) return@onOwner null
                 trace("rime.direct.candidate_batch") {
-                    val loading = correctionLoading && expected.candidates.isNotEmpty() &&
-                        expected.comments.none { it.startsWith("纠错 · ") }
-                    if (!loading) {
-                        Native.candidates(expected.generation, start, size).toList().chunked(2)
-                            .mapIndexed { index, word ->
-                                CandidateWord("", word[0], word[1]).apply {
-                                    selectionTarget = CandidateSelectionTarget(selectionContext, start + index, global = true)
-                                }
+                    Native.candidates(expected.generation, start, size).toList().chunked(2)
+                        .mapIndexed { index, word ->
+                            CandidateWord("", word[0], word[1]).apply {
+                                selectionTarget = CandidateSelectionTarget(selectionContext, start + index, global = true)
                             }
-                    } else {
-                        val end = start + size
-                        val result = ArrayList<CandidateWord>(size)
-                        fun appendNative(displayStart: Int, count: Int) {
-                            if (count <= 0) return
-                            val nativeStart = displayStart - if (displayStart > 1) 1 else 0
-                            Native.candidates(expected.generation, nativeStart, count).toList().chunked(2)
-                                .forEachIndexed { index, word ->
-                                    result += CandidateWord("", word[0], word[1]).apply {
-                                        selectionTarget = CandidateSelectionTarget(
-                                            selectionContext,
-                                            nativeStart + index,
-                                            global = true,
-                                        )
-                                    }
-                                }
                         }
-                        var cursor = start
-                        if (cursor < 1) {
-                            val count = minOf(end, 1) - cursor
-                            appendNative(cursor, count)
-                            cursor += count
-                        }
-                        if (cursor == 1 && cursor < end) {
-                            result += CandidateWord("", "", "", false, isCorrectionLoading = true)
-                            cursor++
-                        }
-                        appendNative(cursor, end - cursor)
-                        result
-                    }
                 }
             }
         }.toTypedArray()

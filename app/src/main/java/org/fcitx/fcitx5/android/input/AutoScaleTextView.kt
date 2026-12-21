@@ -376,6 +376,12 @@ class AutoScaleTextView @JvmOverloads constructor(
         for (run in textRuns) {
             applyRunStyles(run.styles)
             canvas.drawText(plainText, run.start, run.end, run.offset, runPaint.baselineShift.toFloat(), runPaint)
+            run.styles.forEach { style ->
+                if (style is DashedUnderlineSpan) {
+                    style.drawUnderline(canvas, run.offset, run.offset + run.advance,
+                        runPaint.baselineShift.toFloat(), runPaint)
+                }
+            }
         }
     }
 

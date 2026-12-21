@@ -39,6 +39,19 @@ class BundleTest(unittest.TestCase):
         subprocess.run([shutil.which('lua'), str(bundle.ROOT / 'tools/lince/test_statistics_snapshot.lua'),
                         str(self.output / 'data/lua/input_statistics.lua')], check=True)
 
+    def test_correction_metadata_is_probe_only_and_declared_in_all_schemas(self):
+        subprocess.run([shutil.which('lua'), str(bundle.ROOT / 'tools/lince/test_correction_score.lua'),
+                        str(self.output / 'data/lua/lince_correction_score.lua')], check=True)
+        for schema in self.manifest['schemas']:
+            self.assertRegex(self.data[schema + '.schema.yaml'],
+                             rb'- uniquifier[^\n]*\n    - lua_filter@\*lince_correction_score')
+        record = next(r for r in self.manifest['files'] if r['path'] == 'lua/lince_correction_score.lua')
+        self.assertEqual('rime/android/lince_correction_score.lua', record['source'])
+        with self.assertRaisesRegex(ValueError, 'overlay target changed'):
+            bundle.correction_assets({'lince.schema.yaml': b'engine:\n'}, ['lince'])
+        with self.assertRaisesRegex(ValueError, 'collides'):
+            bundle.correction_assets({'lua/lince_correction_score.lua': b'upstream'}, ['lince'])
+
     def test_determinism_and_stale_removal(self):
         (self.output / 'data/stale.txt').write_text('obsolete')
         repeated = bundle.generate(self.output, release=True)
@@ -90,7 +103,8 @@ class BundleTest(unittest.TestCase):
         self.assertIn('predict.db', self.data)
         self.assertIn('lince-prediction-resources/keys.bin', self.data)
         for schema in self.manifest['schemas']:
-            self.assertIn(b'__patch:\n  - lince_prediction:/patch', self.data[schema + '.schema.yaml'])
+            self.assertIn(('__patch:\n  - lince_prediction:/patch\n'
+                           f'  - {schema}.custom:/patch?\n').encode(), self.data[schema + '.schema.yaml'])
         self.assertNotIn(b'reset:', self.data['lince_prediction.yaml'])
         self.assertIn(b'initial_options:\n    prediction: true\n    emoji: true', self.data['default.yaml'])
         self.assertIn(b'save_options:\n    - ascii_mode\n    - prediction', self.data['default.yaml'])

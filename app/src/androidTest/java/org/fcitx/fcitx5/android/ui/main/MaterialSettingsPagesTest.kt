@@ -163,18 +163,33 @@ class MaterialSettingsPagesTest {
                                 dx * dx + dy * dy <= 132 * 132)
                         }
                         assertTrue("Missing or opaque icon: ${resourcesName(id)}", ink in 9000..52000)
-                        if (id == R.drawable.ic_launcher_foreground_monochrome ||
-                            id == R.drawable.ic_launcher_foreground_monochrome_debug) {
-                            // Day and night intentionally have different opacity roles. Check
-                            // interior pixels so the light body cannot leak into night resources.
-                            val body = Color.alpha(pixels.getPixel(190, 248))
-                            val foot = Color.alpha(pixels.getPixel(131, 292))
-                            assertTrue("Wrong body opacity in ${if (dark) "dark" else "light"} mode",
-                                body in if (dark) 254..255 else 24..27)
-                            assertTrue("Wrong foot opacity in ${if (dark) "dark" else "light"} mode",
-                                foot in if (dark) 164..167 else 151..155)
-                        }
+                        assertEquals("Transparent source margin: ${resourcesName(id)}", 0,
+                            Color.alpha(pixels.getPixel(0, 0)))
+                        assertTrue("The current lynx mark must render in ${resourcesName(id)}",
+                            Color.alpha(pixels.getPixel(190, 248)) > 0)
                     } finally { pixels.recycle() }
+                }
+
+                // Adaptive monochrome foregrounds are masks of the shipped colored mark.
+                // Compare the whole alpha silhouette instead of points from the retired icon.
+                for ((coloredId, monochromeId) in listOf(
+                    R.drawable.ic_launcher_foreground to R.drawable.ic_launcher_foreground_monochrome,
+                    R.drawable.ic_launcher_foreground_debug to R.drawable.ic_launcher_foreground_monochrome_debug
+                )) {
+                    fun alphaMask(id: Int): IntArray {
+                        val bitmap = Bitmap.createBitmap(432, 432, Bitmap.Config.ARGB_8888)
+                        try {
+                            activity.getDrawable(id)!!.apply {
+                                setBounds(0, 0, bitmap.width, bitmap.height)
+                                draw(Canvas(bitmap))
+                            }
+                            return IntArray(bitmap.width * bitmap.height) { index ->
+                                Color.alpha(bitmap.getPixel(index % bitmap.width, index / bitmap.width))
+                            }
+                        } finally { bitmap.recycle() }
+                    }
+                    assertArrayEquals("Monochrome foreground must preserve the current brand silhouette",
+                        alphaMask(coloredId), alphaMask(monochromeId))
                 }
 
                 val release = activity.getDrawable(R.mipmap.ic_launcher) as AdaptiveIconDrawable
@@ -636,8 +651,10 @@ class MaterialSettingsPagesTest {
                 }
                 assertTrue(userChange)
                 assertTrue(slider.progress > 20)
-                spinner.performClick()
             }
+            // Exercise a real touch on the spinner field, then the arrow side of
+            // the same MaterialSpinner. Both paths must open the native popup.
+            tap(spinner)
             instrumentation.waitForIdleSync()
             onMain {
                 val popup = WindowInspector.getGlobalWindowViews().asSequence().flatMap(::descendants)
@@ -647,6 +664,25 @@ class MaterialSettingsPagesTest {
             instrumentation.waitForIdleSync()
             onMain {
                 assertEquals(2, spinner.selectedItemPosition)
+                val now = SystemClock.uptimeMillis()
+                val arrow = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN,
+                    spinner.width - spinner.resources.displayMetrics.density * 12, spinner.height / 2f, 0)
+                val release = MotionEvent.obtain(now, now + 30, MotionEvent.ACTION_UP,
+                    spinner.width - spinner.resources.displayMetrics.density * 12, spinner.height / 2f, 0)
+                try {
+                    assertTrue(spinner.dispatchTouchEvent(arrow))
+                    assertTrue(spinner.dispatchTouchEvent(release))
+                } finally { arrow.recycle(); release.recycle() }
+            }
+            instrumentation.waitForIdleSync()
+            onMain {
+                val popup = WindowInspector.getGlobalWindowViews().asSequence().flatMap(::descendants)
+                    .filterIsInstance<ListView>().first { it.isShown && it.adapter?.count == 3 }
+                popup.performItemClick(popup.getChildAt(0), 0, popup.adapter.getItemId(0))
+            }
+            instrumentation.waitForIdleSync()
+            onMain {
+                assertEquals(0, spinner.selectedItemPosition)
                 // Check rendered pixels after focus/popup state changes, not only the tint API.
                 val pixels = Bitmap.createBitmap(spinner.width, spinner.height, Bitmap.Config.ARGB_8888)
                 try {

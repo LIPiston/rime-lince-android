@@ -4,9 +4,23 @@ package org.fcitx.fcitx5.android.core
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 class PinyinCorrectionTest {
+    @Test fun `obsolete spelling search can stop within the lattice`() {
+        var checks = 0
+        val cancelled = IllegalStateException("cancelled test search")
+        try {
+            PinyinCorrection.rankedVariants("wojjujinrianguoqu", "lince") {
+                if (++checks == 5) throw cancelled
+            }
+            fail("Search must propagate cancellation")
+        } catch (error: IllegalStateException) {
+            assertTrue(error === cancelled)
+            assertEquals(5, checks)
+        }
+    }
     @Test fun `full pinyin produces bounded spelling variants`() {
         val variants = PinyinCorrection.variants("nihao", "lince")
         assertTrue(variants.isNotEmpty())
@@ -24,9 +38,31 @@ class PinyinCorrectionTest {
         assertEquals("wojintianqulebeijing", PinyinCorrection.variants("wijinyianqulebeijinf", "lince").first())
     }
 
+    @Test fun `extra key correction is probed before splitting into more syllables`() {
+        for (raw in listOf("mekiyou", "meikyou", "meiykou", "meiyoku", "meiyouk")) {
+            assertEquals(raw, "meiyou", PinyinCorrection.variants(raw, "lince").first())
+        }
+    }
+
+    @Test fun `extra key correction combines with other syllables and explicit boundaries`() {
+        for ((raw, expected) in listOf(
+            "womekiyou" to "womeiyou",
+            "meki'you" to "mei'you",
+            "wo'meki'you" to "wo'mei'you",
+        )) {
+            assertEquals(raw, expected, PinyinCorrection.variants(raw, "lince").first())
+        }
+    }
+
     @Test fun `missing repeated and transposed letters remain available`() {
         for (raw in listOf("niho", "nihaoo", "nihoa")) {
             assertTrue("$raw should offer nihao", "nihao" in PinyinCorrection.variants(raw, "lince"))
+        }
+    }
+
+    @Test fun `repeated and transposed letters outrank dropping a valid vowel`() {
+        for (raw in listOf("nihaoo", "nihoa")) {
+            assertEquals(raw, "nihao", PinyinCorrection.variants(raw, "lince").first())
         }
     }
 
@@ -34,6 +70,31 @@ class PinyinCorrectionTest {
         val variants = PinyinCorrection.variants("nu'men'hao", "lince")
         assertEquals("ni'men'hao", variants.first())
         assertTrue(variants.all { it.count { c -> c == '\'' } == 2 && it.split('\'').none(String::isEmpty) })
+    }
+
+    @Test fun `edits can still produce single vowel syllables`() {
+        for ((raw, expected) in listOf("aaa" to "aa", "eee" to "ee", "ooo" to "oo")) {
+            assertTrue(raw, expected in PinyinCorrection.variants(raw, "lince"))
+        }
+    }
+
+    @Test fun `keyboard costs distinguish nearby substitutions from less likely deletions`() {
+        val variants = PinyinCorrection.rankedVariants("wojjujinrian", "lince").associateBy { it.input }
+        val nearby = variants.getValue("wojiujintian")
+        val deletion = variants.getValue("wojiujinian")
+        assertTrue(nearby.editCost < deletion.editCost)
+        assertTrue(variants.values.all { it.editCost.isFinite() && it.editCost >= 0 })
+        // The native protocol is bounded to 4096 bytes, including the costs.
+        assertTrue(variants.values.joinToString("\n") { "${it.input}\t${it.editCost}" }.length <= 4096)
+    }
+
+    @Test fun `keyboard cost excludes syllable penalties and keeps explicit boundaries`() {
+        fun cost(raw: String, target: String) = PinyinCorrection.rankedVariants(raw, "lince")
+            .single { it.input == target }.editCost
+        assertEquals(cost("mekiyou", "meiyou"), cost("wo'meki'you", "wo'mei'you"), 0.0)
+        assertEquals(1.25, cost("nihaoo", "nihao"), 0.0)
+        assertEquals(1.25, cost("nihoa", "nihao"), 0.0)
+        assertEquals(1.75, cost("niho", "nihao"), 0.0)
     }
 
     @Test fun `all double pinyin schemas retain their alphabet and complete pairs`() {

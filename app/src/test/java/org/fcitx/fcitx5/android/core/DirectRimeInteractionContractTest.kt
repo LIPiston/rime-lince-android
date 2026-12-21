@@ -151,38 +151,67 @@ class DirectRimeInteractionContractTest {
         return backend.inputPanelCached.stroke.context
     }
 
-    @Test fun correctionLoadingPageKeepsVisiblePositionsMappedToNativeCandidates() = runBlocking {
-        withContext(owner) { ReflectionHelpers.setField(backend, "correctionLoading", true) }
-
+    @Test fun candidatePagesHaveNoReservedSlotAndKeepNativeIndices() = runBlocking {
         val firstPage = backend.getCandidates(0, 8)
-        assertEquals(
-            listOf("word-0", "", "word-1", "word-2", "word-3", "word-4", "word-5", "word-6"),
-            firstPage.map { it.text },
-        )
-        assertTrue(firstPage[1].isCorrectionLoading)
-        assertNull(firstPage[1].selectionTarget)
-        assertEquals((0..6).toList(), firstPage.filterNot { it.isCorrectionLoading }
-            .map { it.selectionTarget?.index })
-
+        assertEquals((0..7).map { "word-$it" }, firstPage.map { it.text })
+        assertEquals((0..7).toList(), firstPage.map { it.selectionTarget?.index })
         val nextPage = backend.getCandidates(8, 4)
-        assertEquals(listOf("word-7", "word-8", "word-9", "word-10"), nextPage.map { it.text })
-        assertEquals(listOf(7, 8, 9, 10), nextPage.map { it.selectionTarget?.index })
+        assertEquals((8..11).map { "word-$it" }, nextPage.map { it.text })
+        assertEquals((8..11).toList(), nextPage.map { it.selectionTarget?.index })
     }
 
-    @Test fun correctionPlaceholderIsPublishedAlongsideTheKeySnapshot() = runBlocking {
+    @Test fun correctionStartsForEachEditAndSurvivesAReleaseWithoutPublishingAPlaceholder() = runBlocking {
         val preference = AppPrefs.getInstance().keyboard.autoCorrection
         val original = preference.getValue()
         try {
             preference.setValue(true)
-            withContext(owner) { native.schema = "lince" }
+            withContext(owner) {
+                // Drain the preference's action 20 before observing input-triggered probes.
+                native.clearCalls()
+                native.schema = "lince"
+                native.rawText = "numenhao"
+                native.rawCaret = native.rawText.length
+                native.preedit = "nu men hao"
+                native.cursorBytes = native.preedit.length
+                backend.sendKey('o', 0u, 0, false, 0)
+                backend.sendKey('o', 0u, 0, true, 0)
+                val candidates = (publication.lastCandidateEvent as FcitxEvent.PagedCandidateEvent).data.candidates
+                assertEquals(listOf("你"), candidates.map { it.text })
+            }
+            val job = withContext(owner) { ReflectionHelpers.getField<Job>(backend, "correctionJob") }
+            withTimeout(5_000) { job.join() }
+            withContext(owner) {
+                assertEquals(listOf(19 to 0), native.actions)
+                assertTrue(native.actionArguments.single().lineSequence().any { it.startsWith("nimenhao\t") })
+            }
+        } finally {
+            preference.setValue(original)
+        }
+    }
 
-            backend.sendKey('x', 0u, 0, false, 0)
-
-            val candidates = (publication.lastCandidateEvent as FcitxEvent.PagedCandidateEvent)
-                .data.candidates
-            assertEquals(listOf("你", ""), candidates.map { it.text })
-            assertTrue(candidates[1].isCorrectionLoading)
-            assertNull(candidates[1].selectionTarget)
+    @Test fun aNewEditCancelsTheObsoleteSpellingBeforeItCanProbeNative() = runBlocking {
+        val preference = AppPrefs.getInstance().keyboard.autoCorrection
+        val original = preference.getValue()
+        try {
+            preference.setValue(true)
+            withContext(owner) {
+                native.clearCalls()
+                native.schema = "lince"
+                native.rawText = "numenhao"
+                native.rawCaret = native.rawText.length
+                backend.sendKey('o', 0u, 0, false, 0)
+                // Same owner turn: invalidate the queued job before its first raw read.
+                native.rawText = "niho"
+                native.rawCaret = native.rawText.length
+                backend.sendKey('o', 0u, 0, false, 0)
+            }
+            val job = withContext(owner) { ReflectionHelpers.getField<Job>(backend, "correctionJob") }
+            withTimeout(5_000) { job.join() }
+            withContext(owner) {
+                assertEquals(listOf(19 to 0), native.actions)
+                assertTrue(native.actionArguments.single().lineSequence().any { it.startsWith("nihao\t") })
+                assertFalse(native.actionArguments.single().contains("nimenhao"))
+            }
         } finally {
             preference.setValue(original)
         }

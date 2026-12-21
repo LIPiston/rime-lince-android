@@ -82,7 +82,10 @@ engine:
   processors: [ascii_composer, key_binder, speller, punctuator, selector, navigator, express_editor]
   segmentors: [ascii_segmentor, abc_segmentor, punct_segmentor, fallback_segmentor]
   translators: [punct_translator, script_translator, lua_translator@*input_statistics]
-  filters: [simplifier@emoji, simplifier@traditionalize, uniquifier]
+  filters:
+    - simplifier@emoji
+    - simplifier@traditionalize
+    - uniquifier
 speller:
   alphabet: {alphabet}
   initials: {alphabet}

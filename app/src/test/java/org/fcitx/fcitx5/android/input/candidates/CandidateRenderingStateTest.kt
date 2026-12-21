@@ -14,6 +14,8 @@ import org.fcitx.fcitx5.android.FcitxApplication
 import org.fcitx.fcitx5.android.core.CandidateWord
 import org.fcitx.fcitx5.android.data.theme.ThemePreset
 import org.fcitx.fcitx5.android.input.AutoScaleTextView
+import org.fcitx.fcitx5.android.input.DashedUnderlineSpan
+import org.fcitx.fcitx5.android.input.candidates.floating.LabeledCandidateItemUi
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.editor.EditorApplicationShadow
 import org.junit.Assert.*
 import org.junit.Test
@@ -103,29 +105,58 @@ class CandidateRenderingStateTest {
             commentPaint.textSize, 0.01f)
     }
 
-    @Test fun correctionCandidateAddsOnlyASuperscriptMarker() = fixture { ui, text ->
-        ui.updateCandidate(CandidateWord("2", "你们好", "纠错 · nimenhao"))
-        assertEquals("你们好*", text.text.toString())
-        assertFalse(text.text.toString().contains("纠错"))
-        val marker = text.text.toString().lastIndex
-        val markerSpans = (text.text as Spanned).getSpans(marker, marker + 1, CorrectionMarkerSpan::class.java)
-        assertEquals(1, markerSpans.size)
-        val markerPaint = TextPaint().apply { textSize = text.textSize }
-        markerSpans.forEach { it.updateDrawState(markerPaint) }
-        assertTrue("The correction marker must be above the baseline", markerPaint.baselineShift < 0)
+    @Test fun correctionUnderlineCoversOnlyTheBodyAndFollowsHighlightColors() = fixture { ui, text ->
+        val word = CandidateWord("2", "你们好", "纠错 · nimenhao")
+        ui.updateCandidate(word)
+        assertEquals("你们好", text.text.toString())
+        assertEquals(word.text, word.textWithComment())
+        val spanned = text.text as Spanned
+        val underline = spanned.getSpans(0, spanned.length, DashedUnderlineSpan::class.java).single()
+        assertEquals(0, spanned.getSpanStart(underline))
+        assertEquals(word.text.length, spanned.getSpanEnd(underline))
+        layout(ui)
+        val original = text.text
+        for (active in listOf(true, false, true)) {
+            ui.setActive(active)
+            assertSame(original, text.text)
+            assertFalse(text.isLayoutRequested)
+            assertEquals(if (active) ui.theme.genericActiveForegroundColor else ui.theme.candidateTextColor,
+                paintAt(text, 0).color)
+        }
+        ui.updateCandidate(word.copy(comment = ""))
+        assertEquals(word.text, text.text.toString())
+        assertTrue((text.text as Spanned).getSpans(0, text.text.length, DashedUnderlineSpan::class.java).isEmpty())
     }
 
-    @Test fun correctionLoadingUsesTheCandidateSlotWithoutShowingTextOrIndexBadge() = fixture { ui, text ->
+    @Test fun floatingCorrectionUnderlineExcludesTheLabelAndDoesNotLeakIntoPlainCandidates() = fixture { _, text ->
+        val theme = ThemePreset.MaterialLight
+        val ui = LabeledCandidateItemUi(text.context, theme, { textSize = 20f }, 0f)
+        val word = CandidateWord("2 ", "你们好", "纠错 · nimenhao")
+        for (active in listOf(false, true, false)) {
+            ui.update(word, active)
+            val spanned = ui.root.text as Spanned
+            assertEquals("2 你们好", spanned.toString())
+            val underline = spanned.getSpans(0, spanned.length, DashedUnderlineSpan::class.java).single()
+            assertEquals(2, spanned.getSpanStart(underline))
+            assertEquals(spanned.length, spanned.getSpanEnd(underline))
+            val paint = TextPaint()
+            spanned.getSpans(2, 3, CharacterStyle::class.java).forEach { it.updateDrawState(paint) }
+            assertEquals(if (active) theme.genericActiveForegroundColor else theme.candidateTextColor, paint.color)
+        }
+        ui.update(word.copy(comment = "comment"), false)
+        val spanned = ui.root.text as Spanned
+        assertTrue(spanned.getSpans(0, spanned.length, DashedUnderlineSpan::class.java).isEmpty())
+    }
+
+    @Test fun secondCandidateRendersTextAndBadgeWithoutAnAnimationChild() = fixture { ui, text ->
         ui.setIndexBadge("2", CandidateIndexBadgePosition.TopLeft)
-        ui.updateCandidate(CandidateWord("2", "", "", false, isCorrectionLoading = true))
+        ui.updateCandidate(CandidateWord("2", "你好", "纠错 · nihao"))
 
         val content = ui.root.getChildAt(0) as ViewGroup
-        val loading = content.getChildAt(1) as CorrectionLoadingView
-        val badge = ui.root.getChildAt(1)
-        assertEquals(View.GONE, text.visibility)
-        assertEquals(View.VISIBLE, loading.visibility)
-        assertFalse(loading.isClickable)
-        assertEquals(View.GONE, badge.visibility)
+        assertEquals(1, content.childCount)
+        assertEquals("你好", text.text.toString())
+        assertEquals(View.VISIBLE, text.visibility)
+        assertEquals(View.VISIBLE, ui.root.getChildAt(1).visibility)
     }
 
     private fun fixture(block: (CandidateItemUi, AutoScaleTextView) -> Unit) {

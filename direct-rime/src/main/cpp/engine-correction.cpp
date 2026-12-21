@@ -2,13 +2,20 @@
 #include "engine.h"
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstring>
 #include <limits>
+#include <locale>
 #include <sstream>
 
 namespace direct_rime {
 namespace {
 constexpr int correctionTailInsert = 6; // Zero-based: additional corrections start at slot 7.
+constexpr size_t maxCorrections = 3;
+constexpr double correctionScoreWindow = 3.0;
+// Dictionary log weights need a keyboard prior; otherwise a common but less
+// plausible edit can outrank a nearby-key explanation. This is a heuristic.
+constexpr double keyboardCostWeight = 6.0;
 std::string text(const char* value) { return value ? value : ""; }
 bool spelling(const std::string& value) {
     return value.size() >= 2 && value.size() <= 25 &&
@@ -26,9 +33,37 @@ bool wholeCandidate(const RimeContext& ctx) {
         ctx.composition.length > 0 &&
         text(ctx.commit_text_preview) == text(ctx.menu.candidates[0].text);
 }
+// Bounded optimal-string-alignment distance: an adjacent transposition is one edit.
+int editCount(const std::string& raw, const std::string& target) {
+    int cost[26][26]{};
+    for (size_t i = 0; i <= raw.size(); ++i) cost[i][0] = static_cast<int>(i);
+    for (size_t j = 0; j <= target.size(); ++j) cost[0][j] = static_cast<int>(j);
+    for (size_t i = 1; i <= raw.size(); ++i) for (size_t j = 1; j <= target.size(); ++j) {
+        cost[i][j] = std::min({cost[i - 1][j] + 1, cost[i][j - 1] + 1,
+            cost[i - 1][j - 1] + (raw[i - 1] != target[j - 1])});
+        if (i > 1 && j > 1 && raw[i - 1] == target[j - 2] && raw[i - 2] == target[j - 1])
+            cost[i][j] = std::min(cost[i][j], cost[i - 2][j - 2] + 1);
+    }
+    return cost[raw.size()][target.size()];
+}
+std::optional<double> probeWeight(const RimeContext& ctx, size_t inputLength) {
+    if (!wholeCandidate(ctx)) return std::nullopt;
+    const auto comment = text(ctx.menu.candidates[0].comment);
+    if (comment.rfind("LC1:", 0) != 0 || comment.size() > 96) return std::nullopt;
+    std::istringstream metadata(comment.substr(4));
+    metadata.imbue(std::locale::classic());
+    int start = -1, end = -1;
+    double weight = 0;
+    char separator = 0;
+    if (!(metadata >> start >> separator) || separator != ':' || !(metadata >> end >> separator) ||
+        separator != ':' || !(metadata >> weight) || metadata.peek() != std::char_traits<char>::eof() ||
+        start != 0 || end != static_cast<int>(inputLength) || !std::isfinite(weight) ||
+        weight > 0 || weight <= -10000) return std::nullopt;
+    return weight;
+}
 }
 void Engine::clearCorrection() {
-    corrections_.clear(); correctionInput_.clear(); correctionSelectKeys_.clear();
+    corrections_.clear(); correctionPromoted_.clear(); correctionInput_.clear(); correctionSelectKeys_.clear();
     correctionPage_ = correctionHighlight_ = correctionInsert_ = 0;
 }
 bool Engine::correctionRootMatches() const {
@@ -59,8 +94,14 @@ void Engine::buildCorrection(const std::string& variants) {
     api_->free_context(&root);
     if (!eligible) return;
     auto originals = rawCandidates(0, 32);
+    std::map<std::string, int> originalIndices;
     std::set<std::string> seen;
-    for (size_t i = 0; i + 1 < originals.size(); i += 2) seen.insert(originals[i]);
+    for (size_t i = 0; i + 1 < originals.size(); i += 2) {
+        originalIndices.emplace(originals[i], static_cast<int>(i / 2));
+        // Words already in slots 1–2 need no promotion. Deeper matches are hidden
+        // from their original position when the whole-input correction is offered.
+        if (i < 4) seen.insert(originals[i]);
+    }
     const auto optionState = options();
     const auto probe = api_->create_session();
     if (!probe) return;
@@ -83,12 +124,24 @@ void Engine::buildCorrection(const std::string& variants) {
     api_->set_option(probe, "ascii_mode", false);
     api_->set_option(probe, "private_mode", true);
     api_->set_option(probe, "_no_learning", true);
+    api_->set_option(probe, "_lince_correction_probe", true);
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(24);
     std::istringstream lines(variants);
     std::string variant;
     int count = 0;
     while (count++ < 96 && std::getline(lines, variant)) {
         if (std::chrono::steady_clock::now() >= deadline) break;
+        std::optional<double> searchCost;
+        const auto delimiter = variant.find('\t');
+        if (delimiter != std::string::npos) {
+            std::istringstream encodedCost(variant.substr(delimiter + 1));
+            encodedCost.imbue(std::locale::classic());
+            double value = 0;
+            if (!(encodedCost >> value) || encodedCost.peek() != std::char_traits<char>::eof() ||
+                !std::isfinite(value) || value < 0 || value > 100) continue;
+            searchCost = value;
+            variant.resize(delimiter);
+        }
         if (!spelling(variant) || variant == original) continue;
         api_->clear_composition(probe);
         if (!api_->set_input(probe, variant.c_str()) || text(api_->get_input(probe)) != variant) continue;
@@ -99,15 +152,43 @@ void Engine::buildCorrection(const std::string& variants) {
             std::u16string decoded;
             // Do not offer an English/raw-code echo as a Chinese correction.
             if (!word.empty() && word.size() <= 512 && utf16(word, decoded) &&
-                std::none_of(decoded.begin(), decoded.end(), [](char16_t c) { return c < 0x2e80; }) && seen.insert(word).second)
-                corrections_.push_back({variant, word, "纠错 · " + variant});
+                std::none_of(decoded.begin(), decoded.end(), [](char16_t c) { return c < 0x2e80; }) && !seen.count(word)) {
+                const auto existing = originalIndices.find(word);
+                const auto weight = probeWeight(ctx, variant.size());
+                const auto score = weight ? std::optional<double>(*weight - keyboardCostWeight *
+                    searchCost.value_or(editCount(original, variant))) : std::nullopt;
+                CorrectionCandidate candidate{variant, word, "纠错 · " + variant,
+                    existing == originalIndices.end() ? -1 : existing->second, score};
+                const auto duplicate = std::find_if(corrections_.begin(), corrections_.end(),
+                    [&](const auto& item) { return item.text == word; });
+                if (duplicate == corrections_.end()) corrections_.push_back(std::move(candidate));
+                else if (score && (!duplicate->score || *score > *duplicate->score)) *duplicate = std::move(candidate);
+            }
         }
         api_->free_context(&ctx);
-        // Keep slots 3–6 for original candidates. With fewer than five originals,
-        // there is no contiguous slot 7, so only the promoted correction is shown.
-        if (!corrections_.empty() && originals.size() / 2 < correctionTailInsert - 1) break;
     }
     if (!corrections_.empty()) {
+        // Metadata is optional for external profiles. Preserve spelling order if
+        // unavailable, but never mix unscored items into a scored shortlist.
+        const bool scored = std::any_of(corrections_.begin(), corrections_.end(),
+            [](const auto& item) { return item.score.has_value(); });
+        if (scored) {
+            corrections_.erase(std::remove_if(corrections_.begin(), corrections_.end(),
+                [](const auto& item) { return !item.score; }), corrections_.end());
+            std::stable_sort(corrections_.begin(), corrections_.end(),
+                [](const auto& a, const auto& b) { return *a.score > *b.score; });
+            const double minimum = *corrections_.front().score - correctionScoreWindow;
+            corrections_.erase(std::remove_if(corrections_.begin(), corrections_.end(),
+                [&](const auto& item) { return *item.score < minimum; }), corrections_.end());
+        }
+        if (corrections_.size() > maxCorrections) corrections_.resize(maxCorrections);
+        const auto promoted = std::count_if(corrections_.begin(), corrections_.end(),
+            [](const auto& item) { return item.originalIndex >= 0; });
+        // Removing promoted originals must not create a gap before tail slot 7.
+        if (originals.size() / 2 - promoted < correctionTailInsert - 1) corrections_.resize(1);
+        for (const auto& item : corrections_)
+            if (item.originalIndex >= 0) correctionPromoted_.push_back(item.originalIndex);
+        std::sort(correctionPromoted_.begin(), correctionPromoted_.end());
         correctionInput_ = original;
         correctionOptions_ = optionsRevision_.load();
         clearStroke();
@@ -118,6 +199,13 @@ int Engine::correctionIndex(int64_t global) const {
     if (global >= correctionTailInsert && global < correctionTailInsert + static_cast<int64_t>(corrections_.size()) - 1)
         return static_cast<int>(global - correctionTailInsert + 1);
     return -1;
+}
+int64_t Engine::correctionOriginalIndex(int64_t index) const {
+    for (const auto promoted : correctionPromoted_) {
+        if (promoted > index) break;
+        ++index;
+    }
+    return index;
 }
 std::vector<std::string> Engine::correctionCandidates(int offset, int limit) {
     std::vector<std::string> result;
@@ -133,11 +221,16 @@ std::vector<std::string> Engine::correctionCandidates(int offset, int limit) {
         } else {
             const int boundary = i < correctionInsert_ ? correctionInsert_ : i < correctionTailInsert ? correctionTailInsert : end;
             const int count = std::min(end, boundary) - i;
-            const int original = i - (i > correctionInsert_ ? 1 : 0) - (i >= correctionTailInsert ? fixes - 1 : 0);
-            const auto words = rawCandidates(original, count);
+            const auto original = correctionOriginalIndex(
+                i - (i > correctionInsert_ ? 1 : 0) - (i >= correctionTailInsert ? fixes - 1 : 0));
+            if (original > std::numeric_limits<int>::max()) break;
+            const auto nextPromoted = std::upper_bound(correctionPromoted_.begin(), correctionPromoted_.end(), original);
+            const int contiguous = nextPromoted == correctionPromoted_.end() ? count :
+                static_cast<int>(std::min<int64_t>(count, *nextPromoted - original));
+            const auto words = rawCandidates(static_cast<int>(original), contiguous);
             result.insert(result.end(), words.begin(), words.end());
-            if (static_cast<int>(words.size() / 2) < count) break;
-            i += count;
+            if (static_cast<int>(words.size() / 2) < contiguous) break;
+            i += contiguous;
         }
     }
     return result;
@@ -170,16 +263,26 @@ bool Engine::selectCorrection(int index, bool pageLocal, bool forget) {
     const int slot = correctionIndex(global);
     if (slot < 0) {
         const auto extra = static_cast<int64_t>(corrections_.size()) - 1;
-        const auto target = static_cast<size_t>(global - (global > correctionInsert_ ? 1 : 0) -
-            (global >= correctionTailInsert ? extra : 0));
+        const auto target = static_cast<size_t>(correctionOriginalIndex(global - (global > correctionInsert_ ? 1 : 0) -
+            (global >= correctionTailInsert ? extra : 0)));
         clearCorrection();
         if (forget) return RIME_API_AVAILABLE(api_, delete_candidate) && api_->delete_candidate(session_, target);
         return api_->select_candidate(session_, target);
     }
+    const auto correction = corrections_[static_cast<size_t>(slot)];
+    if (correction.originalIndex >= 0) {
+        const auto target = rawCandidates(correction.originalIndex, 1);
+        if (target.empty() || target[0] != correction.text) { clearCorrection(); return false; }
+        if (forget) {
+            clearCorrection();
+            return RIME_API_AVAILABLE(api_, delete_candidate) &&
+                api_->delete_candidate(session_, static_cast<size_t>(correction.originalIndex));
+        }
+    }
     // A correction was queried in a private session. Recompose in the real session, verify the
     // displayed word again, then select it through librime so normal learning remains effective.
+    // Even an original candidate with identical text may cover only a prefix of the raw input.
     if (forget) return false;
-    const auto correction = corrections_[static_cast<size_t>(slot)];
     const auto original = correctionInput_;
     clearCorrection(); clearStroke();
     if (!api_->set_input(session_, correction.input.c_str())) { api_->set_input(session_, original.c_str()); return false; }

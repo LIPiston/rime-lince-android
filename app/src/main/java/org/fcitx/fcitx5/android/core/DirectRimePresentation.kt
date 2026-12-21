@@ -25,6 +25,7 @@ internal object DirectRimePresentation {
         startupError: String,
         statusHintId: Long,
         wanxiangSymbolMode: Boolean = false,
+        correctionRawInput: String? = null,
     ): FcitxEvent.InputPanelEvent.Data {
         val tabs = if (snapshot.tabs.isEmpty()) EMPTY_TABS else {
             val context = CandidateTabActionContext(snapshot.generation, snapshot.tabsRevision)
@@ -46,7 +47,10 @@ internal object DirectRimePresentation {
             else -> formatted(startupError.ifEmpty { snapshot.gateMessage })
         }
         return FcitxEvent.InputPanelEvent.Data(
-            if (preeditMode == "No") formatted(snapshot.preedit, snapshot.cursorUtf16) else FormattedText.Empty,
+            if (preeditMode == "No") {
+                val corrected = snapshot.comments.firstOrNull { it.startsWith("纠错 · ") }?.removePrefix("纠错 · ")
+                correctionPreedit(snapshot.preedit, snapshot.cursorUtf16, correctionRawInput, corrected)
+            } else FormattedText.Empty,
             auxUp,
             FormattedText.Empty,
             tabs,
@@ -63,8 +67,8 @@ internal object DirectRimePresentation {
         context = StrokeActionContext(snapshot.generation, snapshot.strokeEpoch),
     )
 
-    fun candidates(snapshot: Snapshot, correctionLoading: Boolean = false): Array<CandidateWord> {
-        val original = Array(snapshot.candidates.size) { index ->
+    fun candidates(snapshot: Snapshot): Array<CandidateWord> =
+        Array(snapshot.candidates.size) { index ->
             // Codes remain separate metadata; only the schema-provided comment is displayed.
             CandidateWord(
                 snapshot.labels.getOrElse(index) { "${(index + 1) % 10} " },
@@ -72,24 +76,6 @@ internal object DirectRimePresentation {
                 snapshot.comments.getOrElse(index) { "" },
             )
         }
-        if (!correctionLoading || original.isEmpty()) return original
-        val loading = CandidateWord(
-            snapshot.labels.getOrElse(1) { "2 " },
-            "",
-            "",
-            spaceBetweenComment = false,
-            isCorrectionLoading = true,
-        )
-        return buildList(original.size + 1) {
-            add(original[0])
-            add(loading)
-            addAll(original.drop(1).mapIndexed { index, candidate ->
-                // Keep labels aligned with the eventual correction menu, whose following
-                // candidates occupy one slot later while the placeholder is present.
-                candidate.copy(label = snapshot.labels.getOrElse(index + 2) { "${(index + 3) % 10} " })
-            })
-        }.toTypedArray()
-    }
 
     fun candidateEvent(
         snapshot: Snapshot,
