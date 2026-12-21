@@ -30,7 +30,7 @@ class RimeSwitchOwnerTest {
         backend = DirectRimeBackend(RuntimeEnvironment.getApplication())
         owner = ReflectionHelpers.getField(backend, "owner")
         ReflectionHelpers.setField(backend, "started", true)
-        ReflectionHelpers.setField(backend, "schemas", listOf("lince" to "猞猁拼音"))
+        ReflectionHelpers.setField(backend, "schemas", listOf("lince" to "猞猁拼音", "other" to "其他方案"))
         native = SwitchNative()
         NativeTestShadow.delegate = native
     }
@@ -128,6 +128,34 @@ class RimeSwitchOwnerTest {
         assertFalse(backend.setRimeSwitchIfCurrent(target, true))
     }
 
+    @Test fun idleSchemaSwitchRejectsAnEpochAdvanceBeforeApplyingAnything() = runBlocking {
+        val expectedSession = backend.inputSession
+        native.onSettingsBegin = { backend.invalidateInputSession() }
+
+        val result = backend.updateRimeSchema("other", expectedSession)
+
+        assertFalse(result.applied)
+        assertNull(result.settings)
+        assertEquals("lince", native.schema)
+        assertEquals(listOf("settings:begin", "settings:end"), native.calls)
+        assertFalse(backend.updateRimeSchema("other", expectedSession).applied)
+        assertEquals(listOf("settings:begin", "settings:end"), native.calls)
+    }
+
+    @Test fun idleSchemaSwitchUsesTheNativeRevisionAndPersistsForTheNextEditor() = runBlocking {
+        val generation = backend.invalidateInputSession()
+        backend.prepareInputSession(generation, "settings", CapabilityFlags.DefaultFlags, false)
+        backend.startInputSession(generation, "settings")
+        val result = backend.updateRimeSchema("other", generation)
+
+        assertTrue(result.applied)
+        assertEquals(generation, result.settings!!.inputSession)
+        assertTrue(result.settings.actions.first { it.name == "rime" }.menu!!.first { it.name == "other" }.isChecked)
+        assertEquals(listOf("settings:begin", "schema:other", "settings:end"), native.calls)
+        bind()
+        assertEquals("other", native.schema)
+    }
+
     @Test fun preparedEditorsPreventIdleInspectionFromTakingOverTheirBinding() = runBlocking {
         val generation = backend.invalidateInputSession()
         backend.prepareInputSession(generation, "pending-editor", CapabilityFlags.DefaultFlags, true)
@@ -157,13 +185,14 @@ class RimeSwitchOwnerTest {
         var generation = 0L
         var revision = 0L
         var enabled = true
+        var schema = "lince"
         var program = ""
         val calls = mutableListOf<String>()
         var onSettingsBegin: (() -> Unit)? = null
         var onOptions: (() -> Unit)? = null
         private fun snapshot(ready: Boolean = true) = Snapshot(generation, ++revision, revision, false,
-            if (ready) 0 else 2, "", "", "lince", false, 0, true, 0,
-            emptyArray(), emptyArray(), emptyArray(), "猞猁拼音", 0, "", emptyArray())
+            if (ready) 0 else 2, "", "", schema, false, 0, true, 0,
+            emptyArray(), emptyArray(), emptyArray(), if (schema == "other") "其他方案" else "猞猁拼音", 0, "", emptyArray())
         override fun beginSettings(): Snapshot {
             calls += "settings:begin"
             onSettingsBegin?.invoke()
@@ -184,6 +213,12 @@ class RimeSwitchOwnerTest {
             return snapshot(false)
         }
         override fun action(value: Long, previous: Long, action: Int, index: Int, name: String): Snapshot {
+            if (action == 3) {
+                check(value == generation && previous == revision && name == "other")
+                schema = name
+                calls += "schema:$name"
+                return snapshot()
+            }
             check(value == generation && previous == revision && action == 8 && name == "prediction")
             enabled = index == 1
             calls += "set:$name:$enabled"

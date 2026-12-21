@@ -3168,7 +3168,8 @@ abstract class BaseKeyboard(
                 }
                 is KeyDef.Behavior.Swipe -> {
                     view.swipeEnabled = true
-                    view.swipeThresholdX = disabledSwipeThreshold
+                    view.swipeThresholdX = if (it.leftAction != null || it.rightAction != null)
+                        inputSwipeThreshold else disabledSwipeThreshold
                     view.swipeThresholdY = inputSwipeThreshold
                     val oldOnGestureListener = view.onGestureListener ?: OnGestureListener.Empty
                     view.onGestureListener = OnGestureListener { currentView, event ->
@@ -3178,10 +3179,12 @@ abstract class BaseKeyboard(
                         val innerConsumed = oldOnGestureListener.onGesture(currentView, event)
                         val swipeConsumed = when (event.type) {
                             GestureType.Up -> {
-                                val action = selectSwipeAction(currentView, event.totalY, it)
-                                if (!event.consumed && action != null) {
-                                    // 该入口只产生上滑/下滑动作（按 totalY 判定），
-                                    // 单键行为同样消费粘滞组合；左右滑动不走这里。
+                                val action = if (event.totalX != 0 &&
+                                    kotlin.math.abs(event.totalX) > kotlin.math.abs(event.totalY) &&
+                                    (it.leftAction != null || it.rightAction != null)) {
+                                    if (event.totalX < 0) it.leftAction else it.rightAction
+                                } else selectSwipeAction(currentView, event.totalY, it)
+                                if (!event.cancelled && !event.consumed && !innerConsumed && action != null) {
                                     onStickyConsumableAction(action)
                                     true
                                 } else {

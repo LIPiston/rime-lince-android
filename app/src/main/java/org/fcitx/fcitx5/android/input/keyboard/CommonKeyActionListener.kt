@@ -239,6 +239,7 @@ class CommonKeyActionListener :
                     sendKey(action.sym, action.states, up = action.up)
                 }
                 is CommitAction -> service.commitLiteralTextOrdered(action.text, calculatorKey = action.calculatorKey)
+                is KeyAction.ClearCompositionAction -> service.postFcitxKeyJob { reset() }
                 is LangSwitchAction -> {
                     // Rime edition: the language key no longer rotates input methods. It sends
                     // one standalone Shift tap and lets the engine act on it — for Rime that is

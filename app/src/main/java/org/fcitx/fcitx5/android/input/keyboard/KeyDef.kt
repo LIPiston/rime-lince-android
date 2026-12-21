@@ -397,7 +397,10 @@ open class KeyDef(
             /** Legacy single swipe macro kept for unmigrated layouts. */
             val legacyMacro: KeyAction? = null,
             /** Function-key direction macros ignore the global swipe direction preference. */
-            val overrideDefaults: Boolean = false
+            val overrideDefaults: Boolean = false,
+            /** Exact letters on built-in merged keys; independent of symbol direction. */
+            val leftAction: KeyAction? = null,
+            val rightAction: KeyAction? = null
         ) : Behavior()
 
         class DoubleTap(

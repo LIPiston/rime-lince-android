@@ -152,7 +152,8 @@ class DirectRimeFrontendTest {
                 default.writeText(default.readText().replace("schema: direct_smoke", "schema: wanxiang"))
             }
             if (testName.methodName == "redeployReloadsLuaAndSchema") writeReloadFixture(directory, "部署前", "before")
-            if (testName.methodName == "pinyinCorrectionUsesNearbyKeysAndSecondCandidate") {
+            if (testName.methodName in setOf("pinyinCorrectionUsesNearbyKeysAndSecondCandidate",
+                    "compactKeyboardsTypeUsingFullBundledResources")) {
                 fun copyBundle(path: String, target: File) {
                     val children = context.assets.list(path).orEmpty()
                     if (children.isEmpty()) {
@@ -1264,6 +1265,10 @@ end
 
     @Test fun originalKeyboardCanTypeUsingTouch(): Unit = runBlocking { keyboardTouchScenario(false) }
 
+    @Test fun compactKeyboardsTypeUsingFullBundledResources(): Unit = runBlocking {
+        keyboardTouchScenario(false, compact = true)
+    }
+
     @Test fun immediateTypingAndCandidateTapAfterRebind(): Unit = runBlocking { keyboardTouchScenario(true) }
 
     @Test fun idlePreloadedPickersReuseViewsAndCommitUsingTouch(): Unit = runBlocking {
@@ -1784,6 +1789,7 @@ end
         punctuation: Boolean = false,
         macroLetters: Boolean = false,
         pickers: Boolean = false,
+        compact: Boolean = false,
     ) {
         val component = "${context.packageName}/org.fcitx.fcitx5.android.input.FcitxInputMethodService"
         val previous = shell("settings get secure default_input_method")
@@ -1853,6 +1859,16 @@ end
                 instrumentation.runOnMainSync {
                     fun find(view: android.view.View): Rect? {
                         if (!view.isShown) return null
+                        if (compact && view is androidx.recyclerview.widget.RecyclerView) {
+                            val adapter = view.adapter as?
+                                org.fcitx.fcitx5.android.input.candidates.horizontal.HorizontalCandidateViewAdapter
+                            val index = adapter?.candidates?.indexOfFirst { it.text == text } ?: -1
+                            if (index >= 0) {
+                                val item = view.findViewHolderForAdapterPosition(index)?.itemView
+                                val rect = Rect()
+                                if (item != null && item.getGlobalVisibleRect(rect) && !rect.isEmpty) return rect
+                            }
+                        }
                         if (view is KeyView && text == "icon:${view.themedIconSlot}") {
                             val origin = IntArray(2)
                             view.getLocationOnScreen(origin)
@@ -1962,6 +1978,45 @@ end
                     val keyboard = keyboards[name] as? ViewGroup
                     assertTrue("$name must already have its key views when the IME appears", keyboard != null && keyboard.childCount > 0)
                 }
+            }
+            if (compact) {
+                val cases = listOf(
+                    "lince_14" to listOf("BN", "UI", "GH", "AS", "OP"),
+                    "lince_9" to listOf("MNO", "GHI", "GHI", "ABC", "MNO"),
+                    "double_pinyin_14" to listOf("BN", "UI", "GH", "JK"),
+                    "double_pinyin_flypy_14" to listOf("BN", "UI", "GH", "CV"),
+                )
+                for ((schema, labels) in cases) {
+                    connection.runOnReady {
+                        reset()
+                        selectTestSchema(schema)
+                        setRimeOption("ascii_mode", false)
+                        setRimeOption("prediction", false)
+                    }
+                    labels.forEach { tap(it) }
+                    try {
+                        await("$schema must show 你好 using the full dictionary") {
+                            horizontalCandidates()?.candidates?.any { it.text == "你好" } == true
+                        }
+                    } catch (failure: AssertionError) {
+                        shell("screencap -p /data/local/tmp/lince-compact-failure.png")
+                        throw AssertionError("${failure.message}; preedit=${connection.runImmediately { inputPanelCached.preedit }}; " +
+                            "ime=${connection.runImmediately { inputMethodEntryCached }}; " +
+                            "candidates=${horizontalCandidates()?.candidates?.toList()}", failure)
+                    }
+                    shell("screencap -p /data/local/tmp/lince-compact-$schema.png")
+                    var before = ""
+                    instrumentation.runOnMainSync { before = editor.text.toString() }
+                    assertEquals("$schema must compose without committing", "", before)
+                    connection.runOnReady { reset() }
+                    connection.runOnReady { toggleIme() }
+                    await("$schema English mode must return to QWERTY") { key("n") != null && key("BN") == null }
+                    connection.runOnReady { toggleIme() }
+                    await("$schema Chinese mode must restore compact keys") { key(labels.first()) != null }
+                }
+                connection.runOnReady { reset(); selectTestSchema("lince") }
+                await("The original full-pinyin scheme must restore QWERTY") { key("n") != null && key("BN") == null }
+                return
             }
             if (pickers) {
                 await("Picker test must bind its actual editor") { androidBinding(editor) != null }

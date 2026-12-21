@@ -11,6 +11,8 @@ import kotlinx.coroutines.launch
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.core.RimeSwitches
 import org.fcitx.fcitx5.android.ui.main.settings.RimeSettingsState
+import splitties.resources.drawable
+import splitties.resources.styledColor
 
 /** Stable widgets over the settings activity's shared display state. */
 internal class RimeSwitchPreferences(
@@ -45,15 +47,34 @@ internal class RimeSwitchPreferences(
         if (schemeOnly) {
             val schemas = state.settings?.actions?.firstOrNull { it.name == "rime" }?.menu.orEmpty()
                 .filter { it.isCheckable && it.name != "ascii_mode" }
-            val chooser = widget("rime_schema_selection", list = true) as ListPreference
-            chooser.setTitle(R.string.lince_input_schema)
-            chooser.updateChoices(schemas.map { it.shortText }, schemas.map { it.name })
-            chooser.value = schemas.firstOrNull { it.isChecked }?.name
-            chooser.summary = error ?: schemas.firstOrNull { it.isChecked }?.shortText ?: emptySummary
-            chooser.isEnabled = enabled && schemas.isNotEmpty()
-            chooser.setOnPreferenceChangeListener { _, next ->
-                state.settings?.let { model.selectSchema(next as String, it.inputSession) }
-                false
+            val keys = schemas.map { "rime_schema_${it.name}" }.toSet() + "rime_schema_selection"
+            widgets.keys.filter { it !in keys }.forEach { key ->
+                widgets.remove(key)?.let(category::removePreference)
+            }
+            widget("rime_schema_selection").apply {
+                order = 0
+                setTitle(R.string.lince_input_schema)
+                summary = error ?: schemas.firstOrNull { it.isChecked }?.shortText ?: emptySummary
+                isSelectable = false
+            }
+            // Keep selection in the Activity window: dismissing a list dialog changes the
+            // TYPE_NULL input epoch while the native owner is opening its settings session.
+            schemas.forEachIndexed { index, schema ->
+                widget("rime_schema_${schema.name}").apply {
+                    order = index + 1
+                    title = schema.shortText
+                    isIconSpaceReserved = true
+                    icon = if (schema.isChecked) {
+                        context.drawable(R.drawable.ic_baseline_check_circle_24)?.apply {
+                            setTint(context.styledColor(com.google.android.material.R.attr.colorOnSurfaceVariant))
+                        }
+                    } else null
+                    isEnabled = enabled
+                    setOnPreferenceClickListener {
+                        state.settings?.let { model.selectSchema(schema.name, it.inputSession) }
+                        true
+                    }
+                }
             }
             return
         }

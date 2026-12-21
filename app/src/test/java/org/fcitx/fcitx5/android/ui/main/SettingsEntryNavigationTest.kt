@@ -278,7 +278,7 @@ class SettingsEntryNavigationTest {
         }
     }
 
-    @Test fun schemeSelectionContainsOnlyTheChooserAndUsesTheDisplayedSession() {
+    @Test fun schemeSelectionListsChoicesInlineAndUsesTheDisplayedSession() {
         var selected = "lince"
         val choices = listOf("lince" to "猞猁拼音", "lince_flypy" to "小鹤双拼")
         val calls = mutableListOf<Pair<String, Long>>()
@@ -309,20 +309,25 @@ class SettingsEntryNavigationTest {
                 val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
                 do {
                     shadowOf(Looper.getMainLooper()).idle()
-                    if (fragment.findPreference<ListPreference>("rime_schema_selection")?.value == value) return
+                    if (fragment.findPreference<Preference>("rime_schema_selection")?.summary == choices.single { it.first == value }.second) return
                     Thread.sleep(10)
                 } while (System.nanoTime() < deadline)
                 fail("Timed out waiting for scheme $value")
             }
             awaitChoice("lince")
             val category = fragment.findPreference<PreferenceCategory>("rime_switches")!!
-            val chooser = fragment.findPreference<ListPreference>("rime_schema_selection")!!
-            assertEquals(listOf(chooser), category.entries())
-            assertEquals(choices.map { it.first }, chooser.entryValues.toList())
-            assertFalse(chooser.callChangeListener("lince_flypy"))
+            val summary = fragment.findPreference<Preference>("rime_schema_selection")!!
+            assertFalse(summary.isSelectable)
+            assertEquals(listOf("rime_schema_selection") + choices.map { "rime_schema_${it.first}" },
+                category.entries().map { it.key })
+            assertTrue(category.entries().none { it is ListPreference })
+            val selectedRow = fragment.findPreference<Preference>("rime_schema_lince_flypy")!!
+            selectedRow.performClick()
             awaitChoice("lince_flypy")
             assertEquals(listOf("lince_flypy" to 11L), calls)
-            assertEquals("小鹤双拼", fragment.findPreference<ListPreference>("rime_schema_selection")!!.summary)
+            assertEquals("小鹤双拼", summary.summary)
+            assertSame(selectedRow, fragment.findPreference<Preference>("rime_schema_lince_flypy"))
+            assertNull(activity.supportFragmentManager.findFragmentByTag(fragment.javaClass.name))
         }
     }
 

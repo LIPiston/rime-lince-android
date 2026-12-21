@@ -265,6 +265,10 @@ def generate(destination, release=False):
     overlay_policy = json.loads(overlay)
     if overlay_policy['defaultSchema'] != policy['schemas'][0]:
         raise ValueError('Android overlay default differs from schema policy')
+    from compact_schemas import generate as compact_schemas
+    compact = compact_schemas(source)
+    if not set(p[:-12] for p in compact).issubset(policy['schemas']):
+        raise ValueError('Compact schemas missing from resource policy')
     paths = list(policy['rootFiles']) + [s + '.schema.yaml' for s in policy['schemas'] + policy['dependencies']]
     for directory in policy['directories']:
         paths += [p.relative_to(source).as_posix() for p in (source / directory).rglob('*') if p.is_file()]
@@ -272,11 +276,12 @@ def generate(destination, release=False):
     if excluded != {'cn_dicts/hotwords.dict.yaml'}:
         raise ValueError('Unexpected Android resource exclusions')
     data = {}
-    for path in sorted(set(paths) - excluded):
+    for path in sorted(set(paths) - excluded - compact.keys()):
         file = source / path
         if not resource(path) or file.is_symlink() or not file.is_file():
             raise ValueError('Missing/unsafe required file: ' + path)
         data[path] = file.read_bytes()
+    data.update(compact)
     default = data['default.yaml'].decode()
     default, count = re.subn(r'(?m)^schema_list:\n(?:[ \t]+[^\n]*\n|\n)*',
         'schema_list:\n' + ''.join('  - schema: ' + s + '\n' for s in policy['schemas']) + '\n', default, count=1)
@@ -299,7 +304,7 @@ def generate(destination, release=False):
     for path, content in sorted(data.items()):
         records.append(dict(path=path, sha256=sha(content), size=len(content),
             source='rime/android/prediction/' + ('lince_prediction.reverse.bin' if path.endswith('/keys.bin') else path)
-                if path in ('predict.db', 'lince-prediction-resources/keys.bin') else path,
+                if path in ('predict.db', 'lince-prediction-resources/keys.bin') else 'tools/lince/compact_schemas.py:' + path if path in compact else path,
             install='seed' if path in policy['seedOnly'] else 'managed',
             licenses=[r['id'] for r in policy['licenses'] if any(fnmatch.fnmatch(path, p) for p in r['patterns'])]))
     notices = {'COPYING.lince': (source / 'LICENSE').read_bytes(),

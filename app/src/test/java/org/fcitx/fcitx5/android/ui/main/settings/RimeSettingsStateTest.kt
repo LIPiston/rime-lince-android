@@ -125,6 +125,41 @@ class RimeSettingsStateTest {
         } finally { f.scope.cancel() }
     }
 
+    @Test fun nullReadDoesNotBecomeAPermanentlyUnavailableLoadedState() = runBlocking {
+        val f = Fixture()
+        try {
+            f.read = { null }
+            f.model.start()
+            assertFalse(f.model.state.value.available)
+
+            f.read = { f.settings(2) }
+            f.model.ensureLoaded()
+
+            assertEquals(2, f.reads)
+            assertTrue(f.model.state.value.available)
+            assertEquals(2L, f.model.state.value.settings!!.displayRevision)
+        } finally { f.scope.cancel() }
+    }
+
+    @Test fun successfulReadClearsAStaleRejectedMutation() = runBlocking {
+        val f = Fixture()
+        try {
+            f.model.start()
+            f.update = { RimeSwitchUpdate(false, f.settings()) }
+            val target = RimeSwitchTarget(f.session, "lince", "prediction")
+            f.model.setSwitch(target, false)
+            assertTrue(f.model.state.value.rejected)
+
+            f.read = { f.settings(2) }
+            f.events.emit(FcitxEvent.RimeSettingsEvent(false))
+            f.events.emit(FcitxEvent.RimeSettingsEvent(true))
+
+            assertTrue(f.model.state.value.available)
+            assertFalse(f.model.state.value.rejected)
+            assertEquals(2L, f.model.state.value.settings!!.displayRevision)
+        } finally { f.scope.cancel() }
+    }
+
     @Test fun readbackAfterAnOlderEventWinsAndMutationFailureRemainsVisibleAfterRecovery() = runBlocking {
         val f = Fixture()
         try {

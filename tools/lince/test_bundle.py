@@ -49,7 +49,8 @@ class BundleTest(unittest.TestCase):
     def test_baseline_and_snapshot_at_same_commit_generate_identical_manifests(self):
         policy = json.loads((bundle.ROOT / 'rime/bundle-policy.json').read_bytes())
         # Exercise both build modes even when CI itself has selected a snapshot.
-        policy = dict(policy, resourceEpoch=11)
+        baseline_epoch = policy['resourceEpoch']
+        policy = dict(policy)
         path = bundle.ROOT / 'rime/bundle-policy.json'
         read_text = Path.read_text
         def read_policy(file, *args, **kwargs):
@@ -58,19 +59,25 @@ class BundleTest(unittest.TestCase):
             output = Path(folder) / 'bundle'
             with patch.object(Path, 'read_text', read_policy), patch.object(update_source, 'check_snapshot', return_value=None):
                 baseline = bundle.generate(output, release=True)
-            selected_policy = dict(policy, resourceEpoch=11000000)
+            selected_epoch = baseline_epoch * 1000000
+            selected_policy = dict(policy, resourceEpoch=selected_epoch)
             with patch.object(Path, 'read_text', lambda file, *args, **kwargs:
                     json.dumps(selected_policy) if file == path else read_text(file, *args, **kwargs)), \
-                    patch.object(update_source, 'check_snapshot', return_value=dict(resourceEpoch=11000000)):
+                    patch.object(update_source, 'check_snapshot', return_value=dict(resourceEpoch=selected_epoch)):
                 frozen = bundle.generate(output, release=True)
-        self.assertEqual(11000000, baseline['resourceEpoch'])
-        self.assertGreater(baseline['resourceEpoch'], 9000001)
+        self.assertEqual(baseline_epoch * 1000000, baseline['resourceEpoch'])
+        self.assertGreater(baseline['resourceEpoch'], 12000002)
         self.assertEqual(baseline, frozen)
 
     def test_exact_schema_inventory_and_seeds(self):
-        self.assertEqual(['lince', 'double_pinyin', 'double_pinyin_mspy', 'double_pinyin_flypy'],
+        self.assertEqual(['lince', 'lince_14', 'lince_9', 'double_pinyin', 'double_pinyin_14',
+                          'double_pinyin_mspy', 'double_pinyin_flypy', 'double_pinyin_flypy_14'],
                          self.manifest['schemas'])
-        self.assertEqual(6, len([p for p in self.data if p.endswith('.schema.yaml')]))
+        self.assertEqual(10, len([p for p in self.data if p.endswith('.schema.yaml')]))
+        for schema in ('lince_14', 'double_pinyin_14', 'double_pinyin_flypy_14'):
+            alphabet = next(line for line in self.data[schema + '.schema.yaml'].splitlines()
+                            if line.startswith(b'  alphabet:'))
+            self.assertNotIn(b';', alphabet, schema + ' must treat semicolon as punctuation')
         self.assertIn('lince_prediction.yaml', self.data)
         self.assertEqual({'custom_phrase.txt', 'lua/cold_word_drop/drop_words.lua',
                          'lua/cold_word_drop/hide_words.lua', 'lua/cold_word_drop/reduce_freq_words.lua'},
