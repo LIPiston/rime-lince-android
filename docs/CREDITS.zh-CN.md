@@ -14,6 +14,8 @@
 
 感谢 [CyIME](https://github.com/Cyletix/CyIME) 的作者与贡献者，本项目输入法层的自动纠错参考了 CyIME 的全拼纠错思路。
 
+整段纠错本轮参考 CHIME、KNPTC、ACL 2014 Joint Graph 和 libime 的研究思路，未复制其代码、词库或模型，不因此新增第三方代码许可要求。Kotlin／C++ 修改沿用 LGPL-2.1-or-later，Android 新增资源脚本 `lince_correction_score.lua` 标注 GPL-3.0-only，其正文沿用下表中的资源 GPLv3。出处、实现范围和已知问题见[纠错研究说明](CORRECTION_RESEARCH.zh-CN.md)。
+
 Android 前端及其修改沿用 [LGPL-2.1-or-later](../LICENSE)。Android 侧主要修改包括独立应用身份与图标、固定猞猁资源生成和事务安装、方案范围、原生设置与交互调整，以及用户统计的按需读取。具体变更以源码、历史和生成清单为准。猞猁方案主体及其对雾凇的修改为 GPL-3.0-only；第三方词表、脚本、原生库、素材各自保留条款，根 LICENSE 不替代它们的许可，也不单独决定组合 APK 的分发条件。
 
 ## 声明放置

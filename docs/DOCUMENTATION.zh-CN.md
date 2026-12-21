@@ -1,6 +1,6 @@
 # 猞猁拼音 Android 文档索引
 
-更新日期：2026-12-20。专项自维护文档集中在本目录，随代码在 `main` 维护；仓库根目录保留 [AGENTS.md](../AGENTS.md) 引导工作和 [README.md](../README.md) 项目入口。设备手测清单和临时记录属于本地材料，放在被忽略的 `docs/testing/`，不纳入本索引、提交或源码归档。没有独立的猞猁文档站或本地 `docs` 分支。中州鹅手册只供理解继承实现，现行功能以本仓库代码、规则和本次验证为准。
+更新日期：2026-12-21。专项自维护文档集中在本目录，随代码在 `main` 维护；仓库根目录保留 [AGENTS.md](../AGENTS.md) 引导工作和 [README.md](../README.md) 项目入口。设备手测清单和临时记录属于本地材料，放在被忽略的 `docs/testing/`，不纳入本索引、提交或源码归档。没有独立的猞猁文档站或本地 `docs` 分支。中州鹅手册只供理解继承实现，现行功能以本仓库代码、规则和本次验证为准。
 
 ## 先读哪里
 
@@ -43,6 +43,7 @@
 | [notices/okhttp/NOTICE.md](notices/okhttp/NOTICE.md) | OkHttp 内 Public Suffix List 的 MPL 2.0 范围及待办 |
 | [notices/long-sentence-model/NOTICE.md](notices/long-sentence-model/NOTICE.md) | Qwen 长句模型固定下载文件的来源、摘要、上游许可原文及教师／语料范围 |
 | [SOURCE_DELIVERY.md](notices/SOURCE_DELIVERY.md) | 本次 Android 修改及组件对应源码的交付状态、获取与核对说明 |
+| [CORRECTION_RESEARCH.zh-CN.md](CORRECTION_RESEARCH.zh-CN.md) | 整段纠错研究依据、不自然案例、分数与验证边界、后续实验及研究引用的许可范围 |
 | [clearurls/NOTICE.md](notices/clearurls/NOTICE.md) | ClearURLs 随包数据来源与许可 |
 | [development/BUNDLED_FIXTURES.md](development/BUNDLED_FIXTURES.md) | 历史随包资源夹具的来源、固定字节、摘要及当前使用状态 |
 
