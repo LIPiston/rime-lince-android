@@ -31,7 +31,7 @@ internal object RimeUserDictionarySnapshot {
                     output.write(buffer, 0, count)
                 }
             }
-            return Prepared(file, inspect(file, checkCancelled))
+            return Prepared(file, inspect(file, checkCancelled = checkCancelled))
         } catch (error: Throwable) {
             file.delete()
             throw error
@@ -45,7 +45,7 @@ internal object RimeUserDictionarySnapshot {
         return file.canonicalFile
     }
 
-    fun inspect(file: File, checkCancelled: () -> Unit = {}): Info {
+    fun inspect(file: File, allowEmpty: Boolean = false, checkCancelled: () -> Unit = {}): Info {
         require(file.length() in 1..MAX_BYTES) { "词库文件为空或超过 128 MiB" }
         val metadata = mutableMapOf<String, String>()
         var entries = 0
@@ -110,7 +110,7 @@ internal object RimeUserDictionarySnapshot {
         require(dictionary.isNotBlank() && !dictionary.startsWith('.') &&
             name.none { it == '/' || it == '\\' || it == ':' || it.isISOControl() } &&
             name == name.trim() && dictionary != "." && dictionary != "..") { "词库名称无效" }
-        require(entries > 0) { "词库中没有可导入的词条" }
+        require(allowEmpty || entries > 0) { "词库中没有可导入的词条" }
         return Info(dictionary, entries)
     }
 }

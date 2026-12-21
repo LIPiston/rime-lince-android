@@ -9,6 +9,7 @@ import android.widget.Toast
 import org.fcitx.fcitx5.android.data.LinceBundleInstaller
 import org.fcitx.fcitx5.android.BuildConfig
 import org.fcitx.fcitx5.android.data.WanxiangAdvancedFiles
+import org.fcitx.fcitx5.android.data.RimeUserDictionaryRestore
 import org.fcitx.directrime.Native
 import org.fcitx.fcitx5.android.core.engine.ResolvedRimeEngine
 import org.fcitx.fcitx5.android.core.engine.RimeEngineKind
@@ -300,7 +301,7 @@ internal class DirectRimeEngineOperations(
             context.assets.open("bundled/rime-lince/$it")
         }
         installer.recover()
-        if (activeSelection.kind != RimeEngineKind.BUILTIN) { start(); return }
+        if (activeSelection.kind != RimeEngineKind.BUILTIN) { start(); restoreUserDictionaries(start); return }
         installer.activate(
             eligible = config.user.absoluteFile == File(config.dataRoot, config.current).absoluteFile,
             start = { changed ->
@@ -343,6 +344,28 @@ internal class DirectRimeEngineOperations(
                 }
             },
         )
+        restoreUserDictionaries(start)
+    }
+
+    private fun restoreUserDictionaries(start: () -> Unit) {
+        val profile = config.current
+        val target = config.user.canonicalFile
+        try {
+            RimeUserDictionaryRestore.applyPending(config.root, profile, target, context.cacheDir) { file ->
+                config.requireUpdateTarget(profile, target.path)
+                Native.restoreUserDictionary(file.absolutePath)
+            }
+        } catch (error: Exception) {
+            // A failed merge retains unapplied snapshots. Reopen native before allowing input;
+            // restore_user_dict may have finalized the previous instance before failing.
+            Native.stop()
+            owner.started = false
+            start()
+            Logx.e(LogTag.RimeLifecycle, "backup user dictionary restore failed: ${error.javaClass.simpleName}")
+            processHandler.post {
+                Toast.makeText(context, "备份词库尚未合并，将在下次启用此工作目录时重试：${error.message}", Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     private fun scheduleProcessRestart() {

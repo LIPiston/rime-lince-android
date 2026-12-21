@@ -74,6 +74,30 @@ class RimeProfileBackupTest {
         ZipOutputStream(ByteArrayOutputStream()).use { RimeProfileBackup.write(app, state, it) }
     }
 
+    @Test fun pendingTextSnapshotsSurviveAnotherBackupBeforeTheirProfileIsActivated() {
+        val pending = temp.newFolder("pending")
+        val text = "# Rime user dictionary\n#@/db_name\twords.userdb\n#@/db_type\tuserdb\nni hao \t你好\tc=1\n"
+        write(pending, "external/data/rime/words.userdb.txt", text)
+        val app = temp.newFolder("app")
+        RimeUserDictionaryRestore.stage(pending, app, app, emptyMap())
+        val state = RimeDataDirectoryState("rime", listOf("rime"), mapOf("rime" to File(app, "data/rime").path))
+        val output = ByteArrayOutputStream()
+        ZipOutputStream(output).use { RimeProfileBackup.write(app, state, it) }
+        val extracted = temp.newFolder("extracted")
+        ZipInputStream(ByteArrayInputStream(output.toByteArray())).use { it.extract(extracted) }
+        assertFalse(File(extracted, "external/${RimeUserDictionaryRestore.DIRECTORY}").exists())
+        assertEquals(text, File(extracted, "external/data/rime").walkTopDown().single { it.isFile }.readText())
+        val restoredApp = temp.newFolder("restored-app")
+        RimeUserDictionaryRestore.stage(extracted, restoredApp, restoredApp, emptyMap())
+        var calls = 0
+        for (root in listOf(app, restoredApp)) {
+            RimeUserDictionaryRestore.applyPending(root, "rime", File(root, "data/rime"), temp.newFolder()) {
+                assertEquals(text, it.readText()); calls++; true
+            }
+        }
+        assertEquals(2, calls)
+    }
+
     @Test(expected = IOException::class)
     fun aFileChangingDuringBackupIsReportedAsFailure() {
         val source = temp.newFolder("changing")

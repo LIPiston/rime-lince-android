@@ -30,6 +30,13 @@ internal class BackupFileChangedException(
 object RimeProfileBackup {
     const val MANIFEST_NAME = "rime-profiles.json"
 
+    /** Shared by every restore version; engine files are never application settings. */
+    internal fun isApplicationSetting(path: String): Boolean =
+        path.substringBefore('/') in setOf("config", "theme", "background", "fonts", "button_icons") &&
+            path.split('/').none { it.endsWith(".userdb") || it.endsWith(".userdb.txt") } &&
+            listOf("config/lince-bundles", "config/rime-assistant", RimeUserDictionaryRestore.DIRECTORY,
+                "config/conf/rime.conf").none { path == it || path.startsWith("$it/") }
+
     @Serializable
     data class Manifest(
         val version: Int = 1,
@@ -56,14 +63,12 @@ object RimeProfileBackup {
         }.toMap()
         BackupFileTree.write(root, "external", zip) { file ->
             val path = file.relativeTo(root).invariantSeparatorsPath
-            path == "data" || path == RimeDataDirectoryState.CONFIG_PATH ||
-                path == "config/lince-bundles" || path == "config/rime-assistant" ||
-                path == "config/conf/rime.conf" ||
-                (file.parentFile == root && file.name !in setOf("config", "theme", "background", "fonts", "button_icons"))
+            path == RimeDataDirectoryState.CONFIG_PATH || (file != root && !isApplicationSetting(path))
         }
         state.profiles.forEach { name ->
             val source = external[name] ?: File(root, "data/$name")
             if (source.isDirectory) writePersonalData(source, "external/data/$name", zip)
+            RimeUserDictionaryRestore.writePending(root, name, source, "external/data/$name", zip)
         }
         zip.putNextEntry(ZipEntry("external/${RimeDataDirectoryState.CONFIG_PATH}"))
         zip.write(state.portableConfig().toByteArray(Charsets.UTF_8))
@@ -204,10 +209,10 @@ internal object BackupFileTree {
         }
     }
 
-    fun copy(root: File, destination: File) {
+    fun copy(root: File, destination: File, skip: (File) -> Boolean = { false }) {
         if (!root.exists()) return
         val canonicalRoot = root.canonicalFile
-        visit(canonicalRoot) { file ->
+        visit(canonicalRoot, skip) { file ->
             val target = File(destination, file.relativeTo(canonicalRoot).path)
             if (file.isDirectory) {
                 if (!target.isDirectory && !target.mkdirs()) throw IOException("Unable to stage imported data.")
