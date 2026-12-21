@@ -17,7 +17,6 @@ import org.fcitx.fcitx5.android.core.CandidateWord
 import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.input.candidates.candidateCommentSizePx
 import org.fcitx.fcitx5.android.input.candidates.appendCandidateText
-import org.fcitx.fcitx5.android.input.candidates.CorrectionLoadingView
 import splitties.views.dsl.core.Ui
 
 class LabeledCandidateItemUi(
@@ -27,12 +26,9 @@ class LabeledCandidateItemUi(
     private val highlightRadius: Float
 ) : Ui {
 
-    private val loadingRoot = CorrectionLoadingView(ctx).apply {
+    override val root = TextView(ctx).apply {
         setupTextView(this)
-        setDotColor(theme.candidateCommentColor)
     }
-
-    override val root: TextView = loadingRoot
 
     private val surface = theme.candidateSurface(
         highlightRadius, (theme as? Theme.Custom)?.floatingCandidatesUseNinePatch != false
@@ -66,7 +62,6 @@ class LabeledCandidateItemUi(
                 }
             }
         }
-        loadingRoot.setLoading(candidate.isCorrectionLoading)
         root.background = surface ?: if (active) highlightDrawable else null
         if (surface != null) root.isSelected = active
     }

@@ -255,7 +255,7 @@ class DirectRimeFrontendTest {
         val preference = AppPrefs.getInstance().keyboard.autoCorrection
         val saved = if (preference.sharedPreferences.contains(preference.key)) preference.getValue() else null
         // Observe the displayed page atomically; an expanded-list read is intentionally
-        // cancelled if the idle correction replaces its candidate version between batches.
+        // cancelled if the correction replaces its candidate version between batches.
         fun visibleCandidates() = connection.runImmediately {
             when (val event = candidateEventCached) {
                 is FcitxEvent.PagedCandidateEvent -> event.data.candidates
@@ -279,7 +279,7 @@ class DirectRimeFrontendTest {
                 reset(); setRimeOption("ascii_mode", false)
                 "numenhao".forEach { sendKey(it, KeyState.Virtual.state) }
             }
-            delay(PinyinCorrection.DELAY_MS + 250)
+            delay(300)
             assertTrue(visibleCandidates().none { it.comment.startsWith("纠错") })
             connection.runOnReady {
                 reset()
@@ -303,6 +303,9 @@ class DirectRimeFrontendTest {
                 assertEquals(raw, first, candidates[0].text)
                 assertEquals(raw, expected, candidates[1].text)
                 assertTrue(candidates[1].comment.startsWith("纠错"))
+                val preedit = connection.runImmediately { inputPanelCached.preedit }
+                assertTrue("$raw: correction must mark the implicated preedit letters",
+                    preedit.flags.any { it.hasFlag(TextFormatFlag.Italic) })
                 assertTrue("$raw: extra corrections must start at slot 7",
                     candidates.drop(2).take(4).none { it.isCorrection })
                 connection.runOnReady {
@@ -331,6 +334,22 @@ class DirectRimeFrontendTest {
                 assertEquals(raw, expected, withTimeout(10_000) { commits.receive() })
                 assertNull(withTimeoutOrNull(250) { commits.receive() })
             }
+            // Keep typing after a correction has already appeared, without confirming it.
+            connection.runOnReady {
+                reset()
+                "wojjujinrian".forEach { sendKey(it, KeyState.Virtual.state) }
+            }
+            awaitCorrection("sentence prefix")
+            assertEquals("我就今天", visibleCandidates()[1].text)
+            for (letter in "guoqu") {
+                connection.runOnReady { sendKey(letter, KeyState.Virtual.state) }
+                delay(40)
+            }
+            awaitCorrection("continued sentence")
+            assertEquals("我就今天过去", visibleCandidates()[1].text)
+            connection.runOnReady { assertTrue(selectGlobal(1)) }
+            assertEquals("我就今天过去", withTimeout(10_000) { commits.receive() })
+            assertTrue(connection.runImmediately { inputPanelCached.preedit.flags.none { it.hasFlag(TextFormatFlag.Italic) } })
             // Optional frozen fixtures exercise the same corrections with the
             // existing offline grammar model. Check actual loading, not just YAML.
             if (fixtureArchive != null && File(context.getExternalFilesDir(null),
@@ -338,7 +357,7 @@ class DirectRimeFrontendTest {
                 assertTrue("The correction fixture must load its long-sentence model",
                     File("/proc/self/maps").readText().contains("qwen-zh-hans.gram"))
             }
-            // A finger may still be on the old menu when idle correction inserts slot 2.
+            // A finger may still be on the old menu when correction inserts slot 2.
             // Both local and expanded selections must keep that exact displayed target.
             for (global in listOf(false, true)) {
                 connection.runOnReady {

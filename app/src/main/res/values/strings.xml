@@ -1150,7 +1150,7 @@
     <string name="settings_group_input">输入与候选</string>
     <string name="settings_group_input_summary">样式、纠错与长句模型</string>
     <string name="pinyin_auto_correction">自动纠错</string>
-    <string name="pinyin_auto_correction_summary">默认开启。优先按 QWERTY 邻键位置纠错，兼顾漏打、多打和颠倒字母；全拼支持多处误触。第 2 位显示 1 个纠错词，其余从第 7 位开始，并在最后一个字右上角显示“*”；选中后才替换。</string>
+    <string name="pinyin_auto_correction_summary">默认开启，随输入纠错。结合 QWERTY 邻键位置修正漏打、多打和颠倒字母，全拼支持多处误触；最多显示 3 个纠错词，最佳结果在第 2 位，其余从第 7 位开始。纠错词用虚线下划线标记，预输入栏中涉及纠正的字母显示为斜体；选中后才替换。</string>
     <string name="settings_group_keyboard">键盘</string>
     <string name="settings_group_keyboard_summary">按键和工具栏设置、键盘布局自定义</string>
     <string name="settings_group_appearance">外观</string>

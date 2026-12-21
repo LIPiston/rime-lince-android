@@ -4,9 +4,23 @@ package org.fcitx.fcitx5.android.core
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 class PinyinCorrectionTest {
+    @Test fun `obsolete spelling search can stop within the lattice`() {
+        var checks = 0
+        val cancelled = IllegalStateException("cancelled test search")
+        try {
+            PinyinCorrection.rankedVariants("wojjujinrianguoqu", "lince") {
+                if (++checks == 5) throw cancelled
+            }
+            fail("Search must propagate cancellation")
+        } catch (error: IllegalStateException) {
+            assertTrue(error === cancelled)
+            assertEquals(5, checks)
+        }
+    }
     @Test fun `full pinyin produces bounded spelling variants`() {
         val variants = PinyinCorrection.variants("nihao", "lince")
         assertTrue(variants.isNotEmpty())

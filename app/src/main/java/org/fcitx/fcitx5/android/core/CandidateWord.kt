@@ -10,7 +10,6 @@ data class CandidateWord @JvmOverloads constructor(
     val text: String,
     val comment: String,
     val spaceBetweenComment: Boolean = true,
-    val isCorrectionLoading: Boolean = false,
 ) {
     // Set once by the producer before publication. Presentation equality deliberately
     // excludes this metadata so a new candidate version need not re-layout identical text.
@@ -22,7 +21,6 @@ data class CandidateWord @JvmOverloads constructor(
     fun textWithComment(): String {
         return buildString {
             append(text)
-            if (isCorrection) append('*')
             if (displayComment.isNotBlank()) {
                 if (spaceBetweenComment) {
                     append(" ")

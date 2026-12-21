@@ -12,7 +12,7 @@ import kotlin.math.sin
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.prefs.ManagedPreference
 
-/** Three dots that travel vertically in sequence while a correction candidate is probed. */
+/** Reusable three-dot animation, retained for future use; not attached to candidate views. */
 internal class CorrectionLoadingView(context: Context) : TextView(context) {
     private val disableAnimation = AppPrefs.getInstance().advanced.disableAnimation
     private val density = resources.displayMetrics.density

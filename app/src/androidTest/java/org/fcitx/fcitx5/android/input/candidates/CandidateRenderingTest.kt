@@ -22,6 +22,7 @@ import org.fcitx.fcitx5.android.core.CandidateWord
 import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.data.theme.ThemePreset
 import org.fcitx.fcitx5.android.input.AutoScaleTextView
+import org.fcitx.fcitx5.android.input.candidates.floating.LabeledCandidateItemUi
 import org.fcitx.fcitx5.android.ui.main.update.UpdateMirrorListActivity
 import org.junit.Assert.*
 import org.junit.Test
@@ -93,6 +94,66 @@ class CandidateRenderingTest {
                 }
             }
         } finally { fixture.removeFrom(host) }
+    }
+
+    @Test fun correctionDrawsSeparatedDashesBelowTheBodyInBothCandidateViews() = withWindow { host ->
+        for (theme in listOf(ThemePreset.MaterialLight, ThemePreset.MaterialDark)) {
+            val fixture = createFixture(host, theme, overflow = false)
+            val floating = LabeledCandidateItemUi(host.context, theme, {
+                textSize = 20f
+                gravity = Gravity.CENTER
+            }, 0f)
+            host.addView(floating.root, FrameLayout.LayoutParams(300, 100))
+            try {
+                for (active in listOf(false, true)) {
+                    val word = CandidateWord("2 ", "MMMM", "")
+                    fixture.ui.setActive(active)
+                    fixture.ui.updateCandidate(word)
+                    layoutCandidate(fixture)
+                    val plain = pixels(fixture.text)
+                    fixture.ui.updateCandidate(word.copy(comment = "纠错 · mmmm"))
+                    layoutCandidate(fixture)
+                    val decorated = pixels(fixture.text)
+                    try { assertDashesBelowBaseline(plain, decorated, fixture.text.baseline) }
+                    finally { plain.recycle(); decorated.recycle() }
+
+                    floating.update(word, active)
+                    floating.root.background = null
+                    floating.root.measure(View.MeasureSpec.makeMeasureSpec(300, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(100, View.MeasureSpec.EXACTLY))
+                    floating.root.layout(0, 0, 300, 100)
+                    val floatingPlain = pixels(floating.root)
+                    floating.update(word.copy(comment = "纠错 · mmmm"), active)
+                    floating.root.background = null
+                    floating.root.measure(View.MeasureSpec.makeMeasureSpec(300, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(100, View.MeasureSpec.EXACTLY))
+                    floating.root.layout(0, 0, 300, 100)
+                    val floatingDecorated = pixels(floating.root)
+                    try { assertDashesBelowBaseline(floatingPlain, floatingDecorated, floating.root.baseline) }
+                    finally { floatingPlain.recycle(); floatingDecorated.recycle() }
+                }
+            } finally {
+                fixture.removeFrom(host)
+                host.removeView(floating.root)
+            }
+        }
+    }
+
+    private fun assertDashesBelowBaseline(plain: Bitmap, decorated: Bitmap, baseline: Int) {
+        assertEquals(plain.width, decorated.width)
+        assertEquals(plain.height, decorated.height)
+        var mostSegments = 0
+        for (y in baseline + 1 until plain.height) {
+            var previous = false
+            var segments = 0
+            for (x in 0 until plain.width) {
+                val changed = plain.getPixel(x, y) != decorated.getPixel(x, y)
+                if (changed && !previous) segments++
+                previous = changed
+            }
+            mostSegments = maxOf(mostSegments, segments)
+        }
+        assertTrue("Correction must add multiple separated dashes below the baseline", mostSegments >= 3)
     }
 
     private class Fixture(

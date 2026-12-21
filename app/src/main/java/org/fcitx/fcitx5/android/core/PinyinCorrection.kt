@@ -3,7 +3,6 @@ package org.fcitx.fcitx5.android.core
 
 /** Frontend spelling edits. The active schema, not a hardcoded double-pinyin table, decodes them. */
 internal object PinyinCorrection {
-    const val DELAY_MS = 180L
     const val MAX_VARIANTS = 96
     private const val MAX_EDITS = 3
     // Prefer a nearby key completing one syllable over splitting it into several fragments.
@@ -47,14 +46,15 @@ internal object PinyinCorrection {
 
     // Keep the search's keyboard/syllable cost when comparing decoded Chinese
     // explanations; counting all edits equally loses useful noise information.
-    fun rankedVariants(raw: String, schema: String): List<Variant> {
+    fun rankedVariants(raw: String, schema: String, checkActive: () -> Unit = {}): List<Variant> {
+        checkActive()
         if (!supports(schema) || raw.length !in (if (schema == "lince") 3 else 2)..24 || raw.any { it !in 'a'..'z' && it != '\'' && it != ';' } ||
             raw.first() == '\'' || raw.last() == '\'' || "''" in raw) return emptyList()
         val double = schema != "lince"
         val semicolon = schema == "double_pinyin_mspy"
         if (!semicolon && ';' in raw) return emptyList()
         val alphabet = if (semicolon) "abcdefghijklmnopqrstuvwxyz;" else "abcdefghijklmnopqrstuvwxyz"
-        if (!double) return fullPinyinVariants(raw)
+        if (!double) return fullPinyinVariants(raw, checkActive)
         val edits = mutableMapOf<String, Double>()
         fun add(value: String, cost: Double) {
             if (value == raw || value.length !in 2..25) return
@@ -135,12 +135,13 @@ internal object PinyinCorrection {
         }
     }
 
-    private fun fullPinyinVariants(raw: String): List<Variant> {
+    private fun fullPinyinVariants(raw: String, checkActive: () -> Unit): List<Variant> {
         // A bounded lattice combines local edits across syllables, including inputs whose
         // intermediate spelling is still invalid. Each bucket retains separate edit budgets.
         val paths = Array(raw.length + 1) { Array(MAX_EDITS + 1) { mutableMapOf<String, Double>() } }
         paths[0][0][""] = 0.0
         for (start in raw.indices) {
+            checkActive()
             val matches = mutableListOf<SyllableEdit>()
             if (raw[start] == '\'') {
                 matches.add(SyllableEdit(start + 1, "'", 0.0, 0))
@@ -165,6 +166,7 @@ internal object PinyinCorrection {
                 }
             }
             for (used in 0..MAX_EDITS) {
+                checkActive()
                 val best = paths[start][used].entries.sortedWith(compareBy({ it.value }, { it.key })).take(MAX_VARIANTS)
                 for ((prefix, cost) in best) for (match in matches) {
                     if (used + match.edits > MAX_EDITS || prefix.length + match.text.length > 25) continue

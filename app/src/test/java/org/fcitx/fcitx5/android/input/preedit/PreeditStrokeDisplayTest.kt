@@ -17,6 +17,7 @@ import org.fcitx.fcitx5.android.core.FcitxEvent
 import org.fcitx.fcitx5.android.core.FormattedText
 import org.fcitx.fcitx5.android.core.StrokeFilterState
 import org.fcitx.fcitx5.android.core.TextFormatFlag
+import org.fcitx.fcitx5.android.core.correctionPreedit
 import org.fcitx.fcitx5.android.data.theme.ThemePreset
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.editor.EditorApplicationShadow
 import org.junit.Assert.assertEquals
@@ -31,6 +32,23 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = FcitxApplication::class, shadows = [EditorApplicationShadow::class])
 class PreeditStrokeDisplayTest {
+    @Test fun correctionItalicsSurviveAuxiliaryTextAndCursorWithoutStylingTheirNeighbours() = fixture { f ->
+        val text = "wo jju jin rian"
+        val input = panel(
+            preedit = correctionPreedit(text, 7, "wojjujinrian", "wojiujintian"),
+            auxUp = plain("提示 "),
+        )
+        f.ui.update(input)
+        val rendered = f.up.text as Spanned
+        assertEquals("提示 wo jju |jin rian", rendered.toString())
+        val spans = rendered.getSpans(0, rendered.length, StyleSpan::class.java)
+            .filter { it.style == Typeface.ITALIC }
+        assertEquals(listOf(7, 15), spans.map { rendered.getSpanStart(it) })
+        assertEquals(listOf(8, 16), spans.map { rendered.getSpanEnd(it) })
+        f.ui.update(input.copy(preedit = plain(text, cursor = 7)))
+        assertEquals(0, (f.up.text as Spanned).getSpans(0, f.up.length(), StyleSpan::class.java).size)
+    }
+
     @Test fun allFiveStrokesKeepTheirOrderAndRepetitions() = fixture { f ->
         f.ui.update(panel(stroke = StrokeFilterState(sequence = "hspnzzshh", available = true)))
 

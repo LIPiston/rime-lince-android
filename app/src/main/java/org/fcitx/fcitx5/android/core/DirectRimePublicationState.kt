@@ -72,7 +72,6 @@ internal class DirectRimePublicationState(
         pagingMode: Int,
         optionsChanged: Boolean,
         forceCandidates: Boolean = false,
-        correctionLoading: Boolean = false,
         includeCommit: Boolean = true,
     ): List<FcitxEvent<*>> = synchronized(frameLock) {
         val newSession = isNewSession(value.generation)
@@ -92,7 +91,7 @@ internal class DirectRimePublicationState(
         if (clientChanged) batch += FcitxEvent.ClientPreeditEvent(client)
         if (panelChanged) batch += FcitxEvent.InputPanelEvent(panel)
 
-        val candidates = DirectRimePresentation.candidates(value, correctionLoading)
+        val candidates = DirectRimePresentation.candidates(value)
         val candidateEvent = DirectRimePresentation.candidateEvent(value, pagingMode, candidates)
         // The unchanged first page can still hide a changed lazy tail. Preserve invalidation for
         // handled operations and composition changes independently of visible candidate equality.
@@ -105,10 +104,7 @@ internal class DirectRimePublicationState(
         val candidateContext = CandidateActionContext(value.generation, candidateVersion)
         candidates.forEachIndexed { index, candidate ->
             // Native snapshots always contain a local Rime page, regardless of frontend layout.
-            if (!candidate.isCorrectionLoading) {
-                val nativeIndex = index - if (correctionLoading && index > 1) 1 else 0
-                candidate.selectionTarget = CandidateSelectionTarget(candidateContext, nativeIndex, global = false)
-            }
+            candidate.selectionTarget = CandidateSelectionTarget(candidateContext, index, global = false)
         }
         candidateEvent.candidateActionContext = candidateContext
         // A deduplicated page is still replayable even when it is absent from this batch.

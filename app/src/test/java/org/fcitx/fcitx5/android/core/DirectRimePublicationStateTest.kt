@@ -102,7 +102,6 @@ class DirectRimePublicationStateTest {
         forceCandidates: Boolean = false,
         optionsChanged: Boolean = false,
         pagingMode: Int = 1,
-        correctionLoading: Boolean = false,
         includeCommit: Boolean = true,
         presentation: FcitxEvent.InputPanelEvent.Data = panel(value),
         ime: InputMethodEntry = entry,
@@ -115,29 +114,27 @@ class DirectRimePublicationStateTest {
         pagingMode,
         optionsChanged,
         forceCandidates,
-        correctionLoading,
         includeCommit,
     )
 
     private fun List<FcitxEvent<*>>.paged() = filterIsInstance<FcitxEvent.PagedCandidateEvent>().single()
 
-    @Test fun correctionLoadingKeepsTheSecondSlotNonInteractiveAndPreservesNativeTargets() {
+    @Test fun allPublishedSlotsKeepTheirNativeTargets() {
         val state = state()
         val value = snapshot(
             candidates = arrayOf("首选", "次选", "三选"),
             comments = emptyArray(),
             labels = arrayOf("1 ", "2 ", "3 "),
         )
-        val page = build(state, value, correctionLoading = true).paged().data.candidates
+        val page = build(state, value).paged().data.candidates
 
-        assertEquals(listOf("首选", "", "次选", "三选"), page.map { it.text })
-        assertNull(page[1].selectionTarget)
+        assertEquals(listOf("首选", "次选", "三选"), page.map { it.text })
         assertEquals(0, page[0].selectionTarget?.index)
-        assertEquals(1, page[2].selectionTarget?.index)
-        assertEquals(2, page[3].selectionTarget?.index)
+        assertEquals(1, page[1].selectionTarget?.index)
+        assertEquals(2, page[2].selectionTarget?.index)
     }
 
-    @Test fun placeholderRefreshDoesNotReplayACommitFromItsSnapshot() {
+    @Test fun candidateRefreshDoesNotReplayACommitFromItsSnapshot() {
         val state = state()
         val value = snapshot(commit = "已上屏", candidates = arrayOf("首选", "次选"), comments = emptyArray())
         build(state, value)
@@ -147,7 +144,6 @@ class DirectRimePublicationStateTest {
             value,
             previous = value,
             forceCandidates = true,
-            correctionLoading = true,
             includeCommit = false,
         )
 
