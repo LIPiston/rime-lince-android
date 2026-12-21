@@ -608,7 +608,7 @@
     <string name="exception_user_data_metadata">找不到用户数据的元数据</string>
     <string name="exception_user_data_package_name_mismatch">用户数据与当前应用不匹配</string>
     <string name="user_data_imported">已导入来自 %1$s 的用户数据，正在重启…</string>
-    <string name="confirm_import_user_data">导入用户数据会覆盖本地设置与输入历史，并且在重启应用后才能生效。继续吗？</string>
+    <string name="confirm_import_user_data">导入会覆盖本地软件设置、外观与剪贴板等应用数据，重启后生效。新旧备份的 Rime 数据均只恢复 *.userdb.txt 同步快照，在启用对应工作目录时按原词库名合并；不导入旧方案和二进制数据库。若备份只有二进制词库，则无法恢复其中的学习记录。继续吗？</string>
     <string name="restart_channel">应用重启</string>
     <string name="restart_notify_msg">应用已被重启，点击此处打开</string>
     <string name="i_do_not_need_it">我不需要</string>
@@ -1192,7 +1192,7 @@
     <string name="rime_restore_target_unavailable">无法将 %1$s 恢复到：\n%2$s\n\n请检查存储和权限，或重新选择其他外部目录、应用目录。</string>
     <string name="rime_restore_conflicting_targets">目标目录不可用、互相包含或与应用数据重叠。请重新选择独立的 Rime 子目录；不能替换存储根目录或 Documents、Download 等公共父目录。</string>
     <string name="rime_restore_target_line">%1$s → %2$s</string>
-    <string name="rime_restore_replace_warning">将完整替换以下目录中的方案、编译产物、用户词典及其他文件。现有但备份中没有的文件也会移除：\n\n%1$s\n\n是否继续？</string>
+    <string name="rime_restore_replace_warning">将把备份中的 userdb.txt 合并到以下工作目录的同名用户词库，保留目标目录已有的方案和数据库。应用内的新目录将部署当前内置方案；外部新目录需要自行安装匹配方案：\n\n%1$s\n\n是否继续？</string>
     <string name="user_data_export_changed">备份过程中数据文件仍被修改。请暂停外部同步或编辑后重试。</string>
     <string name="user_data_exported">备份已保存。</string>
     <string name="user_data_export_cleanup_failed">备份写入失败，未能删除保存位置的未完成文件。请手动删除该文件后重试。</string>

@@ -18,6 +18,8 @@ import org.fcitx.fcitx5.android.core.engine.RimeEngineRuntimeInfo
 import org.fcitx.fcitx5.android.core.engine.RimeEngineSelection
 import org.fcitx.fcitx5.android.core.engine.RimeEngineState
 import org.fcitx.fcitx5.android.core.engine.RimeEngineStaticInfo
+import org.fcitx.fcitx5.android.data.RimeUserDictionaryRestore
+import org.fcitx.fcitx5.android.data.RimeUserDictionarySnapshot
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -90,6 +92,11 @@ class DirectRimeEngineOperationsTest {
         var onConfigure: (String) -> Unit = {}
         var onSelectBuiltin: () -> Unit = {}
         var onStart: (Boolean) -> Unit = {}
+        var onRestore: (String) -> Boolean = { error("Unexpected dictionary restore") }
+        override fun restoreUserDictionary(snapshot: String): Boolean {
+            calls += "restore:${config.current}"
+            return onRestore(snapshot)
+        }
         override fun stop() { calls += "stop:${owner.started}:${owner.hasSnapshot}"; onStop() }
         override fun selectBuiltin() { calls += "builtin"; onSelectBuiltin() }
         override fun configureExternal(fd: Int, entrySymbol: String, identity: String) {
@@ -183,6 +190,54 @@ class DirectRimeEngineOperationsTest {
     }
     private fun selectSecond() { activeFirst(); repository.select(second) }
     private fun advance(milliseconds: Long) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(milliseconds)) }
+
+    private fun queueDictionary(profile: String) {
+        val extracted = temporary.newFolder()
+        File(extracted, "external/data/$profile/words.userdb.txt").apply {
+            parentFile!!.mkdirs()
+            writeText("# Rime user dictionary\n#@/db_name\twords.userdb\n#@/db_type\tuserdb\nni hao \t你好\tc=1\n")
+        }
+        RimeUserDictionaryRestore.stage(extracted, config.root, config.root, emptyMap())
+    }
+
+    @Test fun startupMergesOnlyTheActivatedProfilesSnapshotsAfterNativeStart() {
+        queueDictionary("first")
+        queueDictionary("second")
+        repository.select(first, config.current)
+        engine.configureSelectedEngine()
+        native.onRestore = { path ->
+            assertEquals("first", config.current)
+            assertTrue(owner.started)
+            assertTrue(calls.any { it.startsWith("start:first:") })
+            RimeUserDictionarySnapshot.cachedFile(context.cacheDir, path)
+            true
+        }
+        engine.startInitial()
+        engine.startupSucceeded()
+        assertEquals(listOf("restore:first"), calls.filter { it.startsWith("restore:") })
+        engine.restart()
+        engine.completeMaintenanceActivation()
+        assertEquals(1, calls.count { it == "restore:first" })
+        repository.select(second)
+        native.onRestore = { assertEquals("second", config.current); true }
+        engine.switchVariantOnOwner()
+        assertEquals(1, calls.count { it == "restore:second" })
+    }
+
+    @Test fun failedStartupDictionaryMergeRetainsSnapshotAndRestartsNativeForInput() {
+        queueDictionary("first")
+        repository.select(first, config.current)
+        engine.configureSelectedEngine()
+        native.onRestore = { false }
+        engine.startInitial()
+        engine.startupSucceeded()
+        assertTrue(owner.started)
+        assertEquals(2, calls.count { it.startsWith("start:first:") })
+        native.onRestore = { true }
+        engine.restart()
+        assertTrue(owner.started)
+        assertEquals(2, calls.count { it == "restore:first" })
+    }
 
     @Test fun evoFamilyIsPublishedOnlyAfterSuccessfulExternalConfiguration() {
         markEvo()

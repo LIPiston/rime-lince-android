@@ -84,6 +84,50 @@ class UserDataClipboardImportTest {
         })
     }
 
+    @Test fun invalidLegacyDictionarySnapshotIsRejectedBeforePreparingRestore() {
+        val external = appContext.getExternalFilesDir(null)!!
+        val current = File(external, "data/rime/words.userdb/CURRENT").apply {
+            parentFile!!.mkdirs(); writeText("current database")
+        }
+        for (wrapped in listOf(false, true)) {
+            val bytes = archive(mapOf("external/data/rime/words.userdb.txt" to "invalid".toByteArray()))
+            assertThrows(IllegalArgumentException::class.java) {
+                UserDataManager.prepareImport((if (wrapped) wrappedArchive(bytes) else bytes).inputStream())
+            }
+            assertEquals("current database", current.readText())
+            assertNoImportScratch()
+        }
+    }
+
+    @Test fun legacyRestorePreservesTheLiveDatabaseAndQueuesOnlyTextLearningData() {
+        val external = appContext.getExternalFilesDir(null)!!
+        val target = File(external, "data/rime")
+        val current = File(target, "words.userdb/CURRENT").apply {
+            parentFile!!.mkdirs(); writeText("current database")
+        }
+        val text = "# Rime user dictionary\n#@/db_name\twords.userdb\n#@/db_type\tuserdb\nni hao \t你好\tc=1\n"
+        val bytes = archive(mapOf(
+            "external/data/rime/words.userdb/CURRENT" to "old database".toByteArray(),
+            "external/data/rime/words.userdb/000001.ldb" to "old database file".toByteArray(),
+            "external/data/rime/old.schema.yaml" to "old scheme".toByteArray(),
+            "external/data/rime/sync/device/words.userdb.txt" to text.toByteArray(),
+            "external/config/keyboard_layouts/layout.json" to "layout".toByteArray()
+        ))
+        UserDataManager.prepareImport(wrappedArchive(bytes).inputStream()).use {
+            UserDataManager.restore(it, RimeProfileRestorePlan(emptyMap()), closeClipboard = false).getOrThrow()
+        }
+        assertEquals("current database", current.readText())
+        assertFalse(File(target, "words.userdb/000001.ldb").exists())
+        assertFalse(File(target, "old.schema.yaml").exists())
+        assertEquals("layout", File(external, "config/keyboard_layouts/layout.json").readText())
+        var count = 0
+        RimeUserDictionaryRestore.applyPending(external, "rime", target, appContext.cacheDir) {
+            assertEquals(text, it.readText()); count++; true
+        }
+        assertEquals(1, count)
+        assertNoImportScratch()
+    }
+
     @Test fun wrappedBackupHandsOffToRestoreAndCleansTheWholeQuarantine() {
         val installed = appContext.getDatabasePath("clbdb").apply { parentFile!!.mkdirs(); writeText("old") }
         UserDataManager.prepareImport(wrappedArchive(walArchive()).inputStream()).use { prepared ->

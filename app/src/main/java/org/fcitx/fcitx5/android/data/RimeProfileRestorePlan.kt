@@ -43,37 +43,21 @@ data class RimeProfileRestorePlan(val destinations: Map<String, File?>) {
     }
 
     internal fun copyApplicationData(extractedRoot: File, stagedAppRoot: File, liveAppRoot: File = stagedAppRoot) {
-        val personalOnly = RimeProfileBackup.readManifest(extractedRoot).version >= 3
-        val replacedProfiles = if (personalOnly)
-            File(extractedRoot, "external/data").listFiles().orEmpty().filter { it.isDirectory }.map { it.name }
-        else destinations.keys
-        replacedProfiles.forEach { name ->
-            val old = File(stagedAppRoot, "data/$name")
-            if (old.exists() && !old.deleteRecursively()) throw IOException("Unable to prepare restored Rime directory.")
+        RimeProfileBackup.readManifest(extractedRoot)
+        val source = File(extractedRoot, "external").canonicalFile
+        BackupFileTree.copy(source, stagedAppRoot) { file ->
+            file != source && !RimeProfileBackup.isApplicationSetting(file.relativeTo(source).invariantSeparatorsPath)
         }
-        if (personalOnly) replacedProfiles.forEach { name ->
-            val key = LinceBundleInstaller.digest(File(liveAppRoot, "data/$name").canonicalPath.toByteArray())
-            val metadata = File(stagedAppRoot, "config/lince-bundles/$key")
-            if (metadata.exists() && !metadata.deleteRecursively()) throw IOException("Unable to reset bundled scheme registration.")
-        }
-        BackupFileTree.copy(File(extractedRoot, "external"), stagedAppRoot)
-        destinations.forEach { (name, target) ->
-            if (target != null) {
-                val payload = File(stagedAppRoot, "data/$name")
-                if (payload.exists() && !payload.deleteRecursively()) throw IOException("Unable to stage external Rime data.")
-            }
-        }
+        RimeUserDictionaryRestore.stage(extractedRoot, stagedAppRoot, liveAppRoot, destinations)
         if (destinations.isNotEmpty()) configure(stagedAppRoot)
     }
 
     internal fun stageExternalProfiles(extractedRoot: File, transaction: UserDataRestoreTransaction) {
-        val personalOnly = RimeProfileBackup.readManifest(extractedRoot).version >= 3
-        destinations.forEach { (name, target) ->
-            if (target != null) transaction.stage(target, copyExisting = personalOnly) { staged ->
-                // External schemes are managed by their owner. A personal-only backup must
-                // replace learning data without erasing that directory's installed schemes.
-                if (personalOnly) RimePersonalData.removeFrom(staged)
-                BackupFileTree.copy(File(extractedRoot, "external/data/$name"), staged)
+        RimeProfileBackup.readManifest(extractedRoot)
+        destinations.values.forEach { target ->
+            if (target != null && !target.exists()) transaction.stage(target) { _ ->
+                // Only create a missing destination. Existing schemes and databases stay intact;
+                // queued text snapshots are merged later by the native owner.
             }
         }
     }

@@ -313,6 +313,7 @@ object UserDataManager {
         require(metadataFile.isFile && metadataFile.length() <= 1024 * 1024)
         val metadata = json.decodeFromString<Metadata>(metadataFile.readText())
         require(isAllowedPackageName(metadata.packageName))
+        RimeUserDictionaryRestore.validateBackup(directory)
         return PreparedImport(directory, metadata, RimeProfileBackup.readManifest(directory))
     }
 
@@ -347,6 +348,7 @@ object UserDataManager {
                 // user_version may itself have been committed only to WAL.
                 rejectNewerClipboardDatabase(databases)
                 val profiles = RimeProfileBackup.readManifest(root)
+                RimeUserDictionaryRestore.validateBackup(root)
                 // Restore requests accept only the cache's owned UUID directory, never its child.
                 // Publish the complete payload in one rename; package file names cannot collide.
                 if (!tempDir.delete() || !root.renameTo(tempDir)) throw IOException("Unable to prepare backup payload.")
