@@ -8,7 +8,7 @@
 
 运行与编译使用 Java 17。Android SDK、NDK、CMake、Build Tools 和 ABI 以 [Versions.kt](../../build-logic/convention/src/main/kotlin/Versions.kt) 为准；Gradle 及其分发校验见 [Wrapper 配置](../../gradle/wrapper/gradle-wrapper.properties)，AGP／Kotlin／KSP 及依赖见 [版本目录](../../gradle/libs.versions.toml)。
 
-非空 `BUILD_ABI` 环境变量优先于 `-PbuildABI`，均未设置时构建全部受支持 ABI。输出在 `app/build/outputs/apk/`；Debug 的包内版本号和 APK 文件名使用当前源码 commit 的前9位，Release 使用发行版本配置。Release 未提供自己的签名密钥时为 unsigned。
+非空 `BUILD_ABI` 环境变量优先于 `-PbuildABI`，均未设置时构建全部受支持 ABI。输出在 `app/build/outputs/apk/`；Debug 的包内版本号和 APK 文件名使用当前源码 commit 的前9位，Release 使用发行版本配置。本地只构建 Debug／AndroidTest；禁止本地构建 Release，包括未签名包。发行使用 [GitHub Actions](../RELEASING.zh-CN.md)。
 
 ## 固定来源与准备
 

@@ -117,6 +117,7 @@ git remote -v
 | BUILD-04 | SDK 按 [锁文件](../native/rime-sdk.lock.json) 校验生成到 `native/rime-sdk/`；首次成功准备后才可离线。共享预设与猞猁分别固定子模块；初始化及 APK 审计命令见 [构建说明](native/README.md)。 |
 | BUILD-05 | SDK 升级使用已经发布、校验过的不可变版本，不覆盖旧归档、不追移动分支。开发 SDK 只经 `localRimeSdkDir` 用于 Debug，Release 拒绝，省略参数恢复锁定 SDK。详细流程见 [native/README.md](native/README.md)。 |
 | BUILD-06 | native 白名单、压缩、16 KiB 对齐及链接审计保留；`librime.a` 静态链接到 `libdirect-rime.so`。APK 门禁须匹配本次 APK、ABI、`.cxx` 构建输入和 SDK，不能审计旧包后替新包作结论。 |
+| BUILD-07 | 本地应用构建限 Debug 和 AndroidTest。禁止在本地构建 Release APK／AAB，包括未签名包、单 ABI、试构建及间接触发 Release 的聚合任务或脚本。发行构建、签名、审计、归档和发布统一由 [GitHub Actions](RELEASING.zh-CN.md) 执行；工作流不可用或失败时报告阻塞，不回退到本地打包。 |
 | CHECK-01 | 按下表选验证，不为纯说明改动重跑整套业务测试。目标 JUnit 测试须实际执行，失败／错误为零。运行后用 `tools/check-junit-results.py` 核对；默认拒绝跳过。本地检查可通过 `--expected-skips <JSON文件>` 按精确的 `类名#用例名` 登记预期跳过及非空理由，报告须逐项披露，且至少有一项实际执行；未登记、未实际发生的登记及全部跳过均失败。关键门禁不得跳过，现有 CI 继续使用默认严格检查。 |
 | CHECK-02 | 设备操作先核对目标、授权和数据影响，不自行卸载、清空、重置或恢复个人数据。真实授权、回填、触摸及窗口行为由设备验收。 |
 | CHECK-03 | CI 以 [ci.yml](../.github/workflows/ci.yml) 为准；普通 CI 不注入签名、不上传 APK。[发行准备](../.github/workflows/release-prepare.yml)先过资源分发门禁，构建并审计四 ABI 签名 APK；手动准备不创建 Release，标签推送或手动发布入口会公开预发布／正式版。入口、签名配置及交付范围见[发行说明](RELEASING.zh-CN.md)。现存但未被 workflow 调用的 action 不等于 CI 已覆盖。 |
@@ -131,8 +132,8 @@ git remote -v
 | JNI／native | 原生契约、出包、APK 白名单及链接审计 |
 | 性能采样工具 | `python3 -m unittest discover -s tools/input-perf -p 'test_*.py' -v`；触摸探针另编译 AndroidTest |
 | 构建逻辑 | 受影响的 convention 测试；共用插件或任务接线变化运行全量 `./gradlew --no-daemon -p build-logic :convention:test`，用 `tools/check-junit-results.py` 核对；涉及应用配置或产物时增加目标 JVM、Debug 及对应 APK 检查 |
-| Gradle／AGP／Kotlin／KSP 升级 | build-logic 全量测试、受影响的应用 JVM 和 Debug；代码生成变化验证相关生成结果，打包或 shrinking 变化增加 Release 及 APK 审计 |
-| NDK／CMake／原生打包升级 | 原生契约、目标 ABI 构建及 APK／链接审计；影响所有 ABI 的变化由本地或 CI 补齐四 ABI，签名流程变化单独验证签名及升级连续性 |
+| Gradle／AGP／Kotlin／KSP 升级 | build-logic 全量测试、受影响的应用 JVM 和 Debug；代码生成变化验证相关生成结果，打包或 shrinking 变化由 GitHub Actions 补做 Release 构建及 APK 审计 |
+| NDK／CMake／原生打包升级 | 原生契约、目标 ABI 构建及 APK／链接审计；影响所有 ABI 的变化补齐四 ABI（本地仅 Debug，Release 仅 GitHub Actions），签名流程变化单独验证签名及升级连续性 |
 | SDK 锁／下载器 | `./gradlew --no-daemon -p build-logic :convention:test --tests RimeSdkArchiveTest`；升级另核四 ABI 和设备 |
 | 未来自有文档站 | 建站后验证构建、链接、历史、目录、搜索；目前本仓库没有该站及其 CI，不借用上游站点成功记录 |
 
@@ -158,7 +159,7 @@ git remote -v
 | RELEASE-04 | 对应源码包含实际 Android 工作树、两个固定子模块、SDK 原生源码／补丁／构建材料及 Maven 等随包组件来源。归档排除凭据、生成物和本机路径；未提交内容如实记 hash。声明位置及未覆盖范围见[许可总览](CREDITS.zh-CN.md)。 |
 | RELEASE-05 | 新增未跟踪文档是否被归档须实际核对，不能假设归档器自动收录任意新文件。 |
 | RELEASE-06 | 首次正式发行前固定自有签名身份，密钥在仓库外，同一 applicationId 升级保持签名；Debug 证书不是正式发行身份。设备安装不靠卸载／清数据解决签名或升级问题。 |
-| RELEASE-07 | 手动准备材料不等于发布；公开上传、Release、远端和 CI 触发按实际授权执行。设备验收、来源义务和许可门禁缺一不可。 |
+| RELEASE-07 | 仅准备材料时通过 GitHub Actions 手动运行 `release-prepare.yml`，使用已有标签；缺少标签时报告，不为准备材料推送标签。推送版本标签会触发公开发布；公开上传、Release、远端和 CI 触发按实际授权执行。设备验收、来源义务和许可门禁缺一不可。 |
 | RELEASE-08 | 每轮验证记录设备／API／ABI、源码与 APK hash、SDK／资源／证书、断网条件、耗时及错误。仅构建、模拟器、fake API、旧版结果分别标注，不扩大保证范围。 |
 | RELEASE-09 | 作者、组件、许可范围和源码／APK 放置由 [CREDITS.zh-CN.md](CREDITS.zh-CN.md) 统一索引，原始条款在各自来源维护；生成副本保留署名、来源、修改说明和有效链接，不改许可正文。声明保持离线可读，展示元数据匹配锁定 SDK；升级时同步核对，不将根 LICENSE 当作第三方资源授权。 |
 | RELEASE-10 | 所有应用运行时 Maven 组件（包括特殊 configuration 中的 Core Library Desugaring）须有可识别许可；构建对照实际依赖坐标／版本与 AboutLibraries 清单，严格模式只接受已审查 SPDX ID，SPDX 标准正文按固定版本随包离线可读，JAR／AAR 内原始 LICENSE／NOTICE 随 APK 并按组件展示。新增未登记依赖、版本漂移或未知许可时构建失败。 |

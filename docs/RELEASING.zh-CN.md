@@ -4,6 +4,8 @@
 
 ## CI
 
+发行只使用 GitHub Actions。本地可更新版本、运行测试、检查工作流和构建 Debug／AndroidTest，禁止本地构建 Release（含未签名试包）。下文 Release 构建命令仅说明工作流内部步骤；历史本地验证记录不作为现行操作指引。仅准备材料时使用已有标签手动运行 `release-prepare.yml`；没有标签时先报告，不能为此推送会触发公开发布的版本标签。见[规则总表 BUILD-07](RULES.zh-CN.md#构建与最低验证)。
+
 [ci.yml](../.github/workflows/ci.yml) 在 `main` 推送、PR 和手动运行时执行，也供发行准备复用。使用 Java 17，运行资源与发行工具的 Python 测试、build-logic 全量测试、workflow 中列出的应用 JVM 测试、原生契约、ARM64 Debug 和 AndroidTest 编译，以及资源、APK 和链接审计。普通 CI 在准备阶段自动选择资源 main 并冻结到本轮，APK 输出为 `app/build/outputs/apk/debug/` 或 `release/`，构建命令为 `:app:assembleDebug`／`:app:assembleRelease`。普通 CI 只上传测试报告，不接触签名密钥、不上传 APK。AndroidTest 编译不表示已在设备上运行。
 
 ## 首次配置

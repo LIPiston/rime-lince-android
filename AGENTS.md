@@ -49,6 +49,8 @@
 
 ## 构建与收尾
 
+本地只构建 Debug／AndroidTest 并运行测试。**禁止本地构建 Release**，包括未签名包、试构建和会间接构建 Release 的任务。发行准备、签名和发布只走 [GitHub Actions 发行流程](docs/RELEASING.zh-CN.md)。仅准备时手动运行 `release-prepare.yml`，使用已有标签；推送版本标签会公开发布，须按规则总表 AI-04、BUILD-07、RELEASE-07 核对授权。
+
 基本命令从仓库根执行，运行和编译使用 Java 17：
 
 ```sh

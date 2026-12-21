@@ -1,13 +1,20 @@
 /* SPDX-License-Identifier: LGPL-2.1-or-later */
 package org.fcitx.fcitx5.android.data.theme
 
+import android.app.Application
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.SQLiteMode
 
+// Only SDK_INT affects the mapping. Avoid IME startup and API 35 native font extraction.
 @RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class)
+@GraphicsMode(GraphicsMode.Mode.LEGACY)
+@SQLiteMode(SQLiteMode.Mode.LEGACY)
 class MonetDefaultMappingTest {
     @Test @Config(sdk = [32, 33]) fun legacySystemPalettesHaveDistinctDarkRoles() {
         val light = MonetThemeMapping.createDefault(false)
