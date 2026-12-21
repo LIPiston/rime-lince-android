@@ -151,7 +151,10 @@ class SplitKeyboardCalibrationTest {
     }
 
     private class TestKeyboard(context: Context) : BaseKeyboard(
-        context, ThemePreset.PixelLight, { listOf(listOf(AlphabetKey("a", "1"), AlphabetKey("b", "2"))) }
+        // 校准测试使用满宽行，宽度只受横竖屏中缝影响，不依赖短行是否被拉伸。
+        context, ThemePreset.PixelLight, {
+            listOf(listOf(AlphabetKey("a", "1", weight = 0.5f), AlphabetKey("b", "2", weight = 0.5f)))
+        }
     ) {
         override fun currentLayoutSignature() = "split-calibration-test"
 

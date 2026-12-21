@@ -5,46 +5,14 @@
 package org.fcitx.fcitx5.android.input.keyboard
 
 /**
- * 分体键盘「断开型」行里各键的宽度分配。
+ * 分体行按键宽度。默认保留布局的宽度比例并统一乘 `(1 - gap)`，短行不拉伸，
+ * 由渲染层保留两端留白；各行在完整按键之间断开，中缝可以随行错位。
  *
- * 抽成纯函数是为了能测：这段逻辑决定每一枚键有多宽，而它出问题的表现是**手感**而不是
- * 崩溃——按键被压得比预期窄、某个键忽然变得特别小，都只能靠肉眼比对，很容易被当成
- * "主题/分辨率问题"糊过去。这里只依赖数字，可以用单测把不变量钉住。
+ * [unalignedWidths] 中空白占位键按绝对宽度占位，不参与承载键的归一化。
+ * 只有承载键合计超过 1 时才按比例缩小；不足 1 的行保持原宽。
+ * 额外占位键仍可把按键往中缝推，[fitSides] 保证两侧至少留出 [MIN_GAP]。
  *
- * ## 中缝对齐（alignHalves）
- *
- * 分体键盘的一个固有矛盾：**中缝必须够宽**（两根拇指要伸得进去），而两侧各自的键数与
- * 键宽并不相等。两种取舍：
- *
- * - **对齐开启**（历史行为，默认）：两侧都缩放成恰好 `(1 - gap) / 2` 宽，于是中缝严格
- *   居中、上下行的断点完全对齐。代价是**按键宽度被改写**——某一侧键多时，该侧每一枚键
- *   都要被压窄到刚好塞满半宽，与另一侧、也与合体状态下的键宽都不一致。用户看到的就是
- *   "分体后按键变窄了"。
- * - **对齐关闭**：两侧各自靠外沿固定，按键按**原宽**排布，中缝是被挤出来的剩余空间，
- *   位置与宽度都由两侧的真实宽度决定。代价是各行断点不再对齐——这正是"不为了对齐而
- *   压缩按键"的目的。
- *
- * ## 关闭对齐时「原宽」到底指什么（[unalignedWidths]）
- *
- * 这是被用户反复纠正过的一点，写清楚免得又被"优化"回去。一行里有两类键：
- *
- * - **承载键**（字母、符号……）：宽度按**池内**归一化后乘 `(1 - gap)`。池 = 该行里所有
- *   承载键，**空白占位键不在池里**。于是往一行里加空白占位键**不会**让别的键变窄——
- *   旧实现按整行归一化，加一枚键就把全行每一枚都压窄一点，用户看到的是"加键反而更挤"。
- * - **空白占位键**：按布局里写的**绝对**宽度乘 `(1 - gap)` 占位，不参与分摊。
- *
- * 两者合起来的手感就是：占位键把同一侧的承载键整体往中缝方向推，**推多少完全由占位键
- * 自己的宽度决定**；中缝则相应地被挤窄。典型用法是在 `asdfghjkl` 这类奇数行两侧各加
- * 一枚占位键（配合中间键复制成为 `asdfg‖ghjkl`），两枚 `g` 就会向中缝凸出。
- *
- * 两条可以直接引用的恒等式（[unalignedWidths] 保证，单测钉住）：
- *
- * 1. **承载键合计恒等于 `1 - gap`**，与占位键有多少、多宽都无关。因此某一行不加占位键
- *    时，中缝恰好等于用户设定的 `gap`——与改动前的行为逐位一致。
- * 2. **承载键之间的比例 = 布局里写的比例**（都乘同一个 `(1 - gap) / 承载键之和`）。
- *
- * 注意关闭对齐时**行总宽不再等于 `1 - gap`**：它等于 `1 - gap + 占位键之和 × (1 - gap)`，
- * 中缝是 1 减去这个和。开启对齐时两条路径的总宽仍然恰好是 `1 - gap`（中缝宽度固定）。
+ * 手动开启 `alignHalves` 时，两侧分别缩放到 `(1 - gap) / 2`，中缝上下对齐。
  */
 object SplitRowWidths {
 
@@ -134,8 +102,8 @@ object SplitRowWidths {
             .filter { pooled.getOrElse(it) { true } }
             .sumOf { absoluteWidths[it].coerceAtLeast(0f).toDouble() }
             .toFloat()
-        // 池内和为 0（整行都是占位键之类）时退化：所有键都只做 (1 - gap) 缩放。
-        val poolScale = if (poolSum > 0f) scale / poolSum else scale
+        // 短行不能被归一化拉宽，否则中排字母会比顶排大。超配时才缩小承载键。
+        val poolScale = scale / poolSum.coerceAtLeast(1f)
         return absoluteWidths.indices.map { i ->
             val width = absoluteWidths[i].coerceAtLeast(0f)
             if (pooled.getOrElse(i) { true }) width * poolScale else width * scale
@@ -146,7 +114,7 @@ object SplitRowWidths {
      * 计算一侧（左半或右半）各键的宽度。
      *
      * @param indices 该侧在整行里的下标范围
-     * @param normalizedWidths 整行归一化后的宽度（和为 1，见 `BaseKeyboard.resolveRowWidths`）。
+     * @param normalizedWidths 整行归一化后的宽度（和为 1）。
      *   只用于对齐开启的路径。
      * @param absoluteWidths 整行未归一化的绝对宽度（见 [unalignedWidths]），只用于关闭对齐的路径
      * @param pooled 哪些键参与承载键池（空白占位键为 `false`），只用于关闭对齐的路径
@@ -168,7 +136,7 @@ object SplitRowWidths {
 
         if (!alignHalves) {
             // 不对齐：每侧靠外沿固定，按键按原宽排布，中缝是被挤出来的剩余空间。
-            // 各键宽度见 unalignedWidths——承载键按池归一化、占位键按绝对宽度。
+            // 各键宽度见 unalignedWidths——短行保持绝对宽度、承载键超配时才归一化。
             val unaligned = unalignedWidths(absoluteWidths, pooled, gap)
             return SideWidths(indices.associateWith { unaligned.getOrElse(it) { 0f } })
         }

@@ -8,20 +8,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * 分体键盘的键宽分配。
- *
- * 这里守的是用户报的那个具体问题，前后有过两版：
- *
- * 1. **分体时按键被压窄**——旧实现无条件把两侧都缩放到恰好半宽、以换取中缝严格居中。
- *    中缝对齐因此成了一个可关闭的选项。
- * 2. **关闭对齐后按键宽度仍被按键数牵着走**——第一版"关闭"实现只是把整行统一乘
- *    `(1 - gap)`，于是往 `asdfghjkl` 里加一枚空白占位键，全行每一枚键都被压窄一点，
- *    用户要的"两枚 g 向中缝凸出来"根本没发生。
- *
- * 现在的契约（见 [SplitRowWidths] 类注释）：关闭对齐时**承载键按池内归一化**（空占位键
- * 不在池里），**占位键按自己的绝对宽度位移**，中缝是被挤剩下的空间。下面逐条钉住。
- */
+/** 分体键宽：短行保持原宽，占位不挤压字母，超配时才归一化。 */
 class SplitRowWidthsTest {
 
     private val gap = 0.20f
@@ -35,7 +22,7 @@ class SplitRowWidthsTest {
         return row.map { if (it > 0f) it else flexWidth }
     }
 
-    /** 与 `BaseKeyboard.resolveRowWidths` 等价：绝对宽度按行和归一化。 */
+    /** 对齐模式的输入：绝对宽度按行和归一化。 */
     private fun normalize(row: List<Float>): List<Float> {
         val abs = absolute(row)
         val sum = abs.sum()
@@ -85,7 +72,7 @@ class SplitRowWidthsTest {
     }
 
     @Test
-    fun addingPlaceholderKeysDoesNotSqueezeCarriersAndPushesThemInward() {
+    fun addingPlaceholderKeysDoesNotSqueezeCarriers() {
         // 用户报的那个手感，原样复现：
         //   asdfghjkl   →  asdfghjkl 两侧各加一枚空白占位键
         // 断言 1：a~l 的宽度**完全不变**（加占位键不该压缩任何承载键）。
@@ -117,9 +104,8 @@ class SplitRowWidthsTest {
         )
 
         // 键 a~f（占位键之后的第 0..3 枚可点键）宽度不变。
-        val pooledSum = after.filterIndexed { i, _ -> pooledAfter[i] }.sum()
         (1..4).forEach { index ->
-            val expected = before[index - 1] * (1f - gap) / pooledSum
+            val expected = before[index - 1] * (1f - gap)
             assertEquals("承载键宽度不该被占位键改写", expected, leftAfter[index]!!, 1e-4f)
         }
 
@@ -319,20 +305,26 @@ class SplitRowWidthsTest {
     }
 
     @Test
-    fun carrierTotalIsExactlyOneMinusGapNoMatterHowManyPlaceholders() {
-        // 不变量 1（见 SplitRowWidths 类注释）：承载键合计恒为 1 - gap，与占位键无关。
-        // 这条保证了"不加占位键的行，中缝仍恰好等于用户设定的 gap"——改动前后一致。
-        val carriers = List(10) { 0.1f }
-        listOf(emptyList(), listOf(0.03f), listOf(0.05f, 0.05f), listOf(0.02f, 0.1f, 0.03f))
-            .forEach { spacers ->
-                val row = listOf(spacers.firstOrNull() ?: 0.0f) + carriers +
-                    listOf(spacers.lastOrNull() ?: 0.0f)
-                val pooled = listOf(spacers.isNotEmpty()) + List(10) { true } +
-                    listOf(spacers.size > 1)
-                val widths = SplitRowWidths.unalignedWidths(absolute(row), pooled, gap)
-                val carrierTotal = widths.filterIndexed { i, _ -> pooled[i] }.sum()
-                assertEquals("占位键 $spacers", 1f - gap, carrierTotal, 1e-4f)
+    fun shortRowsKeepTheSameLetterWidthAsFullRows() {
+        val full = SplitRowWidths.unalignedWidths(List(10) { 0.1f }, List(10) { true }, gap)
+        val short = SplitRowWidths.unalignedWidths(List(9) { 0.1f }, List(9) { true }, gap)
+        assertEquals(full[0], short[0], 1e-5f)
+        assertEquals(0.72f, short.sum(), 1e-5f)
+    }
+
+    @Test
+    fun carrierTotalsPreserveShortRowsAndOnlyNormalizeOverflow() {
+        for (count in listOf(9, 10, 11)) {
+            for (spacers in listOf(emptyList(), listOf(0.03f), listOf(0.05f, 0.05f))) {
+                val row = List(count) { 0.1f } + spacers
+                val pooled = List(count) { true } + List(spacers.size) { false }
+                val widths = SplitRowWidths.unalignedWidths(row, pooled, gap)
+                assertEquals(minOf(count * 0.1f, 1f) * (1f - gap), widths.take(count).sum(), 1e-4f)
+                spacers.indices.forEach { i ->
+                    assertEquals(spacers[i] * (1f - gap), widths[count + i], 1e-5f)
+                }
             }
+        }
     }
 
     private fun outOf(side: SplitRowWidths.SideWidths, skip: Set<Int>): Float =
