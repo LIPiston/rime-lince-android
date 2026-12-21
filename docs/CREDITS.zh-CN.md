@@ -12,7 +12,7 @@
 
 本项目从 [SandyYuR/Zhongzhou-Goose](https://github.com/SandyYuR/Zhongzhou-Goose) 衍生，继承 [Fcitx5 Android](https://github.com/fcitx5-android/fcitx5-android) 及 [fxliang 的实现](https://github.com/fxliang/fcitx5-android)。感谢原作者及全部贡献者；保留原始历史、版权头及组件声明。
 
-感谢 [CyIME](https://github.com/Cyletix/CyIME) 的作者与贡献者，本项目输入法层的自动纠错参考了 CyIME 的全拼纠错思路。
+感谢 [CyIME](https://github.com/Cyletix/CyIME) 的作者与贡献者，本项目输入法层的自动纠错参考了 CyIME 的全拼纠错思路；内置 14 键参考其大写合并码、小写精确字母与左右滑动约定，来源与实现范围见[实施说明](layout/BUILTIN_COMPACT_LAYOUTS_PLAN.zh-CN.md)。
 
 Android 前端及其修改沿用 [LGPL-2.1-or-later](../LICENSE)。Android 侧主要修改包括独立应用身份与图标、固定猞猁资源生成和事务安装、方案范围、原生设置与交互调整，以及用户统计的按需读取。具体变更以源码、历史和生成清单为准。猞猁方案主体及其对雾凇的修改为 GPL-3.0-only；第三方词表、脚本、原生库、素材各自保留条款，根 LICENSE 不替代它们的许可，也不单独决定组合 APK 的分发条件。
 
@@ -45,7 +45,7 @@ Android 前端及其修改沿用 [LGPL-2.1-or-later](../LICENSE)。Android 侧�
 
 声明生成器只调整项目文档链接，第三方许可正文逐字节保留。`link-manifest.json` 记录生成摘要与链接映射；仅存在于源码包的文件用 `lince-source` 标明路径。声明保留在宿主资产中，不安装到用户 Rime 目录。
 
-Android 基线资源序号为 **12**，生成副本增加首次退格取消当前联想的交互；保留序号11的四方案离线联想数据库、索引与署名材料；继续保留序号9的范围：英语主词库改为 SCOWL，排除搜狗热词及其导入，并补充 Wiki 词库头部声明。APK 和配套 Android 源码归档不含 `cn_dicts/hotwords.dict.yaml`；归档 `omittedFiles` 记录省略项。CI／发行自动选择资源 main；实际提交和派生序号见 `resource-selection.json` 及包内资源清单，流程见[发行说明](RELEASING.zh-CN.md)。应用或资源版本升级统一替换旧方案及词典，移除 custom 和旧导入；userdb、短语、模型、统计等个人数据保留。
+Android 基线资源序号为 **15**，生成副本保留首次退格取消当前联想的交互；新增全拼九键／14 键、自然码与小鹤双拼 14 键，共八方案提供离线联想；微软双拼保留 26 键。保留既有数据库、索引与署名材料。英语主词库采用 SCOWL，排除搜狗热词及其导入，并补充 Wiki 词库头部声明。APK 和配套 Android 源码归档不含 `cn_dicts/hotwords.dict.yaml`；归档 `omittedFiles` 记录省略项。CI／发行自动选择资源 main；实际提交和派生序号见 `resource-selection.json` 及包内资源清单，流程见[发行说明](RELEASING.zh-CN.md)。应用或资源版本升级统一替换旧方案及词典，移除 custom 和旧导入；userdb、短语、模型、统计等个人数据保留。
 
 ## 原生组件
 

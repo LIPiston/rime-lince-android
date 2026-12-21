@@ -20,6 +20,7 @@ import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.input.config.UserConfigFiles
+import org.fcitx.fcitx5.android.input.keyboard.BuiltinCompactLayouts
 import org.fcitx.fcitx5.android.ui.main.settings.RimeSettingsState
 import org.fcitx.fcitx5.android.ui.main.settings.theme.KeyboardPreviewUi
 import org.fcitx.fcitx5.android.utils.settingsColor
@@ -137,7 +138,7 @@ internal class SchemeSelectionPreferences(
         grid.removeAllViews()
         val columnCount = columns.coerceAtLeast(1)
         val builtins = setOf("lince", "double_pinyin", "double_pinyin_mspy", "double_pinyin_flypy")
-        val groups = schemas().partition { it.name in builtins }
+        val groups = schemas().partition { it.name in builtins || BuiltinCompactLayouts.supports(it.name) }
         listOf(groups.first, groups.second).filter { it.isNotEmpty() }.forEach { group ->
             if (group === groups.second) grid.addView(label(14f).apply {
                 setText(R.string.ui_other_schemes)
@@ -168,10 +169,10 @@ internal class SchemeSelectionPreferences(
                                 setTextColor(context.settingsColor(if (selected) com.google.android.material.R.attr.colorOnSecondaryContainer
                                     else com.google.android.material.R.attr.colorOnSurface))
                                 val detail = when (action.name) {
-                                    "lince" -> context.getString(R.string.ui_full_pinyin)
-                                    "double_pinyin" -> context.getString(R.string.ui_natural_pinyin)
+                                    "lince", "lince_14", "lince_9" -> context.getString(R.string.ui_full_pinyin)
+                                    "double_pinyin", "double_pinyin_14" -> context.getString(R.string.ui_natural_pinyin)
                                     "double_pinyin_mspy" -> context.getString(R.string.ui_microsoft_pinyin)
-                                    "double_pinyin_flypy" -> context.getString(R.string.ui_flypy_pinyin)
+                                    "double_pinyin_flypy", "double_pinyin_flypy_14" -> context.getString(R.string.ui_flypy_pinyin)
                                     else -> ""
                                 }
                                 text = (if (selected) "✓ " else "") + action.shortText + if (detail.isEmpty()) "" else "\n$detail"

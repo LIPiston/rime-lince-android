@@ -342,7 +342,8 @@ class SettingsEntryNavigationTest {
 
     @Test fun schemeCardsShowOnlyEnabledChoicesAndUseTheDisplayedSession() {
         var selected = "lince"
-        val choices = listOf("lince" to "猞猁拼音", "lince_flypy" to "小鹤双拼")
+        val choices = listOf("lince" to "猞猁拼音", "lince_9" to "猞猁拼音·九键",
+            "double_pinyin_flypy_14" to "小鹤双拼·14键", "lince_flypy" to "小鹤双拼")
         val calls = mutableListOf<Pair<String, Long>>()
         val flow = MutableSharedFlow<FcitxEvent<*>>()
         fun settings() = RimeSwitchSettings(11, DirectRimeStatusMenu.build(
@@ -385,9 +386,12 @@ class SettingsEntryNavigationTest {
             assertFalse(fragment.findPreference<Preference>("rime_schema_selection") is ListPreference)
             val root = fragment.requireView()
             assertNull(root.findViewWithTag<View>("scheme:double_pinyin_mspy"))
+            assertTrue(root.findViewWithTag<View>("scheme:lince_9").performClick())
+            awaitChoice("lince_9")
+            assertTrue(root.findViewWithTag<View>("scheme:double_pinyin_flypy_14").isEnabled)
             assertTrue(root.findViewWithTag<View>("scheme:lince_flypy").performClick())
             awaitChoice("lince_flypy")
-            assertEquals(listOf("lince_flypy" to 11L), calls)
+            assertEquals(listOf("lince_9" to 11L, "lince_flypy" to 11L), calls)
             assertFalse(root.findViewWithTag<View>("scheme:lince").isSelected)
         }
     }

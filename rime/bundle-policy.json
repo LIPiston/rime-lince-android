@@ -1,14 +1,18 @@
 {
   "formatVersion": 1,
   "policyVersion": 1,
-  "resourceEpoch": 12,
+  "resourceEpoch": 15,
   "repository": "https://github.com/LIPiston/rime-lince.git",
   "androidUpstreamCommit": "8c724066c963fcf5399062450066ae16a4d46f5b",
   "schemas": [
     "lince",
+    "lince_14",
+    "lince_9",
     "double_pinyin",
+    "double_pinyin_14",
     "double_pinyin_mspy",
-    "double_pinyin_flypy"
+    "double_pinyin_flypy",
+    "double_pinyin_flypy_14"
   ],
   "dependencies": [
     "melt_eng",
@@ -50,7 +54,10 @@
       "source": "Tatoeba contributors and LufsX contributors; frozen attributed public prediction corpus",
       "evidence": "licenses/prediction/Tatoeba-NOTICE.txt",
       "reviewNotes": "Frozen source IDs, authors, URLs, transformations, source hashes and build provenance accompany the generated snapshot in licenses/prediction. No user histories or experimental personal learner is enabled.",
-      "patterns": ["predict.db", "lince-prediction-resources/*"]
+      "patterns": [
+        "predict.db",
+        "lince-prediction-resources/*"
+      ]
     },
     {
       "id": "lince",

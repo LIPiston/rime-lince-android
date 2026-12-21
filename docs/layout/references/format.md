@@ -53,7 +53,7 @@ Rows    := [ [ Key, Key, ... ], ... ]
 
 | 场景 | 实现顺序 |
 | --- | --- |
-| 普通文本键盘 | 显式 forced 层先处理；否则密码模式走专用链；否则输入法 uniqueName 对应条目（仅该键不存在时再试 displayName）→ 全局 `default` → 内置键盘 |
+| 普通文本键盘 | 显式 forced 层先处理；否则密码模式走专用链；否则输入法 uniqueName 对应条目（仅该键不存在时再试 displayName）→ 明确登记的内置紧凑方案布局 → 全局 `default` → 内置 QWERTY |
 | 当前方案候选 | 从输入法信息取 schemaId → subMode.label → subMode.name；trim、去空、去重；仅选择可提供当前排列行的候选 |
 | 普通排列 Docked | 可用方案普通项 → 基础布局 `default`/空字符串键；不主动选择 split |
 | 分体排列 Split | 可用方案的 split → 基础布局的 split → 方案普通项 → 基础布局普通项 |
@@ -62,6 +62,8 @@ Rows    := [ [ Key, Key, ... ], ... ]
 | 文本编辑布局偏好 | 同样支持 `@builtin`、显式、自动；自动优先当前 base 编辑层 → 独立编辑条目 → 其它 base 唯一匹配层；详见[特殊布局](<special-layouts.md#editing>) |
 
 基础 split 优先于方案普通项：如果给默认配置了一套 split，而某方案只有普通排列，分体时会选默认 split。这是有意的选择规则，不是编辑器丢了方案。坏的 split 值不当作可用排列，但“空数组存在”也不等于一个完整可用键盘；生成时必须补齐有效行与按键。
+
+内置紧凑方案见[实施说明](../BUILTIN_COMPACT_LAYOUTS_PLAN.zh-CN.md)。已配置的 `rime` 普通 Rows 仍优先于紧凑回退；内置紧凑键目前不提供保留左右动作的 JSON 编辑副本。英文模式回到普通 QWERTY 选择链。
 
 当前运行形态仅 **Docked / Split**。横屏不另选 `landscape` 或 `split_landscape` 行集合；横屏高度使用元数据。分体 JSON 不负责开启全局自动分体设置。([P3](<sources.md#p3>))
 

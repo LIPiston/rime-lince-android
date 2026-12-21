@@ -71,7 +71,7 @@ internal class RimeSettingsState(
                                 pendingRead = false
                                 mutableState.value = state.value.copy(
                                     settings = RimeSwitchSettings(event.inputSession, event.data.actions, event.data.displayRevision),
-                                    loading = false, available = true, error = mutationError,
+                                    loading = false, available = true, error = mutationError, rejected = false,
                                 )
                             }
                         }
@@ -113,9 +113,17 @@ internal class RimeSettingsState(
                 if (!suspended && requestedEpoch == invalidationEpoch &&
                     (requestedVersion == version || newer(settings)) &&
                     (settings == null || isCurrent(settings.inputSession))) {
-                    loaded = true
+                    // A null read is a temporary unavailable result, not a loaded state. The
+                    // native owner can reject an idle settings session while an editor binding
+                    // is being replaced; keeping loaded=true here made the page stay disabled
+                    // until the process was restarted.
+                    loaded = settings != null
                     mutableState.value = state.value.copy(
-                        settings = settings, loading = false, available = settings != null, error = mutationError,
+                        settings = settings ?: state.value.settings,
+                        loading = false,
+                        available = settings != null,
+                        error = mutationError,
+                        rejected = if (settings != null) false else state.value.rejected,
                     )
                 } else if (requestedVersion == version) {
                     // The editor can advance while an owner read is returning to Main.

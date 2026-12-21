@@ -1,6 +1,6 @@
 {
-  "version": 9,
-  "description": "Rewrite schema_list, activate offline prediction with public corpus assets and attribution, consume the first BackSpace to dismiss current predictions without deleting editor text, persist declared switches with one-time initial defaults, remove the Sogou hotwords import, append Wiki dictionary attribution, guard sensitive uvv recording, and expose an on-demand read-only uvv snapshot in generated copies. The bundle and Android source archive exclude cn_dicts/hotwords.dict.yaml; upstream resource files are unchanged. No personal custom.yaml or learning database is installed.",
+  "version": 11,
+  "description": "Rewrite schema_list, activate offline prediction with public corpus assets and attribution, consume the first BackSpace to dismiss current predictions without deleting editor text, persist declared switches with one-time initial defaults, remove the Sogou hotwords import, append Wiki dictionary attribution, guard sensitive uvv recording, and expose an on-demand read-only uvv snapshot in generated copies. The bundle and Android source archive exclude cn_dicts/hotwords.dict.yaml; upstream resource files are unchanged. No personal custom.yaml or learning database is installed. Generate Android full-pinyin 14/9 and two double-pinyin 14-key variants with independent prisms and standard librime processors.",
   "defaultSchema": "lince",
   "excludedSchemas": [
     "t9",

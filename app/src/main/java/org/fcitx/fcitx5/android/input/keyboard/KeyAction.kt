@@ -106,6 +106,9 @@ sealed class KeyAction {
 
     data class CapsAction(val lock: Boolean) : KeyAction()
 
+    /** Discard only the engine's current composition; never delete committed editor text. */
+    data object ClearCompositionAction : KeyAction()
+
     data object LangSwitchAction : KeyAction()
 
     data object ShowInputMethodPickerAction : KeyAction()

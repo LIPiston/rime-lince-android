@@ -20,6 +20,9 @@ import org.fcitx.fcitx5.android.FcitxApplication
 import org.fcitx.fcitx5.android.core.FcitxAPI
 import org.fcitx.fcitx5.android.core.InputKeyGate
 import org.fcitx.fcitx5.android.daemon.FcitxConnection
+import org.fcitx.fcitx5.android.input.keyboard.CommonKeyActionListener
+import org.fcitx.fcitx5.android.input.keyboard.KeyAction
+import org.fcitx.fcitx5.android.input.keyboard.KeyActionListener
 import org.fcitx.fcitx5.android.testing.FcitxDaemonTestDelegate
 import org.fcitx.fcitx5.android.testing.FcitxDaemonTestShadow
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.editor.EditorApplicationShadow
@@ -32,6 +35,9 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.mechdancer.dependency.DynamicScope
+import org.mechdancer.dependency.manager.wrapToUniqueComponent
+import org.mechdancer.dependency.plusAssign
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -46,10 +52,16 @@ import org.robolectric.util.ReflectionHelpers
 class FcitxServiceJobQueueTest {
     private val engineJob = SupervisorJob()
     private val engineScope = CoroutineScope(engineJob + Dispatchers.Default)
+    private val engineCalls = java.util.Collections.synchronizedList(mutableListOf<String>())
     private val api = Proxy.newProxyInstance(
         FcitxAPI::class.java.classLoader,
         arrayOf(FcitxAPI::class.java)
-    ) { _, method, _ -> error("Unexpected engine API call: ${method.name}") } as FcitxAPI
+    ) { _, method, _ ->
+        when (method.name) {
+            "reset" -> { engineCalls += "reset"; Unit }
+            else -> error("Unexpected engine API call: ${method.name}")
+        }
+    } as FcitxAPI
     private fun connection(dispatcher: CoroutineDispatcher?) = object : FcitxConnection {
         override val interactiveDispatcher = dispatcher
         override val lifecycleScope = engineScope
@@ -90,6 +102,43 @@ class FcitxServiceJobQueueTest {
     @Suppress("UNCHECKED_CAST")
     private fun jobs(service: FcitxInputMethodService): Channel<Job> =
         ReflectionHelpers.getField(service, "jobs")
+
+    @Test fun retypeUsesOrderedReset() = runBlocking { retypeScenario(expireEditor = false) }
+
+    @Test fun retypeDropsKeysFromAnExpiredEditor() = runBlocking { retypeScenario(expireEditor = true) }
+
+    private suspend fun retypeScenario(expireEditor: Boolean) {
+        val service = service()
+        val dispatcher = CommonKeyActionListener()
+        val dependencies = DynamicScope()
+        dependencies += service.wrapToUniqueComponent()
+        dependencies += dispatcher
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        service.postFcitxJob { started.complete(Unit); release.await() }
+        dispatcher.listener.onKeyAction(KeyAction.ClearCompositionAction, KeyActionListener.Source.Keyboard)
+        val after = service.postFcitxJob { engineCalls += "after" }
+        // join() would start this lazy job outside the queue and invalidate the ordering check.
+        val afterFinished = CompletableDeferred<Unit>()
+        after.invokeOnCompletion { afterFinished.complete(Unit) }
+        val consumer = service.startFcitxJobQueue()
+        try {
+            withTimeout(5_000) { started.await() }
+            assertTrue("Reset must wait for earlier queued input", engineCalls.isEmpty())
+            if (expireEditor) {
+                gate.prepare(2L, true)
+                gate.resolve(2L, true)
+            }
+            release.complete(Unit)
+            withTimeout(5_000) { afterFinished.await() }
+            assertEquals(if (expireEditor) listOf("after") else listOf("reset", "after"), engineCalls.toList())
+            assertEquals(1, releasedTickets.get())
+        } finally {
+            release.complete(Unit)
+            jobs(service).cancel()
+            consumer.join()
+        }
+    }
 
     @Test fun cancellingQueueCancelsBufferedJobButPreservesDequeuedWork() = runBlocking {
         val service = service()

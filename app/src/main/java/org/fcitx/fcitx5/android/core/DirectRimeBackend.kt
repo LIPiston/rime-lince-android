@@ -763,7 +763,7 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
         started && !maintenance && value.generation == inputSession && value.ready &&
             !value.ascii && !bypassesRime() && appliedNoLearning != true &&
             flags.flags and CapabilityFlag.PasswordOrSensitive.flag == 0UL &&
-            DirectRimeCandidateSequence.isWanxiangSchema(value.schema)
+            (DirectRimeCandidateSequence.isWanxiangSchema(value.schema) || value.schema == "lince_9")
 
     private fun t9SymbolMode(value: Snapshot): Boolean {
         if (!trackingT9Symbols || (value.preedit.isEmpty() && value.tabs.isEmpty()) ||

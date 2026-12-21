@@ -1185,6 +1185,16 @@ class TextKeyboard private constructor(
             // Only an explicit IME/sub-layout field survives a row fallback. Missing fields
             // must use the layout that actually supplies the fallback rows.
             var metadataOnlyFilterSource: CandidateFilterSource? = null
+            fun compactLayout(): List<List<KeyDef>>? {
+                if (!BuiltinCompactLayouts.supports(schemaId)) return null
+                resolvedLayoutHeightPercentOverride = null
+                state.auxBarConfig = BuiltinCompactLayouts.auxiliary(schemaId)
+                state.auxBarKeys = emptyList()
+                state.candidateFilterSource = metadataOnlyFilterSource ?: CandidateFilterSource()
+                return cachedKeyDefLayout("builtin:$schemaId:$showLangSwitch", "compact") {
+                    BuiltinCompactLayouts.layout(schemaId, showLangSwitch)
+                }
+            }
             if (imeName != null) {
                 if (json != null) {
                     // Try uniqueName first, then displayName
@@ -1254,6 +1264,8 @@ class TextKeyboard private constructor(
                         }
                     }
 
+                    // Explicit IME rows win; compact schemas precede generic fallback rows.
+                    compactLayout()?.let { return it }
                     // Fallback to global "default" layout
                     json["default"]?.let { layoutElement ->
                         val rowsElement = resolveVariantRowsElement(
@@ -1294,7 +1306,7 @@ class TextKeyboard private constructor(
             state.auxBarConfig = null
             state.auxBarKeys = emptyList()
             state.candidateFilterSource = metadataOnlyFilterSource ?: CandidateFilterSource()
-            return getDefaultLayout(showLangSwitch)
+            return compactLayout() ?: getDefaultLayout(showLangSwitch)
         }
 
         fun getDefaultLayout(showLangSwitch: Boolean = true): List<List<KeyDef>> {
@@ -1649,6 +1661,10 @@ class TextKeyboard private constructor(
                     append(subModeLabel)
                 }
             }
+            if (!passwordDefaultLayout) {
+                val schema = schemaIdFromSubModeIcon(ime.subMode.icon)
+                if (BuiltinCompactLayouts.supports(schema)) append('|').append(schema)
+            }
             append('|')
             append(forced)
             append('|')
@@ -1730,6 +1746,7 @@ class TextKeyboard private constructor(
         }
         return buildString {
             append(branch)
+            if (!passwordDefaultLayout && BuiltinCompactLayouts.supports(schemaId)) append('|').append(schemaId)
             append('|').append(showLangSwitch)
             append('|').append(contextKey)
             append('|').append(lastRawModified)
