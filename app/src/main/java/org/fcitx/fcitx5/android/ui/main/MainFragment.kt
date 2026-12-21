@@ -14,6 +14,10 @@ import androidx.activity.OnBackPressedCallback
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.fragment.app.activityViewModels
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
+import org.fcitx.fcitx5.android.data.theme.ThemeManager
+import androidx.annotation.Keep
 import androidx.preference.Preference
 import androidx.preference.PreferenceCategory
 import androidx.preference.PreferenceGroup
@@ -39,6 +43,18 @@ import org.fcitx.fcitx5.android.utils.setup
 class MainFragment : PaddingPreferenceFragment() {
 
     private val viewModel: MainViewModel by activityViewModels()
+
+    @Keep
+    private val themeListener = ThemeManager.OnThemeChangeListener { refreshAppearanceSummary() }
+
+    private fun refreshAppearanceSummary() {
+        val ctx = context ?: return
+        val prefs = ThemeManager.prefs
+        val mode = if (prefs.followSystemDayNightTheme.getValue()) R.string.ui_follow_system
+            else if (prefs.fixedDarkMode.getValue()) R.string.theme_fixed_dark else R.string.theme_fixed_light
+        findPreference<Preference>("home_appearance")?.summary = ctx.getString(R.string.ui_appearance_summary,
+            ThemeManager.activeThemeFamily().displayName, ctx.getString(mode))
+    }
 
     /** 常驻列表首项的搜索输入框。 */
     private lateinit var searchPreference: SettingsSearchPreference
@@ -70,6 +86,21 @@ class MainFragment : PaddingPreferenceFragment() {
     ) {
         super.onViewCreated(view, savedInstanceState)
         setupSearchBackHandling()
+        ThemeManager.addOnChangedListener(themeListener)
+        refreshAppearanceSummary()
+        viewModel.rimeSettings.start()
+        viewModel.rimeSettings.ensureLoaded()
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewModel.rimeSettings.state.collect { state ->
+                val schema = state.settings?.actions?.firstOrNull { it.name == "rime" }?.menu
+                    ?.firstOrNull { it.isCheckable && it.isChecked && it.name != "ascii_mode" }
+                findPreference<Preference>("home_scheme")?.summary = when {
+                    !state.available -> getString(if (state.loading) R.string.loading else R.string.rime_switch_unavailable)
+                    schema != null -> schema.shortText
+                    else -> getString(R.string.rime_switch_unavailable)
+                }
+            }
+        }
     }
 
     /**
@@ -108,6 +139,12 @@ class MainFragment : PaddingPreferenceFragment() {
     override fun onResume() {
         super.onResume()
         syncSearchBackCallback()
+        refreshAppearanceSummary()
+    }
+
+    override fun onDestroyView() {
+        ThemeManager.removeOnChangedListener(themeListener)
+        super.onDestroyView()
     }
 
     override fun onPause() {
@@ -131,6 +168,11 @@ class MainFragment : PaddingPreferenceFragment() {
                 }
             }
         }.apply {
+            key = when (title) {
+                R.string.settings_group_scheme -> "home_scheme"
+                R.string.settings_group_appearance -> "home_appearance"
+                else -> "home_$title"
+            }
             setup(getString(title), summary?.let { getString(it) }, icon) {
                 navigateWithAnim(route)
             }

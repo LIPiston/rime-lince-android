@@ -111,6 +111,12 @@ object SettingsGroupSpecs {
                         summary = R.string.candidates_window_summary
                     ),
                     SettingsGroupEntry.route(
+                        R.string.direct_rime_preedit_mode,
+                        R.drawable.ic_baseline_tune_24,
+                        SettingsRoute.PreeditMode,
+                        summary = R.string.ui_preedit_summary
+                    ),
+                    SettingsGroupEntry.route(
                         R.string.keyboard_category_voice,
                         R.drawable.ic_baseline_keyboard_voice_24,
                         SettingsRoute.KeyboardGroup(KeyboardGroupFragment.GROUP_VOICE)

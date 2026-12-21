@@ -148,14 +148,14 @@ class ThemeFamilyCardUi(
     val titleView = TextView(ctx).apply {
         textSize = 14f
         typeface = Typeface.DEFAULT_BOLD
-        maxLines = 1
+        maxLines = 2
         ellipsize = TextUtils.TruncateAt.END
         setTextColor(ctx.settingsColor(com.google.android.material.R.attr.colorOnSurface))
     }
 
     val subtitleView = TextView(ctx).apply {
         textSize = 11.5f
-        maxLines = 1
+        maxLines = 2
         ellipsize = TextUtils.TruncateAt.END
         setTextColor(ctx.settingsColor(com.google.android.material.R.attr.colorOnSurfaceVariant))
     }
@@ -196,6 +196,8 @@ class ThemeFamilyCardUi(
         val outline = ctx.settingsColor(com.google.android.material.R.attr.colorOutlineVariant)
         card.strokeWidth = if (selected) ctx.dp(2) else ctx.dp(1)
         card.strokeColor = if (selected) accent else outline
+        // Selection is conveyed by both a border and a text mark, including without color.
+        titleView.text = if (selected && !deletionMode) "✓ ${family.displayName}" else family.displayName
         val enabled = !deletionMode || family.deletableThemes.isNotEmpty()
         root.alpha = if (enabled) 1f else 0.48f
         root.isEnabled = enabled
@@ -207,7 +209,7 @@ class ThemeFamilyCardUi(
         selectionIndicator.isChecked = selected
         ViewCompat.setStateDescription(root, if (deletionMode && !enabled) {
             ctx.getString(R.string.theme_batch_delete_unavailable)
-        } else null)
+        } else if (selected) ctx.getString(R.string.ui_selected) else null)
 
         val primary = family.primaryTheme
         val secondary = family.dark.takeIf { family.isDualMode }

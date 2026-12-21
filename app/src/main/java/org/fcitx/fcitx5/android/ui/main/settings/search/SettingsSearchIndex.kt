@@ -98,7 +98,8 @@ object SettingsSearchIndex {
     /** 复用同一份面包屑列表，避免每行都建一个新 List。 */
     private val P_ANDROID = listOf(R.string.settings_search_group_android)
     private val P_KEYBOARD = listOf(R.string.settings_search_group_android, R.string.virtual_keyboard)
-    private val P_THEME = listOf(R.string.settings_search_group_android, R.string.theme)
+    private val P_THEME = listOf(R.string.settings_search_group_android, R.string.settings_group_appearance, R.string.theme)
+    private val P_STYLE = P_THEME + R.string.keyboard_style
     private val P_ADVANCED = listOf(R.string.settings_search_group_android, R.string.advanced)
     private val P_DATA = listOf(R.string.settings_search_group_android, R.string.settings_group_data)
     private val P_APPEARANCE =
@@ -272,10 +273,7 @@ object SettingsSearchIndex {
         R.string.aux_bar_radius to "aux_bar_radius",
         R.string.candidate_bar_highlight_inset to "candidate_bar_highlight_inset",
         R.string.punctuation_position to "punctuation_position",
-        R.string.navbar_background to "navbar_background",
-        R.string.follow_system_day_night_theme to "follow_system_dark_mode",
-        R.string.light_mode_theme to "light_mode_theme",
-        R.string.dark_mode_theme to "dark_mode_theme"
+        R.string.navbar_background to "navbar_background"
     )
 
     /**
@@ -300,7 +298,7 @@ object SettingsSearchIndex {
         // The single Rime engine settings entry.
         SettingsSearchEntry(
             R.string.rime_settings, P_RIME,
-            listOf("rime", "zhongzhouyun", "中州韵", "方案", "schema", "预编辑", "preedit", "部署", "deploy"),
+            listOf("rime", "zhongzhouyun", "中州韵", "方案", "schema", "部署", "deploy"),
             route = rimeRoute(context)
         ),
         SettingsSearchEntry(
@@ -487,198 +485,202 @@ object SettingsSearchIndex {
             route = SettingsRoute.SettingsUiMotion
         ),
 
+        SettingsSearchEntry(R.string.keyboard_style, P_THEME, listOf("键盘样式", "style"), route = SettingsRoute.KeyboardStyle),
+        SettingsSearchEntry(R.string.direct_rime_preedit_mode, P_INPUT + R.string.lince_input_style,
+            listOf("preedit", "预编辑", "编码", "候选预览"), route = SettingsRoute.PreeditMode,
+            preferenceKey = "PreeditMode"),
         SettingsSearchEntry(
-            R.string.key_radius, P_THEME,
+            R.string.key_radius, P_STYLE,
             listOf("radius", "圆角", "yuanjiao", "corner"),
-            route = SettingsRoute.Theme
+            route = SettingsRoute.KeyboardStyle
         ),
         SettingsSearchEntry(
-            R.string.key_horizontal_margin, P_THEME,
+            R.string.key_horizontal_margin, P_STYLE,
             listOf("horizontal margin", "按键横向边距", "键间距", "左右间距"),
-            route = SettingsRoute.Theme
+            route = SettingsRoute.KeyboardStyle
         ),
         SettingsSearchEntry(
-            R.string.key_vertical_margin, P_THEME,
+            R.string.key_vertical_margin, P_STYLE,
             listOf("vertical margin", "按键纵向边距", "上下间距", "行距"),
-            route = SettingsRoute.Theme
+            route = SettingsRoute.KeyboardStyle
         ),
         SettingsSearchEntry(
-            R.string.preedit_radius, P_THEME,
+            R.string.preedit_radius, P_STYLE,
             listOf("preedit", "预编辑", "编码区", "输入区", "圆角", "radius", "corner"),
-            route = SettingsRoute.Theme
+            route = SettingsRoute.KeyboardStyle
         ),
         SettingsSearchEntry(
-            R.string.toolbar_radius, P_THEME,
+            R.string.toolbar_radius, P_STYLE,
             listOf(
                 "toolbar radius", "toolbar corner", "top corner", "工具栏圆角", "工具栏上方圆角",
                 "顶部圆角", "工具栏", "圆角", "radius"
             ),
-            route = SettingsRoute.Theme
+            route = SettingsRoute.KeyboardStyle
         ),
         SettingsSearchEntry(
-            R.string.key_border, P_THEME,
+            R.string.key_border, P_STYLE,
             listOf("border", "边框", "biankuang", "描边", "stroke"),
-            route = SettingsRoute.Theme
+            route = SettingsRoute.KeyboardStyle
         ),
         SettingsSearchEntry(
-            R.string.key_border_stroke, P_THEME,
+            R.string.key_border_stroke, P_STYLE,
             listOf("stroke", "描边", "边框描边", "biankuangmiaobian"),
-            route = SettingsRoute.Theme
+            route = SettingsRoute.KeyboardStyle
         ),
         SettingsSearchEntry(
-            R.string.key_jelly_enable, P_THEME, listOf("柔性反馈", "按键果冻"),
-            route = SettingsRoute.Theme, preferenceKey = "key_jelly_enabled",
+            R.string.key_jelly_enable, P_STYLE, listOf("柔性反馈", "按键果冻"),
+            route = SettingsRoute.KeyboardStyle, preferenceKey = "key_jelly_enabled",
         ),
         SettingsSearchEntry(
-            R.string.key_jelly_scale, P_THEME, listOf("柔性反馈", "按键果冻"),
-            route = SettingsRoute.Theme, preferenceKey = "key_jelly_scale",
+            R.string.key_jelly_scale, P_STYLE, listOf("柔性反馈", "按键果冻"),
+            route = SettingsRoute.KeyboardStyle, preferenceKey = "key_jelly_scale",
         ),
         SettingsSearchEntry(
-            R.string.key_jelly_duration, P_THEME, listOf("柔性反馈", "按键果冻"),
-            route = SettingsRoute.Theme, preferenceKey = "key_jelly_duration",
+            R.string.key_jelly_duration, P_STYLE, listOf("柔性反馈", "按键果冻"),
+            route = SettingsRoute.KeyboardStyle, preferenceKey = "key_jelly_duration",
         ),
         SettingsSearchEntry(
-            R.string.key_jelly_tilt, P_THEME, listOf("柔性反馈", "按键果冻"),
-            route = SettingsRoute.Theme, preferenceKey = "key_jelly_tilt",
+            R.string.key_jelly_tilt, P_STYLE, listOf("柔性反馈", "按键果冻"),
+            route = SettingsRoute.KeyboardStyle, preferenceKey = "key_jelly_tilt",
         ),
         SettingsSearchEntry(
-            R.string.key_jelly_bg_squash, P_THEME, listOf("柔性反馈", "按键果冻"),
-            route = SettingsRoute.Theme, preferenceKey = "key_jelly_bg_squash",
+            R.string.key_jelly_bg_squash, P_STYLE, listOf("柔性反馈", "按键果冻"),
+            route = SettingsRoute.KeyboardStyle, preferenceKey = "key_jelly_bg_squash",
         ),
         SettingsSearchEntry(
-            R.string.special_key_oval_shape, P_THEME,
+            R.string.special_key_oval_shape, P_STYLE,
             listOf("oval", "圆形按键", "椭圆", "操作按键", "gboard"),
-            route = SettingsRoute.Theme
+            route = SettingsRoute.KeyboardStyle
         ),
         SettingsSearchEntry(
-            R.string.text_editing_button_radius, P_THEME,
+            R.string.text_editing_button_radius, P_STYLE,
             listOf("text editing", "文本编辑按钮", "编辑按钮圆角"),
-            route = SettingsRoute.Theme
+            route = SettingsRoute.KeyboardStyle
         ),
         SettingsSearchEntry(
-            R.string.clipboard_entry_radius, P_THEME,
+            R.string.clipboard_entry_radius, P_STYLE,
             listOf("clipboard radius", "剪贴板圆角", "条目圆角"),
-            route = SettingsRoute.Theme
+            route = SettingsRoute.KeyboardStyle
         ),
         SettingsSearchEntry(
-            R.string.candidate_bar_highlight_radius, P_THEME,
+            R.string.candidate_bar_highlight_radius, P_STYLE,
             listOf("candidate bar highlight", "候选栏高亮圆角", "候选高亮圆角", "工具栏候选圆角", "houxuanlan"),
-            route = SettingsRoute.Theme
+            route = SettingsRoute.KeyboardStyle
         ),
         SettingsSearchEntry(
-            R.string.aux_bar_radius, P_THEME,
+            R.string.aux_bar_radius, P_STYLE,
             listOf("aux", "辅助栏", "辅助选择栏", "音节", "圆角", "radius", "corner"),
-            route = SettingsRoute.Theme
+            route = SettingsRoute.KeyboardStyle
         ),
         SettingsSearchEntry(
-            R.string.candidate_bar_highlight_inset, P_THEME,
+            R.string.candidate_bar_highlight_inset, P_STYLE,
             listOf("candidate bar highlight padding", "候选栏高亮边距", "高亮边距", "工具栏候选边距"),
-            route = SettingsRoute.Theme
+            route = SettingsRoute.KeyboardStyle
         ),
         SettingsSearchEntry(
-            R.string.key_ripple_mode, P_THEME,
+            R.string.key_ripple_mode, P_STYLE,
             listOf("enable key ripple effect", "spreading ripple", "in-key ripple", "按键内水波纹", "扩散水波纹", "启用按键水波纹特效", "shuibowen", "波纹", "涟漪"),
-            route = SettingsRoute.Theme
+            route = SettingsRoute.KeyboardStyle
         ),
         SettingsSearchEntry(
-            R.string.key_effect_enable, P_THEME, listOf("打字特效", "按键特效"),
-            route = SettingsRoute.Theme, preferenceKey = "key_effect_enabled",
+            R.string.key_effect_enable, P_STYLE, listOf("打字特效", "按键特效"),
+            route = SettingsRoute.KeyboardStyle, preferenceKey = "key_effect_enabled",
         ),
         SettingsSearchEntry(
-            R.string.key_effect_style, P_THEME, listOf("打字特效", "按键特效"),
-            route = SettingsRoute.Theme, preferenceKey = "key_effect_style",
+            R.string.key_effect_style, P_STYLE, listOf("打字特效", "按键特效"),
+            route = SettingsRoute.KeyboardStyle, preferenceKey = "key_effect_style",
         ),
         SettingsSearchEntry(
-            R.string.key_effect_speed, P_THEME, listOf("打字特效", "按键特效"),
-            route = SettingsRoute.Theme, preferenceKey = "key_effect_speed",
+            R.string.key_effect_speed, P_STYLE, listOf("打字特效", "按键特效"),
+            route = SettingsRoute.KeyboardStyle, preferenceKey = "key_effect_speed",
         ),
         SettingsSearchEntry(
-            R.string.key_effect_density, P_THEME, listOf("打字特效", "按键特效"),
-            route = SettingsRoute.Theme, preferenceKey = "key_effect_density",
+            R.string.key_effect_density, P_STYLE, listOf("打字特效", "按键特效"),
+            route = SettingsRoute.KeyboardStyle, preferenceKey = "key_effect_density",
         ),
         SettingsSearchEntry(
-            R.string.key_effect_custom_color_enabled, P_THEME, listOf("打字特效", "按键特效"),
-            route = SettingsRoute.Theme, preferenceKey = "key_effect_custom_color_enabled",
+            R.string.key_effect_custom_color_enabled, P_STYLE, listOf("打字特效", "按键特效"),
+            route = SettingsRoute.KeyboardStyle, preferenceKey = "key_effect_custom_color_enabled",
         ),
         SettingsSearchEntry(
-            R.string.key_effect_custom_color, P_THEME, listOf("打字特效", "按键特效"),
-            route = SettingsRoute.Theme, preferenceKey = "key_effect_custom_color",
+            R.string.key_effect_custom_color, P_STYLE, listOf("打字特效", "按键特效"),
+            route = SettingsRoute.KeyboardStyle, preferenceKey = "key_effect_custom_color",
         ),
         SettingsSearchEntry(
-            R.string.landed_effect_enable, P_THEME, listOf("落字", "上屏特效"),
-            route = SettingsRoute.Theme, preferenceKey = "landed_effect_enabled",
+            R.string.landed_effect_enable, P_STYLE, listOf("落字", "上屏特效"),
+            route = SettingsRoute.KeyboardStyle, preferenceKey = "landed_effect_enabled",
         ),
         SettingsSearchEntry(
-            R.string.landed_effect_direction, P_THEME, listOf("落字", "上屏特效"),
-            route = SettingsRoute.Theme, preferenceKey = "landed_effect_direction",
+            R.string.landed_effect_direction, P_STYLE, listOf("落字", "上屏特效"),
+            route = SettingsRoute.KeyboardStyle, preferenceKey = "landed_effect_direction",
         ),
         SettingsSearchEntry(
-            R.string.landed_effect_size, P_THEME, listOf("落字", "上屏特效"),
-            route = SettingsRoute.Theme, preferenceKey = "landed_effect_size",
+            R.string.landed_effect_size, P_STYLE, listOf("落字", "上屏特效"),
+            route = SettingsRoute.KeyboardStyle, preferenceKey = "landed_effect_size",
         ),
         SettingsSearchEntry(
-            R.string.landed_effect_speed, P_THEME, listOf("落字", "上屏特效"),
-            route = SettingsRoute.Theme, preferenceKey = "landed_effect_speed",
+            R.string.landed_effect_speed, P_STYLE, listOf("落字", "上屏特效"),
+            route = SettingsRoute.KeyboardStyle, preferenceKey = "landed_effect_speed",
         ),
         SettingsSearchEntry(
-            R.string.landed_allow_han, P_THEME, listOf("落字", "上屏特效"),
-            route = SettingsRoute.Theme, preferenceKey = "landed_allow_han",
+            R.string.landed_allow_han, P_STYLE, listOf("落字", "上屏特效"),
+            route = SettingsRoute.KeyboardStyle, preferenceKey = "landed_allow_han",
         ),
         SettingsSearchEntry(
-            R.string.landed_allow_alpha, P_THEME, listOf("落字", "上屏特效"),
-            route = SettingsRoute.Theme, preferenceKey = "landed_allow_alpha",
+            R.string.landed_allow_alpha, P_STYLE, listOf("落字", "上屏特效"),
+            route = SettingsRoute.KeyboardStyle, preferenceKey = "landed_allow_alpha",
         ),
         SettingsSearchEntry(
-            R.string.landed_allow_symbol, P_THEME, listOf("落字", "上屏特效"),
-            route = SettingsRoute.Theme, preferenceKey = "landed_allow_symbol",
+            R.string.landed_allow_symbol, P_STYLE, listOf("落字", "上屏特效"),
+            route = SettingsRoute.KeyboardStyle, preferenceKey = "landed_allow_symbol",
         ),
         SettingsSearchEntry(
-            R.string.move_main_text_for_alt_label, P_THEME,
+            R.string.move_main_text_for_alt_label, P_STYLE,
             listOf("main text", "主字符", "主标签", "副标签", "居中", "按键文字", "center"),
-            route = SettingsRoute.Theme
+            route = SettingsRoute.KeyboardStyle
         ),
         SettingsSearchEntry(
-            R.string.show_key_alt_labels, P_THEME,
+            R.string.show_key_alt_labels, P_STYLE,
             listOf(
                 "alt label", "show alt label", "副标签", "显示副标签", "隐藏副标签",
                 "按键副标签", "fubiaoqian", "swipe label"
             ),
-            route = SettingsRoute.Theme
+            route = SettingsRoute.KeyboardStyle
         ),
         SettingsSearchEntry(
-            R.string.alt_label_on_side, P_THEME,
+            R.string.alt_label_on_side, P_STYLE,
             listOf("alt label", "swipe label", "副标签", "侧边", "侧边显示", "fubiaoqian"),
-            route = SettingsRoute.Theme
+            route = SettingsRoute.KeyboardStyle
         ),
         SettingsSearchEntry(
-            R.string.alt_label_side, P_THEME,
+            R.string.alt_label_side, P_STYLE,
             listOf("alt label side", "副标签侧边位置", "左侧", "右侧", "left", "right"),
-            route = SettingsRoute.Theme
+            route = SettingsRoute.KeyboardStyle
         ),
         SettingsSearchEntry(
-            R.string.punctuation_position, P_THEME,
+            R.string.punctuation_position, P_STYLE,
             listOf("punctuation", "标点", "biaodian", "符号位置"),
-            route = SettingsRoute.Theme
+            route = SettingsRoute.KeyboardStyle
         ),
         SettingsSearchEntry(
-            R.string.navbar_background, P_THEME,
+            R.string.navbar_background, P_STYLE,
             listOf("navbar", "导航栏", "daohanglan"),
-            route = SettingsRoute.Theme
+            route = SettingsRoute.KeyboardStyle
         ),
         SettingsSearchEntry(
             R.string.follow_system_day_night_theme, P_THEME,
             listOf("dark mode", "夜间", "yejian", "跟随系统", "深色"),
-            route = SettingsRoute.Theme
+            route = SettingsRoute.Theme, preferenceKey = null
         ),
         SettingsSearchEntry(
             R.string.light_mode_theme, P_THEME,
             listOf("light theme", "亮色", "liangse", "日间"),
-            route = SettingsRoute.Theme
+            route = SettingsRoute.Theme, preferenceKey = null
         ),
         SettingsSearchEntry(
             R.string.dark_mode_theme, P_THEME,
             listOf("dark theme", "暗色", "anse", "夜间"),
-            route = SettingsRoute.Theme
+            route = SettingsRoute.Theme, preferenceKey = null
         ),
 
         /* ===== Android：虚拟键盘 ===== */

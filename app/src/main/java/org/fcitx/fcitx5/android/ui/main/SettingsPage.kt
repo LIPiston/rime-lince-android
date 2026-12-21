@@ -37,6 +37,7 @@ import org.fcitx.fcitx5.android.ui.main.settings.group.SettingsGroupFragment
 import org.fcitx.fcitx5.android.ui.main.settings.group.SettingsGroupSpecs
 import org.fcitx.fcitx5.android.ui.main.settings.theme.SettingsUiAppearanceFragment
 import org.fcitx.fcitx5.android.ui.main.settings.theme.SettingsUiMotionFragment
+import org.fcitx.fcitx5.android.ui.main.settings.theme.ThemeSettingsFragment
 import org.fcitx.fcitx5.android.ui.main.settings.theme.ThemeFragment
 import org.fcitx.fcitx5.android.utils.AppUtil
 import org.fcitx.fcitx5.android.utils.lazyRoute
@@ -119,6 +120,7 @@ private fun Fragment.settingsPageTitle(): String {
         }
     }
     return getString(when (this) {
+        is ThemeSettingsFragment -> R.string.keyboard_style
         is ThemeFragment -> R.string.theme
         is SettingsUiAppearanceFragment -> R.string.settings_ui_appearance
         is SettingsUiMotionFragment -> R.string.settings_ui_motion_title
