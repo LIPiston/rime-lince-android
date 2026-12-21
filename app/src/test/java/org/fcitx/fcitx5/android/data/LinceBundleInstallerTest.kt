@@ -180,6 +180,81 @@ class LinceBundleInstallerTest {
         assertFalse(install(bundle(user, meta, 4, data, version = "163:new")))
     }
 
+    @Test fun appUpgradeKeepsModelEnabledPerSchemaAndDiscardsUnrelatedCustomSettings() {
+        val user = temp.newFolder(); val meta = temp.newFolder()
+        val source = "translator: {enable_correction: true}\n"
+        val data = LinceInputSettings.schemas.keys.associate { "$it.schema.yaml" to source }
+        install(bundle(user, meta, 4, data, version = "old"))
+        val enabledSchemas = setOf("lince", "double_pinyin_flypy")
+        LinceInputSettings.schemas.keys.forEach { schema ->
+            val document = LinceInputSettings.Document(schema, source, "patch: {menu/page_size: 9}\n")
+            put(user, "$schema.custom.yaml", if (schema in enabledSchemas) document.model(true)
+                else "patch: {menu/page_size: 9}\n")
+        }
+        put(user, LinceInputSettings.MODEL_FILE, "downloaded model")
+        val upgrade = bundle(user, meta, 4, data, version = "new")
+        assertTrue(upgrade.activate(true, { changed ->
+            assertTrue(changed)
+            LinceInputSettings.schemas.keys.forEach { schema ->
+                val custom = File(user, "$schema.custom.yaml").takeIf { it.exists() }?.readText() ?: "patch: {}\n"
+                assertEquals(schema, schema in enabledSchemas,
+                    LinceInputSettings.Document(schema, File(user, "$schema.schema.yaml").readText(), custom).modelEnabled())
+                assertFalse(custom.contains("page_size"))
+            }
+        }, { fail("no stop") }, { _, _ -> }))
+        assertEquals("downloaded model", File(user, LinceInputSettings.MODEL_FILE).readText())
+        assertFalse(install(upgrade))
+    }
+
+    @Test fun resourceUpgradeKeepsModelAndDisablingRestoresNewSchemaDefaults() {
+        val user = temp.newFolder(); val meta = temp.newFolder()
+        val oldSource = "grammar: {collocation_penalty: -7}\ntranslator: {max_homophones: 12}\n"
+        install(bundle(user, meta, 1, mapOf("lince.schema.yaml" to oldSource)))
+        val original = LinceInputSettings.Document("lince", oldSource,
+            "patch: {grammar/language: obsolete-language, grammar/collocation_penalty: -3}\n")
+        val staleBaseline = original.captureModelBaseline()
+        put(user, "lince.custom.yaml", original.model(true))
+        val newSource = "grammar: {collocation_penalty: -9}\ntranslator: {max_homophones: 16}\n"
+        assertTrue(install(bundle(user, meta, 2, mapOf("lince.schema.yaml" to newSource))))
+        val upgraded = LinceInputSettings.Document("lince", newSource, File(user, "lince.custom.yaml").readText())
+        assertTrue(upgraded.modelEnabled())
+        val disabled = upgraded.model(false, staleBaseline)
+        val yaml = WanxiangYaml()
+        val effective = yaml.literalView(yaml.document(newSource), yaml.document(disabled))
+        assertNull(yaml.get(effective, "grammar/language"))
+        assertEquals("-9", yaml.text(yaml.get(effective, "grammar/collocation_penalty")!!))
+        assertEquals("16", yaml.text(yaml.get(effective, "translator/max_homophones")!!))
+        assertNull(yaml.get(effective, "grammar/collocation_max_length"))
+        assertNull(yaml.get(effective, "translator/contextual_suggestions"))
+        put(user, "lince.custom.yaml", disabled)
+        assertTrue(install(bundle(user, meta, 3, mapOf("lince.schema.yaml" to newSource))))
+        assertFalse(File(user, "lince.custom.yaml").exists())
+    }
+
+    @Test fun interruptedModelUpgradeRestoresOriginalCustomBeforeRetry() {
+        val user = temp.newFolder(); val meta = temp.newFolder()
+        val source = "translator: {enable_correction: true}\n"
+        val data = mapOf("lince.schema.yaml" to source)
+        install(bundle(user, meta, 1, data))
+        val original = LinceInputSettings.Document("lince", source, "patch: {menu/page_size: 9}\n").model(true)
+        put(user, "lince.custom.yaml", original)
+        put(user, "build/lince.schema.yaml", "old cache")
+        val oldState = state(user, meta)
+        val upgrade = bundle(user, meta, 2, data)
+        assertTrue(runCatching {
+            upgrade.activate(true, { error("start failed") }, { error("stop failed") }, { _, _ -> })
+        }.isFailure)
+        assertTrue(File(user, "lince.custom.yaml").isFile)
+        assertFalse(File(user, "lince.custom.yaml").readText().contains("page_size"))
+        repeat(2) { upgrade.recover() }
+        assertEquals(original, File(user, "lince.custom.yaml").readText())
+        assertEquals("old cache", File(user, "build/lince.schema.yaml").readText())
+        assertEquals(oldState, state(user, meta))
+        assertTrue(install(upgrade))
+        assertTrue(LinceInputSettings.Document("lince", source,
+            File(user, "lince.custom.yaml").readText()).modelEnabled())
+    }
+
     @Test fun restoredPersonalDataCanReceiveFreshBundledSchemes() {
         val user = temp.newFolder(); val meta = temp.newFolder()
         put(user, "lince.userdb/CURRENT", "restored learning")

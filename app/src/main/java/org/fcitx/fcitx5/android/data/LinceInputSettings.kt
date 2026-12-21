@@ -42,6 +42,7 @@ internal object LinceInputSettings {
         "grammar/non_collocation_penalty" to -6, "grammar/weak_collocation_penalty" to -100,
         "grammar/rear_penalty" to -20, "translator/max_homophones" to 8, "translator/max_homographs" to 8)
     private val modelPaths = modelNumbers.keys + listOf("grammar/language", "translator/contextual_suggestions")
+    private const val MODEL_RESTORE_DEFAULTS = "lince_android_model_restore_defaults"
 
     class Document internal constructor(val schema: String, sourceText: String, customText: String) {
         private val yaml = WanxiangYaml()
@@ -77,6 +78,11 @@ internal object LinceInputSettings {
             set("speller/algebra", yaml.sequence((if (enabled) listOf(rule.algebra) + rules else rules).map(yaml::string)))
             return yaml.dump(custom)
         }
+        /** Upgrades discard old custom values, including the restore point in app preferences. */
+        fun modelAfterUpgrade(): String {
+            yaml.put(custom, MODEL_RESTORE_DEFAULTS, yaml.scalar(true))
+            return model(true)
+        }
         fun model(enabled: Boolean, baseline: Map<String, String?>? = null): String {
             if (enabled) {
                 modelNumbers.forEach { (path, value) ->
@@ -85,19 +91,21 @@ internal object LinceInputSettings {
                 set("grammar/language", yaml.string(MODEL))
                 set("translator/contextual_suggestions", yaml.scalar(false))
             } else {
+                val restore = if (yaml.boolean(yaml.member(custom, MODEL_RESTORE_DEFAULTS))) emptyMap() else baseline
                 modelNumbers.forEach { (path, value) ->
                     val current = yaml.get(effective, path) as? ScalarNode
-                    if (baseline != null && current?.value == value.toString())
-                        set(path, baseline[path]?.let(yaml::parse))
+                    if (restore != null && current?.value == value.toString())
+                        set(path, restore[path]?.let(yaml::parse))
                 }
                 val contextValue = (yaml.get(effective, "translator/contextual_suggestions") as? ScalarNode)?.value
-                if (baseline != null && contextValue == "false")
+                if (restore != null && contextValue == "false")
                     set("translator/contextual_suggestions",
-                        baseline["translator/contextual_suggestions"]?.let(yaml::parse))
+                        restore["translator/contextual_suggestions"]?.let(yaml::parse))
                 if ((yaml.get(effective, "grammar/language") as? ScalarNode)?.value == MODEL) {
-                    if (baseline != null) set("grammar/language", baseline["grammar/language"]?.let(yaml::parse))
+                    if (restore != null) set("grammar/language", restore["grammar/language"]?.let(yaml::parse))
                     else set("grammar/language", null)
                 }
+                yaml.put(custom, MODEL_RESTORE_DEFAULTS, null)
             }
             return yaml.dump(custom)
         }

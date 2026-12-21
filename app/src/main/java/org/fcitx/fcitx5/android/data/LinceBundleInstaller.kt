@@ -71,7 +71,7 @@ internal class LinceBundleInstaller(
             require(journal.nativeFiles.map { it.path }.toSet() == setOf("user.yaml", "installation.yaml"))
             journal.directories.forEach { requireResource(it); child(root, it) }
             journal.changes.forEach {
-                if (!it.remove) requireResource(it.path)
+                if (!it.remove && it.path !in modelCustomPaths) requireResource(it.path)
                 else require(!RimePersonalData.preserves(it.path) && !RimePersonalData.installationFile(it.path) &&
                     it.path.substringBefore('/') != "build")
                 child(root, it.path)
@@ -192,6 +192,26 @@ internal class LinceBundleInstaller(
                     }
                 }
             }
+            // Keep only the app's model choice. Regenerate its patch against the new schema
+            // before deployment, in the same journal as resource replacement and rollback.
+            val modelSettings = mutableSetOf<String>()
+            if (previous != null) LinceInputSettings.schemas.keys.forEach { schema ->
+                val schemaPath = "$schema.schema.yaml"
+                val customPath = "$schema.custom.yaml"
+                if (schemaPath !in incoming) return@forEach
+                val custom = child(root, customPath)
+                if (!custom.exists()) return@forEach
+                val source = child(root, schemaPath)
+                val old = LinceInputSettings.Document(schema,
+                    if (source.exists()) readSettings(source) else "{}\n", readSettings(custom))
+                if (old.modelEnabled()) {
+                    val updated = LinceInputSettings.Document(schema,
+                        readSettings(child(tx, "new/$schemaPath")), "patch: {}\n").modelAfterUpgrade()
+                    FileUtil.writeAtomically(child(tx, "new/$customPath"), updated)
+                    changes += Change(customPath, true)
+                    modelSettings += customPath
+                }
+            }
             // Replace the complete scheme tree, including edits, retired dictionaries and
             // custom patches. Personal learning data never enters the replacement plan.
             BackupFileTree.visit(root, skip = { file ->
@@ -199,7 +219,7 @@ internal class LinceBundleInstaller(
                     RimePersonalData.preserves(file.relativeTo(root).invariantSeparatorsPath))
             }) { file ->
                 val path = file.relativeTo(root).invariantSeparatorsPath
-                if (file.isFile && path !in incoming && !RimePersonalData.installationFile(path)) {
+                if (file.isFile && path !in incoming && path !in modelSettings && !RimePersonalData.installationFile(path)) {
                     changes += Change(path, true, true)
                 }
             }
@@ -279,6 +299,13 @@ internal class LinceBundleInstaller(
     companion object {
         private const val OWNER = "rime-lince-android-bundle-v1\n"
         private const val REPLACEMENT_VERSION = 1
+        private val modelCustomPaths = LinceInputSettings.schemas.keys.map { "$it.custom.yaml" }.toSet()
+        private fun readSettings(file: File): String {
+            require(file.isFile && file.length() <= RimeAssistantFiles.MAX_FILE_BYTES) {
+                "模型设置文件超过读取范围：${file.name}"
+            }
+            return file.readText()
+        }
         internal fun digest(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256")
             .digest(bytes).joinToString("") { "%02x".format(it.toInt() and 255) }
         internal fun hash(file: File): String {
