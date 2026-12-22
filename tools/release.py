@@ -18,6 +18,7 @@ ABI_IDS = {'armeabi-v7a': 1, 'arm64-v8a': 2, 'x86': 3, 'x86_64': 4}
 TAG = re.compile(r'(?P<base>(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)'
                  r'(?:-hotfix\.[1-9]\d*)?)(?:-(?P<prerelease>alpha|beta|rc)\.[1-9]\d*)?')
 APPLICATION_ID = 'io.github.lipiston.rimelince'
+CONTRIBUTORS = '## 本次更新贡献者'
 
 
 def run(*command):
@@ -73,12 +74,17 @@ def identity(tag, channel, github_output):
     print(json.dumps(data))
 
 
-def changelog(tag, output):
-    if TAG.fullmatch(tag) is None:
-        raise ValueError('Invalid release tag')
+def github_repository():
     repository = os.environ['GITHUB_REPOSITORY']
     if not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', repository):
         raise ValueError('Invalid GitHub repository')
+    return repository
+
+
+def changelog(tag, output):
+    if TAG.fullmatch(tag) is None:
+        raise ValueError('Invalid release tag')
+    repository = github_repository()
     commit = run('git', 'rev-parse', 'HEAD')
     if run('git', 'rev-parse', f'refs/tags/{tag}^{{commit}}') != commit:
         raise ValueError('Checkout is not the requested tag')
@@ -96,6 +102,10 @@ def release_order(tag):
     base = TAG.fullmatch(tag)['base']
     core, _, hotfix = base.partition('-hotfix.')
     return (*map(int, core.split('.')), int(hotfix or 0))
+
+
+def markdown_text(value):
+    return re.sub(r'([\\`*{}\[\]()<>_!|])', r'\\\1', value)
 
 
 def commit_changelog(tag, repository, commit):
@@ -122,17 +132,24 @@ def commit_changelog(tag, repository, commit):
             ancestry.check_returncode()
     else:
         raise ValueError('No previous published stable release on this history; provide release notes manually')
-    records = run('git', 'log', '--reverse', '--topo-order', '--format=%H%x00%s', f'{base}..{commit}', '--')
+    revision = f'{base}..{commit}'
+    records = run('git', 'log', '--reverse', '--topo-order', '--format=%H%x00%s', revision, '--')
     url = f'https://github.com/{repository}'
     lines = ['## 更新日志', '', f'自正式版 `{previous}` 至 `{tag}` 的提交：', '']
     for record in records.splitlines():
         sha, subject = record.split('\0', 1)
-        # Treat commit subjects as text, including Markdown and HTML characters.
-        subject = re.sub(r'([\\`*{}\[\]()<>_!|])', r'\\\1', subject)
-        lines.append(f'- {subject} ([`{sha[:9]}`]({url}/commit/{sha}))')
+        lines.append(f'- {markdown_text(subject)} ([`{sha[:9]}`]({url}/commit/{sha}))')
     if not records:
         lines.append('此范围内没有新增提交。')
     lines.extend(['', f'[完整差异]({url}/compare/{base}...{commit})', ''])
+    try:
+        authors = run('git', 'shortlog', '-s', '--group=author', '--group=trailer:co-authored-by', revision, '--')
+    except subprocess.CalledProcessError as error:
+        print(f'Cannot list contributors: {error}', file=sys.stderr)
+        authors = ''
+    if authors:
+        names = [line.split('\t', 1)[1] for line in authors.splitlines() if '\t' in line]
+        lines.extend([CONTRIBUTORS, '', markdown_text('、'.join(names)), ''])
     return '\n'.join(lines)
 
 
@@ -247,6 +264,21 @@ def validate_assets(directory, tag, commit):
     return reports, coverage
 
 
+def apk_downloads(tag, reports):
+    base = f'https://github.com/{github_repository()}/releases/download/{tag}'
+    files = {report['abi']: report['file'] for report in reports}
+    devices = {
+        'arm64-v8a': '大多数安卓手机和平板（推荐）',
+        'armeabi-v7a': '32 位 ARM 设备',
+        'x86_64': '64 位 x86 设备或模拟器',
+        'x86': '32 位 x86 设备或模拟器',
+    }
+    rows = ['## APK 下载', '', '| 适用设备 | 下载链接 |', '| --- | --- |']
+    for abi, device in devices.items():
+        rows.append(f'| {device} | [{abi}]({base}/{files[abi]}) |')
+    return '\n'.join(rows)
+
+
 def finalize(directory, tag):
     commit = run('git', 'rev-parse', 'HEAD')
     reports, coverage = validate_assets(directory, tag, commit)
@@ -254,12 +286,15 @@ def finalize(directory, tag):
     changes = (directory / 'CHANGELOG.md').read_text(encoding='utf-8').strip()
     if not changes:
         raise ValueError('Missing commit changelog')
+    changes, _, authors = changes.partition(f'\n\n{CONTRIBUTORS}\n\n')
+    credits = f'{CONTRIBUTORS}\n\n{authors}\n\n' if authors else ''
     notes = (changes + '\n\n---\n\n' + f'猞猁拼音 {tag}，用于非商业自用与免费分享。\n\n'
              f'源码提交：`{commit}`。按设备 ABI 选择 APK，使用 `SHA256SUMS` 核对附件。\n\n'
              f'资源提交：`{coverage["resourceSelection"]["commit"]}`；资源序号：{coverage["resourceSelection"]["resourceEpoch"]}。\n\n'
              '随附 Android、固定资源子模块、SDK 原生源码／补丁及已取得的 Maven source JAR；'
              '来源覆盖见 `source-coverage.json`，许可及交付说明见源码包 `docs/CREDITS.zh-CN.md`、'
-             '`docs/notices/SOURCE_DELIVERY.md`。自动构建不包含真实设备验收。\n')
+             '`docs/notices/SOURCE_DELIVERY.md`。自动构建不包含真实设备验收。\n\n'
+             f'{credits}{apk_downloads(tag, reports)}\n')
     (directory / 'RELEASE_NOTES.md').write_text(notes, encoding='utf-8')
     assets = sorted(p for p in directory.iterdir() if p.name != 'SHA256SUMS')
     if any(not p.is_file() or p.is_symlink() or p.stat().st_size >= 2**31 for p in assets):

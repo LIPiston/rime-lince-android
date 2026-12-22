@@ -76,6 +76,8 @@ Base64 只是编码，该文件与私钥同样保密；配置后删除这份中�
 
 更新日志直接读取 Git 提交标题，逐条附提交链接。准备阶段从本仓库已公开的正式 Release 中，选择版本号低于本次、且提交为本次祖先的最高版本，列出 `上版提交..本次提交` 的全部作者提交；同一 X.Y.Z 内按原版、hotfix.1、hotfix.2 等数字顺序比较，修复版也可作后续版本的起点。草稿、预发布和只有标签而未发布的版本均不作起点。日志只生成一次，后续作为 artifact 传递，不调用 GitHub 的自动 PR 日志生成器。仓库内不另行维护手写版本摘要或更新日志，见[规则总表 DOC-11](RULES.zh-CN.md#文档维护)。
 
+正式版和预发布版均在 APK 下载表正上方列出「本次更新贡献者」。名单与更新日志使用相同提交范围，按显示名合并提交作者和 `Co-authored-by` 共同作者，不列邮箱。没有新增提交、日志回退或名单统计失败时省略该段，保留下载表。
+
 自动日志因查询失败、比较标签缺失或没有上一正式版等原因无法生成时，在 Actions 日志记录失败原因，更新日志正文统一写为「请自行添加本版本的更新内容。」，继续发行流程，由维护者发布后编辑 Release。所有版本使用同一回退规则，不展开全部上游历史；本次标签与检出提交的一致性、签名、资源及附件校验仍须通过。
 
 可在完整历史、已检出目标标签的仓库中预览自动日志及回退结果：
@@ -92,7 +94,9 @@ GITHUB_REPOSITORY=LIPiston/rime-lince-android \
 
 [共用准备流程](../.github/workflows/release-prepare.yml)先验证标签并固定 Android 提交、版本和构建时间，自动拉取 `rime-lince/main` 并生成一次资源快照，再运行 CI，随后分别构建 `armeabi-v7a`、`arm64-v8a`、`x86`、`x86_64`。每个 APK 检查包名、版本、单 ABI、签名证书、固定词库及原生链接；汇总时要求四个 ABI 使用相同签名和资源清单。CI、四 ABI 和源码任务只取该快照的 SHA，构建中途不再追逐 main。构建 checkout 自动调整索引 Gitlink 和资源序号，不提交或推送；快照、临时调整和实际来源写入发行附件。资源序号规则及本地复现见[构建说明](native/README.md)。
 
-最终 artifact `lince-release-<tag>` 包含四个 APK、逐 ABI 审计记录和资源清单、`android-sources.tar.gz`、`native-sources.tar.gz`、`maven-sources.tar.gz`、`source-coverage.json`、`resource-selection.json`、`release-manifest.json`、`CHANGELOG.md`、`RELEASE_NOTES.md` 和覆盖全部其他附件的 `SHA256SUMS`。`RELEASE_NOTES.md` 在提交日志后附构建、资源及源码交付说明，公开 Release 正文直接使用该文件。Android 来源展开实际选定的资源及固定预设子模块并按策略省略搜狗热词；SDK 归集固定来源、补丁和许可；Maven 任务按实际 Release／desugaring 坐标收集已发布的 source JAR，并记录二进制及源码摘要。未取得的 source JAR 逐项写入覆盖清单，不宣称已取得全部对应源码；其他交付边界见[源码说明](notices/SOURCE_DELIVERY.md)。
+最终 artifact `lince-release-<tag>` 包含四个 APK、逐 ABI 审计记录和资源清单、`android-sources.tar.gz`、`native-sources.tar.gz`、`maven-sources.tar.gz`、`source-coverage.json`、`resource-selection.json`、`release-manifest.json`、`CHANGELOG.md`、`RELEASE_NOTES.md` 和覆盖全部其他附件的 `SHA256SUMS`。正式版和预发布版都使用 `RELEASE_NOTES.md` 作为发布正文。汇总时在提交日志、构建、资源及源码交付说明之后，向正文末尾追加 APK 下载表，按适用设备列出四个架构，优先展示 `arm64-v8a`。直链使用 `GITHUB_REPOSITORY`、本次完整标签和通过审计的 APK 文件名，发布后可用。
+
+Android 来源展开实际选定的资源及固定预设子模块并按策略省略搜狗热词；SDK 归集固定来源、补丁和许可；Maven 任务按实际 Release／desugaring 坐标收集已发布的 source JAR，并记录二进制及源码摘要。未取得的 source JAR 逐项写入覆盖清单，不宣称已取得全部对应源码；其他交付边界见[源码说明](notices/SOURCE_DELIVERY.md)。
 
 [共用发布流程](../.github/workflows/release-publish.yml)再次核对附件、校验和及标签提交，先创建带全量附件的 draft，上传完成后公开。不覆盖已有 Release；上传或公开步骤失败时可能留下 draft，检查后手动处理。设备测试与来源授权不由流水线自动判定，测试报告和来源覆盖清单应与实际版本一起审阅。
 

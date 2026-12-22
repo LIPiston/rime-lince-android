@@ -4,6 +4,7 @@ from pathlib import Path
 import io
 import json
 import os
+import re
 import subprocess
 import tarfile
 import tempfile
@@ -13,6 +14,7 @@ from unittest.mock import patch
 import release
 
 
+@patch.dict(os.environ, GITHUB_REPOSITORY='test/repo')
 class ReleaseTest(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
@@ -25,7 +27,8 @@ class ReleaseTest(unittest.TestCase):
 
     def fixture(self, prerelease=True):
         self.tag = self.version + '-rc.1' if prerelease else self.version
-        (self.directory / 'CHANGELOG.md').write_text('## 更新日志\n\n- 提交记录\n', encoding='utf-8')
+        (self.directory / 'CHANGELOG.md').write_text(
+            '## 更新日志\n\n- 提交记录\n\n## 本次更新贡献者\n\nAlice、Test\n', encoding='utf-8')
         selected = dict(commit='d' * 40, resourceEpoch=8000002)
         release.write(self.directory / 'resource-selection.json', selected)
         for abi, index in release.ABI_IDS.items():
@@ -75,11 +78,30 @@ class ReleaseTest(unittest.TestCase):
             with self.subTest(tag=tag), self.assertRaises(ValueError):
                 release.tag_version(tag)
 
+    def assert_downloads(self):
+        notes = (self.directory / 'RELEASE_NOTES.md').read_text()
+        body, table = notes.split('\n\n## APK 下载\n\n')
+        changes = (self.directory / 'CHANGELOG.md').read_text()
+        self.assertTrue(body.startswith(changes.split('## 本次更新贡献者')[0]))
+        if '## 本次更新贡献者' in changes:
+            self.assertEqual(body.count('## 本次更新贡献者'), 1)
+            self.assertTrue(body.endswith('\n\n## 本次更新贡献者\n\nAlice、Test'))
+        else:
+            self.assertNotIn('## 本次更新贡献者', body)
+        self.assertIn('docs/notices/SOURCE_DELIVERY.md', body)
+        self.assertTrue(table.startswith('| 适用设备 | 下载链接 |\n| --- | --- |\n'))
+        self.assertEqual(len(table.splitlines()), 2 + len(release.ABI_IDS))
+        links = re.findall(r'\[([^]]+)\]\(([^)]+)\)', table)
+        self.assertEqual(links[0][0], 'arm64-v8a')
+        self.assertCountEqual(links, [(abi, f'https://github.com/test/repo/releases/download/{self.tag}/'
+                                     f'rime-lince-{self.tag}-{abi}.apk') for abi in release.ABI_IDS])
+
     def test_stable_matrix_finalize_and_verify(self):
         self.fixture(prerelease=False)
         with patch.object(release, 'run', return_value=self.commit):
             release.finalize(self.directory, self.tag)
         release.verify(self.directory, self.tag, self.commit)
+        self.assert_downloads()
 
     def test_matrix_finalize_and_verify(self):
         self.fixture()
@@ -87,20 +109,19 @@ class ReleaseTest(unittest.TestCase):
             release.finalize(self.directory, self.tag)
         release.verify(self.directory, self.tag, self.commit)
         self.assertIn('SHA256SUMS', {p.name for p in self.directory.iterdir()})
-        self.assertTrue((self.directory / 'RELEASE_NOTES.md').read_text().startswith('## 更新日志\n\n- 提交记录\n'))
+        self.assert_downloads()
 
     def test_fallback_notes_reach_release_body_and_checksums(self):
         self.fixture()
         with patch.object(release, 'run', return_value=self.commit), \
                 patch.object(release, 'commit_changelog', side_effect=ValueError('No previous release')), \
-                patch.dict(os.environ, GITHUB_REPOSITORY='test/repo'), \
                 patch('sys.stderr', new_callable=io.StringIO):
             release.changelog(self.tag, self.directory / 'CHANGELOG.md')
             release.finalize(self.directory, self.tag)
         release.verify(self.directory, self.tag, self.commit)
         changes = (self.directory / 'CHANGELOG.md').read_text()
         self.assertEqual(changes, '## 更新日志\n\n请自行添加本版本的更新内容。\n')
-        self.assertTrue((self.directory / 'RELEASE_NOTES.md').read_text().startswith(changes.strip()))
+        self.assert_downloads()
         self.assertIn('  CHANGELOG.md\n', (self.directory / 'SHA256SUMS').read_text())
 
     def test_missing_abi_is_rejected(self):
@@ -219,6 +240,13 @@ class ChangelogTest(unittest.TestCase):
         self.assertIn(f'/compare/{self.base}...', text)
         self.assertLess(text.index('新功能'), text.index('修复问题'))
         self.assertEqual(self.errors.getvalue(), '')
+
+    def test_contributors_only_include_current_authors_and_coauthors_once(self):
+        self.git('config', 'user.name', 'Alice')
+        for tag in ('0.3.0-rc.1', '0.3.0'):
+            self.commit('feat: 新功能\n\nCo-authored-by: Bob [B] <bob@example.invalid>', tag)
+        release.changelog('0.3.0', self.output)
+        self.assertEqual(self.output.read_text().split('## 本次更新贡献者\n\n')[1].strip(), r'Alice、Bob \[B\]')
 
     def test_non_ancestor_stable_release_is_skipped(self):
         self.git('checkout', '-q', '--orphan', 'other-line')
