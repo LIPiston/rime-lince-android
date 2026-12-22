@@ -1126,6 +1126,65 @@ std::optional<RawInput> Engine::rawInput(int64_t generation, int64_t revision) {
     if (caret > text.size() || text.size() > static_cast<size_t>(std::numeric_limits<int>::max())) return std::nullopt;
     return RawInput{std::move(text), static_cast<int>(caret)};
 }
+std::vector<std::string> Engine::candidateUsage(int64_t generation, int64_t revision, int index, bool pageLocal) {
+    owner();
+    if (gate(generation) != Ready || revision != revision_ || sessionNoLearning_ || index < -1 ||
+        index > 10000 || !strokeSequence_.empty() || api_->get_option(session_, "ascii_mode") ||
+        api_->get_option(session_, "private_mode") || api_->get_option(session_, "_no_learning")) return {};
+    char schema[1024]{};
+    if (!api_->get_current_schema(session_, schema, sizeof(schema)) ||
+        (std::string(schema) != "lince" && std::string(schema) != "double_pinyin" &&
+         std::string(schema) != "double_pinyin_mspy" && std::string(schema) != "double_pinyin_flypy")) return {};
+    const auto raw = rawInput(generation, revision);
+    if (!raw || raw->text.empty() || raw->text.size() > 64 || raw->caret != static_cast<int>(raw->text.size()) ||
+        !std::all_of(raw->text.begin(), raw->text.end(), [](char c) {
+            return (c >= 'a' && c <= 'z') || c == '\'' || c == ';';
+        })) return {};
+    RimeContext context{}; RIME_STRUCT_INIT(RimeContext, context);
+    if (!api_->get_context(session_, &context)) return {};
+    ScopeExit cleanup([&] { api_->free_context(&context); });
+    if (context.composition.sel_start != 0 || context.menu.page_size <= 0 || context.menu.page_size > 256 ||
+        context.menu.page_no < 0 || context.menu.page_no > 10000 / context.menu.page_size) return {};
+    const bool correctedMenu = !corrections_.empty();
+    if (correctedMenu && !correctionRootMatches()) return {};
+    const int page = correctedMenu ? correctionPage_ : context.menu.page_no;
+    const int size = correctedMenu ? correctionPageSize_ : context.menu.page_size;
+    const int highlighted = correctedMenu ? correctionHighlight_ : context.menu.highlighted_candidate_index;
+    if (index == -1) {
+        if (!pageLocal || highlighted < 0) return {};
+        index = highlighted;
+    }
+    if (pageLocal && index >= size) return {};
+    const int64_t absolute = index + (pageLocal ? static_cast<int64_t>(page) * size : 0);
+    if (absolute > 10000) return {};
+    const int global = static_cast<int>(absolute);
+    const auto words = candidates(generation, global, 1);
+    if (words.size() < 2 || words[0].empty() || words[0].size() > 512) return {};
+    const int correction = correctedMenu ? correctionIndex(global) : -1;
+    return {raw->text, words[0], correction >= 0 ? corrections_[correction].input : "",
+        std::to_string(global)};
+}
+std::vector<std::string> Engine::candidateUsageKey(int64_t generation, int64_t revision, int sym, int mask) {
+    owner();
+    if (gate(generation) != Ready || revision != revision_ || sessionNoLearning_ ||
+        (mask & ((1 << 0) | (1 << 2) | (1 << 3) | (1 << 6) | (1 << 26))) ||
+        api_->get_option(session_, "private_mode") || api_->get_option(session_, "_no_learning")) return {};
+    if (sym == ' ' || sym == 0xff80) return candidateUsage(generation, revision, -1, true);
+    // Built-in pinyin schemas use numeric selection. Other schema bindings are outside this sample scope.
+    const int digit = sym >= '0' && sym <= '9' ? sym - '0' : sym >= 0xffb0 && sym <= 0xffb9 ? sym - 0xffb0 : -1;
+    if (digit < 0) return {};
+    RimeContext context{}; RIME_STRUCT_INIT(RimeContext, context);
+    if (!api_->get_context(session_, &context)) return {};
+    const auto keys = safe(context.menu.select_keys);
+    api_->free_context(&context);
+    int index = digit ? digit - 1 : 9;
+    if (!keys.empty()) {
+        const auto found = keys.find(static_cast<char>('0' + digit));
+        if (found == std::string::npos) return {};
+        index = static_cast<int>(found);
+    }
+    return candidateUsage(generation, revision, index, true);
+}
 void Engine::invalidateStatusCache() { statusCache_.reset(); }
 void Engine::readStatus(Snapshot& result) {
     struct StatusFields { std::string schema, schemaName; bool ascii = false; };
@@ -2125,10 +2184,10 @@ std::vector<std::string> Engine::candidates(int64_t generation, int offset, int 
     }
     return rawCandidates(offset, limit);
 }
-std::vector<std::string> Engine::rawCandidates(int offset, int limit) {
+std::vector<std::string> Engine::rawCandidates(int offset, int limit, RimeSessionId session) {
     std::vector<std::string> result;
     RimeCandidateListIterator iter{};
-    if (!api_->candidate_list_from_index(session_, &iter, offset)) return result;
+    if (!api_->candidate_list_from_index(session ? session : session_, &iter, offset)) return result;
     bool canEnd = true;
     ScopeExit cleanup([&] { if (canEnd) api_->candidate_list_end(&iter); });
     for (int i = 0; i < limit; ++i) {

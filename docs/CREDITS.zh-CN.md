@@ -14,7 +14,17 @@
 
 感谢 [CyIME](https://github.com/Cyletix/CyIME) 的作者与贡献者，本项目输入法层的自动纠错参考了 CyIME 的全拼纠错思路；内置 14 键参考其大写合并码、小写精确字母与左右滑动约定，来源与实现范围见[实施说明](layout/BUILTIN_COMPACT_LAYOUTS_PLAN.zh-CN.md)。
 
-整段纠错参考 CHIME、KNPTC、ACL 2014、LatinIME，以及 Fcitx5 Android／libime、CJIME、CyIME、清简的设计，未复制其代码、词库或模型；[研究说明](CORRECTION_RESEARCH.zh-CN.md#研究来源)保留固定来源及采用范围。新增 Kotlin、Python、宿主 C++ 工具和测试沿用 LGPL-2.1-or-later；Android 纠错脚本 `lince_correction_score.lua` 为 GPL-3.0-only。
+整段纠错的设计参考如下；该纠错实现未复制这些项目的代码、词库或模型。[研究说明](CORRECTION_RESEARCH.zh-CN.md#研究来源)保留固定提交及实现边界。
+
+| 项目 | 参考内容 |
+| --- | --- |
+| [Fcitx5 Android](https://github.com/fcitx5-android/fcitx5-android)／[Chinese addons](https://github.com/fcitx/fcitx5-chinese-addons)／[libime](https://github.com/fcitx/libime) | 拼音调用链中的音节邻键映射、解码路径的纠错标记，以及纠错与正常选词衔接的方式 |
+| [CJIME](https://github.com/onlyjco/CJIME) | `RimeDictionary.patch` 对原始、模糊与纠错读音的区分、原始路径保护、键盘邻键几何及有界搜索 |
+| [CyIME](https://github.com/Cyletix/CyIME) | 全拼纠错的产品思路；主线 `TypoCorrection.kt` 用于直接输入路径的非中文纠正，中文解码对照采用 CJIME 补丁 |
+| [清简 / qingjian](https://github.com/qingjian-team/qingjian) | 联合比较中文解码分数与键盘编辑代价、合法拼音判断及原始路径处理          |
+| [LatinIME](https://github.com/LineageOS/android_packages_inputmethods_LatinIME) | 区分建议展示与自动接受；英文阈值不直接用于中文 |
+
+另参考 [CHIME（IJCAI 2011）](https://www.ijcai.org/Abstract/11/424)、[KNPTC](https://arxiv.org/abs/1805.00741)、[ACL 2014 联合图模型](https://aclanthology.org/P14-1142/)的键盘噪声、拼音切分与中文联合解码研究，未移植其模型或数据。新增 Kotlin、Python、宿主 C++ 工具和测试沿用 LGPL-2.1-or-later；Android 纠错脚本 `lince_correction_score.lua` 为 GPL-3.0-only。
 
 Android 前端及其修改沿用 [LGPL-2.1-or-later](../LICENSE)。Android 侧主要修改包括独立应用身份与图标、固定猞猁资源生成和事务安装、方案范围、原生设置与交互调整，以及用户统计的按需读取。具体变更以源码、历史和生成清单为准。猞猁方案主体及其对雾凇的修改为 GPL-3.0-only；第三方词表、脚本、原生库、素材各自保留条款，根 LICENSE 不替代它们的许可，也不单独决定组合 APK 的分发条件。
 

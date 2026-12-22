@@ -28,6 +28,22 @@ internal object PinyinCorrection {
     )
     fun supports(schema: String) = schema in schemas
 
+    /** Syntactic segmentability only; a legal spelling can still be the wrong word. */
+    fun fullySegmentable(raw: String): Boolean {
+        if (raw.isEmpty() || raw.length > 64 || raw.any { it !in 'a'..'z' && it != '\'' }) return false
+        return raw.split('\'').all { part ->
+            if (part.isEmpty()) return@all false
+            val reachable = BooleanArray(part.length + 1)
+            reachable[0] = true
+            for (end in 1..part.length) {
+                reachable[end] = (maxOf(0, end - 6) until end).any {
+                    reachable[it] && part.substring(it, end) in syllables
+                }
+            }
+            reachable[part.length]
+        }
+    }
+
     // Standard QWERTY fallback, including the semicolon used by several double-pinyin schemes.
     private val positions = buildMap {
         listOf("qwertyuiop", "asdfghjkl;", "zxcvbnm").forEachIndexed { row, keys ->

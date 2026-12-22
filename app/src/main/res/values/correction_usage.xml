@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="development_assistance">帮帮猞猁</string>
+    <string name="correction_usage_enabled">记录候选使用数据</string>
+    <string name="correction_usage_summary">默认关闭。在本机记录拼音、所选词和次数，帮助改善纠错；不自动上传。</string>
+    <string name="correction_usage_consent">记录将包含你实际输入的拼音和所选文字，可能含私人内容，用于帮助开发者分析纠错，同时记录候选位置、纠错拼音、选择方式和次数。拼音合法不代表输入意图正确。仅采集内置 26 键拼音方案的完整候选上屏，排除密码、敏感、隐私及禁止学习的会话；不读取周围正文、应用名称或逐键轨迹。最多保留 5000 种样本，超出移除最早使用的样本。数据不进入备份或同步，关闭后停止新增并保留已有记录。导出后请先检查内容，再自行发送给开发者。</string>
+    <string name="correction_usage_export">导出候选使用数据</string>
+    <string name="correction_usage_export_summary">保存 JSON 文件，含输入拼音和所选文字；不会自动发送。关闭记录后仍可导出。</string>
+    <string name="correction_usage_clear">清空候选使用数据</string>
+    <string name="correction_usage_clear_confirm">删除本机采集的全部候选使用记录和计数？已导出的文件需自行删除。</string>
+    <string name="correction_usage_failed">候选使用数据操作失败，请重试</string>
+</resources>

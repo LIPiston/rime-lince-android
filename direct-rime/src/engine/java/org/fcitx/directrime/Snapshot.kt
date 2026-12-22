@@ -135,6 +135,9 @@ internal object Native {
     external fun key(generation: Long, sym: Int, mask: Int, release: Boolean, statistics: Boolean = false): Snapshot
     /** Actions 16 (single h/s/p/n/z) and 17 (0 clear, 1 undo) publish an invalidating handled snapshot. */
     external fun action(generation: Long, revision: Long, action: Int, index: Int, value: String, statistics: Boolean = false): Snapshot
+    /** Opt-in sample [raw, selected text, corrected spelling or empty, global index]. */
+    external fun candidateUsageKey(generation: Long, revision: Long, sym: Int, mask: Int): Array<String>
+    external fun candidateUsage(generation: Long, revision: Long, index: Int, pageLocal: Boolean): Array<String>
     external fun rawInput(generation: Long, revision: Long): RawInputState?
     external fun deploy(): Boolean
     /** Strict deployment result without creating an editor session or consuming an input epoch. */

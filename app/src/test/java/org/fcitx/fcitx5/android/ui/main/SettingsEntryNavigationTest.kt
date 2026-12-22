@@ -656,6 +656,24 @@ class SettingsEntryNavigationTest {
         assertEquals(Const.githubRepo, shadowOf(activity).nextStartedActivity.data.toString())
         sources.find("雾凇拼音 / rime-ice").performClick()
         assertEquals("https://github.com/iDvel/rime-ice", shadowOf(activity).nextStartedActivity.data.toString())
+        val credits = about.preferenceScreen.find(activity.getString(R.string.direct_rime_about_credits)) as PreferenceGroup
+        for ((title, url) in listOf(
+            "CJIME" to "https://github.com/onlyjco/CJIME",
+            "清简 / qingjian" to "https://github.com/qingjian-team/qingjian",
+            "CHIME · IJCAI 2011" to "https://www.ijcai.org/Abstract/11/424",
+            "KNPTC" to "https://arxiv.org/abs/1805.00741",
+            "ACL 2014 · 联合图模型" to "https://aclanthology.org/P14-1142/",
+        )) {
+            credits.find(title).performClick()
+            assertEquals(url, shadowOf(activity).nextStartedActivity.data.toString())
+        }
+        credits.find("完整致谢与参考说明").performClick()
+        assertNull(shadowOf(activity).nextStartedActivity)
+        val notice = requireNotNull(ShadowDialog.getLatestDialog())
+        val noticeBody = requireNotNull(notice.findViewById<TextView>(android.R.id.message)).text.toString()
+        assertTrue(noticeBody.contains("CHIME"))
+        assertTrue(noticeBody.contains("CJIME"))
+        notice.dismiss()
         val privacy = sources.find(activity.getString(R.string.privacy_policy))
         assertTrue(privacy.summary.toString().contains("离线"))
         privacy.performClick()
@@ -675,7 +693,18 @@ class SettingsEntryNavigationTest {
         current().preferenceScreen.find(activity.getString(R.string.settings_group_advanced)).performClick()
         val advanced = current() as AdvancedSettingsFragment
         advanced.preferenceScreen.find(activity.getString(R.string.developer)).performClick()
-        assertTrue(current() is DeveloperFragment)
+        val developer = current() as DeveloperFragment
+        val assistance = developer.preferenceScreen.find("帮帮猞猁") as PreferenceGroup
+        val enabled = assistance.find(activity.getString(R.string.correction_usage_enabled)) as SwitchPreferenceCompat
+        assertFalse(enabled.isChecked)
+        assertFalse(enabled.isPersistent)
+        assistance.find(activity.getString(R.string.correction_usage_export))
+        assistance.find(activity.getString(R.string.correction_usage_clear))
+        assertFalse(enabled.callChangeListener(true))
+        val consent = requireNotNull(ShadowDialog.getLatestDialog()) as AlertDialog
+        assertTrue(consent.findViewById<TextView>(android.R.id.message)!!.text.contains("私人内容"))
+        consent.getButton(AlertDialog.BUTTON_NEGATIVE).performClick()
+        assertFalse(enabled.isChecked)
     }
 
     @Test fun rimeGroupIsLastAndShowsTheCompatibilityNoteBelowItsTitle() = page { activity, current ->

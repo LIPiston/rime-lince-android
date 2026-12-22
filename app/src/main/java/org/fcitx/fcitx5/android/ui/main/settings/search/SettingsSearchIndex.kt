@@ -252,6 +252,9 @@ object SettingsSearchIndex {
         R.string.keyboard_height_percent_base to "keyboard_height_percent_base",
         // 「实时日志」是一项纯动作（点击直接开 LogActivity），它的 Preference 没有设置 key，
         // 因此这里不登记——登记了也找不到目标行，只会让键一直挂着不被消费。
+        R.string.correction_usage_enabled to "correction_usage_enabled",
+        R.string.correction_usage_export to "correction_usage_export",
+        R.string.correction_usage_clear to "correction_usage_clear",
         R.string.verbose_log to "verbose_log",
         R.string.rime_engine_log to "rime_engine_log",
 
@@ -1310,6 +1313,18 @@ object SettingsSearchIndex {
             R.string.real_time_logs, P_ADVANCED,
             listOf("log", "日志", "rizhi"),
             route = SettingsRoute.Developer
+        ),
+        SettingsSearchEntry(
+            R.string.correction_usage_enabled, P_ADVANCED + listOf(R.string.developer, R.string.development_assistance),
+            listOf("纠错", "采集", "候选次数", "pinyin", "correction data"), route = SettingsRoute.Developer
+        ),
+        SettingsSearchEntry(
+            R.string.correction_usage_export, P_ADVANCED + listOf(R.string.developer, R.string.development_assistance),
+            listOf("纠错", "导出", "export", "json"), route = SettingsRoute.Developer
+        ),
+        SettingsSearchEntry(
+            R.string.correction_usage_clear, P_ADVANCED + listOf(R.string.developer, R.string.development_assistance),
+            listOf("纠错", "删除", "清空", "clear"), route = SettingsRoute.Developer
         ),
         // 「详细记录日志」的标题在 DeveloperFragment 里用 setTitle 直接设置（偏好本体定义在
         // AppPrefs.Internal，没有走 R.string 元数据），所以覆盖测试扫不到它——

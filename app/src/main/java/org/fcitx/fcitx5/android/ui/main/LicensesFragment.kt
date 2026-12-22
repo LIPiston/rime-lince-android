@@ -7,11 +7,9 @@ package org.fcitx.fcitx5.android.ui.main
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 
 import android.os.Bundle
-import androidx.lifecycle.lifecycleScope
 import com.mikepenz.aboutlibraries.Libs
 import com.mikepenz.aboutlibraries.entity.License
 import com.mikepenz.aboutlibraries.entity.Library
-import kotlinx.coroutines.launch
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.ui.common.PaddingPreferenceFragment
 import org.fcitx.fcitx5.android.utils.addPreference
@@ -20,42 +18,40 @@ class LicensesFragment : PaddingPreferenceFragment() {
     private val viewer get() = LicenseNoticeViewer(requireContext())
 
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
-        lifecycleScope.launch {
-            preferenceScreen = preferenceManager.createPreferenceScreen(requireContext()).apply {
-                addPreference(R.string.project_resource_licenses, R.string.project_resource_licenses_summary) {
-                    showBundledNotices()
-                }
-                addPreference(R.string.stroke_data_licenses, R.string.stroke_data_licenses_summary) {
-                    val names = arrayOf("NOTICE.md", "LICENSE.rime-stroke", "COPYING.GPL-3.0", "stroke-order.tsv", "COPYING.project")
-                    MaterialAlertDialogBuilder(requireContext())
-                        .setTitle(R.string.stroke_data_licenses)
-                        .setItems(names) { _, index ->
-                            viewer.showAsset("bundled/stroke-licenses/${names[index]}")
-                        }
-                        .setPositiveButton(android.R.string.cancel, null).show()
-                    true
-                }
-                val jsonString = resources.openRawResource(R.raw.aboutlibraries)
-                    .bufferedReader()
-                    .use { it.readText() }
-                Libs.Builder()
-                    .withJson(jsonString)
-                    .build()
-                    .libraries
-                    .sortedBy {
-                        if (it.tag == "native") it.uniqueId.uppercase() else it.uniqueId.lowercase()
-                    }
-                    .forEach {
-                        addPreference(
-                            title = "${it.uniqueId}:${it.artifactVersion}",
-                            summary = listOf(it.licenses.joinToString { l -> l.spdxId ?: l.name },
-                                it.developers.mapNotNull { developer -> developer.name }.joinToString())
-                                .filter { value -> value.isNotBlank() }.joinToString("\n")
-                        ) {
-                            showLicenseDialog(it)
-                        }
-                    }
+        preferenceScreen = preferenceManager.createPreferenceScreen(requireContext()).apply {
+            addPreference(R.string.project_resource_licenses, R.string.project_resource_licenses_summary) {
+                showBundledNotices()
             }
+            addPreference(R.string.stroke_data_licenses, R.string.stroke_data_licenses_summary) {
+                val names = arrayOf("NOTICE.md", "LICENSE.rime-stroke", "COPYING.GPL-3.0", "stroke-order.tsv", "COPYING.project")
+                MaterialAlertDialogBuilder(requireContext())
+                    .setTitle(R.string.stroke_data_licenses)
+                    .setItems(names) { _, index ->
+                        viewer.showAsset("bundled/stroke-licenses/${names[index]}")
+                    }
+                    .setPositiveButton(android.R.string.cancel, null).show()
+                true
+            }
+            val jsonString = resources.openRawResource(R.raw.aboutlibraries)
+                .bufferedReader()
+                .use { it.readText() }
+            Libs.Builder()
+                .withJson(jsonString)
+                .build()
+                .libraries
+                .sortedBy {
+                    if (it.tag == "native") it.uniqueId.uppercase() else it.uniqueId.lowercase()
+                }
+                .forEach {
+                    addPreference(
+                        title = "${it.uniqueId}:${it.artifactVersion}",
+                        summary = listOf(it.licenses.joinToString { l -> l.spdxId ?: l.name },
+                            it.developers.mapNotNull { developer -> developer.name }.joinToString())
+                            .filter { value -> value.isNotBlank() }.joinToString("\n")
+                    ) {
+                        showLicenseDialog(it)
+                    }
+                }
         }
     }
 

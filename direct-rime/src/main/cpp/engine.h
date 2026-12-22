@@ -64,6 +64,9 @@ public:
     Snapshot action(int64_t generation, int64_t revision, int action, int index,
                     const std::string& value, bool statistics = false);
     std::optional<RawInput> rawInput(int64_t generation, int64_t revision);
+    // Opt-in observation before a candidate commit; rejects private/stale/partial input.
+    std::vector<std::string> candidateUsage(int64_t generation, int64_t revision, int index, bool pageLocal);
+    std::vector<std::string> candidateUsageKey(int64_t generation, int64_t revision, int sym, int mask);
     bool deploy();
     // True when the last forced deployment reported failures but left a usable workspace.
     bool deploymentDegraded() const;
@@ -126,7 +129,7 @@ private:
     bool correctionRootMatches() const;
     int correctionIndex(int64_t global) const;
     int64_t correctionOriginalIndex(int64_t index) const;
-    std::vector<std::string> rawCandidates(int offset, int limit);
+    std::vector<std::string> rawCandidates(int offset, int limit, RimeSessionId session = 0);
     std::vector<std::string> correctionCandidates(int offset, int limit);
     void presentCorrection(Snapshot& snapshot, int pageSize, const std::string& selectKeys);
     bool correctionAction(int action, int index);
@@ -203,10 +206,10 @@ private:
         std::optional<double> score;
     };
     std::vector<CorrectionCandidate> corrections_;
-    std::vector<int> correctionPromoted_;
+    std::vector<int> correctionPositions_, correctionPromoted_;
     std::string correctionInput_, correctionSelectKeys_;
     int64_t correctionOptions_ = 0;
-    int correctionInsert_ = 0, correctionPage_ = 0, correctionPageSize_ = 5, correctionHighlight_ = 0;
+    int correctionPage_ = 0, correctionPageSize_ = 5, correctionHighlight_ = 0;
     // Probe notifications must never invalidate/persist the real editor's options.
     std::atomic<RimeSessionId> correctionProbe_{0};
     std::set<int> correctionSuppressedReleases_;

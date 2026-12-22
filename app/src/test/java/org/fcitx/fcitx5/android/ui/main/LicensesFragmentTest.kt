@@ -57,7 +57,7 @@ class LicensesFragmentTest {
 
     private fun clickLink(label: String) = clickLink(dialog(), label)
 
-    @Test fun creditsNavigateToLocalLicenseAndFontOriginWithoutNetwork() = page { activity, fragment ->
+    @Test fun creditsNavigateToLocalLicenseAndIconOriginWithoutNetwork() = page { activity, fragment ->
         val preference = (0 until fragment.preferenceScreen.preferenceCount)
             .map(fragment.preferenceScreen::getPreference)
             .single { it.title.toString() == activity.getString(org.fcitx.fcitx5.android.R.string.project_resource_licenses) }
@@ -73,9 +73,9 @@ class LicensesFragmentTest {
         assertTrue(dialog().findViewById<TextView>(android.R.id.message)!!.text.toString()
             .contains("GNU LESSER GENERAL PUBLIC LICENSE"))
         dialog().dismiss()
-        clickLink(credits, "继承及适配来源")
+        clickLink(credits, "图标来源")
         assertTrue(dialog().findViewById<TextView>(android.R.id.message)!!.text.toString()
-            .contains("88a664d46ba82712d5457d86c037629c478b042c"))
+            .contains("Gemini"))
         assertNull(shadowOf(activity).nextStartedActivity)
         dialog().dismiss()
         dialog().dismiss()

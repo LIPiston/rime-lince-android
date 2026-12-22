@@ -19,6 +19,7 @@ import org.fcitx.fcitx5.android.core.engine.RimeEngineStore
 import org.fcitx.fcitx5.android.data.WanxiangAdvancedFiles
 import org.fcitx.fcitx5.android.data.RimeProfileImportTransaction
 import org.fcitx.fcitx5.android.data.RimeProfileUpdateInstaller
+import org.fcitx.fcitx5.android.data.usage.CorrectionUsageRecorder
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.prefs.ManagedPreference
 import org.fcitx.fcitx5.android.utils.LogTag
@@ -57,6 +58,7 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
         }
     }
     private val assetPrewarmer = DirectRimeAssetPrewarmer(this.context, engineScope)
+    private val correctionUsage by lazy { CorrectionUsageRecorder.get(this.context) }
     private val registry = FcitxLifecycleRegistry()
     override val lifecycle: FcitxLifecycle get() = registry
     override val isReady get() = registry.currentState == FcitxLifecycle.State.READY && started
@@ -620,7 +622,12 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
             if (!up) statusHints.clear()
             val previous = snapshot
             if (!up) publicationState.clearCorrectionTransition()
+            val usage = if (up || bypass || (sym != 32 && sym != 0xff80 && sym !in 48..57 && sym !in 0xffb0..0xffb9)) null
+                else candidateUsageObservation(if (sym == 32 || sym == 0xff80) "space" else "number_key") {
+                    Native.candidateUsageKey(it.generation, it.revision, sym, states.toInt())
+                }
             val result = if (bypass) null else interactivePriority.run { Native.key(expected, sym, states.toInt(), up) }
+            recordCandidateUsage(usage, result)
             val nativeAt = if (BuildConfig.INPUT_DIAGNOSTICS) SystemClock.elapsedRealtimeNanos() else 0L
             if (result != null) {
                 if (!up) scheduleCorrection(result)
@@ -737,7 +744,11 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
                     }
                     snapshot = cleared
                 }
+                val usage = if (action != 1 && action != 11) null else candidateUsageObservation("candidate") {
+                    Native.candidateUsage(it.generation, it.revision, index, action == 1)
+                }
                 val result = act(action, index, argument)
+                recordCandidateUsage(usage, result)
                 if (action == 1 || action == 11) {
                     bindingSelections++
                     if (BuildConfig.INPUT_DIAGNOSTICS && (bindingSelections <= 2 || SystemClock.elapsedRealtimeNanos() - ownerAt >= 100_000_000L))
@@ -747,6 +758,31 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
             }
         }
     }
+    private fun candidateUsageObservation(
+        method: String, read: (Snapshot) -> Array<String>,
+    ): CorrectionUsageRecorder.Observation? {
+        if (directBootMode || appliedNoLearning != false || bypassesRime() || maintenance ||
+            flags.flags and CapabilityFlag.PasswordOrSensitive.flag != 0UL) return null
+        val current = snapshot ?: return null
+        if (!current.ready || current.ascii || current.generation != inputSession || !PinyinCorrection.supports(current.schema)) return null
+        val state = correctionUsage.consent.value
+        if (!state.enabled) return null
+        // Optional diagnostics must not prevent an input operation or log its contents on failure.
+        return try {
+            val data = read(current)
+            if (data.size != 4 || data[1].length > 128 || data[1].none { it.code in 0x3400..0x9fff }) null
+            else CorrectionUsageRecorder.Observation(state.token, current.schema, data[0], data[1], data[2],
+                data[3].toInt(), method, AppPrefs.isInitialized() && AppPrefs.getInstance().keyboard.autoCorrection.getValue())
+        } catch (_: Exception) { null }
+    }
+
+    private fun recordCandidateUsage(usage: CorrectionUsageRecorder.Observation?, result: Snapshot?) {
+        // Count only a complete matching Rime commit delivered to this editor. Partial choices,
+        // failed recomposition, stale targets, releases and raw Enter never become training labels.
+        if (usage != null && result?.ready == true && result.generation == inputSession &&
+            result.commit == usage.chosen && result.preedit.isEmpty()) correctionUsage.offer(usage)
+    }
+
     override suspend fun select(idx: Int) = idx >= 0 && performAction(if (pagingMode == 0) 11 else 1, idx)?.ready == true
     override suspend fun selectGlobal(idx: Int) = idx >= 0 && performAction(11, idx)?.ready == true
     override suspend fun selectCandidateIfCurrent(idx: Int, global: Boolean, expected: CandidateActionContext) =

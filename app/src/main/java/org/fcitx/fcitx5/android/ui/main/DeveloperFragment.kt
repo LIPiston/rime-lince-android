@@ -11,8 +11,12 @@ import android.os.Debug
 import android.view.View
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
+import androidx.preference.Preference
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.fragment.app.activityViewModels
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
@@ -21,10 +25,12 @@ import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.core.data.DataManager
 import org.fcitx.fcitx5.android.daemon.FcitxDaemon
 import org.fcitx.fcitx5.android.data.clipboard.ClipboardManager
+import org.fcitx.fcitx5.android.data.usage.CorrectionUsageRecorder
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.ui.common.PaddingPreferenceFragment
 import org.fcitx.fcitx5.android.ui.main.modified.MySwitchPreference
 import org.fcitx.fcitx5.android.ui.main.settings.search.scrollToPendingPreference
+import org.fcitx.fcitx5.android.utils.addCategory
 import org.fcitx.fcitx5.android.utils.addPreference
 import org.fcitx.fcitx5.android.utils.iso8601UTCDateTime
 import org.fcitx.fcitx5.android.utils.setupForest
@@ -39,9 +45,43 @@ class DeveloperFragment : PaddingPreferenceFragment() {
 
     private var hprofFile: File? = null
     private lateinit var launcher: ActivityResultLauncher<String>
+    private lateinit var usageExportLauncher: ActivityResultLauncher<String>
+    private val usageRecorder get() = CorrectionUsageRecorder.get(requireContext())
+    private var usageBusy = false
+
+    private fun usageOperation(operation: suspend (CorrectionUsageRecorder) -> Unit) {
+        val recorder = usageRecorder
+        if (usageBusy) return
+        usageBusy = true
+        updateUsagePreferences()
+        lifecycleScope.launch {
+            try {
+                operation(recorder)
+                context?.toast(R.string.done)
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { context?.toast(R.string.correction_usage_failed) }
+            finally {
+                usageBusy = false
+                if (isAdded) updateUsagePreferences()
+            }
+        }
+    }
+
+    private fun updateUsagePreferences() {
+        val state = usageRecorder.consent.value
+        findPreference<MySwitchPreference>("correction_usage_enabled")?.apply {
+            isChecked = state.enabled
+            isEnabled = state.loaded && !usageBusy
+        }
+        for (key in listOf("correction_usage_export", "correction_usage_clear"))
+            findPreference<Preference>(key)?.isEnabled = state.loaded && !usageBusy
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        usageExportLauncher = registerForActivityResult(CreateDocument("application/json")) { uri ->
+            if (uri != null) usageOperation { it.export(uri) }
+        }
         hprofFile = pendingHeapDump(requireContext().cacheDir, savedInstanceState?.getString(STATE_HEAP_DUMP))
         launcher = registerForActivityResult(CreateDocument("application/octet-stream")) { uri ->
             val dumpFile = hprofFile
@@ -74,6 +114,53 @@ class DeveloperFragment : PaddingPreferenceFragment() {
 
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         preferenceScreen = preferenceManager.createPreferenceScreen(requireContext()).apply {
+            addCategory(R.string.development_assistance) {
+                addPreference(MySwitchPreference(context).apply {
+                    key = "correction_usage_enabled"
+                    isPersistent = false
+                    isIconSpaceReserved = false
+                    isSingleLineTitle = false
+                    setTitle(R.string.correction_usage_enabled)
+                    setSummary(R.string.correction_usage_summary)
+                    setOnPreferenceChangeListener { _, value ->
+                        if (value == true) {
+                            MaterialAlertDialogBuilder(context)
+                                .setTitle(R.string.correction_usage_enabled)
+                                .setMessage(R.string.correction_usage_consent)
+                                .setNegativeButton(android.R.string.cancel, null)
+                                .setPositiveButton(android.R.string.ok) { _, _ -> usageOperation { it.setEnabled(true) } }
+                                .show()
+                        } else usageOperation { it.setEnabled(false) }
+                        false // Reflect durable recorder state via its flow.
+                    }
+                })
+                addPreference(Preference(context).apply {
+                    key = "correction_usage_export"
+                    setTitle(R.string.correction_usage_export)
+                    setSummary(R.string.correction_usage_export_summary)
+                    isIconSpaceReserved = false
+                    isSingleLineTitle = false
+                    setOnPreferenceClickListener {
+                        usageExportLauncher.launch("lince-correction-usage.json")
+                        true
+                    }
+                })
+                addPreference(Preference(context).apply {
+                    key = "correction_usage_clear"
+                    setTitle(R.string.correction_usage_clear)
+                    isIconSpaceReserved = false
+                    isSingleLineTitle = false
+                    setOnPreferenceClickListener {
+                        MaterialAlertDialogBuilder(context)
+                            .setTitle(R.string.correction_usage_clear)
+                            .setMessage(R.string.correction_usage_clear_confirm)
+                            .setNegativeButton(android.R.string.cancel, null)
+                            .setPositiveButton(android.R.string.ok) { _, _ -> usageOperation { it.clear() } }
+                            .show()
+                        true
+                    }
+                })
+            }
             addPreference(R.string.real_time_logs) {
                 startActivity<LogActivity>()
             }
@@ -183,6 +270,12 @@ class DeveloperFragment : PaddingPreferenceFragment() {
         super.onViewCreated(view, savedInstanceState)
         // 本页是 PaddingPreferenceFragment（非 ManagedPreferenceFragment），
         // 滚动定位需要自己接一次。
+        updateUsagePreferences()
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                usageRecorder.consent.collect { updateUsagePreferences() }
+            }
+        }
         scrollToPendingPreference(viewModel)
     }
 }

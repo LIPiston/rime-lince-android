@@ -974,6 +974,35 @@ void testReadOnlyRefresh() {
     a.get_input = nullptr; CHECK(!engine.rawInput(1, next.revision));
     engine.stop();
 }
+void testCandidateUsageObservation() {
+    f = {}; auto a = api();
+    a.get_current_schema = [](RimeSessionId, char* id, size_t size) -> Bool {
+        std::snprintf(id, size, "%s", f.schema.c_str()); return true;
+    };
+    a.get_caret_pos = [](RimeSessionId) -> size_t { return f.rawCaret; };
+    Engine engine(&a); engine.start("shared", "user");
+    auto value = engine.begin(1, "editor");
+    f.schema = "lince"; f.rawInput = "nihao"; f.rawCaret = 5; f.preedit = "ni hao";
+    value = engine.action(1, value.revision, 13, 0, "");
+    const auto selected = engine.candidateUsage(1, value.revision, 0, false);
+    CHECK(selected == std::vector<std::string>({"nihao", "词😀", "", "0"}));
+    CHECK(engine.candidateUsageKey(1, value.revision, ' ', 0).back() == "3");
+    CHECK(engine.candidateUsageKey(1, value.revision, '2', 0).empty()); // schema selects a/b/c
+    CHECK(engine.candidateUsageKey(1, value.revision, ' ', 4).empty());
+    CHECK(engine.candidateUsageKey(1, value.revision, 'x', 0).empty());
+    CHECK(engine.candidateUsage(2, value.revision, 0, false).empty());
+    CHECK(engine.candidateUsage(1, value.revision - 1, 0, false).empty());
+    CHECK(engine.candidateUsage(1, value.revision, 10001, false).empty());
+    const auto reads = f.rawReads;
+    f.privateMode = true; CHECK(engine.candidateUsage(1, value.revision, 0, false).empty());
+    f.privateMode = false; f.noLearning = true; CHECK(engine.candidateUsage(1, value.revision, 0, false).empty());
+    f.noLearning = false; f.ascii = true; CHECK(engine.candidateUsage(1, value.revision, 0, false).empty());
+    f.ascii = false; CHECK(f.rawReads == reads);
+    f.rawCaret = 2; CHECK(engine.candidateUsage(1, value.revision, 0, false).empty());
+    f.rawInput = "/secret"; f.rawCaret = 7; CHECK(engine.candidateUsage(1, value.revision, 0, false).empty());
+    CHECK(f.keys == 0 && f.selected == -1);
+    engine.stop();
+}
 void testCorrectionMenu() {
     // Separate probe inputs/options model the temporary private session without touching
     // the live editor. The Chinese fixture tests menu/selection contracts, not decoding.
@@ -984,6 +1013,7 @@ void testCorrectionMenu() {
         {"nimenha", "你们哈"}, {"nimenma", "你们吗"}, {"nimenba", "你们吧"}, {"wojintianqulebeijing", "我今天去了北京"}};
     static std::string selectedInput;
     static std::map<std::string, std::string> metadata;
+    static std::vector<std::string> originalMetadata;
     static bool rejectSelection;
     static bool middleCaret;
     static bool confirmedPrefix;
@@ -1021,9 +1051,16 @@ void testCorrectionMenu() {
         ctx->commit_text_preview = ctx->menu.num_candidates ? words[0].text : nullptr;
         return true;
     };
+    a.candidate_list_from_index = [](RimeSessionId id, RimeCandidateListIterator* it, int offset) -> Bool {
+        it->ptr = reinterpret_cast<void*>(id); it->index = offset - 1; return true;
+    };
     a.candidate_list_next = [](RimeCandidateListIterator* it) -> Bool {
         if (++it->index >= static_cast<int>(originals.size())) return false;
-        it->candidate = {originals[it->index].data(), nullptr, nullptr}; return true;
+        const auto id = reinterpret_cast<RimeSessionId>(it->ptr);
+        it->candidate = {originals[it->index].data(), nullptr, nullptr};
+        if (options[id]["_lince_correction_probe"] && static_cast<size_t>(it->index) < originalMetadata.size())
+            it->candidate.comment = originalMetadata[it->index].data();
+        return true;
     };
     a.select_candidate = [](RimeSessionId id, size_t index) -> Bool {
         selectedInput = inputs[id]; f.selectedGlobal = index; return !rejectSelection;
@@ -1038,179 +1075,166 @@ void testCorrectionMenu() {
         CHECK(options[6 + f.created]["private_mode"] && options[6 + f.created]["_no_learning"]);
         CHECK(f.destroyed == f.created - 1);
     };
-    offer("numenhao", "nimenhao\nnimehhao");
-    CHECK(value.candidates == std::vector<std::string>({originals[0], "你们好", originals[1]}));
+    const auto savedOriginals = originals;
+    const std::string variants = "nimenhao\t1\nnimehhao\t1\nnimenha\t1\nnimenma\t1\nnimenba\t1";
+    auto resetScores = [&] {
+        originals = savedOriginals;
+        originalMetadata.clear();
+        for (int i = 0; i < 7; ++i) originalMetadata.push_back("LC1:0:8:" + std::to_string(-2 - i * 10));
+        metadata = {{"nimenhao", "LC1:0:8:-2"}, {"nimehhao", "LC1:0:8:-12"},
+            {"nimenha", "LC1:0:7:-22"}, {"nimenma", "LC1:0:7:-32"}, {"nimenba", "LC1:0:7:-42"},
+            {"wojintianqulebeijing", "LC1:0:20:-2"}};
+    };
+    auto checkSlices = [&](const std::vector<std::string>& menu) {
+        CHECK(engine.candidates(1, 0, 64) == menu);
+        for (int offset = 0; offset <= static_cast<int>(menu.size() / 2) + 2; ++offset)
+            for (int limit = 1; limit <= 8; ++limit) {
+                const auto begin = std::min(static_cast<size_t>(offset * 2), menu.size());
+                const auto end = std::min(begin + limit * 2, menu.size());
+                CHECK(engine.candidates(1, offset, limit) ==
+                    std::vector<std::string>(menu.begin() + begin, menu.begin() + end));
+            }
+    };
+    resetScores();
+    offer("numenhao", variants);
+    // All three compete at their actual scores (-8, -18, -28); no 3-point
+    // correction-only window or reserved second/seventh slots remains.
+    const std::vector<std::string> menu{originals[0], "", "你们好", "纠错 · nimenhao", originals[1], "",
+        "你们号", "纠错 · nimehhao", originals[2], "", "你们哈", "纠错 · nimenha", originals[3], "",
+        originals[4], "", originals[5], "", originals[6], ""};
+    checkSlices(menu);
+    CHECK(engine.candidateUsage(1, value.revision, 1, false) ==
+        std::vector<std::string>({"numenhao", "你们好", "nimenhao", "1"}));
+    CHECK(engine.candidateUsage(1, value.revision, 2, false) ==
+        std::vector<std::string>({"numenhao", originals[1], "", "2"}));
     CHECK(value.labels == std::vector<std::string>({"1 ", "2 ", "3 "}) && value.highlighted == 0);
-    CHECK(value.comments[1] == "纠错 · nimenhao");
-    CHECK(engine.candidates(1, 1, 2) == std::vector<std::string>({"你们好", "纠错 · nimenhao", originals[1], ""}));
-    CHECK(engine.candidates(1, 1, 3) == std::vector<std::string>({"你们好", "纠错 · nimenhao", originals[1], "", originals[2], ""}));
-    // A stale displayed revision cannot select any item.
     CHECK(engine.action(1, value.revision - 1, 1, 1, "").gate == Stale && selectedInput.empty());
-    value = engine.action(1, value.revision, 1, 1, "");
-    CHECK(selectedInput == "nimenhao" && f.selectedGlobal == 0);
-    offer("numenhao", "nimenhao");
-    value = engine.key(1, '2', 0, false);
-    CHECK(selectedInput == "nimenhao" && f.selectedGlobal == 0);
-    offer("numenhao", "nimenhao");
-    value = engine.key(1, ' ', 0, false);
-    CHECK(selectedInput == "numenhao" && f.selectedGlobal == 0);
-    offer("numenhao", "nimenhao");
-    value = engine.action(1, value.revision, 11, 2, "");
-    CHECK(selectedInput == "numenhao" && f.selectedGlobal == 1);
-    offer("numenhao", "nimenhao");
     value = engine.action(1, value.revision, 2, 1, "");
-    CHECK(value.page == 1 && value.candidates == std::vector<std::string>({originals[2], originals[3], originals[4]}));
-    value = engine.action(1, value.revision, 1, 0, "");
+    CHECK(value.page == 1 && value.candidates == std::vector<std::string>({"你们号", originals[2], "你们哈"}));
+    CHECK(value.preview == "你们号");
+    CHECK(engine.candidateUsageKey(1, value.revision, '3', 0) ==
+        std::vector<std::string>({"numenhao", "你们哈", "nimenha", "5"}));
+    value = engine.key(1, '3', 0, false);
+    CHECK(selectedInput == "nimenha" && f.selectedGlobal == 0);
+    offer("numenhao", variants);
+    value = engine.action(1, value.revision, 11, 4, "");
     CHECK(selectedInput == "numenhao" && f.selectedGlobal == 2);
-    offer("wijinyianqulebeijinf", "wojintianqulebeijing");
-    CHECK(value.candidates[1] == "我今天去了北京");
-    rejectSelection = true;
-    value = engine.action(1, value.revision, 1, 1, "");
-    CHECK(inputs[7] == "wijinyianqulebeijinf"); // Rejected recomposition restores the original input.
-    rejectSelection = false;
-    offer("numenhao", "nimenhao");
-    value = engine.action(1, value.revision, 20, 0, "");
-    CHECK(value.candidates[1] == originals[1]);
-    // Only the best correction interrupts the first six slots. More than three
-    // corrections are searched, but at most three survive, with shared numbering
-    // across pages and expanded reads even without scoring metadata.
-    const std::string variants = "nimenhao\nnimehhao\nnimenha\nnimenma\nnimenba";
-    offer("numenhao", variants);
-    CHECK(engine.candidates(1, 0, 20) == std::vector<std::string>({
-        originals[0], "", "你们好", "纠错 · nimenhao", originals[1], "", originals[2], "",
-        originals[3], "", originals[4], "", "你们号", "纠错 · nimehhao", "你们哈", "纠错 · nimenha",
-        originals[5], "", originals[6], ""}));
-    CHECK(engine.candidates(1, 5, 3) == std::vector<std::string>({
-        originals[4], "", "你们号", "纠错 · nimehhao", "你们哈", "纠错 · nimenha"}));
-    value = engine.action(1, value.revision, 11, 7, "");
-    CHECK(selectedInput == "nimenha" && f.selectedGlobal == 0);
-    offer("numenhao", variants);
-    value = engine.action(1, value.revision, 2, 1, "");
-    CHECK(value.candidates == std::vector<std::string>({originals[2], originals[3], originals[4]}));
-    value = engine.action(1, value.revision, 2, 1, "");
-    CHECK(value.page == 2 && value.candidates == std::vector<std::string>({"你们号", "你们哈", originals[5]}));
-    value = engine.key(1, '2', 0, false);
-    CHECK(selectedInput == "nimenha" && f.selectedGlobal == 0);
-    offer("numenhao", variants);
-    value = engine.action(1, value.revision, 11, 5, "");
-    CHECK(selectedInput == "numenhao" && f.selectedGlobal == 4);
-    offer("numenhao", variants);
-    value = engine.action(1, value.revision, 11, 8, "");
-    CHECK(selectedInput == "numenhao" && f.selectedGlobal == 5);
     offer("numenhao", variants);
     value = engine.action(1, value.revision, 12, 8, "");
     CHECK(f.deletedGlobal == 5);
     offer("numenhao", variants);
-    value = engine.action(1, value.revision, 12, 6, "");
-    CHECK(f.deletedGlobal == 5 && value.candidates[1] == "你们好"); // A synthetic correction cannot be forgotten.
-    const auto savedOriginals = originals;
-    originals.resize(2);
-    offer("numenhao", variants);
-    CHECK(engine.candidates(1, 0, 20) == std::vector<std::string>({originals[0], "", "你们好", "纠错 · nimenhao", originals[1], ""}));
-    CHECK(engine.candidates(1, 6, 3).empty());
-    originals.assign(savedOriginals.begin(), savedOriginals.begin() + 4);
-    offer("numenhao", variants);
-    CHECK(engine.candidates(1, 0, 20).size() == 10 && engine.candidates(1, 6, 3).empty());
-    originals.assign(savedOriginals.begin(), savedOriginals.begin() + 5);
-    offer("numenhao", variants);
-    CHECK(engine.candidates(1, 5, 6) == std::vector<std::string>({originals[4], "",
-        "你们号", "纠错 · nimehhao", "你们哈", "纠错 · nimenha"}));
-    CHECK(engine.candidates(1, 8, 3).empty());
-    originals = savedOriginals;
+    value = engine.action(1, value.revision, 12, 3, "");
+    CHECK(f.deletedGlobal == 5); // A new synthetic word has no original deletion target.
 
-    // Hide promoted duplicates, keeping original indices for deletion, paged reads
-    // and remaining original selections. A matching text may cover only a prefix,
-    // so selecting a correction must still recompose its verified whole spelling.
-    originals[3] = "你们好";
-    originals[5] = "你们号";
+    // The best correction can win first. Space and numeric selection must use
+    // the displayed menu, and the preview must follow its new first candidate.
+    originalMetadata[0] = "LC1:0:8:-11";
     offer("numenhao", variants);
-    const std::vector<std::string> promotedMenu{
-        originals[0], "", "你们好", "纠错 · nimenhao", originals[1], "", originals[2], "",
-        originals[4], "", originals[6], "", "你们号", "纠错 · nimehhao", "你们哈", "纠错 · nimenha"};
-    CHECK(engine.candidates(1, 0, 30) == promotedMenu);
-    for (int offset = 0; offset <= 11; ++offset) for (int limit = 1; limit <= 6; ++limit) {
-        const auto begin = std::min(static_cast<size_t>(offset * 2), promotedMenu.size());
-        const auto end = std::min(begin + limit * 2, promotedMenu.size());
-        CHECK(engine.candidates(1, offset, limit) ==
-            std::vector<std::string>(promotedMenu.begin() + begin, promotedMenu.begin() + end));
-    }
-    value = engine.action(1, value.revision, 1, 1, "");
+    CHECK(value.candidates[0] == "你们好" && value.preview == "你们好");
+    value = engine.key(1, ' ', 0, false);
     CHECK(selectedInput == "nimenhao" && f.selectedGlobal == 0);
     offer("numenhao", variants);
-    value = engine.action(1, value.revision, 2, 1, "");
-    CHECK(value.candidates == std::vector<std::string>({originals[2], originals[4], originals[6]}));
-    value = engine.key(1, '3', 0, false);
+    value = engine.key(1, '2', 0, false);
+    CHECK(selectedInput == "numenhao" && f.selectedGlobal == 0);
+    // Exact ties favor the zero-edit original, without a special protected slot.
+    originalMetadata[0] = "LC1:0:8:-8";
+    offer("numenhao", variants);
+    CHECK(value.candidates[0] == originals[0] && value.candidates[1] == "你们好");
+    for (auto& item : originalMetadata) item = "LC1:0:8:-1";
+    offer("numenhao", variants);
+    CHECK(value.candidates == std::vector<std::string>(originals.begin(), originals.begin() + 3));
+    CHECK(engine.candidates(1, 7, 3) == std::vector<std::string>({"你们好", "纠错 · nimenhao",
+        "你们号", "纠错 · nimehhao", "你们哈", "纠错 · nimenha"}));
+
+    // A short native menu still admits up to three competing corrections.
+    originals.resize(1); originalMetadata.resize(1);
+    offer("numenhao", variants);
+    checkSlices({originals[0], "", "你们好", "纠错 · nimenhao", "你们号", "纠错 · nimehhao", "你们哈", "纠错 · nimenha"});
+    resetScores();
+    // Preserve native original ordering even if a schema's scores are not monotone.
+    originalMetadata[1] = "LC1:0:8:-1";
+    offer("numenhao", variants);
+    CHECK(engine.candidates(1, 0, 4) == std::vector<std::string>({originals[0], "", originals[1], "",
+        "你们好", "纠错 · nimenhao", "你们号", "纠错 · nimehhao"}));
+
+    // Same-text originals compete at zero edit cost. A complete duplicate wins
+    // normally; a partial duplicate is replaced and selected by recomposition.
+    resetScores(); originals[3] = "你们好"; originals[5] = "你们号";
+    originalMetadata[3] = "LC1:0:3:-1"; originalMetadata[5] = "LC1:0:3:-1";
+    offer("numenhao", variants);
+    const std::vector<std::string> promoted{originals[0], "", "你们好", "纠错 · nimenhao", originals[1], "",
+        "你们号", "纠错 · nimehhao", originals[2], "", "你们哈", "纠错 · nimenha", originals[4], "", originals[6], ""};
+    checkSlices(promoted);
+    value = engine.action(1, value.revision, 11, 1, "");
+    CHECK(selectedInput == "nimenhao" && f.selectedGlobal == 0);
+    offer("numenhao", variants);
+    value = engine.action(1, value.revision, 11, 7, "");
     CHECK(selectedInput == "numenhao" && f.selectedGlobal == 6);
     offer("numenhao", variants);
-    value = engine.action(1, value.revision, 11, 6, "");
-    CHECK(selectedInput == "nimehhao" && f.selectedGlobal == 0);
-    offer("numenhao", variants);
-    value = engine.action(1, value.revision, 12, 1, "");
-    CHECK(f.deletedGlobal == 3 && inputs[7] == "numenhao");
+    value = engine.action(1, value.revision, 12, 3, "");
+    CHECK(f.deletedGlobal == 5 && inputs[7] == "numenhao");
     offer("numenhao", variants);
     originals[3] = "已经变化";
     const auto previousSelection = f.selectedGlobal;
     value = engine.action(1, value.revision, 1, 1, "");
     CHECK(f.selectedGlobal == previousSelection && inputs[7] == "numenhao");
-
-    // An already accessible word in slot 1 or 2 is neither duplicated nor moved.
-    for (int slot : {0, 1}) {
-        originals = savedOriginals;
-        originals[slot] = "你们好";
+    for (int slot : {0, 1, 3}) {
+        resetScores(); originals[slot] = "你们好"; originalMetadata[slot] = "LC1:0:8:-1";
         offer("numenhao", "nimenhao");
-        CHECK(value.candidates == std::vector<std::string>(originals.begin(), originals.begin() + 3));
+        CHECK(engine.candidates(1, 0, 64).size() == originals.size() * 2);
         CHECK(value.comments == std::vector<std::string>(3, ""));
     }
-    originals = savedOriginals;
-    originals.resize(3);
-    originals[2] = "你们好";
-    offer("numenhao", variants);
-    CHECK(engine.candidates(1, 0, 20) == std::vector<std::string>({
-        originals[0], "", "你们好", "纠错 · nimenhao", originals[1], ""}));
-    CHECK(value.lastPage);
-    value = engine.action(1, value.revision, 11, 2, "");
-    CHECK(selectedInput == "numenhao" && f.selectedGlobal == 1);
-    originals = savedOriginals;
-    // A later spelling may explain the same text better. Merge it before
-    // trimming; reject much weaker and malformed/unscored results in scored mode.
-    metadata = {{"nimenhao", "LC1:0:8:-30"}, {"nimehhao", "LC1:0:8:-8"},
-        {"nimenha", "LC1:0:7:-10"}, {"nimenma", "LC1:0:7:-40"}, {"nimenba", "LC1:0:7:-1"}};
-    decoded["nimenba"] = "你们号";
-    offer("numenhao", variants);
-    CHECK(value.candidates[1] == "你们号" && value.comments[1] == "纠错 · nimenba");
-    CHECK(engine.candidates(1, 6, 2) == std::vector<std::string>({"你们哈", "纠错 · nimenha", originals[5], ""}));
-    value = engine.action(1, value.revision, 11, 1, "");
-    CHECK(selectedInput == "nimenba" && f.selectedGlobal == 0);
-    for (const auto& invalid : {"LC1:1:8:-1", "LC1:0:7:-1", "LC1:0:8:nan", "LC1:0:8:1", "LC1:0:8:-1 trailing"}) {
-        metadata["nimenhao"] = invalid;
-        offer("numenhao", "nimenhao\nnimenha");
-        CHECK(value.candidates[1] == "你们哈");
-    }
-    // Preserve the weighted keyboard explanation across the frontend/native
-    // boundary, even when the dictionary slightly prefers the other text.
-    metadata = {{"nimenhao", "LC1:0:8:-10"}, {"nimenha", "LC1:0:7:-8"}};
-    offer("numenhao", "nimenha\t2.875\nnimenhao\t2.375");
-    CHECK(value.candidates[1] == "你们好");
-    CHECK(engine.candidates(1, 6, 1) == std::vector<std::string>({"你们哈", "纠错 · nimenha"}));
-    value = engine.action(1, value.revision, 11, 1, "");
+    resetScores(); originals[0] = "你们好"; originalMetadata[0] = "LC1:0:3:-1";
+    offer("numenhao", "nimenhao");
+    CHECK(value.candidates[0] == "你们好" && value.comments[0] == "纠错 · nimenhao");
+    value = engine.key(1, ' ', 0, false);
     CHECK(selectedInput == "nimenhao");
+
+    resetScores();
+    // Malformed or absent metadata must never create an arbitrary insertion.
+    for (const auto& invalid : {"LC1:1:8:-1", "LC1:0:7:-1", "LC1:0:8:nan", "LC1:0:8:1", "LC1:0:8:-1 trailing", ""}) {
+        metadata["nimenhao"] = invalid;
+        offer("numenhao", "nimenhao");
+        CHECK(value.candidates[1] == originals[1] && value.comments[1].empty());
+    }
+    resetScores(); originalMetadata.clear();
+    offer("numenhao", variants);
+    CHECK(value.candidates == std::vector<std::string>(originals.begin(), originals.begin() + 3));
+    resetScores();
+    // Weighted keyboard evidence and later, better explanations of the same word survive.
+    metadata["nimenhao"] = "LC1:0:8:-10"; metadata["nimenha"] = "LC1:0:7:-8";
+    offer("numenhao", "nimenha\t2.875\nnimenhao\t2.375");
+    CHECK(engine.candidates(1, 3, 2) == std::vector<std::string>({"你们好", "纠错 · nimenhao", "你们哈", "纠错 · nimenha"}));
     for (const auto& invalid : {"nan", "inf", "-1", "101", "1 trailing", "1\t2", ""}) {
         offer("numenhao", std::string("nimenha\t") + invalid + "\nnimenhao\t2.375");
-        CHECK(value.candidates[1] == "你们好");
-        CHECK(engine.candidates(1, 6, 1) == std::vector<std::string>({originals[5], ""}));
+        CHECK(engine.candidates(1, 3, 2) == std::vector<std::string>({"你们好", "纠错 · nimenhao", originals[3], ""}));
     }
-    metadata.clear(); decoded["nimenba"] = "你们吧";
+    resetScores(); decoded["nimenba"] = "你们好"; metadata["nimenba"] = "LC1:0:7:0";
+    offer("numenhao", variants);
+    CHECK(value.comments[1] == "纠错 · nimenba");
+    value = engine.action(1, value.revision, 11, 1, "");
+    CHECK(selectedInput == "nimenba");
+    decoded["nimenba"] = "你们吧";
+    resetScores();
+    // Incomplete raw spelling can be corrected, but failed real recomposition restores it.
+    originalMetadata.assign(7, "LC1:0:1:-1");
+    offer("wijinyianqulebeijinf", "wojintianqulebeijing\t1");
+    CHECK(value.candidates[0] == "我今天去了北京");
+    rejectSelection = true;
+    value = engine.action(1, value.revision, 1, 0, "");
+    CHECK(inputs[7] == "wijinyianqulebeijinf");
+    rejectSelection = false;
+    resetScores(); offer("numenhao", variants);
     value = engine.action(1, value.revision, 20, 0, "");
+    CHECK(value.candidates[1] == originals[1]);
     const int created = f.created;
     confirmedPrefix = true;
     value = engine.action(1, value.revision, 19, 0, "nimenhao");
     CHECK(f.created == created && value.candidates[1] == originals[1]);
-    confirmedPrefix = false;
-    middleCaret = true;
+    confirmedPrefix = false; middleCaret = true;
     value = engine.action(1, value.revision, 19, 0, "nimenhao");
     CHECK(f.created == created && value.candidates[1] == originals[1]);
-    middleCaret = false;
-    options[7]["private_mode"] = true;
+    middleCaret = false; options[7]["private_mode"] = true;
     value = engine.action(1, value.revision, 19, 0, "nimenhao");
     CHECK(f.created == created && value.candidates[1] == originals[1]);
     engine.stop();
@@ -2303,7 +2327,7 @@ int main(int argc, char** argv) {
         testSchemaPrivacySurvivesOrdinaryEditors(); testStartInChineseResetsRestoredAscii();
         testInitialOptionsPreserveSavedChoices();
         testSettingsSessionPreservesEditorGenerationAndRejectsActiveEditors();
-        testCorrectionMenu();
+        testCandidateUsageObservation(); testCorrectionMenu();
         testStrokeContract();
         testInputContract(); testUvvStatisticsIsReadOnly(); testEngineLogLevel(); testMaintenanceAndAbi(); testFrontendExtensions(); testCandidateSequenceKeys(); testCandidateSequence(); testCandidateDeleteKeys(); testReadOnlyRefresh(); testOptionalInputStatistics(); testInputStatisticsUnicodeAndPresentationReuse(); testSyncCompletion(); testUserDictionaryRestore(); testSyncDirectoryIsReadFromRime(); testPresentationReuse(); testUnicode(); testOptionInvalidation(); testStatusCache(); testCandidateIteratorFailureDoesNotReclosePartialApiState(); testFrontendWritesOnlySaveableOptions(); testAsciiToggleSharesSavedOptionRule(); testSavedOptionsFlushUserYamlAtomically(); testSavedOptionsFlushFailsClosedForUnaddressableKeys(); testSavedOptionsFlushRetriesAfterWriteFailure(); testDirtyPrimeStillFlushesPendingSaveOption(); testDirtyPrimeFlushFailureKeepsBaselineUnknown(); testInternalSwitcherSaveOptionFlushesUserYaml(); testSessionReuseAndEditorIsolation(); testCrossApplicationSessionReuse(); testLearningPolicyChangesReplaceNativeSession(); testGeneratedConfigInvalidation(); testUsableDeploymentWarning(); testEvoPrismResolution(); testInputTypeSelection(); testCurrentSchemaPreference(); std::cout << "engine contract: passed\n";
     }

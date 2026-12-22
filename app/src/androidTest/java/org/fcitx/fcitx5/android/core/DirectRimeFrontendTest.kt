@@ -25,6 +25,7 @@ import org.fcitx.fcitx5.android.core.engine.RimeEngineSelection
 import org.fcitx.fcitx5.android.core.engine.RimeEngineStore
 import org.fcitx.fcitx5.android.daemon.FcitxDaemon
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
+import org.fcitx.fcitx5.android.data.usage.CorrectionUsageRecorder
 import org.fcitx.fcitx5.android.input.InputView
 import org.fcitx.fcitx5.android.input.candidates.floating.FloatingCandidatesMode
 import org.fcitx.fcitx5.android.input.keyboard.MacroKey
@@ -152,7 +153,8 @@ class DirectRimeFrontendTest {
                 default.writeText(default.readText().replace("schema: direct_smoke", "schema: wanxiang"))
             }
             if (testName.methodName == "redeployReloadsLuaAndSchema") writeReloadFixture(directory, "部署前", "before")
-            if (testName.methodName in setOf("pinyinCorrectionUsesNearbyKeysAndSecondCandidate",
+            if (testName.methodName in setOf("pinyinCorrectionCompetesWithOriginalCandidates",
+                    "candidateUsageRecordsOnlyOptInCompleteCommits",
                     "compactKeyboardsTypeUsingFullBundledResources")) {
                 fun copyBundle(path: String, target: File) {
                     val children = context.assets.list(path).orEmpty()
@@ -252,7 +254,7 @@ class DirectRimeFrontendTest {
         File(directory, "direct_smoke.dict.yaml").appendText("\n奶\tnai\t200\n")
     }
 
-    @Test fun pinyinCorrectionUsesNearbyKeysAndSecondCandidate(): Unit = runBlocking {
+    @Test fun pinyinCorrectionCompetesWithOriginalCandidates(): Unit = runBlocking {
         val preference = AppPrefs.getInstance().keyboard.autoCorrection
         val saved = if (preference.sharedPreferences.contains(preference.key)) preference.getValue() else null
         // Observe the displayed page atomically; an expanded-list read is intentionally
@@ -264,13 +266,32 @@ class DirectRimeFrontendTest {
                 else -> emptyArray()
             }
         }
-        suspend fun awaitCorrection(raw: String) {
+        suspend fun awaitCorrection(raw: String): Array<CandidateWord> {
+            var expanded = emptyArray<CandidateWord>()
             val found = withTimeoutOrNull(10_000) {
-                while (visibleCandidates().none { it.comment.startsWith("纠错") }) delay(25)
+                while (true) {
+                    try {
+                        expanded = connection.runOnReady { getCandidates(0, 64) }
+                    } catch (changed: kotlinx.coroutines.CancellationException) {
+                        // A menu version can change between the two 32-item reads.
+                        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                        delay(25)
+                        continue
+                    }
+                    if (expanded.any { it.isCorrection }) break
+                    delay(25)
+                }
                 true
             } == true
             assertTrue("$raw: correction missing; ime=${connection.runImmediately { inputMethodEntryCached }}; " +
-                "candidates=${visibleCandidates().toList()}", found)
+                "candidates=${expanded.toList()}", found)
+            return expanded
+        }
+        suspend fun selectExpected(candidates: Array<CandidateWord>, expected: String) {
+            val candidate = candidates.firstOrNull { it.text == expected && it.isCorrection }
+            assertNotNull("Expected complete correction $expected in ${candidates.toList()}", candidate)
+            val target = checkNotNull(candidate?.selectionTarget)
+            connection.runOnReady { assertTrue(selectCandidateIfCurrent(target.index, target.global, target.context)) }
         }
         try {
             assertTrue(preference.defaultValue)
@@ -298,24 +319,15 @@ class DirectRimeFrontendTest {
                     reset()
                     raw.forEach { sendKey(it, KeyState.Virtual.state) }
                 }
-                val first = visibleCandidates().first().text
-                awaitCorrection(raw)
-                val candidates = visibleCandidates()
-                assertEquals(raw, first, candidates[0].text)
-                assertEquals(raw, expected, candidates[1].text)
-                assertTrue(candidates[1].comment.startsWith("纠错"))
-                val preedit = connection.runImmediately { inputPanelCached.preedit }
-                assertTrue("$raw: correction must mark the implicated preedit letters",
-                    preedit.flags.any { it.hasFlag(TextFormatFlag.Italic) })
-                assertTrue("$raw: extra corrections must start at slot 7",
-                    candidates.drop(2).take(4).none { it.isCorrection })
-                connection.runOnReady {
-                    val expanded = getCandidates(0, 64)
-                    assertTrue("At most three distinct whole-input corrections", expanded.count { it.isCorrection } in 1..3)
-                    assertEquals("Correction texts must be unique", expanded.filter { it.isCorrection }.map { it.text }.distinct().size,
-                        expanded.count { it.isCorrection })
-                    if (raw == "meiykou") assertEquals("Promoted word must appear once in the expanded menu", 1,
-                        expanded.count { it.text == expected })
+                val expanded = awaitCorrection(raw)
+                assertTrue("At most three distinct whole-input corrections", expanded.count { it.isCorrection } in 1..3)
+                assertEquals("Correction texts must be unique", expanded.filter { it.isCorrection }.map { it.text }.distinct().size,
+                    expanded.count { it.isCorrection })
+                assertEquals("Correction word must appear only once", 1, expanded.count { it.text == expected })
+                if (visibleCandidates().any { it.isCorrection }) {
+                    val preedit = connection.runImmediately { inputPanelCached.preedit }
+                    assertTrue("$raw: correction must mark the implicated preedit letters",
+                        preedit.flags.any { it.hasFlag(TextFormatFlag.Italic) })
                 }
                 if (fixtureArchive != null && raw == "wojjujinrian") {
                     val directory = File(context.getExternalFilesDir(null), "data/$profile")
@@ -331,7 +343,7 @@ class DirectRimeFrontendTest {
                     }
                     File(context.filesDir, "correction-model-evidence.json").writeText(report.toString(2))
                 }
-                connection.runOnReady { assertTrue(selectGlobal(1)) }
+                selectExpected(expanded, expected)
                 assertEquals(raw, expected, withTimeout(10_000) { commits.receive() })
                 assertNull(withTimeoutOrNull(250) { commits.receive() })
             }
@@ -340,15 +352,13 @@ class DirectRimeFrontendTest {
                 reset()
                 "wojjujinrian".forEach { sendKey(it, KeyState.Virtual.state) }
             }
-            awaitCorrection("sentence prefix")
-            assertEquals("我就今天", visibleCandidates()[1].text)
+            val prefix = awaitCorrection("sentence prefix")
+            assertTrue(prefix.any { it.text == "我就今天" && it.isCorrection })
             for (letter in "guoqu") {
                 connection.runOnReady { sendKey(letter, KeyState.Virtual.state) }
                 delay(40)
             }
-            awaitCorrection("continued sentence")
-            assertEquals("我就今天过去", visibleCandidates()[1].text)
-            connection.runOnReady { assertTrue(selectGlobal(1)) }
+            selectExpected(awaitCorrection("continued sentence"), "我就今天过去")
             assertEquals("我就今天过去", withTimeout(10_000) { commits.receive() })
             assertTrue(connection.runImmediately { inputPanelCached.preedit.flags.none { it.hasFlag(TextFormatFlag.Italic) } })
             // Optional frozen fixtures exercise the same corrections with the
@@ -358,7 +368,7 @@ class DirectRimeFrontendTest {
                 assertTrue("The correction fixture must load its long-sentence model",
                     File("/proc/self/maps").readText().contains("qwen-zh-hans.gram"))
             }
-            // A finger may still be on the old menu when correction inserts slot 2.
+            // A finger may still be on the old menu when candidate competition reorders the menu.
             // Both local and expanded selections must keep that exact displayed target.
             for (global in listOf(false, true)) {
                 connection.runOnReady {
@@ -391,6 +401,118 @@ class DirectRimeFrontendTest {
             if (saved == null) preference.sharedPreferences.edit().remove(preference.key).commit()
             else preference.setValue(saved)
             connection.runOnReady { reset() }
+        }
+    }
+
+    @Test fun candidateUsageRecordsOnlyOptInCompleteCommits(): Unit = runBlocking {
+        val recorder = CorrectionUsageRecorder.get(context)
+        withTimeout(10_000) { while (!recorder.consent.value.loaded) delay(10) }
+        val savedConsent = recorder.consent.value.enabled
+        val preference = AppPrefs.getInstance().keyboard.autoCorrection
+        val savedCorrection = preference.getValue()
+        val exported = File(context.cacheDir, "candidate-usage-device-test.json")
+        suspend fun report(): org.json.JSONObject {
+            recorder.export(android.net.Uri.fromFile(exported))
+            return org.json.JSONObject(exported.readText())
+        }
+        suspend fun type(raw: String) = connection.runOnReady {
+            reset(); setRimeOption("ascii_mode", false)
+            raw.forEach { sendKey(it, KeyState.Virtual.state) }
+        }
+        suspend fun choose(method: String = "candidate"): String {
+            val first = connection.runOnReady { getCandidates(0, 1).first() }
+            val target = checkNotNull(first.selectionTarget)
+            connection.runOnReady {
+                when (method) {
+                    "space" -> sendKey(' ', KeyState.Virtual.state)
+                    "number_key" -> sendKey('1', KeyState.Virtual.state)
+                    else -> assertTrue(selectCandidateIfCurrent(target.index, target.global, target.context))
+                }
+            }
+            assertEquals(first.text, withTimeout(10_000) { commits.receive() })
+            return first.text
+        }
+        try {
+            recorder.setEnabled(false)
+            preference.setValue(false)
+            instrumentation.waitForIdleSync()
+            val initial = report()
+            val baseline = initial.getLong("totalSelections")
+            type("nihao"); choose()
+            assertEquals("Disabled collection must not record", baseline, report().getLong("totalSelections"))
+            recorder.setEnabled(true)
+            type("nihao")
+            val stale = connection.runOnReady { getCandidates(0, 1).first().selectionTarget!! }
+            connection.runOnReady {
+                sendKey('m', KeyState.Virtual.state)
+                assertFalse(selectCandidateIfCurrent(stale.index, stale.global, stale.context))
+            }
+            assertEquals("Rejected stale selections must not record", baseline, report().getLong("totalSelections"))
+            for (method in listOf("candidate", "space", "number_key")) {
+                type("nihao"); assertEquals("你好", choose(method))
+            }
+            assertEquals(baseline + 3, report().getLong("totalSelections"))
+            preference.setValue(true)
+            instrumentation.waitForIdleSync()
+            type("niho")
+            val correction = withTimeout(10_000) {
+                var found: CandidateWord? = null
+                while (found == null) {
+                    try {
+                        found = connection.runOnReady { getCandidates(0, 32) }
+                            .firstOrNull { it.isCorrection && it.text == "你好" }
+                    } catch (_: CancellationException) { currentCoroutineContext().ensureActive() }
+                    if (found == null) delay(25)
+                }
+                checkNotNull(found)
+            }
+            connection.runOnReady {
+                val target = checkNotNull(correction.selectionTarget)
+                assertTrue(selectCandidateIfCurrent(target.index, target.global, target.context))
+            }
+            assertEquals("你好", withTimeout(10_000) { commits.receive() })
+            assertEquals(initial.getLong("correctionSelections") + 1, report().getLong("correctionSelections"))
+            preference.setValue(false)
+            instrumentation.waitForIdleSync()
+            connection.runOnReady { reset(); setRimeOption("private_mode", true) }
+            try { type("nihao"); choose() }
+            finally { connection.runOnReady { reset(); setRimeOption("private_mode", false) } }
+            assertEquals("Private mode must not record", baseline + 4, report().getLong("totalSelections"))
+            // _no_learning is host-owned: the public option API intentionally rejects it.
+            // Exercise the real editor request rather than trying to mutate that option.
+            val noPersonalizedLearning = CapabilityFlags.fromEditorInfo(android.view.inputmethod.EditorInfo().apply {
+                inputType = InputType.TYPE_CLASS_TEXT
+                imeOptions = android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+            })
+            for (capabilities in listOf(CapabilityFlags(CapabilityFlag.Sensitive), noPersonalizedLearning)) {
+                connection.runOnReady {
+                    setCapFlags(capabilities)
+                    startInputSession(invalidateInputSession(), "frontend.usage.sensitive")
+                }
+                type("nihao"); choose()
+                assertEquals("Sensitive/no-learning editors must not record", baseline + 4, report().getLong("totalSelections"))
+            }
+            connection.runOnReady {
+                setCapFlags(CapabilityFlags.DefaultFlags)
+                startInputSession(invalidateInputSession(), "frontend.usage.ordinary")
+            }
+            recorder.setEnabled(false)
+            type("nihao"); choose("space")
+            val result = report()
+            assertEquals("Disabling must stop additions and keep export available", baseline + 4, result.getLong("totalSelections"))
+            val samples = result.getJSONArray("samples")
+            assertTrue((0 until samples.length()).map { samples.getJSONObject(it) }.any {
+                it.getString("rawPinyin") == "niho" && it.getString("correctedPinyin") == "nihao" &&
+                    it.getString("chosenText") == "你好" && it.getLong("count") >= 1
+            })
+        } finally {
+            connection.runOnReady {
+                reset(); setCapFlags(CapabilityFlags.DefaultFlags)
+                startInputSession(invalidateInputSession(), "frontend.usage.restored")
+            }
+            recorder.setEnabled(savedConsent)
+            preference.setValue(savedCorrection)
+            exported.delete()
         }
     }
 
