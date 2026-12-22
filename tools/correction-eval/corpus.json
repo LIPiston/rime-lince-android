@@ -1,0 +1,39 @@
+{
+  "description": "项目原创人工短语；按短语固定划分，四类确定性变异由 evaluate.py 产生。仅用于合成对照。",
+  "dev": [
+    ["nihao", "你好"], ["meiyou", "没有"], ["xiexie", "谢谢"],
+    ["zaijian", "再见"], ["pengyou", "朋友"], ["shurufa", "输入法"],
+    ["woxihuanxuexi", "我喜欢学习"], ["wojiujintianguoqu", "我就今天过去"],
+    ["jintiantianqihenhao", "今天天气很好"], ["womenyiqiqu", "我们一起去"],
+    ["qingwenzenmezou", "请问怎么走"], ["wozaijiadengni", "我在家等你"],
+    ["mingtianjian", "明天见"], ["zaoshanghao", "早上好"],
+    ["woyaohuijia", "我要回家"], ["xianzaiyoukongma", "现在有空吗"],
+    ["qingdengyixia", "请等一下"], ["womenchufaba", "我们出发吧"],
+    ["jidechizaofan", "记得吃早饭"], ["zhuyishenti", "注意身体"],
+    ["zhegebenzi", "这个本子"], ["bangwokanyixia", "帮我看一下"],
+    ["xiawukaihui", "下午开会"], ["woyijingdaole", "我已经到了"]
+  ],
+  "validation": [
+    ["keyi", "可以"], ["duibuqi", "对不起"], ["meiguanxi", "没关系"],
+    ["diannao", "电脑"], ["shouji", "手机"], ["gongzuo", "工作"],
+    ["woxianghebeiwenshui", "我想喝杯温水"], ["jintianyoudianleng", "今天有点冷"],
+    ["womenmingtianchufa", "我们明天出发"], ["niyaoqunalilvyou", "你要去哪里旅游"],
+    ["qingbawenjianfageiwo", "请把文件发给我"], ["woxianzaiqujieshui", "我现在去接水"],
+    ["lushangxiaoxin", "路上小心"], ["wanshangjian", "晚上见"],
+    ["woxiangxiuxiyihui", "我想休息一会"], ["zhegeshuiguohentian", "这个水果很甜"],
+    ["woyaodinghuochepiao", "我要订火车票"], ["jintianxuelexindongxi", "今天学了新东西"],
+    ["bangwobamenguanshang", "帮我把门关上"], ["zhetiyaozenmezuo", "这题要怎么做"],
+    ["nidekuaididaole", "你的快递到了"], ["womenxianquchifan", "我们先去吃饭"],
+    ["wobuzhidaoweishenme", "我不知道为什么"], ["qingzaishuoyibian", "请再说一遍"]
+  ],
+  "protected": {
+    "dev": ["niao", "shi", "an", "xi'an", "xian", "zai", "penyou", "shuufa", "wo", "ni", "nh", "zgr", "xj", "bj", "xq", "jintian", "tianqi", "youxi", "youkong", "jint", "wox", "wojiu"],
+    "validation": ["mian", "shang", "chang", "yuan", "gong'an", "xiong", "zaian", "fangan", "ta", "hao", "zg", "wsm", "py", "js", "dq", "mingtian", "beijing", "xiuxi", "kaixin", "mingt", "qingw", "women"]
+  },
+  "regressions": [
+    ["mekiyou", "没有"], ["meiykou", "没有"], ["nihoa", "你好"],
+    ["numenhao", "你们好"], ["wojjujinrianguoqu", "我就今天过去"],
+    ["wojjujintianguoqu", "我就今天过去"], ["wojiujinrianguoqu", "我就今天过去"],
+    ["woxihunxuexi", "我喜欢学习"]
+  ]
+}

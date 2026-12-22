@@ -46,7 +46,8 @@ internal object PinyinCorrection {
 
     // Keep the search's keyboard/syllable cost when comparing decoded Chinese
     // explanations; counting all edits equally loses useful noise information.
-    fun rankedVariants(raw: String, schema: String, checkActive: () -> Unit = {}): List<Variant> {
+    fun rankedVariants(raw: String, schema: String, prior: PinyinCorrectionPrior? = null,
+                       checkActive: () -> Unit = {}): List<Variant> {
         checkActive()
         if (!supports(schema) || raw.length !in (if (schema == "lince") 3 else 2)..24 || raw.any { it !in 'a'..'z' && it != '\'' && it != ';' } ||
             raw.first() == '\'' || raw.last() == '\'' || "''" in raw) return emptyList()
@@ -54,7 +55,19 @@ internal object PinyinCorrection {
         val semicolon = schema == "double_pinyin_mspy"
         if (!semicolon && ';' in raw) return emptyList()
         val alphabet = if (semicolon) "abcdefghijklmnopqrstuvwxyz;" else "abcdefghijklmnopqrstuvwxyz"
-        if (!double) return fullPinyinVariants(raw, checkActive)
+        if (!double) {
+            val variants = fullPinyinVariants(raw, checkActive)
+            if (prior == null) return variants
+            // Keep the strongest keyboard path first: a short native budget may end
+            // before the prior's order reaches it. Use the prior for the remaining
+            // probes only; it is deliberately absent from final Chinese scoring.
+            val ranked = variants.map { variant ->
+                checkActive()
+                variant.copy(cost = variant.editCost + 0.1 *
+                    (prior.cost(variant.input) - 3.0 * variant.input.length))
+            }
+            return ranked.take(1) + ranked.drop(1).sortedBy { it.cost }
+        }
         val edits = mutableMapOf<String, Double>()
         fun add(value: String, cost: Double) {
             if (value == raw || value.length !in 2..25) return

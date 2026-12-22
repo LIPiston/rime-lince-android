@@ -1,0 +1,202 @@
+{
+  "description": "Android有模型预算退化修复后的原创独立验证集；解码前冻结。旧集仅作开发／回归，不据本集调参。",
+  "previous_corpora": [
+    "heldout-v3.json"
+  ],
+  "phrases": [
+    [
+      "bao zi hai re ma",
+      "包子还热吗"
+    ],
+    [
+      "ni yao he tang ma",
+      "你要喝汤吗"
+    ],
+    [
+      "wo qu na kuai di",
+      "我去拿快递"
+    ],
+    [
+      "bei zi fang na li",
+      "杯子放哪里"
+    ],
+    [
+      "wo zai pai dui",
+      "我在排队"
+    ],
+    [
+      "jin tian xing qi ji",
+      "今天星期几"
+    ],
+    [
+      "ni xian zuo zhe ba",
+      "你先坐着吧"
+    ],
+    [
+      "wo xiang chi jiao zi",
+      "我想吃饺子"
+    ],
+    [
+      "shui hu mei shui le",
+      "水壶没水了"
+    ],
+    [
+      "qing gei wo zhi jin",
+      "请给我纸巾"
+    ],
+    [
+      "hai you yi zhan lu",
+      "还有一站路"
+    ],
+    [
+      "dian ti dao le ma",
+      "电梯到了吗"
+    ],
+    [
+      "wo xian xia xian le",
+      "我先下线了"
+    ],
+    [
+      "ji de suo hao men",
+      "记得锁好门"
+    ],
+    [
+      "zhe tiao lu bu tong",
+      "这条路不通"
+    ],
+    [
+      "na ge bao shi wo de",
+      "那个包是我的"
+    ],
+    [
+      "wo yao yi bei dou jiang",
+      "我要一杯豆浆"
+    ],
+    [
+      "ni de shu zai zhe li",
+      "你的书在这里"
+    ],
+    [
+      "wo qu jie yi xia ta",
+      "我去接一下他"
+    ],
+    [
+      "zhe shuang xie you dian xiao",
+      "这双鞋有点小"
+    ],
+    [
+      "shou ji kuai mei dian le",
+      "手机快没电了"
+    ],
+    [
+      "ba sheng yin tiao xiao dian",
+      "把声音调小点"
+    ],
+    [
+      "huo che hai mei jin zhan",
+      "火车还没进站"
+    ],
+    [
+      "ni zai men kou deng wo",
+      "你在门口等我"
+    ],
+    [
+      "zhe wan mian bu yao la",
+      "这碗面不要辣"
+    ],
+    [
+      "wo xiang ba zhe zhang zhao pian da yin chu lai",
+      "我想把这张照片打印出来"
+    ],
+    [
+      "wo men chi wan wan fan zai qu he bian san bu",
+      "我们吃完晚饭再去河边散步"
+    ],
+    [
+      "ming tian zao shang ji de ba la ji dai xia lou",
+      "明天早上记得把垃圾带下楼"
+    ],
+    [
+      "qing bang wo kan kan zhe tai dian nao zen me le",
+      "请帮我看看这台电脑怎么了"
+    ],
+    [
+      "ru guo dian li ren tai duo wo men jiu huan yi jia",
+      "如果店里人太多我们就换一家"
+    ],
+    [
+      "xia ban yi hou wo xiang xian qu mai dian shu cai",
+      "下班以后我想先去买点蔬菜"
+    ],
+    [
+      "zhe jian yi fu xi wan yi hou yao gua zai yang tai",
+      "这件衣服洗完以后要挂在阳台"
+    ],
+    [
+      "wo men ke yi ti qian ban xiao shi dao che zhan",
+      "我们可以提前半小时到车站"
+    ],
+    [
+      "qing ni bang mang que ren yi xia ming tian de shi jian",
+      "请你帮忙确认一下明天的时间"
+    ],
+    [
+      "wo gang cai mei you ting qing chu ni shuo de hua",
+      "我刚才没有听清楚你说的话"
+    ],
+    [
+      "zhou mo ru guo tian qi hao jiu qu hu bian zou zou",
+      "周末如果天气好就去湖边走走"
+    ],
+    [
+      "zhe ben shu kan wan le yi hou ke yi jie gei wo ma",
+      "这本书看完了以后可以借给我吗"
+    ],
+    [
+      "wo yi jing ba xu yao de dong xi dou zhuang hao le",
+      "我已经把需要的东西都装好了"
+    ],
+    [
+      "qing ba gang cai na duan hua chong xin fa gei wo",
+      "请把刚才那段话重新发给我"
+    ],
+    [
+      "wan shang hui lai yi qian ji de gei hua jiao shui",
+      "晚上回来以前记得给花浇水"
+    ]
+  ],
+  "protected": [
+    "zhuang",
+    "shuang",
+    "huang",
+    "jiang",
+    "qiong",
+    "ruan",
+    "lv",
+    "nuan",
+    "luoyang",
+    "changsha",
+    "fuzhou",
+    "guiyang",
+    "jinan",
+    "jin'an",
+    "heping",
+    "wangli",
+    "liqiang",
+    "zheshuangx",
+    "woquna",
+    "qinggei",
+    "jintianxing",
+    "shoujik",
+    "woyaoyibei",
+    "ni-hao",
+    "wo_men",
+    "123",
+    "ni3hao3",
+    "World",
+    "baozi;",
+    "wo'''men",
+    "doujiang",
+    "kdd"
+  ]
+}

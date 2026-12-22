@@ -214,6 +214,7 @@ def credits_notice(source, commit):
     return (f'> Android 生成副本；资源提交 `{commit}`。原文：{base}others/docs/Credits.md\n'
             '> 仅调整链接以适配 APK：许可正文指向同目录，源文件指向固定提交。\n'
             '> Android 修改：限制默认方案列表；为统计 Lua 添加敏感输入保护和按需只读快照；追加仅供不学习纠错探测使用的词句权重滤镜。\n'
+            '> Android 纠错搜索表：lince-correction-prior.bin 由 tools/lince/correction_prior.py 从本提交 cn_dicts/base.dict.yaml 的拼音及词频生成，仅含音节搭配统计；沿用下方基础词库来源及许可。\n'
             '> Android 声明补充：萌娘和 Minecraft 词库头加入非商业用途、数据许可、修改说明和页面链接示例；示例不表示完整原页面映射。\n'
             '> Android 排除：搜狗热词 cn_dicts/hotwords.dict.yaml 及其主词典引用；下方原始来源表仍保留上游记录，不表示 Android 包含该词库。\n'
             '> Android 联想：[来源、修改与署名](prediction/Tatoeba-NOTICE.txt)、[LufsX 声明](prediction/LufsX-rime-NOTICE.txt)；完整逐句署名位于同目录 attribution.tsv.bz2。\n'
@@ -281,6 +282,10 @@ def prediction_backspace(content):
 
 
 def correction_assets(data, schemas):
+    from correction_prior import generate
+    prior = 'lince-correction-prior.bin'
+    if prior in data:
+        raise ValueError('Correction prior collides with upstream resource')
     path = 'lua/lince_correction_score.lua'
     if path in data:
         raise ValueError('Correction overlay collides with upstream resource')
@@ -292,6 +297,7 @@ def correction_assets(data, schemas):
         if count != 1:
             raise ValueError('Correction filter overlay target changed: ' + schema)
         data[path] = text.encode()
+    data[prior] = generate(data['cn_dicts/base.dict.yaml'])
 
 
 def generate(destination, release=False):
@@ -343,6 +349,7 @@ def generate(destination, release=False):
         records.append(dict(path=path, sha256=sha(content), size=len(content),
             source='rime/android/prediction/' + ('lince_prediction.reverse.bin' if path.endswith('/keys.bin') else path)
                 if path in ('predict.db', 'lince-prediction-resources/keys.bin') else
+                'tools/lince/correction_prior.py:cn_dicts/base.dict.yaml' if path == 'lince-correction-prior.bin' else
                 'rime/android/lince_correction_score.lua' if path == 'lua/lince_correction_score.lua' else
                 'tools/lince/compact_schemas.py:' + path if path in compact else path,
             install='seed' if path in policy['seedOnly'] else 'managed',

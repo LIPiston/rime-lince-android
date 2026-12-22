@@ -1,0 +1,35 @@
+{
+  "description": "第二轮原创验证短语；解码前冻结，空格只用于人工核对完整音节。超过24字母的条目保留为能力边界。",
+  "phrases": [
+    ["gan xie", "感谢"],
+    ["ke yi bang mang ma", "可以帮忙吗"],
+    ["shao deng pian ke", "稍等片刻"],
+    ["wo men zai liao yi hui", "我们再聊一会"],
+    ["wo ba wen jian gai hao le", "我把文件改好了"],
+    ["wo qu chao shi mai shui guo", "我去超市买水果"],
+    ["qing ji de dai yu san", "请记得带雨伞"],
+    ["ming tian qing jiao xing wo", "明天请叫醒我"],
+    ["zhe jian shi yi jing ban hao le", "这件事已经办好了"],
+    ["wo gang gang xia di tie", "我刚刚下地铁"],
+    ["deng wo shi fen zhong", "等我十分钟"],
+    ["qing ba chuang hu da kai", "请把窗户打开"],
+    ["zhe ben shu hen you yi si", "这本书很有意思"],
+    ["wo xiang mai yi zhi bi", "我想买一支笔"],
+    ["wo men zhou mo qu pa shan", "我们周末去爬山"],
+    ["qing ba di zhi fa gei ta", "请把地址发给他"],
+    ["ji de gei shou ji chong dian", "记得给手机充电"],
+    ["wo yi hui gei ni da dian hua", "我一会给你打电话"],
+    ["zhe ge di fang hen an jing", "这个地方很安静"],
+    ["ru guo xia yu jiu bie chu men", "如果下雨就别出门"],
+    ["jin tian wan shang chi mian tiao", "今天晚上吃面条"],
+    ["qing ba ming tian de hui yi tui chi", "请把明天的会议推迟"],
+    ["wo men ke yi zhou mo yi qi qu gong yuan", "我们可以周末一起去公园"],
+    ["wo jue de zhe ge fang fa ying gai ke yi", "我觉得这个方法应该可以"]
+  ],
+  "protected": [
+    "shijie", "zhishi", "yiyuan", "zhongxin", "changan", "chang'an",
+    "liuan", "liu'an", "tianjin", "shenzhen", "zhangwei", "wangfang",
+    "qs", "xswl", "yyds", "gz", "dian", "chong", "jishi", "zhidao",
+    "qingba", "wogang", "mingtianqing", "womenkeyi"
+  ]
+}

@@ -16,9 +16,9 @@
 
 `native/rime-prelude` 提供共享标点及按键预设。资源子模块 `rime/rime-lince` 通过生成包提供八个中文方案及词典／Lua／OpenCC，范围见 [bundle-policy.json](../../rime/bundle-policy.json)。英语主词库由固定 SCOWL 输出生成，来源、参数、完整声明和重建命令见资源中的 [English-Dictionary.md](../../rime/rime-lince/others/docs/English-Dictionary.md)；该文档和 `SCOWL-Copyright.txt` 会进入 Android 包内 `bundled/rime-lince/licenses/`。
 
-Android 基线资源序号为 16，本次资源基线为 `31f952ae835f9a36c53f806bc5cfc09c00227f60`。该资源提交已移除 CyIME 专用 14 键和打包适配；Android 侧生成全拼九键／14 键、自然码与小鹤双拼 14 键，微软双拼保留 26 键；接入见[实施计划](../layout/BUILTIN_COMPACT_LAYOUTS_PLAN.zh-CN.md)。普通构建和 CI／发行均按下述规则派生实际序号。`excludedFiles` 明确排除搜狗热词数据，生成副本同时移除 `lince.dict.yaml` 对它的导入；上游已移除此导入时保留原样；格式不兼容或重复导入时失败。[Wiki 词库注释](../../rime/android/notices)补充非商业用途、数据许可、修改说明和页面链接示例，只改生成文件头，保留词条、注音、权重及顺序。香港天文台在指定非商业用途及完整声明范围内已审查，Wiki 词库的来源链接覆盖仍由策略分别记录。Android 源码归档省略搜狗数据，并在 `SOURCE_ARCHIVE.json` 的 `omittedFiles` 记录路径、大小、摘要和原因；其余固定子模块文件保持原字节，归档另含覆盖脚本及注释，可重建相同资源。此范围不修改上游仓库或 Git 历史。
+Android 基线资源序号为 17，本次资源基线为 `31f952ae835f9a36c53f806bc5cfc09c00227f60`。该资源提交已移除 CyIME 专用 14 键和打包适配；Android 侧生成全拼九键／14 键、自然码与小鹤双拼 14 键，微软双拼保留 26 键；接入见[实施计划](../layout/BUILTIN_COMPACT_LAYOUTS_PLAN.zh-CN.md)。普通构建和 CI／发行均按下述规则派生实际序号。`excludedFiles` 明确排除搜狗热词数据，生成副本同时移除 `lince.dict.yaml` 对它的导入；上游已移除此导入时保留原样；格式不兼容或重复导入时失败。[Wiki 词库注释](../../rime/android/notices)补充非商业用途、数据许可、修改说明和页面链接示例，只改生成文件头，保留词条、注音、权重及顺序。香港天文台在指定非商业用途及完整声明范围内已审查，Wiki 词库的来源链接覆盖仍由策略分别记录。Android 源码归档省略搜狗数据，并在 `SOURCE_ARCHIVE.json` 的 `omittedFiles` 记录路径、大小、摘要和原因；其余固定子模块文件保持原字节，归档另含覆盖脚本及注释，可重建相同资源。此范围不修改上游仓库或 Git 历史。
 
-CI 自动获取 `rime-lince/main`。发行在 identity 阶段只获取一次，生成 `resource-selection.json`；CI 检查、四个 ABI 和源码归档复用该快照，构建中途 main 更新不影响本轮。快照工具仅在构建 checkout 中更新资源子模块、索引 Gitlink 和策略文件，不创建提交、不推送，也不改资源文件。所有构建的包内实际序号统一为基线 `resourceEpoch × 1,000,000 + 基线之后的提交数`；普通固定基线构建的提交数为 0，例如基线 16 写入 `16000000`，可升级此前基线 15 的 `15000000` 快照。已固定快照的派生序号直接使用，不再次相乘；清单中的策略摘要也按实际序号计算，确保同一基线提交的普通构建与快照构建内容身份相同。Android 覆盖、声明或基线变更须递增基线序号。只接受基线的后继提交；网络失败、历史改写、资源脏工作区和不兼容覆盖均停止。
+CI 自动获取 `rime-lince/main`。发行在 identity 阶段只获取一次，生成 `resource-selection.json`；CI 检查、四个 ABI 和源码归档复用该快照，构建中途 main 更新不影响本轮。快照工具仅在构建 checkout 中更新资源子模块、索引 Gitlink 和策略文件，不创建提交、不推送，也不改资源文件。所有构建的包内实际序号统一为基线 `resourceEpoch × 1,000,000 + 基线之后的提交数`；普通固定基线构建的提交数为 0，例如基线 17 写入 `17000000`，可升级此前基线 16 的 `16000000` 快照。已固定快照的派生序号直接使用，不再次相乘；清单中的策略摘要也按实际序号计算，确保同一基线提交的普通构建与快照构建内容身份相同。Android 覆盖、声明或基线变更须递增基线序号。只接受基线的后继提交；网络失败、历史改写、资源脏工作区和不兼容覆盖均停止。
 
 普通本地构建仍用仓库基线并联网检查 main 是否一致。需要与 CI 一样获取最新资源时，先在无个人资源／策略修改的 checkout 运行：
 
@@ -63,6 +63,8 @@ Manifest 保留 `${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` 的�
 
 全拼的局部编辑直接匹配按长度分组的合法音节，减少生成后又被丢弃的无效字符串；保留原有编辑代价、单字母音节、显式分隔符和最终排序。音节之间仍通过有界路径组合，允许同一句中存在多处误触。
 
+全拼在同一批最多 96 条拼写内，保留原键盘搜索最优路径作为首次探测，其余路径按 `编辑代价 + 0.1 × (音节搭配负对数代价 − 3 × 拼写长度)` 排列。[生成器](../../tools/lince/correction_prior.py)从基础词典的多音节词提取音节单项／相邻搭配，以词频平方根计数、1000 个按单项分布分配的伪计数平滑，将 `−ln P × 256` 量化为 LCP1 搜索表；不读取个人历史或评测答案。APK 内的 `bundled/rime-lince/data/lince-correction-prior.bin` 受清单摘要、来源和资源序号管理。`DirectRimeBackend` 在 `Dispatchers.Default` 延迟加载，`PinyinCorrectionPrior` 对保留显式边界的完整音节切分求最小搭配代价；表不可用时回退原顺序，双拼保持原顺序。此先验不参与最终中文分数，也不增加变体数量、24 字符长度上限或 24ms 查询软预算。
+
 每次编辑立即启动可取消的纠错任务，纯拼写搜索在 `Dispatchers.Default` 执行；返回既有 native owner 后重核输入代次、方案、原始拼写和光标，再查询 Rime。后续输入取消过时任务，不等待停打计时器，也不在第二候选位插入加载占位。原有 `CorrectionLoadingView` 保留供以后复用，候选视图不再挂载它。
 
 拼写列表只用于探测；实际纠错词必须覆盖全部未确认输入。仅 26 键全拼、自然码、微软和小鹤双拼发起纠错探测。生成覆盖在八方案的 `uniquifier` 之后追加 `lince_correction_score.lua`：仅当临时会话同时启用专用探测标记、`private_mode` 和 `_no_learning` 时，通过候选注释传出覆盖范围与底层 Phrase／Sentence 的词句权重，不修改原候选或学习数据库。`quality` 对自动组句常为零，不能直接充当跨拼写分数。native 校验元数据后使用 `weight − 6 × 键盘编辑代价` 排序；全拼通过有界加权编辑距离保留邻键、重复、多打、漏打及相邻颠倒的差别，不包含音节数惩罚；最终评分将重复字母和邻键多打使用相同代价，搜索阶段仍较早探测重复字母。双拼沿用其原有编辑代价；旧版纯拼写协议回退为将相邻颠倒计为一次的编辑次数。音节与邻键加权仍决定有限探测列表的生成顺序。该分数是启发式，不是校准过的正确概率。
@@ -73,15 +75,11 @@ Manifest 保留 `${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` 的�
 
 选择纠错词时，在真实会话重新组成纠正后的拼写、核对完整覆盖和文字，再通过 Rime 选词提交，保留引擎的正常学习流程。即使文字已出现在原始候选中也须重组：例如 `meiykou` 下较后的“没有”可能只覆盖部分输入，直接选择该原始序号不能保证完整提交。提升项的原始序号只用于排除重复、过期文字校验和删除；其余原始项继续按映射选择。输入长度、编辑次数、变体数量及 native 查询时限继续由代码中的上限约束，查询时限为探测循环的软预算。
 
-研究参考包括 [CHIME（IJCAI 2011）](https://www.ijcai.org/Abstract/11/424) 的按键噪声建模、[KNPTC](https://arxiv.org/abs/1805.00741) 的键盘结构先验，以及 [libime 的 QWERTY 纠错配置](https://github.com/fcitx/libime/blob/master/src/libime/pinyin/pinyincorrectionprofile.cpp)。这里沿用本地加权编辑和 Rime 词典，未引入这些项目的模型或依赖；研究中的准确率不作为本项目的验证结果。
-
-[A Joint Graph Model for Pinyin-to-Chinese Conversion with Typo Correction（ACL 2014）](https://2014.aclweb.org/P14-1/xml/P14-1142.xhtml.html) 将纠错和拼音转汉字联合考虑，支持保留多个整段解释再排序的方向。本实现仍只探测每种拼写的第一条完整中文候选，词句权重来自当前 Rime 方案的词典／组句；未实现论文的联合图解码、神经模型或自动替换原始首选。
+研究来源、失败方案与质量结果在[纠错说明](../CORRECTION_RESEARCH.zh-CN.md)统一维护。本实现仍只探测每种拼写的第一条完整中文候选，词句权重来自当前 Rime 方案的词典／组句；未实现联合图解码、神经模型或自动替换原始首选。
 
 已在当前方案启用的离线 `.gram` 长句模型也会参与临时会话的组句，其影响随 Sentence 权重进入纠错排序，无须另建模型会话。它帮助比较词句搭配，键盘编辑代价仍负责约束误触解释；当前探测没有带入正在输入句子之外的编辑器上下文。启用模型会改变分数分布及有限时间内能探测的数量，须分别核对短句、长句、正常输入和耗时，不能假定一定提高准确率。
 
 生成方案的顶层 `__patch` 在启用联想后显式追加对应的可选 `<schema>.custom:/patch?`，保持用户设置最后生效。Rime 遇到显式顶层补丁会跳过自动 custom 补丁；漏掉此项会使长句模型、模糊音等 custom 设置无法进入部署结果。包内不附带用户 custom 或模型文件。
-
-本轮参考调研的 [ComebackGooglePinyinInput](https://github.com/huaxianyan/ComebackGooglePinyinInput/tree/a1187c60179a89eebf0c4f46610813ef8c4d6875) 基于 Google 拼音 4.5.2；其[工程说明](https://github.com/huaxianyan/ComebackGooglePinyinInput/blob/a1187c60179a89eebf0c4f46610813ef8c4d6875/docs/ENGINEERING.md)明确保留原版 native 黑箱，未提供可移植的中文纠错实现。此处拼写代价和回归在猞猁现有实现上维护，未引入 Google 的二进制、词典或模型；不能据此宣称复现其完整解码算法。
 
 ## 离线联想资源
 

@@ -52,6 +52,17 @@ class BundleTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'collides'):
             bundle.correction_assets({'lua/lince_correction_score.lua': b'upstream'}, ['lince'])
 
+    def test_correction_prior_is_generated_from_bundled_base_and_tracked(self):
+        from correction_prior import generate
+        name = 'lince-correction-prior.bin'
+        self.assertEqual(generate(self.data['cn_dicts/base.dict.yaml']), self.data[name])
+        record = next(r for r in self.manifest['files'] if r['path'] == name)
+        self.assertEqual('tools/lince/correction_prior.py:cn_dicts/base.dict.yaml', record['source'])
+        self.assertEqual('managed', record['install'])
+        self.assertIn('lince', record['licenses'])
+        with self.assertRaisesRegex(ValueError, 'collides'):
+            bundle.correction_assets({name: b'upstream'}, ['lince'])
+
     def test_determinism_and_stale_removal(self):
         (self.output / 'data/stale.txt').write_text('obsolete')
         repeated = bundle.generate(self.output, release=True)

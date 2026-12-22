@@ -2,7 +2,7 @@
 
 导航：[文档索引](DOCUMENTATION.zh-CN.md) · [许可审计](LICENSE_AUDIT.zh-CN.md) · [发行规则](RULES.zh-CN.md#许可签名与发行)
 
-更新日期：2026-12-21。本文列出作者、许可、来源及包内声明；资源明细见固定子模块的 [Credits.md](../rime/rime-lince/others/docs/Credits.md)。
+更新日期：2026-12-22。本文列出作者、许可、来源及包内声明；资源明细见固定子模块的 [Credits.md](../rime/rime-lince/others/docs/Credits.md)。
 
 ## 贡献者说明
 
@@ -14,7 +14,7 @@
 
 感谢 [CyIME](https://github.com/Cyletix/CyIME) 的作者与贡献者，本项目输入法层的自动纠错参考了 CyIME 的全拼纠错思路；内置 14 键参考其大写合并码、小写精确字母与左右滑动约定，来源与实现范围见[实施说明](layout/BUILTIN_COMPACT_LAYOUTS_PLAN.zh-CN.md)。
 
-整段纠错本轮参考 CHIME、KNPTC、ACL 2014 Joint Graph 和 libime 的研究思路，未复制其代码、词库或模型，不因此新增第三方代码许可要求。Kotlin／C++ 修改沿用 LGPL-2.1-or-later，Android 新增资源脚本 `lince_correction_score.lua` 标注 GPL-3.0-only，其正文沿用下表中的资源 GPLv3。出处、实现范围和已知问题见[纠错研究说明](CORRECTION_RESEARCH.zh-CN.md)。
+整段纠错参考 CHIME、KNPTC、ACL 2014、LatinIME，以及 Fcitx5 Android／libime、CJIME、CyIME、清简的设计，未复制其代码、词库或模型；[研究说明](CORRECTION_RESEARCH.zh-CN.md#研究来源)保留固定来源及采用范围。新增 Kotlin、Python、宿主 C++ 工具和测试沿用 LGPL-2.1-or-later；Android 纠错脚本 `lince_correction_score.lua` 为 GPL-3.0-only。
 
 Android 前端及其修改沿用 [LGPL-2.1-or-later](../LICENSE)。Android 侧主要修改包括独立应用身份与图标、固定猞猁资源生成和事务安装、方案范围、原生设置与交互调整，以及用户统计的按需读取。具体变更以源码、历史和生成清单为准。猞猁方案主体及其对雾凇的修改为 GPL-3.0-only；第三方词表、脚本、原生库、素材各自保留条款，根 LICENSE 不替代它们的许可，也不单独决定组合 APK 的分发条件。
 
@@ -26,6 +26,7 @@ Android 前端及其修改沿用 [LGPL-2.1-or-later](../LICENSE)。Android 侧�
 | --- | --- | --- |
 | Android 前端 | [根 LICENSE](../LICENSE)，LGPL-2.1-or-later；源码版权头保留 Fcitx5 Android／中州鹅／其他贡献者 | `bundled/project-licenses/LICENSE`，本说明在同目录 |
 | 猞猁方案、词库、Lua、OpenCC 映射 | [资源 Credits](../rime/rime-lince/others/docs/Credits.md)、[英语主词库说明](../rime/rime-lince/others/docs/English-Dictionary.md)、[GPLv3](../rime/rime-lince/LICENSE)、[补充条款正文](../rime/rime-lince/others/docs/licenses)；作者包括 LIPiston、Dvel 及其上游贡献者 | `bundled/rime-lince/licenses/`，清单为 `bundled/rime-lince/manifest.json` |
+| 拼音搭配纠错搜索表 | 由[生成器](../tools/lince/correction_prior.py)从基础词典的拼音与词频派生，沿用 GPL-3.0-only 及可识别第三方条款；来源、派生说明和基础词库的历史来源缺口在资源 Credits 保留 | `bundled/rime-lince/data/lince-correction-prior.bin`；来源及摘要在资源清单，声明在同包 `licenses/Credits.md` |
 | 离线联想统计库 | Tatoeba 贡献者（CC BY 2.0 France）、LufsX 及贡献者和猞猁原创兜底（GPL-3.0-only）；[固定来源与修改清单](../rime/android/prediction/manifest.json) | `bundled/rime-lince/licenses/prediction/`，含逐句署名、来源、词对及原始声明；运行数据在资源清单内 |
 | Qwen 长句模型（按需下载） | LufsX 及其贡献者，[固定来源与许可范围](notices/long-sentence-model/NOTICE.md)；仓库声明 GPLv3，教师与语料保留各自条款 | `bundled/project-licenses/long-sentence-model/`，模型二进制不随 APK 打包 |
 | 共享标点、按键及符号预设 | [rime/rime-prelude](https://github.com/rime/rime-prelude)，[LGPL-3.0](../native/rime-prelude/LICENSE)，与 GPLv3 正文一并阅读 | `bundled/project-licenses/rime-prelude-LICENSE`；GPLv3 在 `bundled/rime-lince/licenses/COPYING.lince` |
@@ -47,7 +48,7 @@ Android 前端及其修改沿用 [LGPL-2.1-or-later](../LICENSE)。Android 侧�
 
 声明生成器只调整项目文档链接，第三方许可正文逐字节保留。`link-manifest.json` 记录生成摘要与链接映射；仅存在于源码包的文件用 `lince-source` 标明路径。声明保留在宿主资产中，不安装到用户 Rime 目录。
 
-Android 基线资源序号为 **16**，新增仅供不学习纠错探测使用的词句权重滤镜，恢复八方案的可选 custom 补丁引用。生成副本保留首次退格取消当前联想的交互；新增全拼九键／14 键、自然码与小鹤双拼 14 键，共八方案提供离线联想；微软双拼保留 26 键。保留既有数据库、索引与署名材料。英语主词库采用 SCOWL，排除搜狗热词及其导入，并补充 Wiki 词库头部声明。APK 和配套 Android 源码归档不含 `cn_dicts/hotwords.dict.yaml`；归档 `omittedFiles` 记录省略项。CI／发行自动选择资源 main；实际提交和派生序号见 `resource-selection.json` 及包内资源清单，流程见[发行说明](RELEASING.zh-CN.md)。应用或资源版本升级统一替换旧方案及词典，移除 custom 和旧导入；userdb、短语、模型、统计等个人数据保留。
+资源范围与基线序号以[资源策略](../rime/bundle-policy.json)为准，实际提交及派生序号记录在 `resource-selection.json` 与包内清单，流程见[发行说明](RELEASING.zh-CN.md)。英语主词库采用 SCOWL；APK 和配套 Android 源码归档排除搜狗热词 `cn_dicts/hotwords.dict.yaml`，归档 `omittedFiles` 记录省略项。生成副本保留 Wiki 词库的来源、用途、修改说明及页面链接示例；具体许可边界见下文。
 
 ## 原生组件
 

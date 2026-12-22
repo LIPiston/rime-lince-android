@@ -1,0 +1,199 @@
+{
+  "description": "原创第三轮独立句子；算法冻结后才解码。超过24字母的样本保留在总体与长度分组中。",
+  "phrases": [
+    [
+      "ji de dai yu san",
+      "记得带雨伞"
+    ],
+    [
+      "xia che man yi dian",
+      "下车慢一点"
+    ],
+    [
+      "wo zai deng dian ti",
+      "我在等电梯"
+    ],
+    [
+      "xian qu xi ge shou",
+      "先去洗个手"
+    ],
+    [
+      "ba chuang hu guan shang",
+      "把窗户关上"
+    ],
+    [
+      "deng wo huan shuang xie",
+      "等我换双鞋"
+    ],
+    [
+      "wo yao mai cai",
+      "我要买菜"
+    ],
+    [
+      "zhe bei cha you dian tang",
+      "这杯茶有点烫"
+    ],
+    [
+      "jin tian bu jia ban",
+      "今天不加班"
+    ],
+    [
+      "ni xian chi fan ba",
+      "你先吃饭吧"
+    ],
+    [
+      "wo ma shang xia lou",
+      "我马上下楼"
+    ],
+    [
+      "xian ba deng da kai",
+      "先把灯打开"
+    ],
+    [
+      "wo yao liang wan mi fan",
+      "我要两碗米饭"
+    ],
+    [
+      "zhe ge di zhi dui ma",
+      "这个地址对吗"
+    ],
+    [
+      "wo xiang xiu xi yi xia",
+      "我想休息一下"
+    ],
+    [
+      "deng hui er gei ni da dian hua",
+      "等会儿给你打电话"
+    ],
+    [
+      "bang wo na yi xia bao guo",
+      "帮我拿一下包裹"
+    ],
+    [
+      "ni ba yao chi le mei you",
+      "你把药吃了没有"
+    ],
+    [
+      "wo zheng zai xi yi fu",
+      "我正在洗衣服"
+    ],
+    [
+      "jin wan zao dian shui jiao",
+      "今晚早点睡觉"
+    ],
+    [
+      "ming tian ji dian chu men",
+      "明天几点出门"
+    ],
+    [
+      "zhe fu hua zhen hao kan",
+      "这幅画真好看"
+    ],
+    [
+      "ni zai na li shang ban",
+      "你在哪里上班"
+    ],
+    [
+      "wo ba shou ji wang zai jia le",
+      "我把手机忘在家了"
+    ],
+    [
+      "wo men xia zhou yi zai tao lun",
+      "我们下周一再讨论"
+    ],
+    [
+      "qing ba zhuo zi shang de shu shou hao",
+      "请把桌子上的书收好"
+    ],
+    [
+      "jin tian wan shang ke neng hui xia yu",
+      "今天晚上可能会下雨"
+    ],
+    [
+      "wo xiang zhao ge an jing de di fang",
+      "我想找个安静的地方"
+    ],
+    [
+      "zhe jian shi qing yao ren zhen kao lv",
+      "这件事情要认真考虑"
+    ],
+    [
+      "ru guo lu shang du che jiu wan dian dao",
+      "如果路上堵车就晚点到"
+    ],
+    [
+      "wo yi jing ba wen jian fa dao you xiang le",
+      "我已经把文件发到邮箱了"
+    ],
+    [
+      "qing ni dao jia yi hou gei wo hui ge xiao xi",
+      "请你到家以后给我回个消息"
+    ],
+    [
+      "wo men ke yi deng yu ting le zai chu fa",
+      "我们可以等雨停了再出发"
+    ],
+    [
+      "ru guo you shi jian jiu yi qi qu gong yuan",
+      "如果有时间就一起去公园"
+    ],
+    [
+      "zhe ge wen ti ming tian kai hui zai shuo ba",
+      "这个问题明天开会再说吧"
+    ],
+    [
+      "ni ke yi ba zhao pian fa gei wo kan yi xia ma",
+      "你可以把照片发给我看一下吗"
+    ],
+    [
+      "wo jue de zhe ge fang fa hai ke yi zai shi yi ci",
+      "我觉得这个方法还可以再试一次"
+    ],
+    [
+      "qing ni chu men yi qian jian cha yi xia men chuang",
+      "请你出门以前检查一下门窗"
+    ],
+    [
+      "wo da suan zhou mo he peng you yi qi qu pa shan",
+      "我打算周末和朋友一起去爬山"
+    ],
+    [
+      "wo men xian ba zhe ge wen ti jie jue le zai chi fan",
+      "我们先把这个问题解决了再吃饭"
+    ]
+  ],
+  "protected": [
+    "er",
+    "qiang",
+    "liang",
+    "diao",
+    "zhang",
+    "chuan",
+    "nve",
+    "lve",
+    "ng",
+    "hm",
+    "shij",
+    "zhongguor",
+    "xuexish",
+    "wozhengz",
+    "jintianw",
+    "xianzaiq",
+    "jian",
+    "tushuguan",
+    "lianxiren",
+    "dianzishu",
+    "kaixinguo",
+    "chengdu",
+    "xiamen",
+    "haerbin",
+    "nihao'",
+    "ni''hao",
+    "wo de",
+    "wo2men",
+    "COVID",
+    "hello",
+    "book",
+    "qingjian"
+  ]
+}
