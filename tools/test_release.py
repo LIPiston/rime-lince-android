@@ -199,9 +199,12 @@ class ChangelogTest(unittest.TestCase):
             self.published('0.1.4', prerelease=True),
             self.published('0.2.0'), self.published('1.0.0')]]
         self.api_error = None
+        self.actors = []
         original_run = release.run
 
         def run(*command):
+            if command[:3] == ('gh', 'api', 'graphql'):
+                return json.dumps({'data': {'repository': {'c0': {'authors': {'nodes': self.actors}}}}})
             if command[0] == 'gh':
                 self.assertEqual(command, ('gh', 'api', 'repos/test/repo/releases?per_page=100',
                                            '--paginate', '--slurp'))
@@ -247,6 +250,15 @@ class ChangelogTest(unittest.TestCase):
             self.commit('feat: 新功能\n\nCo-authored-by: Bob [B] <bob@example.invalid>', tag)
         release.changelog('0.3.0', self.output)
         self.assertEqual(self.output.read_text().split('## 本次更新贡献者\n\n')[1].strip(), r'Alice、Bob \[B\]')
+
+    def test_avatar_and_profile_once_for_two_git_identities(self):
+        self.actors = [dict(email=email, user=dict(login='alice'))
+                       for email in ('test@example.invalid', 'alice@example.invalid')]
+        self.commit('feat: 新功能\n\nCo-authored-by: A <alice@example.invalid>', '0.3.0')
+        release.changelog('0.3.0', self.output)
+        credits = self.output.read_text().split('## 本次更新贡献者\n\n')[1].strip()
+        self.assertEqual(credits, '[![alice](https://github.com/alice.png?size=64)](https://github.com/alice)'
+                         '\n\n[@alice](https://github.com/alice)')
 
     def test_non_ancestor_stable_release_is_skipped(self):
         self.git('checkout', '-q', '--orphan', 'other-line')

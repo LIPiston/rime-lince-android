@@ -108,6 +108,41 @@ def markdown_text(value):
     return re.sub(r'([\\`*{}\[\]()<>_!|])', r'\\\1', value)
 
 
+def contributor_links(repository, commits, authors):
+    owner, repo = repository.split('/')
+    accounts = {}
+    # Resolve only authors of commits in the changelog, including co-authors.
+    for start in range(0, len(commits), 40):
+        fields = ' '.join(
+            f'c{i}:object(oid:"{sha}"){{... on Commit{{authors(first:100){{nodes{{email user{{login}}}}}}}}}}'
+            for i, sha in enumerate(commits[start:start + 40]))
+        query = f'query{{repository(owner:"{owner}",name:"{repo}"){{{fields}}}}}'
+        try:
+            data = json.loads(run('gh', 'api', 'graphql', '-f', f'query={query}'))
+            for commit in data['data']['repository'].values():
+                if not commit:
+                    continue
+                for actor in commit['authors']['nodes']:
+                    login = (actor.get('user') or {}).get('login')
+                    if login and re.fullmatch(r'[A-Za-z0-9_-]+', login):
+                        accounts[actor['email'].lower()] = login
+        except (subprocess.CalledProcessError, ValueError, KeyError, TypeError, AttributeError):
+            print('GitHub contributor lookup failed; using Git names where needed.', file=sys.stderr)
+            break
+    avatars, labels = {}, {}
+    for line in authors.splitlines():
+        identity = line.partition('\t')[2]
+        name, _, email = identity.rpartition(' <')
+        login = accounts.get(email.rstrip('>').lower())
+        if login:
+            profile = f'https://github.com/{login}'
+            avatars[login] = f'[![{login}]({profile}.png?size=64)]({profile})'
+            labels[login] = f'[@{login}]({profile})'
+        elif name:
+            labels[identity] = markdown_text(name)
+    return (' '.join(avatars.values()) + '\n\n' if avatars else '') + '、'.join(dict.fromkeys(labels.values()))
+
+
 def commit_changelog(tag, repository, commit):
     version = release_order(tag)
     pages = json.loads(run('gh', 'api', f'repos/{repository}/releases?per_page=100', '--paginate', '--slurp'))
@@ -143,13 +178,15 @@ def commit_changelog(tag, repository, commit):
         lines.append('此范围内没有新增提交。')
     lines.extend(['', f'[完整差异]({url}/compare/{base}...{commit})', ''])
     try:
-        authors = run('git', 'shortlog', '-s', '--group=author', '--group=trailer:co-authored-by', revision, '--')
+        authors = run('git', 'shortlog', '-se', '--group=author', '--group=trailer:co-authored-by', revision, '--')
     except subprocess.CalledProcessError as error:
         print(f'Cannot list contributors: {error}', file=sys.stderr)
         authors = ''
     if authors:
-        names = [line.split('\t', 1)[1] for line in authors.splitlines() if '\t' in line]
-        lines.extend([CONTRIBUTORS, '', markdown_text('、'.join(names)), ''])
+        commits = [record.split('\0', 1)[0] for record in records.splitlines()]
+        credits = contributor_links(repository, commits, authors)
+        if credits:
+            lines.extend([CONTRIBUTORS, '', credits, ''])
     return '\n'.join(lines)
 
 
