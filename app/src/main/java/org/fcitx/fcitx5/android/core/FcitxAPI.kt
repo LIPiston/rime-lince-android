@@ -130,6 +130,7 @@ interface FcitxAPI : FcitxImmediateState {
     suspend fun triggerGlobalCandidateAction(idx: Int, actionIdx: Int) = triggerCandidateAction(idx, actionIdx)
     suspend fun isEmpty(): Boolean
     suspend fun reset()
+    suspend fun dismissSuggestions(expected: CandidateActionContext): Boolean = false
     /** [position] counts Unicode code points in the displayed client preedit. */
     suspend fun moveCursor(position: Int)
     suspend fun moveCursorIfCurrent(position: Int, expectedSession: Long, expectedPreedit: String): Boolean {

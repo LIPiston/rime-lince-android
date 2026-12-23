@@ -2194,6 +2194,24 @@ end
                 }
                 connection.runOnReady { reset(); selectTestSchema("lince") }
                 await("The original full-pinyin scheme must restore QWERTY") { key("n") != null && key("BN") == null }
+                connection.runOnReady {
+                    setRimeOption("prediction", true)
+                    assertTrue(statusArea().any { it.name == "prediction_direct_backspace" })
+                    "hao".forEach { sendKey(it, KeyState.Virtual.state) }
+                    val index = getCandidates(0, 10).indexOfFirst { it.text == "好" }
+                    assertTrue(index >= 0 && selectGlobal(index))
+                }
+                await("Chat prediction after 好") {
+                    horizontalCandidates()?.candidates?.firstOrNull()?.text == "的"
+                }
+                connection.runOnReady {
+                    val expected = candidateActionContext
+                    assertTrue(dismissSuggestions(expected))
+                    sendKey('n', KeyState.Virtual.state)
+                    assertFalse(dismissSuggestions(expected))
+                    assertFalse(isEmpty())
+                    reset()
+                }
                 return
             }
             if (pickers) {

@@ -867,6 +867,25 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
         switchUiByState(it)
     }
 
+    private var preeditIsEmpty = true
+    private var suggestionContext: org.fcitx.fcitx5.android.core.CandidateActionContext? = null
+
+    // Only reuse the vacant expand slot. Overflow and expanded menus keep their controls.
+    private fun updateSuggestionButton() {
+        val expected = suggestionContext
+        if (!preeditIsEmpty || expected == null) {
+            setExpandButtonEnabled(false)
+            return
+        }
+        candidateUi.expandButton.apply {
+            swipeEnabled = false
+            setIcon(R.drawable.ic_settings_close)
+            contentDescription = context.getString(R.string.dismiss_suggestions)
+            setOnClickListener { service.postFcitxKeyJob { dismissSuggestions(expected) } }
+        }
+        setExpandButtonEnabled(true)
+    }
+
     val expandButtonStateMachine = ExpandButtonStateMachine.new {
         when (it) {
             ClickToAttachWindow -> {
@@ -878,13 +897,14 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
                 setExpandButtonEnabled(true)
             }
             Hidden -> {
-                setExpandButtonEnabled(false)
+                updateSuggestionButton()
             }
         }
     }
 
     // set expand candidate button to create expand candidate
     private fun setExpandButtonToAttach() {
+        candidateUi.expandButton.swipeEnabled = true
         candidateUi.expandButton.setOnClickListener {
             service.restoreVirtualKeyboardForKawaiiBarAction()
             windowManager.attachWindow(
@@ -1081,6 +1101,8 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
     }
 
     override fun onPreeditEmptyStateUpdate(empty: Boolean) {
+        preeditIsEmpty = empty
+        if (suggestionContext != null && expandButtonStateMachine.currentState == Hidden) updateSuggestionButton()
         barStateMachine.push(PreeditUpdated, PreeditEmpty to empty)
     }
 
@@ -1090,6 +1112,11 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
         val useFloatingAlways =
             floatingMode == FloatingCandidatesMode.Always && !service.inputDeviceManager.isPhysicalCandidateBarMode
 
+        val previous = suggestionContext
+        suggestionContext = if (useFloatingAlways) null else data.candidates.firstOrNull()?.selectionTarget?.context
+        if (expandButtonStateMachine.currentState == Hidden && previous != suggestionContext && preeditIsEmpty) {
+            updateSuggestionButton()
+        }
         if (useFloatingAlways) {
             // Force stay in Idle state when using floating candidates
             barStateMachine.push(CandidatesUpdated, CandidateEmpty to true)

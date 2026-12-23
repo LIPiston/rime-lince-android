@@ -814,6 +814,13 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
 
     override suspend fun isEmpty() = onOwner { snapshot?.preedit.isNullOrEmpty() }
     override suspend fun reset() { onOwner { act(0) } }
+    override suspend fun dismissSuggestions(expected: CandidateActionContext) = onOwner {
+        val current = snapshot ?: return@onOwner false
+        if (!acceptsInput || !started || maintenance || !current.ready || current.ascii || bypassesRime() ||
+            current.generation != inputSession || candidateActionContext != expected || current.preedit.isNotEmpty() ||
+            current.strokeSequence.isNotEmpty() || current.candidates.isEmpty()) return@onOwner false
+        act(0)?.ready == true
+    }
     override suspend fun moveCursor(position: Int) { onOwner { interactionTargets.moveCursor(position, inputSession, null) } }
     override suspend fun moveCursorIfCurrent(position: Int, expectedSession: Long, expectedPreedit: String) =
         onOwner { interactionTargets.moveCursor(position, expectedSession, expectedPreedit) }
