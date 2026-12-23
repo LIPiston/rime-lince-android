@@ -46,6 +46,11 @@ assert(not env.cancel_for_input)
 assert(M.func(key("BackSpace"), env) == 2, "Second BackSpace must reach the normal path")
 assert(native_keys[2] == "BackSpace")
 
+prediction()
+local get_option = context.get_option
+context.get_option = function(_, name) return name == "prediction_direct_backspace" or name == "prediction" end
+assert(M.func(key("BackSpace"), env) == 0 and not active and env.pending == nil)
+context.get_option = get_option
 spelling = "ni"
 assert(M.func(key("BackSpace"), env) == 1 and spelling == "n")
 assert(M.func(key("BackSpace"), env) == 1 and spelling == "")

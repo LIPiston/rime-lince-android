@@ -129,6 +129,10 @@ class BundleTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'Prediction asset checksum'):
                 bundle.prediction_assets(modified, self.manifest['schemas'])
 
+    def test_prediction_chat_requires_simple_exact_nonpersonal_match(self):
+        subprocess.run([shutil.which('lua'), str(bundle.ROOT / 'tools/lince/test_prediction_chat.lua'),
+                        str(self.output / 'data/lua/lince_prediction_filter.lua')], check=True)
+
     def test_prediction_backspace_dismisses_without_deleting_editor_text(self):
         executable = shutil.which('lua')
         self.assertIsNotNone(executable, 'Install host Lua to check the generated prediction overlay')

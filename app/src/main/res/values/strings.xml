@@ -60,6 +60,7 @@
     <string name="clipboard_limit_remote" translatable="false">远端剪贴板历史上限</string>
     <string name="clipboard_limit_media" translatable="false">媒体历史上限</string>
     <string name="clipboard_enable">开启历史记录</string>
+    <string name="prediction_direct_backspace">联想时退格直接删字</string>
     <string name="clipboard_paste_once">仅粘贴本次</string>
     <string name="clipboard_paste_failed">当前输入框无法粘贴</string>
     <string name="clipboard_sync_settings" translatable="false">远端剪贴板同步设置</string>

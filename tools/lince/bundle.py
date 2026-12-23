@@ -244,7 +244,17 @@ def prediction_assets(data, schemas):
     if patch.count('reset: 0') != 1:
         raise ValueError('Prediction switch overlay target changed')
     # Saved switches must not declare reset, which runs after librime restores user.yaml.
-    data['lince_prediction.yaml'] = patch.replace('    reset: 0\n', '').encode()
+    patch = patch.replace('    reset: 0\n', '')
+    data['lince_prediction.yaml'] = (patch + '\n  "switches/+":\n'
+        '    - name: prediction_direct_backspace\n'
+        '      states: [退格收起联想, 退格直接删字]\n').encode()
+    path = 'lua/lince_prediction_filter.lua'
+    target = b'        for index = 1, math.min(#items, 4) do yield(items[index]) end'
+    if data[path].count(target) != 1:
+        raise ValueError('Prediction filter overlay target changed')
+    chat = (ROOT / 'rime/android/prediction_chat.lua').read_bytes()
+    data[path] = chat + data[path].replace(target,
+        b'        items = chat_replies(env.engine.context, segment, items)\n' + target)
     data['lua/lince_prediction.lua'] = prediction_backspace(data['lua/lince_prediction.lua'])
     for schema in schemas:
         path = schema + '.schema.yaml'
@@ -272,7 +282,10 @@ def prediction_backspace(content):
         if repr == "BackSpace" or repr == "Delete" then return 0 end
 '''
     after = '''        -- Android：首次退格只取消当前联想，保留已上屏正文。
-        if repr == "Escape" or repr == "BackSpace" then return 1 end
+        if repr == "Escape" then return 1 end
+        if repr == "BackSpace" then
+            return ctx:get_option("prediction_direct_backspace") and 0 or 1
+        end
         -- Delete 仍交还宿主，保留删除编辑器内容的既有行为。
         if repr == "Delete" then return 0 end
 '''
@@ -335,7 +348,7 @@ def generate(destination, release=False):
     default = default.replace('  save_options:\n',
         '  # Android: seed defaults once; saved user choices take precedence.\n'
         '  initial_options:\n    prediction: true\n    emoji: true\n'
-        '  save_options:\n    - ascii_mode\n    - prediction\n')
+        '  save_options:\n    - ascii_mode\n    - prediction\n    - prediction_direct_backspace\n')
     data['default.yaml'] = default.encode()
     data['lince.dict.yaml'] = without_sogou_hotwords(data['lince.dict.yaml'])
     data['lua/input_statistics.lua'] = statistics_privacy(data['lua/input_statistics.lua'])
