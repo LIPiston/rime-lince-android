@@ -143,6 +143,7 @@ sealed class ButtonAction {
                 RedoAction,
                 CursorMoveAction,
                 FloatingToggleAction,
+                AdjustSizeAction,
                 SplitKeyboardAction,
                 ClipboardAction,
                 VoiceInputAction,
@@ -186,6 +187,7 @@ sealed class ButtonAction {
                 RedoAction,
                 CursorMoveAction,
                 FloatingToggleAction,
+                AdjustSizeAction,
                 SplitKeyboardAction,
                 ClipboardAction,
                 VoiceInputAction,
@@ -203,6 +205,7 @@ sealed class ButtonAction {
                 LanguageSwitchAction,
                 ThemeAction,
                 ReloadConfigAction,
+                AdjustSizeAction,
                 VirtualKeyboardAction,
                 OneHandedKeyboardAction,
             )
@@ -279,7 +282,6 @@ data object FloatingToggleAction : ButtonAction() {
     override val defaultLabelRes = R.string.floating_keyboard
     override val iconSlot = "toolbar.floating_toggle"
     override val iconSlotActive = "toolbar.floating_toggle_active"
-    override val hasLongPress = true
 
     override fun isActive(service: FcitxInputMethodService): Boolean {
         return service.inputView?.isFloating == true
@@ -302,14 +304,24 @@ data object FloatingToggleAction : ButtonAction() {
         onActionComplete?.invoke()
     }
 
-    override fun onLongPress(
+}
+
+data object AdjustSizeAction : ButtonAction() {
+    override val id = "adjust_size"
+    override val defaultIcon = R.drawable.ic_baseline_keyboard_24
+    override val defaultLabelRes = R.string.adjust_size
+    override val iconSlot = "toolbar.adjust_size"
+
+    override fun execute(
         context: Context,
         service: FcitxInputMethodService,
         fcitx: FcitxConnection,
         windowManager: InputWindowManager,
-        view: View
+        view: View?,
+        onActionComplete: (() -> Unit)?
     ) {
         service.inputView?.enterAdjustingMode()
+        onActionComplete?.invoke()
     }
 }
 

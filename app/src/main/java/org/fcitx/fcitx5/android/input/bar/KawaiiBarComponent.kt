@@ -618,16 +618,16 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
                 }
             }
 
-            setOnLongClickListener("floating_toggle") {
+            setOnClickListener("adjust_size") {
                 restoreVirtualKeyboardMode()
-                ButtonAction.fromId("floating_toggle")?.onLongPress(
+                ButtonAction.fromId("adjust_size")?.execute(
                     context = context,
                     service = service,
                     fcitx = fcitx,
                     windowManager = windowManager,
-                    view = ui.buttonsUi.root
+                    view = ui.buttonsUi.root,
+                    onActionComplete = { updateButtonsState() }
                 )
-                true
             }
 
             // Keep language switch long-press behavior aligned with keyboard globe key.

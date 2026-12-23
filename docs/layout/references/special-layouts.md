@@ -41,6 +41,8 @@
 
 前两个数组是模型必需字段；后两个有默认。按钮字段为 id（必填）、icon、iconAscii、label、text、longPressAction、macroSteps。text 优先图标；iconAscii 仅语言键 ASCII 态使用。longPressAction 虽有模型声明，未发现生产消费者；不能承诺写它即可自定义长按。建议最多六个工具栏按钮是 UI 建议，不是 JSON 解析硬上限。([P12](<sources.md#p12>))
 
+“编辑按钮”模式支持在工具栏和状态区之间拖放及调整各自顺序。工具栏最多显示五个按钮，已满时将状态区按钮拖入工具栏会与落点按钮交换。“调整大小”是单独的键盘图标按钮，点击后进入键盘尺寸调整模式；“浮动键盘”只负责切换浮动状态。
+
 这里 macroSteps 是 Kotlin Serializable 步骤数组，**不是** `{"macro":[...]}`。KeyRef 带 type/code；app 与 layer 步骤名为 app_action/layer_switch，层 mode 是大写枚举。示例：
 
 ```json

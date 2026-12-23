@@ -207,15 +207,23 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(Statu
         when (event.actionMasked) {
             android.view.MotionEvent.ACTION_DOWN -> {
                 editSourceId = buttonIdAt(event.rawX, event.rawY)
-                return true
+                // Let the edit-mode toggle itself receive a normal click. Every other
+                // configurable button becomes the source of a drag gesture.
+                return editSourceId != null
             }
             android.view.MotionEvent.ACTION_UP -> {
                 val sourceId = editSourceId
                 editSourceId = null
-                if (sourceId != null) applyEditDrop(sourceId, event.rawX, event.rawY)
+                if (sourceId == null) return false
+                applyEditDrop(sourceId, event.rawX, event.rawY)
                 return true
             }
-            android.view.MotionEvent.ACTION_CANCEL -> editSourceId = null
+            android.view.MotionEvent.ACTION_MOVE -> return editSourceId != null
+            android.view.MotionEvent.ACTION_CANCEL -> {
+                val hadSource = editSourceId != null
+                editSourceId = null
+                return hadSource
+            }
         }
         return true
     }
@@ -261,20 +269,31 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(Statu
             y >= rowLocation[1] && y <= rowLocation[1] + row.height
         val layout = org.fcitx.fcitx5.android.input.config.ToolbarLayout.load()
         val next = if (toToolbar) {
-            val index = (0 until row!!.childCount).minByOrNull { i ->
-                val child = row.getChildAt(i)
-                kotlin.math.abs(x - (rowLocation!![0] + (child.left + child.right) / 2f))
+            val targetRow = row!!
+            val targetLocation = rowLocation!!
+            val index = (0 until targetRow.childCount).minByOrNull { i ->
+                val child = targetRow.getChildAt(i)
+                kotlin.math.abs(x - (targetLocation[0] + (child.left + child.right) / 2f))
             } ?: layout.kawaiiBarButtons.size
             org.fcitx.fcitx5.android.input.config.ToolbarLayout.move(layout, sourceId, true, index)
         } else {
-            val index = (0 until adapter.itemCount).minByOrNull { i ->
+            val menuIds = layout.statusAreaButtons.map { it.id }.toSet()
+            val menuPositions = (0 until adapter.itemCount).filter { i ->
+                when (val entry = adapter.entries[i]) {
+                    is StatusAreaEntry.ActionEntry -> entry.buttonAction.id in menuIds
+                    is StatusAreaEntry.CustomEntry -> entry.buttonId in menuIds
+                    is StatusAreaEntry.Folder -> entry.button.id in menuIds
+                    else -> false
+                }
+            }
+            val index = menuPositions.minByOrNull { i ->
                 val tile = view.findViewHolderForAdapterPosition(i)?.itemView
                 if (tile == null) Float.MAX_VALUE else {
                     val location = IntArray(2).also { tile.getLocationOnScreen(it) }
                     kotlin.math.abs(x - (location[0] + tile.width / 2f)) +
                         kotlin.math.abs(y - (location[1] + tile.height / 2f))
                 }
-            } ?: layout.statusAreaButtons.size
+            }?.let { position -> menuPositions.indexOf(position) } ?: layout.statusAreaButtons.size
             org.fcitx.fcitx5.android.input.config.ToolbarLayout.move(layout, sourceId, false, index)
         }
         AppPrefs.getInstance().internal.toolbarOrder.setValue(
@@ -360,12 +379,7 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(Statu
                                 row.editing = editMode
                                 row.onButtonDrop = if (editMode) ({ id, index ->
                                     val current = org.fcitx.fcitx5.android.input.config.ToolbarLayout.load()
-                                    val ids = current.kawaiiBarButtons.map { it.id }.toMutableList()
-                                    ids.remove(id)
-                                    ids.add(index.coerceIn(0, ids.size), id)
-                                    val next = org.fcitx.fcitx5.android.input.config.ToolbarLayout.from(
-                                        ids.take(5), current.statusAreaButtons.map { it.id }
-                                    )
+                                    val next = org.fcitx.fcitx5.android.input.config.ToolbarLayout.move(current, id, true, index)
                                     org.fcitx.fcitx5.android.data.prefs.AppPrefs.getInstance().internal.toolbarOrder.setValue(
                                         org.fcitx.fcitx5.android.input.config.ToolbarLayout.encode(next)
                                     )

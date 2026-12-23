@@ -75,13 +75,33 @@ class ButtonsLayoutConfigTest {
     @Test fun defaultsMatchProductToolbarAndLegacyMoreDoesNotReplaceSavedButtons() {
         assertEquals(listOf("undo", "redo", "cursor_move", "clipboard", "voice_input"),
             ButtonsLayoutConfig.default().displayedKawaiiBarButtons().map { it.id })
-        assertEquals(listOf("theme", "floating_toggle", "one_handed_keyboard", "reload_config", "split_keyboard"),
+        assertEquals(listOf("theme", "floating_toggle", "adjust_size", "one_handed_keyboard", "reload_config", "split_keyboard"),
             ButtonsLayoutConfig.default().statusAreaButtons.map { it.id })
         assertNull(ButtonsLayoutConfig.default().kawaiiBarPosition)
         val configured = listOf(ConfigurableButton("clipboard", text = "剪"), ConfigurableButton("theme_toggle", text = "☀"))
         val config = ButtonsLayoutConfig(configured + ConfigurableButton("more"), emptyList())
         assertEquals(configured, config.displayedKawaiiBarButtons())
         assertTrue(config.copy(kawaiiBarButtons = emptyList()).displayedKawaiiBarButtons().isEmpty())
+    }
+
+    @Test fun toolbarLayoutMovesButtonsBetweenSectionsAndExchangesWhenFull() {
+        val defaults = ButtonsLayoutConfig.default()
+        val movedToMenu = ToolbarLayout.move(defaults, "clipboard", false, 0)
+        assertEquals("voice_input", movedToMenu.kawaiiBarButtons.last().id)
+        assertEquals("clipboard", movedToMenu.statusAreaButtons.first().id)
+
+        val exchanged = ToolbarLayout.move(defaults, "theme", true, 1)
+        assertEquals("theme", exchanged.kawaiiBarButtons[1].id)
+        assertEquals("redo", exchanged.statusAreaButtons.first().id)
+    }
+
+    @Test fun toolbarLayoutReordersWithinEachSection() {
+        val defaults = ButtonsLayoutConfig.default()
+        val moved = ToolbarLayout.move(defaults, "clipboard", true, 0)
+        assertEquals(listOf("clipboard", "undo", "redo", "cursor_move", "voice_input"),
+            moved.kawaiiBarButtons.map { it.id })
+        val menu = ToolbarLayout.move(defaults, "reload_config", false, 0)
+        assertEquals("reload_config", menu.statusAreaButtons.first().id)
     }
     @Test fun retiredButtonsDisappearWithoutRedirectingFolderTapOrRewritingSavedData() {
         val old = ConfigurableButton("random_theme")

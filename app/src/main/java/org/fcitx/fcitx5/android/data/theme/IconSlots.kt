@@ -108,6 +108,7 @@ object IconSlots {
         "toolbar.cursor_move",
         "toolbar.floating_toggle",
         "toolbar.floating_toggle_active",
+        "toolbar.adjust_size",
         "toolbar.split_keyboard",
         "toolbar.split_keyboard_active",
         "toolbar.clipboard",

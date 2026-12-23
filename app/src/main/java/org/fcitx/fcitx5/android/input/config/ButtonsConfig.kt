@@ -15,7 +15,7 @@ import org.fcitx.fcitx5.android.input.keyboard.MacroStep
 data class ConfigurableButton(
     /**
      * Unique identifier for the button action.
-     * Examples: "undo", "redo", "cursor_move", "floating_toggle", "clipboard", "voice_input", "theme_toggle",
+     * Examples: "undo", "redo", "cursor_move", "floating_toggle", "adjust_size", "clipboard", "voice_input", "theme_toggle",
      *           "language_switch", "theme", "input_method_options", "reload_config", "virtual_keyboard", "one_handed_keyboard"
      */
     @SerialName("id")
@@ -153,6 +153,7 @@ data class ButtonsLayoutConfig(
             statusAreaButtons = listOf(
                 ConfigurableButton("theme"),
                 ConfigurableButton("floating_toggle"),
+                ConfigurableButton("adjust_size"),
                 ConfigurableButton("one_handed_keyboard"),
                 ConfigurableButton("reload_config"),
                 ConfigurableButton("split_keyboard")

@@ -36,12 +36,26 @@ internal object ToolbarLayout {
         val bar = layout.kawaiiBarButtons.toMutableList()
         val menu = layout.statusAreaButtons.toMutableList()
         val item = tools[id] ?: return layout
-        val source = if (bar.remove(item)) bar else if (menu.remove(item)) menu else return layout
+        val sourceBar = bar.indexOfFirst { it.id == id }
+        val sourceMenu = menu.indexOfFirst { it.id == id }
+        if (sourceBar < 0 && sourceMenu < 0) return layout
+
+        if (toBar && sourceMenu >= 0 && bar.size >= LIMIT) {
+            // The toolbar has a fixed capacity. Dropping a menu item onto it exchanges
+            // the item at the drop position, so one gesture can move either way.
+            val targetIndex = index.coerceIn(0, bar.lastIndex)
+            val displaced = bar[targetIndex]
+            bar[targetIndex] = item
+            menu.removeAt(sourceMenu)
+            menu.add(sourceMenu.coerceIn(0, menu.size), displaced)
+            return ButtonsLayoutConfig(bar, menu)
+        }
+
+        if (sourceBar >= 0) bar.removeAt(sourceBar) else menu.removeAt(sourceMenu)
         val target = if (toBar) bar else menu
-        // A full toolbar has no free drop slot. The editor keeps the item in the menu until
-        // the user first moves a toolbar item out.
-        if (toBar && target.size >= LIMIT) return normalize(layout.kawaiiBarButtons.map { it.id }, layout.statusAreaButtons.map { it.id })
-        target.add(index.coerceIn(0, target.size), item)
+        val sourceIndex = if (toBar) sourceBar else sourceMenu
+        val insertionIndex = if (sourceIndex >= 0 && sourceIndex < index) index - 1 else index
+        target.add(insertionIndex.coerceIn(0, target.size), item)
         return ButtonsLayoutConfig(bar, menu)
     }
 }
