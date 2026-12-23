@@ -8,6 +8,7 @@ import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
+import org.fcitx.fcitx5.android.data.clipboard.db.ClipboardEntry
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -1380,7 +1381,7 @@ class MainService : Service() {
             }
             .getOrNull()
             ?: return null
-        if (clip.itemCount == 0) return null
+        if (clip.itemCount == 0 || ClipboardEntry.isSensitiveClip(clip)) return null
         val item = clip.getItemAt(0)
         item.uri?.toString()?.let { return it }
         item.text?.toString()?.takeIf { it.isNotEmpty() }?.let { return it }

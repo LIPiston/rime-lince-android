@@ -385,6 +385,11 @@ internal class ClipboardContent(
             setSelectedCategory(currentCategory)
             setOnCategorySelectedListener(::submitCategory)
             touchHelper.attachToRecyclerView(recyclerView)
+            enableUi.pasteOnce.setOnClickListener {
+                if (service.currentInputConnection?.performContextMenuAction(android.R.id.paste) == true) {
+                    if (clipboardReturnAfterPaste) returnToKeyboard()
+                } else Toast.makeText(context, R.string.clipboard_paste_failed, Toast.LENGTH_SHORT).show()
+            }
             enableUi.enableButton.setOnClickListener {
                 clipboardEnabledPref.setValue(true)
             }

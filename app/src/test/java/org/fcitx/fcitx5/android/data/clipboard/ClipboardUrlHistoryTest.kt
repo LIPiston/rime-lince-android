@@ -67,6 +67,9 @@ class ClipboardUrlHistoryTest {
 
     @Test fun firstSystemCopyIsFilteredWithoutPluginsAndPluginsSeeTheFilteredUrl() = runBlocking {
         ClipboardManager.init(appContext)
+        val history = AppPrefs.getInstance().clipboard.clipboardListening
+        val oldHistory = history.getValue()
+        history.setValue(true)
         val oldTransformer = ClipboardManager.transformer
         val marker = UUID.randomUUID().toString()
         try {
@@ -93,6 +96,7 @@ class ClipboardUrlHistoryTest {
             assertEquals(second, observed.get())
             assertEquals("$second&plugin=1", search("$marker-second").single().text)
         } finally {
+            history.setValue(oldHistory)
             ClipboardManager.transformer = oldTransformer
             finishWork()
             ClipboardManager.closeDatabase()
@@ -104,6 +108,7 @@ class ClipboardUrlHistoryTest {
     fun systemCopyStoresEnabledPartsBelowTheOriginalAndSkipsSensitiveText() = runBlocking {
         ClipboardManager.init(appContext)
         val prefs = AppPrefs.getInstance().clipboard
+        val oldHistory = prefs.clipboardListening.getValue()
         val previousUrls = prefs.clipboardExtractUrl.getValue()
         val previousEmails = prefs.clipboardExtractEmail.getValue()
         suspend fun copy(text: String, sensitive: Boolean = false) {
@@ -117,6 +122,10 @@ class ClipboardUrlHistoryTest {
             val url = "https://${marker}.test/info"
             val email = "hello@${marker}.test"
             val original = "联系 $email，详情 $url"
+            prefs.clipboardListening.setValue(false)
+            copy(original)
+            assertTrue(search(marker).isEmpty())
+            prefs.clipboardListening.setValue(true)
             prefs.clipboardExtractUrl.setValue(true)
             prefs.clipboardExtractEmail.setValue(true)
             copy(original)
@@ -126,10 +135,12 @@ class ClipboardUrlHistoryTest {
             val secretMarker = "$marker-secret"
             val sensitive = "私密地址 hello@${secretMarker}.test，网址 https://${secretMarker}.test"
             copy(sensitive, sensitive = true)
-            val privateEntry = search(secretMarker).single()
-            assertEquals(sensitive, privateEntry.text)
-            assertTrue(privateEntry.sensitive)
+            assertTrue(search(secretMarker).isEmpty())
+            assertEquals(original, ClipboardManager.lastEntry?.text)
+            assertNull(ClipboardManager.importLocalEntry(sensitive, sensitive = true))
+            assertNull(ClipboardManager.importRemoteEntry(sensitive, sensitive = true))
         } finally {
+            prefs.clipboardListening.setValue(oldHistory)
             prefs.clipboardExtractUrl.setValue(previousUrls)
             prefs.clipboardExtractEmail.setValue(previousEmails)
             finishWork()

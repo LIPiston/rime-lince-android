@@ -36,7 +36,14 @@ sealed class ClipboardInstructionUi(override val ctx: Context, protected val col
             setTextColor(colors.text)
         }
 
+        val pasteOnce = androidStyles.button.borderless {
+            id = android.view.View.generateViewId()
+            setText(R.string.clipboard_paste_once)
+            setTextColor(colors.primary)
+        }
+
         val enableButton = androidStyles.button.borderless {
+            id = android.view.View.generateViewId()
             setText(R.string.clipboard_enable)
             setTextColor(colors.primary)
         }
@@ -47,9 +54,15 @@ sealed class ClipboardInstructionUi(override val ctx: Context, protected val col
                 startOfParent()
                 endOfParent()
             })
-            add(enableButton, lParams(wrapContent, wrapContent) {
+            add(pasteOnce, lParams(0, wrapContent) {
                 below(instructionText)
-                endOfParent(dp(8))
+                startOfParent(dp(4))
+                endToStart = enableButton.id
+            })
+            add(enableButton, lParams(0, wrapContent) {
+                startToEnd = pasteOnce.id
+                below(instructionText)
+                endOfParent(dp(4))
             })
         }
     }

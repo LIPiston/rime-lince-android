@@ -200,6 +200,7 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
         entry: ClipboardEntry,
         notifyListeners: Boolean
     ): ClipboardEntry? {
+        if (entry.sensitive) return null
         val equivalentEntry = try {
             findEquivalentRecentMediaEntry(entry)
         } catch (exception: CancellationException) {
@@ -697,7 +698,9 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
     private var lastClipHash = 0
 
     override fun onPrimaryClipChanged() {
+        if (!enabledPref.getValue()) return
         val clip = clipboardManager.primaryClip ?: return
+        if (ClipboardEntry.isSensitiveClip(clip)) return
         if (
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
             (
@@ -726,6 +729,7 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
         }
         launch {
             mutex.withLock {
+                if (!enabledPref.getValue()) return@withLock
                 // Built-in filtering belongs to this worker, including the very first clip
                 // before a remote/plugin service has connected. Plugin filters run afterwards.
                 val entry = ClipboardEntry.fromClipData(clip) { raw ->
