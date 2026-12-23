@@ -7,6 +7,7 @@ import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.widget.Toast
 import org.fcitx.fcitx5.android.data.LinceBundleInstaller
+import org.fcitx.fcitx5.android.data.DeploymentProgress
 import org.fcitx.fcitx5.android.BuildConfig
 import org.fcitx.fcitx5.android.data.WanxiangAdvancedFiles
 import org.fcitx.fcitx5.android.data.RimeUserDictionaryRestore
@@ -287,7 +288,9 @@ internal class DirectRimeEngineOperations(
 
     fun startInitial() = startProfile(newActivation || WanxiangAdvancedFiles.needsDeploymentRepair(config.user))
 
-    private fun startProfile(fullCheck: Boolean) {
+    private fun startProfile(fullCheck: Boolean) = DeploymentProgress.track { openProfile(fullCheck) }
+
+    private fun openProfile(fullCheck: Boolean) {
         val start = {
             Native.start(shared().absolutePath, config.user.absolutePath, versionName,
                 fullCheck = fullCheck, minLogLevel = DirectRimeEngineLog.minLevel())
@@ -297,7 +300,7 @@ internal class DirectRimeEngineOperations(
         // profiles; only recover an interrupted local file transaction before opening one.
         if (directBootMode) { start(); return }
         val installer = LinceBundleInstaller(config.user, File(config.root, "config/lince-bundles"),
-            appVersion = "${BuildConfig.VERSION_CODE}:$versionName") {
+            appVersion = "${BuildConfig.VERSION_CODE}:$versionName", progress = DeploymentProgress::report) {
             context.assets.open("bundled/rime-lince/$it")
         }
         installer.recover()

@@ -30,6 +30,11 @@ class PreeditComponent : InputUniqueComponent<PreeditComponent>(PreeditComponent
      * Set to false when preedit is displayed elsewhere (e.g., in floating CandidatesView).
      */
     var shouldDisplay = true
+    internal var deploying = false
+        set(value) {
+            field = value
+            updateVisibility()
+        }
     var onCursorTap: (Int, FcitxEvent.InputPanelEvent.Data) -> Unit = { _, _ -> }
     var onStatusHintPresented: (Long, Long) -> Unit = { _, _ -> }
 
@@ -69,7 +74,10 @@ class PreeditComponent : InputUniqueComponent<PreeditComponent>(PreeditComponent
 
     override fun onInputPanelUpdate(data: FcitxEvent.InputPanelEvent.Data) {
         ui.update(data)
-        // Only show if shouldDisplay is true
-        ui.root.visibility = if (shouldDisplay && ui.visible) View.VISIBLE else View.INVISIBLE
+        updateVisibility()
+    }
+
+    private fun updateVisibility() {
+        ui.root.visibility = if (!deploying && shouldDisplay && ui.visible) View.VISIBLE else View.INVISIBLE
     }
 }

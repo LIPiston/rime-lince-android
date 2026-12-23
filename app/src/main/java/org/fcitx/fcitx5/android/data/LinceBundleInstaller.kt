@@ -16,6 +16,7 @@ internal class LinceBundleInstaller(
     metadataRoot: File,
     private val freeSpace: (File) -> Long = { it.usableSpace },
     private val appVersion: String = "",
+    private val progress: (DeploymentStage) -> Unit = {},
     private val open: (String) -> InputStream,
 ) {
     @Serializable internal data class Resource(
@@ -150,6 +151,7 @@ internal class LinceBundleInstaller(
             (manifest.resourceEpoch == previous.epoch && manifest.contentSha256 == previous.version)) {
             "内置方案版本顺序不兼容，已保留个人数据；请使用较新版本或从备份恢复"
         }
+        progress(DeploymentStage.PREPARE)
         check(meta.isDirectory || meta.mkdirs())
         check(tx.mkdir())
         FileUtil.writeAtomically(child(tx, "owner"), OWNER)
@@ -243,13 +245,16 @@ internal class LinceBundleInstaller(
                 directories = directories, nativeFiles = nativeFiles)
             val log = child(tx, "journal.json")
             FileUtil.writeAtomically(log, json.encodeToString(journal))
+            progress(DeploymentStage.APPLY)
             changes.forEach { change ->
                 val target = child(root, change.path)
                 if (change.remove) check(target.delete())
                 else copyAtomic(child(tx, "new/${change.path}"), target)
             }
             if (build.exists()) retainDictionaryCaches(build, manifest)
+            progress(DeploymentStage.COMPILE)
             start(true)
+            progress(DeploymentStage.VERIFY)
             verify(manifest, previous == null)
             FileUtil.writeAtomically(stateFile, json.encodeToString(State(root.path, manifest.contentSha256,
                 manifest.resourceEpoch, next, conflicts, REPLACEMENT_VERSION, appVersion)))
@@ -259,6 +264,7 @@ internal class LinceBundleInstaller(
         } catch (error: Throwable) {
             // Stop must succeed before any recovery touches files. Leave the durable journal
             // for the next process if native cannot close; do not write through a live engine.
+            progress(DeploymentStage.RESTORE)
             var restored = false
             try { stop(); recover(); restored = true } catch (recovery: Throwable) {
                 if (recovery !== error) error.addSuppressed(recovery)

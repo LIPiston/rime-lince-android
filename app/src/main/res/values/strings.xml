@@ -1418,6 +1418,13 @@
     <string name="settings_group_scheme_summary">选择当前使用的输入方案</string>
     <string name="rime_redeploy">重新部署</string>
     <string name="rime_redeploying">正在重新部署…</string>
+    <string name="deployment_prepare">正在校验方案资源…</string>
+    <string name="deployment_apply">正在更新方案文件…</string>
+    <string name="deployment_compile">正在编译方案和词典…</string>
+    <string name="deployment_verify">正在检查方案可用性…</string>
+    <string name="deployment_restore">正在恢复原方案…</string>
+    <string name="deployment_done">部署完成</string>
+    <string name="deployment_failed">部署未完成</string>
     <string name="rime_sync_manual">同步用户数据</string>
     <string name="rime_sync_manual_summary">合并本机用户词库并生成 Rime 同步快照</string>
     <string name="rime_sync_interval">自动同步间隔</string>

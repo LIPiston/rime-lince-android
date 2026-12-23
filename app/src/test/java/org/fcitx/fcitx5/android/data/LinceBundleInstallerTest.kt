@@ -24,19 +24,39 @@ class LinceBundleInstallerTest {
     private fun metadata(user: File, meta: File) = File(meta, LinceBundleInstaller.digest(user.canonicalPath.toByteArray()))
     private fun bundle(user: File, meta: File, epoch: Int, data: Map<String, String>,
                        seeds: Set<String> = emptySet(), corrupt: String? = null, space: Long = Long.MAX_VALUE,
-                       notice: String = "", version: String = ""): LinceBundleInstaller {
+                       notice: String = "", version: String = "", progress: (DeploymentStage) -> Unit = {}): LinceBundleInstaller {
         val manifest = LinceBundleInstaller.Manifest(1, 1, epoch,
             LinceBundleInstaller.digest((epoch.toString() + data.toString() + notice).toByteArray()), "lince", listOf("lince"),
             data.map { (path, content) -> LinceBundleInstaller.Resource(path,
                 LinceBundleInstaller.digest(content.toByteArray()), content.toByteArray().size.toLong(),
                 if (path in seeds) "seed" else "managed") })
-        return LinceBundleInstaller(user, meta, { space }, appVersion = version) { path ->
+        return LinceBundleInstaller(user, meta, { space }, appVersion = version, progress = progress) { path ->
             (if (path == "manifest.json") json.encodeToString(manifest)
              else if (path == "data/$corrupt") "corrupt" else data.getValue(path.removePrefix("data/"))).byteInputStream()
         }
     }
     private fun install(installer: LinceBundleInstaller) = installer.activate(true, {}, {}, { _, _ -> })
     private fun state(user: File, meta: File) = File(metadata(user, meta), "installed.json").readText()
+
+    @Test fun onlyResourceChangesReportDeploymentAndRollbackNeverReportsSuccess() {
+        val user = temp.newFolder(); val meta = temp.newFolder()
+        val steps = mutableListOf<DeploymentStage>()
+        fun deploy(version: String, corrupt: String? = null) = DeploymentProgress.track {
+            install(bundle(user, meta, 1, mapOf("default.yaml" to "schema"), version = version,
+                corrupt = corrupt, progress = { steps.add(it); DeploymentProgress.report(it) }))
+        }
+        assertTrue(deploy("1"))
+        steps.clear()
+        assertFalse(deploy("1"))
+        assertTrue(steps.isEmpty())
+        assertTrue(deploy("2"))
+        assertEquals(listOf(DeploymentStage.PREPARE, DeploymentStage.APPLY, DeploymentStage.COMPILE,
+            DeploymentStage.VERIFY), steps)
+        assertEquals(DeploymentStage.DONE, DeploymentProgress.stage.value)
+        assertFalse(deploy("3", "default.yaml"))
+        assertEquals(DeploymentStage.RESTORE, steps.last())
+        assertEquals(DeploymentStage.FAILED, DeploymentProgress.stage.value)
+    }
 
     @Test fun firstInstallIsCompleteBeforeStartAndRepeatedActivationDoesNotDeployAgain() {
         val user = temp.newFolder(); val meta = temp.newFolder()

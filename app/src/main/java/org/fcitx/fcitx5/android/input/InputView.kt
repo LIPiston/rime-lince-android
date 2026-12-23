@@ -4033,6 +4033,9 @@ class InputView(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        blurUpdateScope.launch {
+            (keyboardView as ConstraintLayout).observeDeployment { preedit.deploying = it }
+        }
         panelPreloader.start()
         internalPrefs.autoHideFloatingMoveHandle.sharedPreferences
             .registerOnSharedPreferenceChangeListener(autoHideMoveHandlePreferenceListener)

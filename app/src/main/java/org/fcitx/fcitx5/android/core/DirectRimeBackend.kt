@@ -1,6 +1,9 @@
 /* SPDX-License-Identifier: LGPL-2.1-or-later */
 package org.fcitx.fcitx5.android.core
 
+import org.fcitx.fcitx5.android.data.DeploymentProgress
+import org.fcitx.fcitx5.android.data.DeploymentStage
+
 import android.content.Context
 import android.os.Build
 import android.os.SystemClock
@@ -1096,9 +1099,12 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
 
     private suspend fun maintain(refreshAfterOperation: Boolean = true, operation: () -> Unit) =
         maintenanceCoordinator.run(refreshAfterOperation, operation)
+    private fun deployOnOwner() = DeploymentProgress.track {
+        DeploymentProgress.report(DeploymentStage.COMPILE)
+        check(Native.deploy()) { "部署失败，请检查方案文件后重新部署" }
+    }
     private suspend fun redeploy() = maintain {
-        if (started) check(Native.deploy()) { "部署失败，请检查方案文件后重新部署" }
-        else restartNative()
+        if (started) deployOnOwner() else restartNative()
     }
     private suspend fun synchronize() = maintain {
         check(Native.sync()) { "用户词典同步失败" }
@@ -1310,7 +1316,7 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
             "schema-selector" -> maintain {
                 val command = DirectRimeManagementCommands.schemaSelection(config)
                 check(Native.selectSchemas(command.ids.toTypedArray())) { "无法保存输入方案选择" }
-                check(Native.deploy()) { "部署失败，请检查方案文件" }
+                deployOnOwner()
             }
             "profile-manager" -> maintain {
                 require(!directBootMode) { "首次解锁前不能管理 Rime 工作目录" }
