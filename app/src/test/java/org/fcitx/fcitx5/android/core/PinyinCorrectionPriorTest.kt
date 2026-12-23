@@ -3,6 +3,8 @@ package org.fcitx.fcitx5.android.core
 
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -20,6 +22,61 @@ class PinyinCorrectionPriorTest {
             } }
         }
     }.toByteArray()
+
+    @Test fun `only full pinyin opens the prior once off the caller thread`() = runBlocking {
+        val caller = Thread.currentThread()
+        val bytes = fixture()
+        val opens = mutableListOf<Thread>()
+        val search = PinyinCorrectionSearch(
+            openPrior = {
+                opens.add(Thread.currentThread())
+                bytes.inputStream()
+            },
+            onUnavailable = { throw it },
+        )
+        assertEquals(PinyinCorrection.rankedVariants("ni'hc", "double_pinyin"),
+            search.rankedVariants("ni'hc", "double_pinyin"))
+        assertTrue(opens.isEmpty())
+
+        val expected = PinyinCorrection.rankedVariants("niho", "lince",
+            PinyinCorrectionPrior.read(bytes.inputStream()))
+        repeat(2) {
+            assertEquals(expected, search.rankedVariants("niho", "lince"))
+            assertSame(caller, Thread.currentThread())
+        }
+        assertNotSame(caller, opens.single())
+    }
+
+    @Test fun `a broken bundled prior falls back without retrying every edit`() = runBlocking {
+        var failures = 0
+        val search = PinyinCorrectionSearch(
+            openPrior = { fixture().copyOf(5).inputStream() },
+            onUnavailable = { failures++ },
+        )
+        for (raw in listOf("niho", "nihao")) {
+            assertEquals(PinyinCorrection.rankedVariants(raw, "lince"), search.rankedVariants(raw, "lince"))
+        }
+        assertEquals(1, failures)
+    }
+
+    @Test fun `cancelled first load does not cache an unavailable prior`() = runBlocking {
+        var attempts = 0
+        val search = PinyinCorrectionSearch(
+            openPrior = {
+                if (++attempts == 1) throw CancellationException("obsolete edit")
+                fixture().inputStream()
+            },
+            onUnavailable = { fail("Cancellation reported as a broken prior") },
+        )
+        try {
+            search.rankedVariants("niho", "lince")
+            fail("Cancelled search returned variants")
+        } catch (_: CancellationException) {
+        }
+        val prior = PinyinCorrectionPrior.read(fixture().inputStream())
+        assertEquals(PinyinCorrection.rankedVariants("niho", "lince", prior),
+            search.rankedVariants("niho", "lince"))
+    }
 
     @Test fun `bigrams preserve boundaries and do not invent an unparsed suffix`() {
         val prior = PinyinCorrectionPrior.read(fixture().inputStream())
@@ -80,14 +137,14 @@ class PinyinCorrectionPriorTest {
         var originalChecks = 0
         PinyinCorrection.rankedVariants("niho", "lince") { originalChecks++ }
         var checks = 0
-        val cancelled = java.util.concurrent.CancellationException()
+        val cancelled = CancellationException()
         try {
             PinyinCorrection.rankedVariants("niho", "lince",
                 PinyinCorrectionPrior.read(fixture().inputStream())) {
                 if (++checks > originalChecks) throw cancelled
             }
             fail("Cancelled reranking returned a result")
-        } catch (error: java.util.concurrent.CancellationException) {
+        } catch (error: CancellationException) {
             assertSame(cancelled, error)
         }
     }

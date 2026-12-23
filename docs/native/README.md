@@ -63,7 +63,7 @@ Manifest 保留 `${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` 的�
 
 全拼的局部编辑直接匹配按长度分组的合法音节，减少生成后又被丢弃的无效字符串；保留原有编辑代价、单字母音节、显式分隔符和最终排序。音节之间仍通过有界路径组合，允许同一句中存在多处误触。
 
-全拼在同一批最多 96 条拼写内，保留原键盘搜索最优路径作为首次探测，其余路径按 `编辑代价 + 0.1 × (音节搭配负对数代价 − 3 × 拼写长度)` 排列。[生成器](../../tools/lince/correction_prior.py)从基础词典的多音节词提取音节单项／相邻搭配，以词频平方根计数、1000 个按单项分布分配的伪计数平滑，将 `−ln P × 256` 量化为 LCP1 搜索表；不读取个人历史或评测答案。APK 内的 `bundled/rime-lince/data/lince-correction-prior.bin` 受清单摘要、来源和资源序号管理。`DirectRimeBackend` 在 `Dispatchers.Default` 延迟加载，`PinyinCorrectionPrior` 对保留显式边界的完整音节切分求最小搭配代价；表不可用时回退原顺序，双拼保持原顺序。此先验不参与最终中文分数，也不增加变体数量、24 字符长度上限或 24ms 查询软预算。
+全拼在同一批最多 96 条拼写内，保留原键盘搜索最优路径作为首次探测，其余路径按 `编辑代价 + 0.1 × (音节搭配负对数代价 − 3 × 拼写长度)` 排列。[生成器](../../tools/lince/correction_prior.py)从基础词典的多音节词提取音节单项／相邻搭配，以词频平方根计数、1000 个按单项分布分配的伪计数平滑，将 `−ln P × 256` 量化为 LCP1 搜索表；不读取个人历史或评测答案。APK 内的 `bundled/rime-lince/data/lince-correction-prior.bin` 受清单摘要、来源和资源序号管理。`PinyinCorrectionSearch` 仅在首次全拼搜索时于 `Dispatchers.Default` 打开并解析先验表，缓存加载结果，`PinyinCorrectionPrior` 对保留显式边界的完整音节切分求最小搭配代价；表不可用时回退原顺序，双拼保持原顺序。此先验不参与最终中文分数，也不增加变体数量、24 字符长度上限或 24ms 查询软预算。
 
 每次编辑立即启动可取消的纠错任务，纯拼写搜索在 `Dispatchers.Default` 执行；返回既有 native owner 后重核输入代次、方案、原始拼写和光标，再查询 Rime。后续输入取消过时任务，不等待停打计时器，也不在第二候选位插入加载占位。原有 `CorrectionLoadingView` 保留供以后复用，候选视图不再挂载它。
 

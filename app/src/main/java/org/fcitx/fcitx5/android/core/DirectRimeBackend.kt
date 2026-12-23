@@ -40,17 +40,10 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
     private val interactivePriority = InteractiveThreadPriority()
     private val engineScope = CoroutineScope(SupervisorJob() + owner)
     private var correctionJob: Job? = null
-    // First accessed on Dispatchers.Default; immutable APK data, never a live profile or user history.
-    private val correctionPrior by lazy {
-        try {
-            this.context.assets.open("bundled/rime-lince/data/lince-correction-prior.bin").use {
-                PinyinCorrectionPrior.read(it)
-            }
-        } catch (error: Exception) {
-            Timber.w("Correction prior unavailable: %s", error.javaClass.simpleName)
-            null
-        }
-    }
+    private val correctionSearch = PinyinCorrectionSearch(
+        openPrior = { this.context.assets.open("bundled/rime-lince/data/lince-correction-prior.bin") },
+        onUnavailable = { Timber.w("Correction prior unavailable: %s", it.javaClass.simpleName) },
+    )
     private val correctionPreferenceListener = ManagedPreference.OnChangeListener<Boolean> { _, _ ->
         engineScope.launch {
             correctionJob?.cancel()
@@ -674,11 +667,8 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
                     // ASCII codes only; middle edits stay manual.
                     return@launch
                 }
-                val variants = withContext(Dispatchers.Default) {
-                    PinyinCorrection.rankedVariants(raw.text, latest.schema,
-                        if (latest.schema == "lince") correctionPrior else null) { ensureActive() }
-                }
-                // withContext returns cancellably on the same native owner. Releases may
+                val variants = correctionSearch.rankedVariants(raw.text, latest.schema)
+                // Search resumes cancellably on the same native owner. Releases may
                 // advance revision; revalidate the live input instead of using the old one.
                 val live = snapshot ?: return@launch
                 if (variants.isEmpty() || generation != inputSession || !correctionAllowed(live) ||
