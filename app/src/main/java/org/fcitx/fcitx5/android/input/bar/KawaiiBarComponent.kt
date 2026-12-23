@@ -960,6 +960,10 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
 
     private val pages by lazy {
         KawaiiBarPages(context).apply {
+            onSwipeDown = {
+                hideKeyboardAndExitAdjustingMode()
+                true
+            }
             isFocusable = false
             isFocusableInTouchMode = false
             descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS

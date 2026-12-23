@@ -13,6 +13,12 @@ import android.widget.FrameLayout
 
 /** The incoming page moves its drawing and touch bounds together. */
 internal class KawaiiBarPages(context: Context) : FrameLayout(context) {
+    /** Called when the user swipes down on the toolbar background or any toolbar page. */
+    var onSwipeDown: (() -> Boolean)? = null
+    private val touchSlop = android.view.ViewConfiguration.get(context).scaledTouchSlop
+    private var downX = 0f
+    private var downY = 0f
+    private var trackingSwipeDown = false
     var displayedChild = -1
         private set
 
@@ -73,6 +79,27 @@ internal class KawaiiBarPages(context: Context) : FrameLayout(context) {
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         val action = event.actionMasked
+        if (action == MotionEvent.ACTION_DOWN) {
+            downX = event.x
+            downY = event.y
+            trackingSwipeDown = onSwipeDown != null
+        } else if (event.pointerCount > 1) {
+            trackingSwipeDown = false
+        } else if (trackingSwipeDown && action == MotionEvent.ACTION_MOVE) {
+            val dx = event.x - downX
+            val dy = event.y - downY
+            if (dy > touchSlop && dy > kotlin.math.abs(dx) && dy >= height * 0.75f) {
+                trackingSwipeDown = false
+                if (onSwipeDown?.invoke() == true) {
+                    cancelPageTouch()
+                    return true
+                }
+            } else if (dy < -touchSlop || kotlin.math.abs(dx) > maxOf(touchSlop.toFloat(), dy)) {
+                trackingSwipeDown = false
+            }
+        } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            trackingSwipeDown = false
+        }
         if (action == MotionEvent.ACTION_DOWN && departing != null) {
             val page = getChildAt(displayedChild)
             if (event.y < page.y || event.y >= page.y + page.height) return false
@@ -80,10 +107,11 @@ internal class KawaiiBarPages(context: Context) : FrameLayout(context) {
         if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) hasPageTouch = false
         val handled = super.dispatchTouchEvent(event)
         if (action == MotionEvent.ACTION_DOWN) hasPageTouch = handled
-        return handled
+        return handled || trackingSwipeDown
     }
 
     private fun cancelPageTouch() {
+        trackingSwipeDown = false
         if (!hasPageTouch) return
         hasPageTouch = false
         val now = SystemClock.uptimeMillis()
