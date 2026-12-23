@@ -8,7 +8,7 @@ import org.yaml.snakeyaml.nodes.SequenceNode
 /** Rules from the pinned Lince schema, applied before each scheme's double-pinyin conversion. */
 internal object LinceInputSettings {
     val schemas = linkedMapOf("lince" to "猞猁全拼", "double_pinyin" to "自然码双拼",
-        "double_pinyin_mspy" to "微软双拼", "double_pinyin_flypy" to "小鹤双拼")
+        "double_pinyin_flypy" to "小鹤双拼")
     const val MODEL = "qwen-zh-hans"
     const val MODEL_FILE = "$MODEL.gram"
     const val MODEL_SIZE = 21_443_628L

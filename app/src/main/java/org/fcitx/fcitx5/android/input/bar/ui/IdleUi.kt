@@ -72,6 +72,11 @@ class IdleUi(
     var currentState = State.Toolbar
         private set
 
+    internal fun toggleEditing() {
+        buttonsUi.root.editing = !buttonsUi.root.editing
+        if (!buttonsUi.root.editing) buttonsUi.root.onButtonDrop = null
+    }
+
     private val disableAnimation by AppPrefs.getInstance().advanced.disableAnimation
 
     private var inPrivate = false

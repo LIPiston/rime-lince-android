@@ -137,7 +137,7 @@ internal class SchemeSelectionPreferences(
         val focusedTag = grid.findFocus()?.tag
         grid.removeAllViews()
         val columnCount = columns.coerceAtLeast(1)
-        val builtins = setOf("lince", "double_pinyin", "double_pinyin_mspy", "double_pinyin_flypy")
+        val builtins = setOf("lince", "double_pinyin", "double_pinyin_flypy")
         val groups = schemas().partition { it.name in builtins || BuiltinCompactLayouts.supports(it.name) }
         listOf(groups.first, groups.second).filter { it.isNotEmpty() }.forEach { group ->
             if (group === groups.second) grid.addView(label(14f).apply {
@@ -171,7 +171,6 @@ internal class SchemeSelectionPreferences(
                                 val detail = when (action.name) {
                                     "lince", "lince_14", "lince_9" -> context.getString(R.string.ui_full_pinyin)
                                     "double_pinyin", "double_pinyin_14" -> context.getString(R.string.ui_natural_pinyin)
-                                    "double_pinyin_mspy" -> context.getString(R.string.ui_microsoft_pinyin)
                                     "double_pinyin_flypy", "double_pinyin_flypy_14" -> context.getString(R.string.ui_flypy_pinyin)
                                     else -> ""
                                 }

@@ -77,7 +77,7 @@ class LinceInputSettingsTest {
         assertEquals(6, LinceInputSettings.groups.getValue("syllables").size)
         assertEquals(3, LinceInputSettings.groups.getValue("legacy").size)
         assertEquals(LinceInputSettings.schemas.keys.toSet(), setOf("lince", "double_pinyin",
-            "double_pinyin_mspy", "double_pinyin_flypy"))
+            "double_pinyin_flypy"))
     }
 
     @Test fun modelTogglePreservesExistingCustomAndSourceParametersAndSmartCorrection() {

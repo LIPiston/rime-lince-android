@@ -660,8 +660,7 @@ class KeyboardPreviewUi(override val ctx: Context, val theme: Theme) : Ui {
 
     /** Rebuild the static toolbar strip shown above the preview keyboard. */
     private fun rebuildToolbarPreview(theme: Theme) {
-        val config = ConfigProviders.readButtonsLayoutConfig<ButtonsLayoutConfig>()?.value
-            ?: ButtonsLayoutConfig.default()
+        val config = org.fcitx.fcitx5.android.input.config.ToolbarLayout.load()
         val menuButton = ToolButton(ctx, R.drawable.ic_baseline_more_horiz_24, theme, barStyle = true).apply {
             id = View.generateViewId()
             isEnabled = false
@@ -682,8 +681,7 @@ class KeyboardPreviewUi(override val ctx: Context, val theme: Theme) : Ui {
             R.drawable.ic_baseline_arrow_drop_down_24,
             "system.hide_keyboard"
         )
-        val buttonsUi = ButtonsBarUi(ctx, theme, config.displayedKawaiiBarButtons(keyboardPrefs.showVoiceInputButton.getValue()))
-        buttonsUi.root.buttonPosition = config.kawaiiBarPosition
+        val buttonsUi = ButtonsBarUi(ctx, theme, config.kawaiiBarButtons)
         for (index in 0 until buttonsUi.root.childCount) {
             buttonsUi.root.getChildAt(index).isEnabled = false
         }

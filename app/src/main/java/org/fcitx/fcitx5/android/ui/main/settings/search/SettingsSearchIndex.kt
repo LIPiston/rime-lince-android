@@ -99,7 +99,7 @@ object SettingsSearchIndex {
     private val P_ANDROID = listOf(R.string.settings_search_group_android)
     private val P_KEYBOARD = listOf(R.string.settings_search_group_android, R.string.virtual_keyboard)
     private val P_THEME = listOf(R.string.settings_search_group_android, R.string.settings_group_appearance, R.string.theme)
-    private val P_STYLE = P_THEME + R.string.keyboard_style
+    private val P_STYLE = P_THEME.dropLast(1) + R.string.keyboard_style
     private val P_ADVANCED = listOf(R.string.settings_search_group_android, R.string.advanced)
     private val P_DATA = listOf(R.string.settings_search_group_android, R.string.settings_group_data)
     private val P_APPEARANCE =
@@ -202,7 +202,6 @@ object SettingsSearchIndex {
         R.string.expanded_candidate_style to "expanded_candidate_style",
 
         /* 键盘 · 语音 */
-        R.string.show_voice_input_button to "show_voice_input_button",
         R.string.preferred_voice_input to "preferred_voice_input",
 
         /* 键盘形态（原先无入口的两个功能） */
@@ -266,16 +265,14 @@ object SettingsSearchIndex {
         R.string.key_border_stroke to "key_border_stroke",
         R.string.key_ripple_mode to "key_ripple_mode",
         R.string.move_main_text_for_alt_label to "move_main_text_for_alt_label",
+        R.string.double_pinyin_hints to "double_pinyin_hints",
         R.string.show_key_alt_labels to "show_key_alt_labels",
-        R.string.alt_label_on_side to "alt_label_on_side",
-        R.string.alt_label_side to "alt_label_side",
         R.string.special_key_oval_shape to "special_key_oval_shape",
         R.string.text_editing_button_radius to "text_editing_button_radius",
         R.string.clipboard_entry_radius to "clipboard_entry_radius",
         R.string.candidate_bar_highlight_radius to "candidate_bar_highlight_radius",
         R.string.aux_bar_radius to "aux_bar_radius",
         R.string.candidate_bar_highlight_inset to "candidate_bar_highlight_inset",
-        R.string.punctuation_position to "punctuation_position",
         R.string.navbar_background to "navbar_background"
     )
 
@@ -488,7 +485,7 @@ object SettingsSearchIndex {
             route = SettingsRoute.SettingsUiMotion
         ),
 
-        SettingsSearchEntry(R.string.keyboard_style, P_THEME, listOf("键盘样式", "style"), route = SettingsRoute.KeyboardStyle),
+        SettingsSearchEntry(R.string.keyboard_style, P_THEME.dropLast(1), listOf("键盘样式", "style"), route = SettingsRoute.KeyboardStyle),
         SettingsSearchEntry(R.string.direct_rime_preedit_mode, P_INPUT + R.string.lince_input_style,
             listOf("preedit", "预编辑", "编码", "候选预览"), route = SettingsRoute.PreeditMode,
             preferenceKey = "PreeditMode"),
@@ -651,18 +648,7 @@ object SettingsSearchIndex {
             route = SettingsRoute.KeyboardStyle
         ),
         SettingsSearchEntry(
-            R.string.alt_label_on_side, P_STYLE,
-            listOf("alt label", "swipe label", "副标签", "侧边", "侧边显示", "fubiaoqian"),
-            route = SettingsRoute.KeyboardStyle
-        ),
-        SettingsSearchEntry(
-            R.string.alt_label_side, P_STYLE,
-            listOf("alt label side", "副标签侧边位置", "左侧", "右侧", "left", "right"),
-            route = SettingsRoute.KeyboardStyle
-        ),
-        SettingsSearchEntry(
-            R.string.punctuation_position, P_STYLE,
-            listOf("punctuation", "标点", "biaodian", "符号位置"),
+            R.string.double_pinyin_hints, P_STYLE, listOf("双拼", "自然码", "小鹤", "声母", "韵母"),
             route = SettingsRoute.KeyboardStyle
         ),
         SettingsSearchEntry(
@@ -937,21 +923,11 @@ object SettingsSearchIndex {
             route = keyboard(VOICE)
         ),
         SettingsSearchEntry(
-            R.string.show_voice_input_button, P_KEYBOARD,
-            listOf("voice button", "显示语音按钮", "话筒"),
-            route = keyboard(VOICE)
-        ),
-        SettingsSearchEntry(
             R.string.preferred_voice_input, P_KEYBOARD,
             listOf("voice input", "首选语音", "语音服务"),
             route = keyboard(VOICE)
         ),
 
-        SettingsSearchEntry(
-            R.string.edit_buttons, P_KEYBOARD,
-            listOf("buttons", "编辑按钮", "按钮", "anniu", "排序"),
-            route = keyboard(TOOLBAR)
-        ),
 
         SettingsSearchEntry(
             R.string.keyboard_category_editors, P_KEYBOARD,

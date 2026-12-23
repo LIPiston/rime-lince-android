@@ -1423,6 +1423,7 @@ class TextKeyboard private constructor(
     private val swipeSymbolDirection = AppPrefs.getInstance().keyboard.swipeSymbolDirection
     private val punctuationPosition = ThemeManager.prefs.punctuationPosition
     private val showKeyAltLabels = ThemeManager.prefs.showKeyAltLabels
+    private val doublePinyinHints = ThemeManager.prefs.doublePinyinHints
     private val moveMainTextForAltLabel = ThemeManager.prefs.moveMainTextForAltLabel
 
     /**
@@ -1468,6 +1469,11 @@ class TextKeyboard private constructor(
     private val showKeyAltLabelsListener = ManagedPreference.OnChangeListener<Boolean> { _, _ ->
         // 只重跑副标签布局，不重建键盘：开关要立刻生效，且不打断当前输入状态。
         refreshAltLabelVisibility()
+    }
+
+    @Keep
+    private val doublePinyinHintsListener = ManagedPreference.OnChangeListener<Boolean> { _, _ ->
+        refreshDoublePinyinHints()
     }
 
     @Keep
@@ -1959,6 +1965,7 @@ class TextKeyboard private constructor(
         swipeSymbolDirection.registerOnChangeListener(swipeSymbolDirectionListener)
         punctuationPosition.registerOnChangeListener(punctuationPositionListener)
         showKeyAltLabels.registerOnChangeListener(showKeyAltLabelsListener)
+        doublePinyinHints.registerOnChangeListener(doublePinyinHintsListener)
         moveMainTextForAltLabel.registerOnChangeListener(moveMainTextForAltLabelListener)
     }
 
@@ -1969,6 +1976,7 @@ class TextKeyboard private constructor(
         swipeSymbolDirection.unregisterOnChangeListener(swipeSymbolDirectionListener)
         punctuationPosition.unregisterOnChangeListener(punctuationPositionListener)
         showKeyAltLabels.unregisterOnChangeListener(showKeyAltLabelsListener)
+        doublePinyinHints.unregisterOnChangeListener(doublePinyinHintsListener)
         moveMainTextForAltLabel.unregisterOnChangeListener(moveMainTextForAltLabelListener)
         super.onDetachedFromWindow()
     }
@@ -2059,6 +2067,7 @@ class TextKeyboard private constructor(
         ensureSpecialKeyViewsInitialized()
         updateSpaceLabel(ime)
         refreshCapsPresentation()
+        refreshDoublePinyinHints()
         // 重载会重建按键视图，所以这里强制重设一次，而不是依赖状态没变就跳过。
         applyLanguageKeyAsciiMode(force = true)
     }
@@ -2283,6 +2292,19 @@ class TextKeyboard private constructor(
         }
     }
 
+    private fun refreshDoublePinyinHints() {
+        val schema = schemaIdFromSubModeIcon(layoutState.ime?.subMode?.icon.orEmpty())
+        val enabled = doublePinyinHints.getValue() && schema in setOf("double_pinyin", "double_pinyin_14",
+            "double_pinyin_flypy", "double_pinyin_flypy_14") && !passwordDefaultLayout
+        textKeys.forEach { key ->
+            val def = key.def as? KeyDef.Appearance.AltText ?: return@forEach
+            val hint = if (enabled && def.character.matches(Regex("[a-zA-Z]{1,2}"))) {
+                DoublePinyinKeyboardHints.label(schema, def.character)
+            } else null
+            key.setDoublePinyinHint(hint)
+        }
+    }
+
     /** Rebind layout-owned symbol labels after style refresh, without changing sent keys. */
     private fun refreshSymbolKeyLabels() {
         textKeys.forEach {
@@ -2300,6 +2322,7 @@ class TextKeyboard private constructor(
                 }
             }
         }
+        refreshDoublePinyinHints()
     }
 
 }

@@ -114,12 +114,6 @@ class KeyboardGroupFragment : ManagedPreferenceFragment(AppPrefs.getInstance().k
             ) { showCustomKeySoundDialog() }
         }
 
-        // Group 3 extras: edit buttons (toolbar customization)
-        if (group == GROUP_TOOLBAR) {
-            addTool(screen, "tool_edit_buttons",
-                R.string.edit_buttons, R.string.edit_buttons_summary
-            ) { startActivity(Intent(requireContext(), ButtonsCustomizerActivity::class.java)) }
-        }
 
     }
 
@@ -409,7 +403,7 @@ class KeyboardGroupFragment : ManagedPreferenceFragment(AppPrefs.getInstance().k
                 "expanded_candidate_grid_span_count_portrait",
             ),
             GROUP_VOICE to setOf(
-                "show_voice_input_button", "preferred_voice_input",
+                "preferred_voice_input",
             ),
             GROUP_EDITORS to emptySet(),
         )

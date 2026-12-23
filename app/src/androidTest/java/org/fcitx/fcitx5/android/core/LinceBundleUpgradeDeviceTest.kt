@@ -19,8 +19,8 @@ class LinceBundleUpgradeDeviceTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val root get() = File(context.getExternalFilesDir(null), "data/rime")
     private val evidence get() = File(context.filesDir, "lince-upgrade-review")
-    private val retained = setOf("lince", "double_pinyin", "double_pinyin_mspy", "double_pinyin_flypy")
-    private val retired = setOf("double_pinyin_abc", "double_pinyin_sogou", "double_pinyin_ziguang", "double_pinyin_jiajia")
+    private val retained = setOf("lince", "double_pinyin", "double_pinyin_flypy")
+    private val retired = setOf("double_pinyin_mspy", "double_pinyin_abc", "double_pinyin_sogou", "double_pinyin_ziguang", "double_pinyin_jiajia")
     private val edited = "lua/usage_help.lua"
     private val replaced = setOf("default.custom.yaml", edited, "sync/upgrade-review/sentinel.txt")
     private fun hash(file: File) = MessageDigest.getInstance("SHA-256")
@@ -97,7 +97,6 @@ class LinceBundleUpgradeDeviceTest {
                     assertTrue("Current replacement bundle", bundle.getInt("resourceEpoch") >= 11)
                     typeHello("lince", "nihao")
                     typeHello("double_pinyin", "nihk")
-                    typeHello("double_pinyin_mspy", "nihk")
                     typeHello("double_pinyin_flypy", "nihc")
                 }
                 report.put("finalSelection", selectedSchema()).put("statistics", snapshot)

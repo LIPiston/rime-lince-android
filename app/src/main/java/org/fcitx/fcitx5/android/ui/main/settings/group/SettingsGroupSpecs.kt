@@ -161,6 +161,11 @@ object SettingsGroupSpecs {
                     ),
 
                     SettingsGroupEntry.route(
+                        R.string.keyboard_style,
+                        R.drawable.ic_baseline_tune_24,
+                        SettingsRoute.KeyboardStyle
+                    ),
+                    SettingsGroupEntry.route(
                         R.string.settings_ui_appearance,
                         R.drawable.ic_baseline_palette_24,
                         SettingsRoute.SettingsUiAppearance,

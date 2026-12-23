@@ -161,51 +161,53 @@ class DeveloperFragment : PaddingPreferenceFragment() {
                     }
                 })
             }
-            addPreference(R.string.real_time_logs) {
-                startActivity<LogActivity>()
-            }
-            addPreference(MySwitchPreference(context).apply {
-                key = AppPrefs.getInstance().internal.verboseLog.key
-                setTitle(R.string.verbose_log)
-                setDefaultValue(false)
-                isIconSpaceReserved = false
-                isSingleLineTitle = false
-                setOnPreferenceChangeListener { _, newValue ->
-                    val verbose = (newValue as? Boolean) == true
-                    Timber.setupForest(verbose)
-                    FcitxDaemon.getFirstConnectionOrNull()?.runIfReady {
-                        setLogRule(verbose)
-                    }
-                    true
+            addCategory(R.string.developer_diagnostics) {
+                addPreference(R.string.real_time_logs) {
+                    startActivity<LogActivity>()
                 }
-            })
-            addPreference(MySwitchPreference(context).apply {
-                key = AppPrefs.getInstance().internal.rimeEngineLog.key
-                setTitle(R.string.rime_engine_log)
-                setSummary(R.string.rime_engine_log_summary)
-                setDefaultValue(false)
-                isIconSpaceReserved = false
-                isSingleLineTitle = false
-            })
-            addPreference(MySwitchPreference(context).apply {
-                key = AppPrefs.getInstance().internal.editorInfoInspector.key
-                setTitle(R.string.editor_info_inspector)
-                setDefaultValue(false)
-                isIconSpaceReserved = false
-                isSingleLineTitle = false
-            })
-            addPreference(R.string.direct_rime_restart_engine) {
-                MaterialAlertDialogBuilder(context)
-                    .setTitle(R.string.direct_rime_restart_engine)
-                    .setMessage(R.string.direct_rime_restart_engine_confirm)
-                    .setNegativeButton(android.R.string.cancel, null)
-                    .setPositiveButton(android.R.string.ok) { _, _ ->
-                        lifecycleScope.launch {
-                            FcitxDaemon.restartFcitx()
-                            context.toast(R.string.done)
+                addPreference(MySwitchPreference(context).apply {
+                    key = AppPrefs.getInstance().internal.verboseLog.key
+                    setTitle(R.string.verbose_log)
+                    setDefaultValue(false)
+                    isIconSpaceReserved = false
+                    isSingleLineTitle = false
+                    setOnPreferenceChangeListener { _, newValue ->
+                        val verbose = (newValue as? Boolean) == true
+                        Timber.setupForest(verbose)
+                        FcitxDaemon.getFirstConnectionOrNull()?.runIfReady {
+                            setLogRule(verbose)
                         }
+                        true
                     }
-                    .show()
+                })
+                addPreference(MySwitchPreference(context).apply {
+                    key = AppPrefs.getInstance().internal.rimeEngineLog.key
+                    setTitle(R.string.rime_engine_log)
+                    setSummary(R.string.rime_engine_log_summary)
+                    setDefaultValue(false)
+                    isIconSpaceReserved = false
+                    isSingleLineTitle = false
+                })
+                addPreference(MySwitchPreference(context).apply {
+                    key = AppPrefs.getInstance().internal.editorInfoInspector.key
+                    setTitle(R.string.editor_info_inspector)
+                    setDefaultValue(false)
+                    isIconSpaceReserved = false
+                    isSingleLineTitle = false
+                })
+                addPreference(R.string.direct_rime_restart_engine) {
+                    MaterialAlertDialogBuilder(context)
+                        .setTitle(R.string.direct_rime_restart_engine)
+                        .setMessage(R.string.direct_rime_restart_engine_confirm)
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .setPositiveButton(android.R.string.ok) { _, _ ->
+                            lifecycleScope.launch {
+                                FcitxDaemon.restartFcitx()
+                                context.toast(R.string.done)
+                            }
+                        }
+                        .show()
+                }
             }
             addPreference(R.string.delete_and_sync_data) {
                 MaterialAlertDialogBuilder(context)

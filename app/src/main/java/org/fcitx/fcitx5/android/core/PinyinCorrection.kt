@@ -24,7 +24,7 @@ internal object PinyinCorrection {
         nearbyDeletion = 1.25, transposition = 1.25,
     )
     private val schemas = setOf(
-        "lince", "double_pinyin", "double_pinyin_mspy", "double_pinyin_flypy",
+        "lince", "double_pinyin", "double_pinyin_flypy",
     )
     fun supports(schema: String) = schema in schemas
 
@@ -44,9 +44,9 @@ internal object PinyinCorrection {
         }
     }
 
-    // Standard QWERTY fallback, including the semicolon used by several double-pinyin schemes.
+    // Standard QWERTY fallback.
     private val positions = buildMap {
-        listOf("qwertyuiop", "asdfghjkl;", "zxcvbnm").forEachIndexed { row, keys ->
+        listOf("qwertyuiop", "asdfghjkl", "zxcvbnm").forEachIndexed { row, keys ->
             keys.forEachIndexed { column, key -> put(key, (column + row * 0.5) to row) }
         }
     }
@@ -65,12 +65,10 @@ internal object PinyinCorrection {
     fun rankedVariants(raw: String, schema: String, prior: PinyinCorrectionPrior? = null,
                        checkActive: () -> Unit = {}): List<Variant> {
         checkActive()
-        if (!supports(schema) || raw.length !in (if (schema == "lince") 3 else 2)..24 || raw.any { it !in 'a'..'z' && it != '\'' && it != ';' } ||
+        if (!supports(schema) || raw.length !in (if (schema == "lince") 3 else 2)..24 || raw.any { it !in 'a'..'z' && it != '\'' } ||
             raw.first() == '\'' || raw.last() == '\'' || "''" in raw) return emptyList()
         val double = schema != "lince"
-        val semicolon = schema == "double_pinyin_mspy"
-        if (!semicolon && ';' in raw) return emptyList()
-        val alphabet = if (semicolon) "abcdefghijklmnopqrstuvwxyz;" else "abcdefghijklmnopqrstuvwxyz"
+        val alphabet = "abcdefghijklmnopqrstuvwxyz"
         if (!double) {
             val variants = fullPinyinVariants(raw, checkActive)
             if (prior == null) return variants

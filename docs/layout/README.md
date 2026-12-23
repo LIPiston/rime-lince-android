@@ -19,4 +19,4 @@
 
 实现与后续验收见[内置九键与 14 键实施计划](BUILTIN_COMPACT_LAYOUTS_PLAN.zh-CN.md)，包含固定上游来源、CyIME 实现取材、资源／键位适配及验证安排。
 
-当前自然码、微软、小鹤的编码采样、兼容边界和分期建议见[双拼与紧凑布局兼容性评估](DOUBLE_PINYIN_COMPACT_COMPATIBILITY.zh-CN.md)。
+当前自然码、小鹤的编码采样、兼容边界和分期建议见[双拼与紧凑布局兼容性评估](DOUBLE_PINYIN_COMPACT_COMPATIBILITY.zh-CN.md)。

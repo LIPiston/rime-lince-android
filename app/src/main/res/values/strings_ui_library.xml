@@ -22,6 +22,9 @@
     <string name="ui_other_schemes">其他已启用方案</string>
     <string name="ui_full_pinyin">完整拼音</string>
     <string name="ui_natural_pinyin">自然码编码</string>
-    <string name="ui_microsoft_pinyin">微软编码</string>
+    <string name="double_pinyin_hints">显示双拼键位提示</string>
+    <string name="double_pinyin_hints_summary">使用自然码或小鹤双拼时，在字母下方显示声母和韵母</string>
+    <string name="developer_diagnostics">日志与诊断</string>
+    <string name="toolbar_drag_hint">拖动按钮调整顺序，或在菜单和工具栏之间移动。工具栏最多放 5 个，满时拖到按钮上可替换。</string>
     <string name="ui_flypy_pinyin">小鹤编码</string>
 </resources>

@@ -51,7 +51,7 @@
 
 以下为候选竞争之前的验证范围。
 
-以下记录对应 Android 基线 `9beb4fcaf05eb24f6e8692ea7f6fb9f58c8def98` 加未提交实现，固定资源 `31f952ae835f9a36c53f806bc5cfc09c00227f60`、基线资源序号 17；SDK 身份以[锁文件](../native/rime-sdk.lock.json)及本地产物记录为准。
+以下记录对应 Android 基线 `9beb4fcaf05eb24f6e8692ea7f6fb9f58c8def98` 加未提交实现，固定资源 `b8d3997e6e25e1bf1488ad2cc6b120b61b50d416`、基线资源序号 17；SDK 身份以[锁文件](../native/rime-sdk.lock.json)及本地产物记录为准。
 
 | 检查 | 已有结果与实际范围 |
 | --- | --- |

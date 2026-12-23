@@ -25,7 +25,6 @@ import org.fcitx.fcitx5.android.input.status.StatusAreaWindow
 import org.fcitx.fcitx5.android.input.wm.InputWindowManager
 import org.fcitx.fcitx5.android.input.voice.VoiceInputProviderManager
 import org.fcitx.fcitx5.android.ui.main.settings.SettingsRoute
-import org.fcitx.fcitx5.android.ui.main.settings.behavior.ButtonsCustomizerActivity
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.TextKeyboardLayoutEditorActivity
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.TextKeyboardLayoutProfileManagerActivity
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.dialog.TextKeyboardLayoutProfilePickerActivity
@@ -152,7 +151,6 @@ sealed class ButtonAction {
                 ThemeToggleAction,
                 LanguageSwitchAction,
                 ThemeAction,
-                InputMethodOptionsAction,
                 ReloadConfigAction,
                 VirtualKeyboardAction,
                 OneHandedKeyboardAction,
@@ -204,7 +202,6 @@ sealed class ButtonAction {
             listOf(
                 LanguageSwitchAction,
                 ThemeAction,
-                InputMethodOptionsAction,
                 ReloadConfigAction,
                 VirtualKeyboardAction,
                 OneHandedKeyboardAction,
@@ -506,25 +503,6 @@ data object ThemeAction : ButtonAction() {
 
 
 
-data object InputMethodOptionsAction : ButtonAction() {
-    override val id = "input_method_options"
-    override val defaultIcon = R.drawable.ic_baseline_language_24
-    override val defaultLabelRes = R.string.input_method_options
-    override val iconSlot = "toolbar.input_method_options"
-
-    override fun execute(
-        context: Context,
-        service: FcitxInputMethodService,
-        fcitx: FcitxConnection,
-        windowManager: InputWindowManager,
-        view: View?,
-        onActionComplete: (() -> Unit)?
-    ) {
-        fcitx.runImmediately { inputMethodEntryCached }.let {
-            AppUtil.launchMainToInputMethodConfig(context, it.uniqueName, it.displayName)
-        }
-    }
-}
 
 /**
  * Rime 专版：直接呼出系统输入法选择器。

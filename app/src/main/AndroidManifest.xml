@@ -206,11 +206,6 @@
             android:exported="false"
             android:label="@string/text_keyboard_layout_manage_title" />
         <activity
-            android:name=".ui.main.settings.behavior.ButtonsCustomizerActivity"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout"
-            android:exported="false"
-            android:label="@string/edit_buttons" />
-        <activity
             android:name=".ui.main.settings.behavior.SplitKeyboardCalibrationActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout"
             android:exported="false"

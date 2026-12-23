@@ -22,7 +22,7 @@ bool spelling(const std::string& value) {
 }
 bool supported(const std::string& schema) {
     static const std::set<std::string> schemas{"lince", "double_pinyin",
-        "double_pinyin_mspy", "double_pinyin_flypy"};
+        "double_pinyin_flypy"};
     return schemas.count(schema);
 }
 // Only a candidate covering the entire, unconfirmed input may replace the whole spelling.

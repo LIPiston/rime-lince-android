@@ -335,7 +335,7 @@ abstract class KeyView(
     protected fun punctuationPositionForKey(): PunctuationPosition {
         val character = (def as? KeyDef.Appearance.AltText)?.character?.singleOrNull()
         return if (character != null && (character in 'a'..'z' || character in 'A'..'Z')) {
-            ThemeManager.prefs.punctuationPosition.getValue()
+            PunctuationPosition.TopCenter
         } else {
             PunctuationPosition.Bottom
         }
@@ -1012,6 +1012,35 @@ open class TextKeyView(
         setTextColor(resolveTextColor(theme.mainTextColorFor(def)))
     }
 
+    private var doublePinyinHint: AutoScaleTextView? = null
+
+    fun setDoublePinyinHint(value: String?) {
+        val hint = doublePinyinHint
+        if (value.isNullOrEmpty()) {
+            hint?.visibility = View.GONE
+            return
+        }
+        val label = hint ?: AutoScaleTextView(context).also {
+            it.isClickable = false
+            it.isFocusable = false
+            it.gravity = Gravity.CENTER
+            it.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f)
+            it.setTextColor(resolveTextColor(theme.resolvedKeyAltTextColor))
+            appearanceView.addView(it, ConstraintLayout.LayoutParams(0, wrapContent).apply {
+                startToStart = ConstraintLayout.LayoutParams.PARENT_ID
+                endToEnd = ConstraintLayout.LayoutParams.PARENT_ID
+                bottomToBottom = ConstraintLayout.LayoutParams.PARENT_ID
+                marginStart = hMargin
+                marginEnd = hMargin
+                bottomMargin = vMargin
+            })
+            doublePinyinHint = it
+            it
+        }
+        label.text = value
+        label.visibility = View.VISIBLE
+    }
+
     init {
         appearanceView.apply {
             if (def.viewId == R.id.button_space) {
@@ -1489,21 +1518,6 @@ class AltTextKeyView(
 
             // 主题里手动开启「副标签显示在侧边」后，位置只由该设置决定，不再看键高：
             // 上标签贴所选侧的顶角、下标签贴同侧的底角。
-            if (ThemeManager.prefs.altLabelOnSide.getValue()) {
-                val atLeft = ThemeManager.prefs.altLabelSide.getValue() == AltLabelSide.Left
-                return when {
-                    hasUpLabel && hasDownLabel ->
-                        if (atLeft) AltTextLayoutMode.DirectionalCornersLeft
-                        else AltTextLayoutMode.DirectionalCorners
-                    hasUpLabel ->
-                        if (atLeft) AltTextLayoutMode.DirectionalUpTopLeft
-                        else AltTextLayoutMode.DirectionalUpTopRight
-                    else ->
-                        if (atLeft) AltTextLayoutMode.DirectionalDownBottomLeft
-                        else AltTextLayoutMode.DirectionalDownBottomRight
-                }
-            }
-
             if (keyHeight <= 0) {
                 return when {
                     hasUpLabel && hasDownLabel -> AltTextLayoutMode.DirectionalTopBottom
@@ -1556,16 +1570,6 @@ class AltTextKeyView(
         // 主题里手动开启「副标签显示在侧边」后，字母键的标点副标签也跟随所选侧：
         // 上滑标签贴所选侧的顶角、下滑标签贴同侧的底角。位置只由该设置决定，不再看键高，
         // 与方向性标签分支保持一致；位置调整不改变滑动方向。
-        if (ThemeManager.prefs.altLabelOnSide.getValue()) {
-            val atLeft = ThemeManager.prefs.altLabelSide.getValue() == AltLabelSide.Left
-            return when (preferred) {
-                AltTextLayoutMode.TopRight, AltTextLayoutMode.TopCenter ->
-                    if (atLeft) AltTextLayoutMode.TopLeft else AltTextLayoutMode.TopRight
-                AltTextLayoutMode.Bottom ->
-                    if (atLeft) AltTextLayoutMode.BottomLeft else AltTextLayoutMode.BottomRight
-                else -> AltTextLayoutMode.Hidden
-            }
-        }
         if (keyHeight <= 0) return preferred
 
         val contentHeight = keyHeight - vMargin * 2
@@ -2099,21 +2103,6 @@ class ImageAltTextKeyView(
 
             // 主题里手动开启「副标签显示在侧边」后，位置只由该设置决定，不再看键高：
             // 上标签贴所选侧的顶角、下标签贴同侧的底角。
-            if (ThemeManager.prefs.altLabelOnSide.getValue()) {
-                val atLeft = ThemeManager.prefs.altLabelSide.getValue() == AltLabelSide.Left
-                return when {
-                    hasUpLabel && hasDownLabel ->
-                        if (atLeft) AltTextLayoutMode.DirectionalCornersLeft
-                        else AltTextLayoutMode.DirectionalCorners
-                    hasUpLabel ->
-                        if (atLeft) AltTextLayoutMode.DirectionalUpTopLeft
-                        else AltTextLayoutMode.DirectionalUpTopRight
-                    else ->
-                        if (atLeft) AltTextLayoutMode.DirectionalDownBottomLeft
-                        else AltTextLayoutMode.DirectionalDownBottomRight
-                }
-            }
-
             fun normalizedMainHeight(): Float {
                 val measuredIconHeight = img.measuredHeight.takeIf { it > 0 } ?: 0
                 val drawableIconHeight = img.drawable?.intrinsicHeight?.takeIf { it > 0 } ?: dp(24)
@@ -2185,16 +2174,6 @@ class ImageAltTextKeyView(
         // 主题里手动开启「副标签显示在侧边」后，字母键的标点副标签也跟随所选侧：
         // 上滑标签贴所选侧的顶角、下滑标签贴同侧的底角。位置只由该设置决定，不再看键高，
         // 与方向性标签分支保持一致；位置调整不改变滑动方向。
-        if (ThemeManager.prefs.altLabelOnSide.getValue()) {
-            val atLeft = ThemeManager.prefs.altLabelSide.getValue() == AltLabelSide.Left
-            return when (preferred) {
-                AltTextLayoutMode.TopRight, AltTextLayoutMode.TopCenter ->
-                    if (atLeft) AltTextLayoutMode.TopLeft else AltTextLayoutMode.TopRight
-                AltTextLayoutMode.Bottom ->
-                    if (atLeft) AltTextLayoutMode.BottomLeft else AltTextLayoutMode.BottomRight
-                else -> AltTextLayoutMode.Hidden
-            }
-        }
         if (keyHeight <= 0) return preferred
 
         val contentHeight = keyHeight - vMargin * 2

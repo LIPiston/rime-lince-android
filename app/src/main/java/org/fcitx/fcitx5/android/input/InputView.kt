@@ -1482,6 +1482,8 @@ class InputView(
     private val commonKeyActionListener = CommonKeyActionListener()
     private val windowManager = InputWindowManager()
     private val kawaiiBar = KawaiiBarComponent()
+    internal val toolbarRow get() = kawaiiBar.toolbarRow
+    internal fun refreshToolbarOrder() = kawaiiBar.reloadButtonsConfig()
     private val horizontalCandidate = HorizontalCandidateComponent()
     private val keyboardWindow = KeyboardWindow()
     private val keyEffects = KeyEffectView(context)
@@ -2391,6 +2393,7 @@ class InputView(
                 }
             }
         }
+        if ((windowManager.currentWindowOrNull() as? StatusAreaWindow)?.editTouch(event) == true) return true
         return super.dispatchTouchEvent(event)
     }
 

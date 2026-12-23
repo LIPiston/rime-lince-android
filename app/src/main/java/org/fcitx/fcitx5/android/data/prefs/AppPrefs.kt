@@ -37,6 +37,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
 
     inner class Internal : ManagedPreferenceInternal(sharedPreferences) {
         val firstRun = bool("first_run", true)
+        val toolbarOrder = string("toolbar_order", "")
         val lastSymbolLayout = string("last_symbol_layout", PickerWindow.Key.Symbol.name)
         val lastPickerType = string("last_picker_type", PickerWindow.Key.Emoji.name)
         val clipboardCategoryBarCollapsed = bool("clipboard_category_bar_collapsed", false)
@@ -128,7 +129,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
             enumList(
                 R.string.button_haptic_feedback,
                 "haptic_on_keypress",
-                InputFeedbackMode.FollowingSystem
+                InputFeedbackMode.Disabled
             )
         val hapticOnKeyUp = switch(
             R.string.button_up_haptic_feedback,
@@ -240,8 +241,6 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
             false
         )
 
-        val showVoiceInputButton =
-            switch(R.string.show_voice_input_button, "show_voice_input_button", false)
         // 长按空格也会使用首选语音输入，不依赖工具栏按钮是否显示。
         val preferredVoiceInput = voiceInputPreference(
             R.string.preferred_voice_input, "preferred_voice_input", ""

@@ -697,7 +697,7 @@
     <string name="move_cursor_left">向左移动</string>
     <string name="move_cursor_to_start">把光标移动到开头</string>
     <string name="move_cursor_to_end">把光标移动到结尾</string>
-    <string name="open_input_method_settings">打开输入法设置</string>
+    <string name="open_app_settings">应用设置</string>
     <string name="delete_all">全部删除</string>
     <string name="share">分享</string>
     <string name="view_image">查看</string>

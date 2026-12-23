@@ -56,6 +56,10 @@ class ThemeSettingsFragment : ManagedPreferenceFragment(ThemeManager.prefs) {
         with(prefs) {
             // Appearance strategy is edited on the theme library page only.
             listOf(followSystemDayNightTheme, lightModeTheme, darkModeTheme).forEach { remaining.remove(it.key) }
+            // These preferences remain readable for old theme/editor data, but their controls were
+            // removed: punctuation labels now use the fixed top centered layout and side labels
+            // are no longer user selectable.
+            listOf(altLabelOnSide, altLabelSide, punctuationPosition).forEach { remaining.remove(it.key) }
             addCategory(
                 R.string.theme_style_key_shapes,
                 keyBorder, keyBorderStroke, specialKeyOvalShape, keyRadius,
@@ -63,8 +67,7 @@ class ThemeSettingsFragment : ManagedPreferenceFragment(ThemeManager.prefs) {
             )
             addCategory(
                 R.string.theme_style_key_labels,
-                showKeyAltLabels, punctuationPosition, moveMainTextForAltLabel,
-                altLabelOnSide, altLabelSide,
+                showKeyAltLabels, doublePinyinHints, moveMainTextForAltLabel,
             )
             addCategory(
                 R.string.theme_style_candidate_area,

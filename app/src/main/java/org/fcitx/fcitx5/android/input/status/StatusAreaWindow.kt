@@ -5,7 +5,6 @@
 package org.fcitx.fcitx5.android.input.status
 
 import android.net.Uri
-import android.content.Intent
 import android.os.Build
 import android.view.View
 import android.widget.Toast
@@ -41,14 +40,11 @@ import org.fcitx.fcitx5.android.input.status.StatusAreaEntry.ActionEntry
 import org.fcitx.fcitx5.android.input.wm.InputWindow
 import org.fcitx.fcitx5.android.input.wm.InputWindowManager
 import org.fcitx.fcitx5.android.ui.main.settings.SettingsRoute
-import org.fcitx.fcitx5.android.ui.main.settings.behavior.ButtonsCustomizerActivity
 import org.fcitx.fcitx5.android.utils.AppUtil
 import org.mechdancer.dependency.manager.must
 import splitties.dimensions.dp
 import splitties.views.backgroundColor
 import splitties.views.dsl.core.add
-import splitties.views.dsl.core.horizontalLayout
-import splitties.views.dsl.core.lParams
 import splitties.views.dsl.recyclerview.recyclerView
 import splitties.views.recyclerview.gridLayoutManager
 import timber.log.Timber
@@ -68,7 +64,8 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(Statu
         return try {
             val snapshot = ConfigProviders.readButtonsLayoutConfig<ButtonsLayoutConfig>()
             val config = snapshot?.value ?: ButtonsLayoutConfig.default()
-            config.statusAreaButtons
+            val ordered = org.fcitx.fcitx5.android.input.config.ToolbarLayout.load()
+            ordered.statusAreaButtons
         } catch (e: Exception) {
             ButtonsLayoutConfig.default().statusAreaButtons
         }
@@ -111,6 +108,10 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(Statu
         val controls = RimeSwitches.controls(actions, session)
         val visible = RimeSwitches.toolbarActions(actions, session)
         adapter.entries = arrayOf(
+            StatusAreaEntry.Android(context.getString(R.string.edit_buttons), R.drawable.ic_baseline_edit_24,
+                StatusAreaEntry.Android.Type.EditButtons),
+            StatusAreaEntry.Android(context.getString(R.string.open_app_settings),
+                R.drawable.ic_baseline_settings_24, StatusAreaEntry.Android.Type.AppSettings),
             *staticEntries(),
             *visible.map { action -> StatusAreaEntry.fromAction(action,
                 controls.firstOrNull { it.action === action }?.targets.orEmpty()) }.toTypedArray()
@@ -198,6 +199,90 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(Statu
     }
 
     var popupMenu: ThemedPopupMenu? = null
+    private var editMode = false
+    private var editSourceId: String? = null
+
+    fun editTouch(event: android.view.MotionEvent): Boolean {
+        if (!editMode) return false
+        when (event.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> {
+                editSourceId = buttonIdAt(event.rawX, event.rawY)
+                return true
+            }
+            android.view.MotionEvent.ACTION_UP -> {
+                val sourceId = editSourceId
+                editSourceId = null
+                if (sourceId != null) applyEditDrop(sourceId, event.rawX, event.rawY)
+                return true
+            }
+            android.view.MotionEvent.ACTION_CANCEL -> editSourceId = null
+        }
+        return true
+    }
+
+    private fun buttonIdAt(x: Float, y: Float): String? {
+        val row = service.inputView?.toolbarRow
+        if (row != null) {
+            val location = IntArray(2).also { row.getLocationOnScreen(it) }
+            if (x >= location[0] && x <= location[0] + row.width &&
+                y >= location[1] && y <= location[1] + row.height) {
+                for (i in 0 until row.childCount) {
+                    val child = row.getChildAt(i)
+                    if (x >= location[0] + child.left && x <= location[0] + child.right &&
+                        y >= location[1] + child.top && y <= location[1] + child.bottom) {
+                        return child.tag as? String
+                    }
+                }
+            }
+        }
+        for (index in 0 until adapter.itemCount) {
+            val tile = view.findViewHolderForAdapterPosition(index)?.itemView ?: continue
+            val location = IntArray(2).also { tile.getLocationOnScreen(it) }
+            if (x >= location[0] && x <= location[0] + tile.width &&
+                y >= location[1] && y <= location[1] + tile.height) {
+                return when (val entry = adapter.entries[index]) {
+                    is StatusAreaEntry.ActionEntry -> entry.buttonAction.id
+                    is StatusAreaEntry.CustomEntry -> entry.buttonId
+                    is StatusAreaEntry.Folder -> entry.button.id
+                    else -> null
+                }
+            }
+        }
+        return null
+    }
+
+    private fun applyEditDrop(sourceId: String, x: Float, y: Float) {
+        val row = service.inputView?.toolbarRow
+        val rowLocation = row?.let { location ->
+            IntArray(2).also { location.getLocationOnScreen(it) }
+        }
+        val toToolbar = row != null && rowLocation != null &&
+            x >= rowLocation[0] && x <= rowLocation[0] + row.width &&
+            y >= rowLocation[1] && y <= rowLocation[1] + row.height
+        val layout = org.fcitx.fcitx5.android.input.config.ToolbarLayout.load()
+        val next = if (toToolbar) {
+            val index = (0 until row!!.childCount).minByOrNull { i ->
+                val child = row.getChildAt(i)
+                kotlin.math.abs(x - (rowLocation!![0] + (child.left + child.right) / 2f))
+            } ?: layout.kawaiiBarButtons.size
+            org.fcitx.fcitx5.android.input.config.ToolbarLayout.move(layout, sourceId, true, index)
+        } else {
+            val index = (0 until adapter.itemCount).minByOrNull { i ->
+                val tile = view.findViewHolderForAdapterPosition(i)?.itemView
+                if (tile == null) Int.MAX_VALUE else {
+                    val location = IntArray(2).also { tile.getLocationOnScreen(it) }
+                    kotlin.math.abs(x - (location[0] + tile.width / 2f)) +
+                        kotlin.math.abs(y - (location[1] + tile.height / 2f))
+                }
+            } ?: layout.statusAreaButtons.size
+            org.fcitx.fcitx5.android.input.config.ToolbarLayout.move(layout, sourceId, false, index)
+        }
+        AppPrefs.getInstance().internal.toolbarOrder.setValue(
+            org.fcitx.fcitx5.android.input.config.ToolbarLayout.encode(next)
+        )
+        service.inputView?.refreshToolbarOrder()
+        renderEntries(fcitx.runImmediately { statusAreaActionsCached })
+    }
 
     private val adapter: StatusAreaAdapter by lazy {
         object : StatusAreaAdapter() {
@@ -209,6 +294,7 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(Statu
             }
 
             override fun onItemClick(view: View, entry: StatusAreaEntry) {
+                if (editMode) return
                 when (entry) {
                     is StatusAreaEntry.Folder -> {
                         val target = entry.tapTarget
@@ -267,6 +353,27 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(Statu
                             service.toggleOneHandKeyboard()
                             renderEntries(fcitx.runImmediately { statusAreaActionsCached })
                         }
+                        StatusAreaEntry.Android.Type.AppSettings -> AppUtil.launchMain(context)
+                        StatusAreaEntry.Android.Type.EditButtons -> {
+                            editMode = !editMode
+                            service.inputView?.toolbarRow?.let { row ->
+                                row.editing = editMode
+                                row.onButtonDrop = if (editMode) ({ id, index ->
+                                    val current = org.fcitx.fcitx5.android.input.config.ToolbarLayout.load()
+                                    val ids = current.kawaiiBarButtons.map { it.id }.toMutableList()
+                                    ids.remove(id)
+                                    ids.add(index.coerceIn(0, ids.size), id)
+                                    val next = org.fcitx.fcitx5.android.input.config.ToolbarLayout.from(
+                                        ids.take(5), current.statusAreaButtons.map { it.id }
+                                    )
+                                    org.fcitx.fcitx5.android.data.prefs.AppPrefs.getInstance().internal.toolbarOrder.setValue(
+                                        org.fcitx.fcitx5.android.input.config.ToolbarLayout.encode(next)
+                                    )
+                                    service.inputView?.refreshToolbarOrder()
+                                }) else null
+                            }
+                            renderEntries(fcitx.runImmediately { statusAreaActionsCached })
+                        }
                     }
                     is StatusAreaEntry.ActionEntry -> {
                         // Execute the button action
@@ -300,6 +407,7 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(Statu
             }
 
             override fun onItemLongClick(view: View, entry: StatusAreaEntry): Boolean {
+                if (editMode) return true
                 if (entry is StatusAreaEntry.Folder) {
                     expand(view, entry.button)
                     return true
@@ -341,48 +449,7 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(Statu
 
     override fun onCreateView() = view
 
-    private val editorInfoButton by lazy {
-        ToolButton(context, R.drawable.ic_baseline_info_24, theme).apply {
-            contentDescription = context.getString(R.string.editor_info_inspector)
-            setIconFromTheme(SLOT_EDITOR_INFO, R.drawable.ic_baseline_info_24)
-            setOnClickListener { windowManager.attachWindow(EditorInfoWindow()) }
-        }
-    }
-
-    private val editButtons by lazy {
-        ToolButton(context, R.drawable.ic_baseline_edit_24, theme).apply {
-            contentDescription = context.getString(R.string.edit_buttons)
-            setOnClickListener {
-                context.startActivity(Intent(context, ButtonsCustomizerActivity::class.java)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            }
-        }
-    }
-
-    private val settingsButton by lazy {
-        ToolButton(context, R.drawable.ic_baseline_settings_24, theme).apply {
-            contentDescription = context.getString(R.string.open_input_method_settings)
-            setIconFromTheme(SLOT_SETTINGS, R.drawable.ic_baseline_settings_24)
-            setOnClickListener { AppUtil.launchMain(context) }
-        }
-    }
-
-    private fun refreshBarExtensionIcons() {
-        editorInfoButton.setIconFromTheme(SLOT_EDITOR_INFO, R.drawable.ic_baseline_info_24)
-        settingsButton.setIconFromTheme(SLOT_SETTINGS, R.drawable.ic_baseline_settings_24)
-    }
-
-    private val barExtension by lazy {
-        context.horizontalLayout {
-            if (editorInfoInspector) {
-                add(editorInfoButton, lParams(dp(40), dp(40)))
-            }
-            add(editButtons, lParams(dp(40), dp(40)))
-            add(settingsButton, lParams(dp(40), dp(40)))
-        }
-    }
-
-    override fun onCreateBarExtension() = barExtension
+    override fun onCreateBarExtension(): View? = null
 
     override fun onAttached() {
         // Load config when attached
@@ -403,11 +470,4 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(Statu
         popupMenu = null
     }
 
-    companion object {
-        /** 图标主题槽位：状态区标题栏的编辑器信息按钮。 */
-        const val SLOT_EDITOR_INFO = "system.editor_info"
-
-        /** 图标主题槽位：状态区标题栏的输入法设置按钮。 */
-        const val SLOT_SETTINGS = "system.settings"
-    }
 }

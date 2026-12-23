@@ -76,6 +76,11 @@ class ButtonsBarUi(
     private val clickListeners = mutableMapOf<String, View.OnClickListener>()
     private val longClickListeners = mutableMapOf<String, View.OnLongClickListener>()
 
+    internal fun replaceOrder(ids: List<String>) {
+        val byId = buttons.associateBy { it.id }
+        updateConfig(ids.mapNotNull(byId::get))
+    }
+
     init {
         buildButtons()
     }

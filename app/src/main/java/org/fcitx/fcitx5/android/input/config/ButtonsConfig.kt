@@ -106,7 +106,7 @@ internal fun List<ConfigurableButton>.visibleButtons(password: Boolean = false):
 data class ButtonsLayoutConfig(
     /**
      * List of buttons to display on Kawaii Bar, in order.
-     * Maximum 6 buttons recommended for visual balance.
+     * At most five tools.
      * The Status Area is opened by the fixed left-side button and should not be added here.
      */
     @SerialName("kawaiiBarButtons")
@@ -115,7 +115,6 @@ data class ButtonsLayoutConfig(
     /**
      * List of buttons to display in Status Area, in order.
      * Displayed in a 4-column grid layout.
-     * Optional actions, including 'input_method_options', appear only when configured here.
      */
     @SerialName("statusAreaButtons")
     val statusAreaButtons: List<ConfigurableButton>,
@@ -136,7 +135,7 @@ data class ButtonsLayoutConfig(
     @SerialName("hideKeyboardButton")
     val hideKeyboardButton: ConfigurableButton = ConfigurableButton("hide_keyboard"),
 
-    /** Null distributes buttons evenly. Otherwise 0..100 positions the compact row in free space. */
+    /** Legacy v1 position; retained for decoding old user files. */
     val kawaiiBarPosition: Int? = null
 ) {
     companion object {
@@ -149,12 +148,14 @@ data class ButtonsLayoutConfig(
                 ConfigurableButton("redo"),
                 ConfigurableButton("cursor_move"),
                 ConfigurableButton("clipboard"),
+                ConfigurableButton("voice_input"),
             ),
             statusAreaButtons = listOf(
                 ConfigurableButton("theme"),
                 ConfigurableButton("floating_toggle"),
                 ConfigurableButton("one_handed_keyboard"),
-                ConfigurableButton("reload_config")
+                ConfigurableButton("reload_config"),
+                ConfigurableButton("split_keyboard")
             )
         )
     }
@@ -184,7 +185,7 @@ fun ButtonsLayoutConfig.displayedKawaiiBarButtons(
 data class KawaiiBarButtonsConfig(
     /**
      * List of buttons to display on Kawaii Bar, in order.
-     * Maximum 6 buttons recommended for visual balance.
+     * At most five tools.
      */
     @SerialName("buttons")
     val buttons: List<ConfigurableButton>

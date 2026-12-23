@@ -66,13 +66,24 @@ class KawaiiBarRowLayout(context: Context) : ViewGroup(context) {
     private var lastTouchY = 0f
     private var dragging = false
 
+    @Deprecated("Kawaii Bar buttons always use even distribution")
     var buttonPosition: Int? = null
-        set(value) {
-            if (field == value) return
-            field = value
-            requestLayout()
-        }
     private var startOffset = 0
+
+    /** Editing disables the row's scroll gesture so a drag can reorder its children. */
+    var editing = false
+        set(value) {
+            field = value
+            isClickable = value
+            isLongClickable = value
+        }
+    var onButtonDrop: ((String, Int) -> Unit)? = null
+    private var dragChild: View? = null
+    private var dragStartX = 0f
+    private var touchDownX = 0f
+    private var touchDownY = 0f
+    private var draggingChild = false
+    private var dropIndex = -1
 
     /** True when all buttons fit in a single non-scrolling row. */
     var isEvenDistributionMode = true
@@ -103,7 +114,7 @@ class KawaiiBarRowLayout(context: Context) : ViewGroup(context) {
             buttonCount = childCount,
             spacing = buttonSpacing,
             minButtonWidth = minButtonWidth,
-            position = buttonPosition
+            position = null
         )
         startOffset = metrics.startOffset
         isEvenDistributionMode = metrics.evenDistribution
@@ -241,6 +252,7 @@ class KawaiiBarRowLayout(context: Context) : ViewGroup(context) {
     }
 
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+        if (editing) return true
         if (isEvenDistributionMode || maxScroll == 0) {
             dragging = false
             return false
@@ -267,6 +279,7 @@ class KawaiiBarRowLayout(context: Context) : ViewGroup(context) {
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (editing) return editTouch(event)
         if (isEvenDistributionMode || maxScroll == 0) return super.onTouchEvent(event)
         val tracker = velocityTracker ?: VelocityTracker.obtain().also { velocityTracker = it }
         when (event.actionMasked) {
@@ -312,6 +325,45 @@ class KawaiiBarRowLayout(context: Context) : ViewGroup(context) {
             }
         }
         return super.onTouchEvent(event)
+    }
+
+    private fun editTouch(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                touchDownX = event.x
+                touchDownY = event.y
+                dragChild = (0 until childCount).map(::getChildAt).firstOrNull {
+                    event.x >= it.left && event.x <= it.right && event.y >= it.top && event.y <= it.bottom
+                }
+                dragChild?.let { dragStartX = event.x - it.left }
+                draggingChild = false
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> dragChild?.let { child ->
+                if (kotlin.math.abs(event.x - touchDownX) > touchSlop ||
+                    kotlin.math.abs(event.y - touchDownY) > touchSlop) draggingChild = true
+                if (draggingChild) {
+                    dropIndex = (0 until childCount).minByOrNull { i ->
+                        kotlin.math.abs((getChildAt(i).left + getChildAt(i).right) / 2f - event.x)
+                    } ?: -1
+                    child.translationX = event.x - dragStartX - child.left
+                    child.elevation = context.dp(8).toFloat()
+                }
+                return true
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (event.actionMasked == MotionEvent.ACTION_UP && draggingChild && dropIndex >= 0) {
+                    (dragChild?.tag as? String)?.let { onButtonDrop?.invoke(it, dropIndex) }
+                }
+                dragChild?.translationX = 0f
+                dragChild?.elevation = 0f
+                dragChild = null
+                draggingChild = false
+                dropIndex = -1
+                return true
+            }
+        }
+        return true
     }
 
     private fun recycleVelocityTracker() {

@@ -57,7 +57,7 @@ class ButtonsLayoutConfigTest {
             original.copy(kawaiiBarButtons = original.kawaiiBarButtons.filterNot { it.id == "theme_toggle" })
         }
         val restored = Json.decodeFromString<ButtonsLayoutConfig>(Json.encodeToString(config))
-        assertEquals(listOf("undo", "redo", "cursor_move", "clipboard"),
+        assertEquals(listOf("undo", "redo", "cursor_move", "clipboard", "voice_input"),
             restored.displayedKawaiiBarButtons().map { it.id })
     }
 
@@ -73,9 +73,9 @@ class ButtonsLayoutConfigTest {
     }
 
     @Test fun defaultsMatchProductToolbarAndLegacyMoreDoesNotReplaceSavedButtons() {
-        assertEquals(listOf("undo", "redo", "cursor_move", "clipboard"),
+        assertEquals(listOf("undo", "redo", "cursor_move", "clipboard", "voice_input"),
             ButtonsLayoutConfig.default().displayedKawaiiBarButtons().map { it.id })
-        assertEquals(listOf("theme", "floating_toggle", "one_handed_keyboard", "reload_config"),
+        assertEquals(listOf("theme", "floating_toggle", "one_handed_keyboard", "reload_config", "split_keyboard"),
             ButtonsLayoutConfig.default().statusAreaButtons.map { it.id })
         assertNull(ButtonsLayoutConfig.default().kawaiiBarPosition)
         val configured = listOf(ConfigurableButton("clipboard", text = "剪"), ConfigurableButton("theme_toggle", text = "☀"))

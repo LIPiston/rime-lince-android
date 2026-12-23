@@ -1134,7 +1134,7 @@ std::vector<std::string> Engine::candidateUsage(int64_t generation, int64_t revi
     char schema[1024]{};
     if (!api_->get_current_schema(session_, schema, sizeof(schema)) ||
         (std::string(schema) != "lince" && std::string(schema) != "double_pinyin" &&
-         std::string(schema) != "double_pinyin_mspy" && std::string(schema) != "double_pinyin_flypy")) return {};
+         std::string(schema) != "double_pinyin_flypy")) return {};
     const auto raw = rawInput(generation, revision);
     if (!raw || raw->text.empty() || raw->text.size() > 64 || raw->caret != static_cast<int>(raw->text.size()) ||
         !std::all_of(raw->text.begin(), raw->text.end(), [](char c) {
@@ -1310,7 +1310,7 @@ Snapshot Engine::snapshot(int64_t generation, bool handled, int64_t inputStatist
     // spelling in preedit and reverse lookup through real candidates, without
     // a second selectable ni'hao sidebar. Keep the extension for imported schemas.
     const bool lincePinyin = s.schema == "lince" || s.schema == "double_pinyin" ||
-        s.schema == "double_pinyin_mspy" || s.schema == "double_pinyin_flypy";
+        s.schema == "double_pinyin_flypy";
     std::vector<Tab> nextTabs;
     for (const auto& [tab, source] : collectedTabs) {
         if (lincePinyin) continue;

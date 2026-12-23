@@ -96,9 +96,9 @@ class BundleTest(unittest.TestCase):
 
     def test_exact_schema_inventory_and_seeds(self):
         self.assertEqual(['lince', 'lince_14', 'lince_9', 'double_pinyin', 'double_pinyin_14',
-                          'double_pinyin_mspy', 'double_pinyin_flypy', 'double_pinyin_flypy_14'],
+                          'double_pinyin_flypy', 'double_pinyin_flypy_14'],
                          self.manifest['schemas'])
-        self.assertEqual(10, len([p for p in self.data if p.endswith('.schema.yaml')]))
+        self.assertEqual(9, len([p for p in self.data if p.endswith('.schema.yaml')]))
         for schema in ('lince_14', 'double_pinyin_14', 'double_pinyin_flypy_14'):
             alphabet = next(line for line in self.data[schema + '.schema.yaml'].splitlines()
                             if line.startswith(b'  alphabet:'))

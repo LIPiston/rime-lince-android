@@ -80,11 +80,11 @@ class LinceDeploymentDeviceTest {
                     setCapFlags(CapabilityFlags.DefaultFlags)
                     startInputSession(invalidateInputSession(), "lince.deployment.review")
                     val cases = linkedMapOf("lince" to "nihao", "double_pinyin" to "nihk",
-                        "double_pinyin_mspy" to "nihk", "double_pinyin_flypy" to "nihc",
+                        "double_pinyin_flypy" to "nihc",
                         "lince_14" to "BUGAO", "lince_9" to "64426",
                         "double_pinyin_14" to "BUGJ", "double_pinyin_flypy_14" to "BUGC")
                     val available = statusArea().first { it.name == "rime" }.menu!!.map { it.name }.toSet()
-                    assertTrue("All eight schemas deployed: $available", available.containsAll(cases.keys))
+                    assertTrue("All seven schemas deployed: $available", available.containsAll(cases.keys))
                     for ((schema, keys) in cases) {
                         reset()
                         val actions = statusArea()

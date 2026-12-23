@@ -80,7 +80,7 @@ internal object DirectRimePresentation {
     fun hideCandidateComments(schema: String) = schema in doublePinyinSchemas
 
     private val doublePinyinSchemas = setOf(
-        "double_pinyin", "double_pinyin_mspy", "double_pinyin_flypy",
+        "double_pinyin", "double_pinyin_flypy",
         "double_pinyin_14", "double_pinyin_flypy_14",
     )
 

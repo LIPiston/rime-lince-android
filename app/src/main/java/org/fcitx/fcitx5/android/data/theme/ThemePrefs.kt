@@ -268,6 +268,8 @@ class ThemePrefs(sharedPreferences: SharedPreferences) :
      *
      * 关掉后键面只剩图标或主字符；图标层本身不受影响，开关只控制那行小字。
      */
+    val doublePinyinHints = switch(R.string.double_pinyin_hints, "double_pinyin_hints", false, R.string.double_pinyin_hints_summary)
+
     val showKeyAltLabels = switch(
         R.string.show_key_alt_labels,
         "show_key_alt_labels",

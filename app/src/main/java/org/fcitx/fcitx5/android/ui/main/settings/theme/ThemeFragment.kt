@@ -408,15 +408,11 @@ class ThemeFragment : Fragment() {
                 } }.show()
             })
         }
-        val style = themeActionButton(R.string.keyboard_style, R.drawable.ic_baseline_tune_24) {
-            navigateWithAnim(SettingsRoute.KeyboardStyle)
-        }
         val topAdapter = ThemeLibraryViewAdapter(top)
         val addAdapter = ThemeLibraryViewAdapter(add)
         val actionsAdapter = ThemeLibraryViewAdapter(actions)
         val headingAdapter = ThemeLibraryViewAdapter(heading(R.string.ui_builtin_themes))
-        val styleAdapter = ThemeLibraryViewAdapter(style)
-        val combined = ConcatAdapter(topAdapter, addAdapter, mine, actionsAdapter, headingAdapter, presets, styleAdapter)
+        val combined = ConcatAdapter(topAdapter, addAdapter, mine, actionsAdapter, headingAdapter, presets)
         val grid = GridLayoutManager(this, 2).apply {
             spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
                 override fun getSpanSize(position: Int): Int {

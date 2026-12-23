@@ -290,7 +290,6 @@ class MacroEditorDialogFragment : DialogFragment() {
             "rime_schema_menu",
             "reload_config",
             "one_handed_keyboard",
-            "input_method_options",
             "undo",
             "redo",
             "settings_global_options",
@@ -306,7 +305,6 @@ class MacroEditorDialogFragment : DialogFragment() {
             "edit_text_keyboard_layout",
             "text_keyboard_layout_file_select",
             "text_keyboard_layout_profiles",
-            "edit_buttons",
             "split_keyboard_calibration",
             "web_editor_bridge"
         )
@@ -1484,7 +1482,6 @@ class MacroEditorDialogFragment : DialogFragment() {
                 "rime_schema_menu" -> getString(R.string.rime_schema_menu)
                 "reload_config" -> getString(R.string.reload_config)
                 "one_handed_keyboard" -> getString(R.string.one_handed_keyboard)
-                "input_method_options" -> getString(R.string.input_method_options)
                 "undo" -> getString(R.string.undo)
                 "redo" -> getString(R.string.redo)
                 "settings_global_options" -> getString(R.string.rime_settings)
@@ -1503,7 +1500,6 @@ class MacroEditorDialogFragment : DialogFragment() {
                 "table_input_methods" -> getString(R.string.macro_editor_table_input_methods)
                 "pinyin_custom_phrase" -> getString(R.string.macro_editor_pinyin_custom_phrase)
                 "pinyin_dict" -> getString(R.string.macro_editor_pinyin_dict)
-                "edit_buttons" -> getString(R.string.edit_buttons)
                 "split_keyboard_calibration" -> getString(R.string.split_keyboard_calibration_title)
                 "web_editor_bridge" -> getString(R.string.web_editor_bridge_title)
                 else -> ButtonAction.fromId(actionId)?.let { getString(it.defaultLabelRes) } ?: actionId

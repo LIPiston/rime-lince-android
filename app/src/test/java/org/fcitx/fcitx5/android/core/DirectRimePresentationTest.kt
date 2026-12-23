@@ -205,7 +205,7 @@ class DirectRimePresentationTest {
     }
 
     @Test fun doublePinyinCandidateCommentsAreHiddenWithoutChangingWords() {
-        for (schema in listOf("double_pinyin", "double_pinyin_flypy", "double_pinyin_mspy",
+        for (schema in listOf("double_pinyin", "double_pinyin_flypy",
             "double_pinyin_14", "double_pinyin_flypy_14")) {
             val words = DirectRimePresentation.candidates(
                 snapshot(schema = schema, comments = arrayOf("nǐ", "纠错 · 好"))

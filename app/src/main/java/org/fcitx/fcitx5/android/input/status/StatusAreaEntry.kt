@@ -45,7 +45,9 @@ sealed class StatusAreaEntry(
             ReloadConfig,
             Keyboard,
             ThemeList,
-            OneHandKeyboard
+            OneHandKeyboard,
+            AppSettings,
+            EditButtons
         }
     }
 

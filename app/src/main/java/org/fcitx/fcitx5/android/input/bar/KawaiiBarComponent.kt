@@ -65,7 +65,7 @@ import org.fcitx.fcitx5.android.input.config.ButtonIconFile
 import org.fcitx.fcitx5.android.input.config.ButtonsLayoutConfig
 import org.fcitx.fcitx5.android.input.config.ConfigProviders
 import org.fcitx.fcitx5.android.input.config.ConfigurableButton
-import org.fcitx.fcitx5.android.input.config.displayedKawaiiBarButtons
+import org.fcitx.fcitx5.android.input.config.visibleButtons
 import org.fcitx.fcitx5.android.input.config.includingMembers
 import org.fcitx.fcitx5.android.input.bar.ui.ToolButton
 import org.fcitx.fcitx5.android.data.theme.DefaultIcons
@@ -166,7 +166,6 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
     private val clipboardMaskSensitive by prefs.clipboard.clipboardMaskSensitive
     private val expandedCandidateStyle by prefs.keyboard.expandedCandidateStyle
     private val toolbarNumRowOnPassword by prefs.keyboard.toolbarNumRowOnPassword
-    private val showVoiceInputButton by prefs.keyboard.showVoiceInputButton
     private val preferredVoiceInput by prefs.keyboard.preferredVoiceInput
 
     private var clipboardTimeoutJob: Job? = null
@@ -286,6 +285,10 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
     }
 
     private fun evalIdleUiState(fromUser: Boolean = false) {
+        if (windowManager.currentWindowOrNull() is StatusAreaWindow) {
+            idleUi.updateState(IdleUi.State.Toolbar, false)
+            return
+        }
         val passwordMode = resolvePasswordToolbarMode(
             isPasswordField = isPasswordField,
             showNumberRow = toolbarNumRowOnPassword,
@@ -307,6 +310,18 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
         }
         if (newState == idleUi.currentState) return
         idleUi.updateState(newState, fromUser)
+    }
+
+    internal val toolbarRow get() = idleUi.buttonsUi.root
+
+    internal fun saveToolbarOrder(ids: List<String>) {
+        val current = org.fcitx.fcitx5.android.input.config.ToolbarLayout.load()
+        val all = ids + current.statusAreaButtons.map { it.id }
+        val updated = org.fcitx.fcitx5.android.input.config.ToolbarLayout.decode(
+            ids.distinct().take(5).joinToString(",") + "|" + all.distinct().drop(ids.size).joinToString(",")
+        )
+        prefs.internal.toolbarOrder.setValue(org.fcitx.fcitx5.android.input.config.ToolbarLayout.encode(updated))
+        _idleUi?.buttonsUi?.replaceOrder(updated.kawaiiBarButtons.map { it.id })
     }
 
     /**
@@ -469,14 +484,14 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
     // fixed left-side control, so legacy "more" entries are excluded from the button row.
     private fun loadButtonsConfig(reloadFromFile: Boolean = true): ButtonsLayoutConfig {
         val config = cachedButtonsConfig?.takeUnless { reloadFromFile } ?: run {
-            val loaded = ConfigProviders.readButtonsLayoutConfig<ButtonsLayoutConfig>()?.value ?: ButtonsLayoutConfig.default()
+            val loaded = org.fcitx.fcitx5.android.input.config.ToolbarLayout.load()
             val allButtons = loaded.kawaiiBarButtons + loaded.statusAreaButtons +
                 listOf(loaded.toolbarToggleButton, loaded.hideKeyboardButton)
             ConfigProviders.setWatchedIconFileNames(extractIconFileNames(allButtons))
             cachedButtonsConfig = loaded
             loaded
         }
-        return config.copy(kawaiiBarButtons = config.displayedKawaiiBarButtons(showVoiceInputButton, isPasswordField))
+        return config.copy(kawaiiBarButtons = config.kawaiiBarButtons.visibleButtons(isPasswordField))
     }
 
     private var _idleUi: IdleUi? = null
@@ -502,7 +517,6 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
                 _idleUi = IdleUi(context, theme, popup, commonKeyActionListener, currentButtonsConfig,
                     currentToolbarToggleConfig, currentHideKeyboardConfig)
                 // onImeUpdate 可能先于第一次取 idleUi 到达，建好之后按已知状态补一次。
-                _idleUi!!.buttonsUi.root.buttonPosition = config.kawaiiBarPosition
                 _idleUi!!.buttonsUi.setAsciiMode(asciiMode)
                 setupIdleUiCallbacks(_idleUi!!)
                 updateButtonsState()
@@ -518,7 +532,7 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
         ui.menuButton.setOnClickListener {
             restoreVirtualKeyboardMode()
             // 符号面板显示时，最左侧按钮已换成返回箭头，点击即回到文字键盘。
-            if (windowManager.currentWindowOrNull() is PickerWindow) {
+            if (windowManager.currentWindowOrNull() is PickerWindow || windowManager.currentWindowOrNull() is StatusAreaWindow) {
                 windowManager.attachWindow(KeyboardWindow)
                 return@setOnClickListener
             }
@@ -669,7 +683,6 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
         val newButtons = config.kawaiiBarButtons
         val newToolbarToggle = config.toolbarToggleButton
         val newHideKeyboard = config.hideKeyboardButton
-        _idleUi?.buttonsUi?.root?.buttonPosition = config.kawaiiBarPosition
         val buttonsChanged = newButtons != currentButtonsConfig
         val systemButtonsChanged = newToolbarToggle != currentToolbarToggleConfig ||
             newHideKeyboard != currentHideKeyboardConfig
@@ -1135,8 +1148,10 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
         //
         // 这里在 when 之前统一设置：窗口切换的次序是「先 detach 旧、再 attach 新」，
         // 因此本行执行后该状态一定是最新的，面板之间互切也不会闪回。
-        idleUi.setBackToKeyboardMode(window is PickerWindow)
+        idleUi.setBackToKeyboardMode(window is PickerWindow || window is StatusAreaWindow)
+        evalIdleUiState()
         when (window) {
+            is StatusAreaWindow -> Unit
             is InputWindow.ExtendedInputWindow<*> -> {
                 titleUi.setTitle(window.title)
                 window.onCreateBarExtension()?.let { titleUi.addExtension(it, window.showTitle) }

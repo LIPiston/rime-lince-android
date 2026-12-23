@@ -2120,11 +2120,6 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     private fun ensurePreferredVoiceInputProviderAvailable() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && !userManager.isUserUnlocked) return
         val keyboardPrefs = AppPrefs.getInstance().keyboard
-        val voiceInputReachable =
-            keyboardPrefs.showVoiceInputButton.getValue() ||
-                keyboardPrefs.spaceKeyLongPressBehavior.getValue() == SpaceLongPressBehavior.VoiceInput ||
-                keyboardPrefs.spaceKeyLongPressBehavior.getValue() == SpaceLongPressBehavior.VoiceInputHold
-        if (!voiceInputReachable) return
         val preferredVoiceInput = keyboardPrefs.preferredVoiceInput.getValue()
         VoiceInputProviderManager.ensureProviderAvailable(this, preferredVoiceInput)
     }

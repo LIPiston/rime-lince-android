@@ -98,14 +98,14 @@ class PinyinCorrectionTest {
     }
 
     @Test fun `all double pinyin schemas retain their alphabet and complete pairs`() {
-        for (schema in listOf("double_pinyin", "double_pinyin_mspy", "double_pinyin_flypy")) {
+        for (schema in listOf("double_pinyin", "double_pinyin_flypy")) {
             val variants = PinyinCorrection.variants("ni'hc", schema)
             assertTrue(schema, variants.isNotEmpty())
             assertTrue(schema, variants.size <= PinyinCorrection.MAX_VARIANTS)
             assertTrue(schema, variants.all { it.split('\'').all { part -> part.length % 2 == 0 } })
         }
         assertTrue(PinyinCorrection.variants("ni;h", "double_pinyin_flypy").isEmpty())
-        assertTrue(PinyinCorrection.variants("ni;h", "double_pinyin_mspy").isNotEmpty())
+        assertTrue(PinyinCorrection.variants("ni;h", "double_pinyin_mspy").isEmpty())
     }
 
     @Test fun `double pinyin keeps complete pairs and apostrophes`() {

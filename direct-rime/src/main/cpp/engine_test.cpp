@@ -577,7 +577,7 @@ void testInputContract() {
     // All built-in pinyin schemas omit the extra spelling/code sidebar, including
     // reverse lookup. Stale/vanished tab actions must not reach the SDK.
     const std::vector<std::string> schemas = {"lince", "double_pinyin",
-        "double_pinyin_mspy", "double_pinyin_flypy"};
+        "double_pinyin_flypy"};
     auto before = thirdPartyTabs;
     for (const auto& schema : schemas) {
         before = engine.action(1, before.revision, 3, 0, schema);

@@ -47,8 +47,8 @@ git remote -v
 | --- | --- |
 | APP-01 | 产品名为“猞猁拼音”，applicationId 为 `io.github.lipiston.rimelince`；Debug 显示名称为“猞猁拼音测试版”，包名使用 `.debug`。现有 Fcitx namespace、类名、IPC/AIDL、布局字段和资源标识可按需要迁移；先核对生产调用、JNI／反射、外部服务及已有配置／备份，配套更新实现和升级验证。涉及 applicationId 或组件身份时另核安装、授权和数据连续性。 |
 | APP-02 | 不设产品 flavor，APK 按 Debug／Release 输出到常规目录，架构为 Kotlin → 单一 owner → JNI → librime。 |
-| APP-03 | `rime/rime-lince` 的 Gitlink 是资源基线；CI 自动获取上游 main，发行在开始时选择一次资源快照，后续全部任务使用同一 SHA。默认全拼 `lince` 加自然码、微软、小鹤三种双拼，并提供全拼 `lince_14`／`lince_9`、自然码与小鹤双拼 14 键变体；`melt_eng`、`radical_pinyin` 只作依赖；完整 ID 和范围以 [bundle-policy.json](../rime/bundle-policy.json) 为准。 |
-| APP-04 | 内置方案不依赖 CyIME 的 `t9_processor`。猞猁九键使用标准 librime 拼写代数、数字编码和现有音节 tabs；14 键使用生成 schema 与 Android 内置布局。布局辅助栏／T9 字段按现有实现维护；微软双拼 14 键、五笔与双拼九键暂不包含。 |
+| APP-03 | `rime/rime-lince` 的 Gitlink 是资源基线；CI 自动获取上游 main，发行在开始时选择一次资源快照，后续全部任务使用同一 SHA。默认全拼 `lince` 加自然码、小鹤两种双拼，并提供全拼 `lince_14`／`lince_9`、自然码与小鹤双拼 14 键变体；`melt_eng`、`radical_pinyin` 只作依赖；完整 ID 和范围以 [bundle-policy.json](../rime/bundle-policy.json) 为准。 |
+| APP-04 | 内置方案不依赖 CyIME 的 `t9_processor`。猞猁九键使用标准 librime 拼写代数、数字编码和现有音节 tabs；14 键使用生成 schema 与 Android 内置布局。布局辅助栏／T9 字段按现有实现维护；五笔与双拼九键暂不包含。 |
 | APP-05 | Android 覆盖只写 `app/build/generated/lince-assets/`，不改资源文件、不执行 CyIME 打包脚本。CI／发行在临时 checkout 拉取资源 main，更新临时索引中的 Gitlink 和策略序号，记录快照；不创建提交或推送。快照内检查不再追逐 main；普通本地构建仍检查基线与 main 是否一致。网络失败、改写历史、dirty 资源或覆盖／依赖不兼容时停止。 |
 | APP-06 | 保留通用导入、备份、恢复、主题／布局编辑、重新部署、外部 Android 语音服务；普通中文输入不依赖网络。 |
 | APP-08 | 设置当前开放通用 Rime 方案更新，未提供万象专用管理入口；通用“中州韵设置”表示 Rime 功能。新增功能按当前产品需求设计，并同步实现、兼容处理和验证。Android 源码与发行仓库为 [LIPiston/rime-lince-android](https://github.com/LIPiston/rime-lince-android)；自动更新启用前核对真实签名发行流程和下载资产，不编造下载、隐私政策或问题反馈网址。 |
@@ -77,7 +77,7 @@ git remote -v
 
 | 编号 | 规则 |
 | --- | --- |
-| DATA-01 | 资源包按八方案及依赖闭包生成；检查 schema、词典、Lua 数据和 OpenCC 引用，不能只凭 Lua 名称搜索裁数据。紧凑 schema 由 `tools/lince/compact_schemas.py` 从固定资源生成，不能写回资源子模块。必需文件／子模块缺失明确失败，Release 拒绝 dirty 子模块。 |
+| DATA-01 | 资源包按七方案及依赖闭包生成；检查 schema、词典、Lua 数据和 OpenCC 引用，不能只凭 Lua 名称搜索裁数据。紧凑 schema 由 `tools/lince/compact_schemas.py` 从固定资源生成，不能写回资源子模块。必需文件／子模块缺失明确失败，Release 拒绝 dirty 子模块。 |
 | DATA-02 | 生成清单逐文件记录路径、字节数、SHA-256、来源、安装策略和许可；内容摘要稳定排序，不含宿主绝对路径、mtime 或自引用 hash。APK 以实际清单核验资源和排除项。 |
 | DATA-03 | 不打入桌面配置、CyIME 副本、个人 custom、userdb、模型、日志、缓存、sync 或宿主路径；用户种子文件另按策略一次补种。生成输出由任务独占，构建依赖不依赖配置阶段的未生成文件。 |
 | DATA-04 | 首次只自动接管空的内部 profile，或仅含个人数据／安装标识的内部恢复目录；第三方、外部、含未追踪方案文件的目录和 Direct Boot 临时 profile 不自动混入资源。管理状态绑定真实目录，放在 Rime 扫描目录之外。 |
