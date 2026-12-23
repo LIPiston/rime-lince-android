@@ -30,6 +30,7 @@ class PreeditComponent : InputUniqueComponent<PreeditComponent>(PreeditComponent
      * Set to false when preedit is displayed elsewhere (e.g., in floating CandidatesView).
      */
     var shouldDisplay = true
+    var onCursorTap: (Int, FcitxEvent.InputPanelEvent.Data) -> Unit = { _, _ -> }
     var onStatusHintPresented: (Long, Long) -> Unit = { _, _ -> }
 
     /**
@@ -59,6 +60,7 @@ class PreeditComponent : InputUniqueComponent<PreeditComponent>(PreeditComponent
             // 编码区胶囊：底部两侧的反向圆角与键盘卡片上方圆角在卡片顶边上相切接续，
             // 见 ContinuousCornerGeometry。
             configureDecoration(bkgColor)
+            enableCursorTaps { position, panel -> onCursorTap(position, panel) }
             // TODO make it customizable
             root.alpha = 0.8f
             root.visibility = View.INVISIBLE

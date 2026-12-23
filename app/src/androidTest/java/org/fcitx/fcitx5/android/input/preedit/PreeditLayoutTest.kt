@@ -27,6 +27,30 @@ class PreeditLayoutTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
 
     @Test
+    fun onlyAnInteriorKeyboardCaretEnlargesPreedit() = onMain {
+        val ui = createUi()
+        val (up, down) = textViews(ui)
+        val normal = up.textSize
+        fun render(text: String, cursor: Int) = ui.update(FcitxEvent.InputPanelEvent.Data().copy(
+            preedit = FormattedText(arrayOf(text), intArrayOf(0), cursor)
+        ))
+        render("ni", 1)
+        assertEquals(normal, up.textSize)
+        ui.enableCursorTaps { _, _ -> }
+        render("ni hao", 6)
+        assertEquals(normal, up.textSize)
+        render("ni hao", 2)
+        assertTrue(up.textSize > normal)
+        assertEquals(normal, down.textSize)
+        render("ni hao", 6)
+        assertEquals(normal, up.textSize)
+        render("ni hao", 0)
+        assertTrue(up.textSize > normal)
+        ui.update(FcitxEvent.InputPanelEvent.Data())
+        assertEquals(normal, up.textSize)
+    }
+
+    @Test
     fun longPreeditAndAuxTextStayInsideSymmetricCorners() = onMain {
         val ui = createUi()
         update(ui, LONG_TEXT, auxUp = "prefix ", auxDown = LONG_TEXT, cursor = 12)

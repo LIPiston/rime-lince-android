@@ -559,6 +559,17 @@ class DirectRimeFrontendTest {
 
     @Test fun preeditCursorUsesRawCoordinates(): Unit = runBlocking {
         connection.runOnReady {
+            sendKey('n'); sendKey('i')
+            val panel = inputPanelCached
+            assertEquals("n i", panel.preedit.toString())
+            assertTrue(movePanelCursor(2, panel))
+            sendKey('a')
+            assertFalse(movePanelCursor(0, panel))
+            sendKey(0xff57)
+            assertEquals("奶", getCandidates(0, 1).single().text)
+            reset()
+        }
+        connection.runOnReady {
             setImConfig("rime", RawConfig(arrayOf(RawConfig("PreeditMode", "ComposingText"))))
             setCandidatePagingMode(1)
             sendKey('n'); sendKey('i')

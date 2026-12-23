@@ -821,6 +821,19 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
             current.strokeSequence.isNotEmpty() || current.candidates.isEmpty()) return@onOwner false
         act(0)?.ready == true
     }
+
+    override suspend fun movePanelCursor(position: Int, panel: FcitxEvent.InputPanelEvent.Data) = onOwner {
+        val current = snapshot ?: return@onOwner false
+        if (!acceptsInput || !started || maintenance || !current.ready || current.ascii || bypassesRime() ||
+            directBootMode || appliedNoLearning == true || flags.flags and CapabilityFlag.PasswordOrSensitive.flag != 0UL ||
+            config.preeditMode != "No" || current.generation != inputSession || inputPanelCached != panel ||
+            panel.stroke.context.inputSession != current.generation || panel.stroke.sequence.isNotEmpty() ||
+            panel.auxUp.isNotEmpty() || panel.preedit.isEmpty() || panel.preedit.toString() != current.preedit) return@onOwner false
+        val raw = Native.rawInput(current.generation, current.revision) ?: return@onOwner false
+        val target = preeditCursorToRawBytes(current.preedit, current.cursorUtf16, raw.text, raw.caretBytes, position)
+            ?: return@onOwner false
+        target == raw.caretBytes || act(9, target)?.ready == true
+    }
     override suspend fun moveCursor(position: Int) { onOwner { interactionTargets.moveCursor(position, inputSession, null) } }
     override suspend fun moveCursorIfCurrent(position: Int, expectedSession: Long, expectedPreedit: String) =
         onOwner { interactionTargets.moveCursor(position, expectedSession, expectedPreedit) }

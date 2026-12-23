@@ -14,6 +14,7 @@ import android.text.Spanned
 import android.text.SpannedString
 import android.text.style.DynamicDrawableSpan
 import android.view.View
+import android.view.MotionEvent
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.TextView
@@ -55,9 +56,8 @@ open class PreeditUi(
     }
 
     /** 光标条使用 [upView] 的系统字体度量。 */
-    private val cursorSpan: CursorSpan by lazy {
-        CursorSpan(ctx, theme.candidateTextColor, upView.paint.fontMetricsInt)
-    }
+    private val cursorSpan: CursorSpan
+        get() = CursorSpan(ctx, theme.candidateTextColor, upView.paint.fontMetricsInt)
 
     private fun createTextView() = textView {
         setTextColor(theme.candidateTextColor)
@@ -65,7 +65,43 @@ open class PreeditUi(
         setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 16f)
     }
 
+    private var cursorTapsEnabled = false
+    private var editing = false
+
     private val upView = createTextView()
+
+    /** Only the keyboard ribbon opts in. Ignore drags, decorations and replaced compositions. */
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    fun enableCursorTaps(move: (Int, FcitxEvent.InputPanelEvent.Data) -> Unit) {
+        cursorTapsEnabled = true
+        val slop = android.view.ViewConfiguration.get(ctx).scaledTouchSlop
+        var pressed: FcitxEvent.InputPanelEvent.Data? = null
+        var x = 0f
+        var y = 0f
+        upView.setOnTouchListener { _, event ->
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                pressed = appliedPanel?.takeIf { it.preedit.isNotEmpty() && it.auxUp.isEmpty() && it.stroke.sequence.isEmpty() }
+                x = event.x
+                y = event.y
+                return@setOnTouchListener pressed != null
+            }
+            val panel = pressed
+            if (event.pointerCount != 1 || event.actionMasked == MotionEvent.ACTION_CANCEL ||
+                kotlin.math.abs(event.x - x) > slop || kotlin.math.abs(event.y - y) > slop || panel !== appliedPanel) {
+                pressed = null
+            } else if (event.actionMasked == MotionEvent.ACTION_UP && panel != null) {
+                pressed = null
+                val text = panel.preedit.toString()
+                val cursor = panel.preedit.cursor
+                val offset = upView.getOffsetForPosition(event.x, event.y)
+                val index = if (cursor in text.indices && offset > cursor) offset - 1 else offset
+                if (index in 0..text.length) {
+                    move(text.codePointCount(0, index), panel)
+                }
+            }
+            true
+        }
+    }
 
     private val downView = createTextView()
 
@@ -230,6 +266,13 @@ open class PreeditUi(
         pendingHintId = inputPanel.statusHintId.takeIf { inputPanel.auxUp.isNotEmpty() } ?: 0
         if (appliedPanel == inputPanel) return
         appliedPanel = inputPanel
+        // Only enlarge once the engine confirms a caret inside the composition.
+        val editingNow = cursorTapsEnabled && inputPanel.auxUp.isEmpty() &&
+            inputPanel.stroke.sequence.isEmpty() && inputPanel.preedit.cursor in 0 until inputPanel.preedit.length
+        if (editingNow != editing) {
+            editing = editingNow
+            upView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, if (editing) 20f else 16f)
+        }
         val activeBkg = theme.genericActiveBackgroundColor
         val upString: SpannedString
         val upCursor: Int
