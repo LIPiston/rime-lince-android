@@ -269,7 +269,7 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(Statu
         } else {
             val index = (0 until adapter.itemCount).minByOrNull { i ->
                 val tile = view.findViewHolderForAdapterPosition(i)?.itemView
-                if (tile == null) Int.MAX_VALUE else {
+                if (tile == null) Float.MAX_VALUE else {
                     val location = IntArray(2).also { tile.getLocationOnScreen(it) }
                     kotlin.math.abs(x - (location[0] + tile.width / 2f)) +
                         kotlin.math.abs(y - (location[1] + tile.height / 2f))
