@@ -852,7 +852,10 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
                 trace("rime.direct.candidate_batch") {
                     Native.candidates(expected.generation, start, size).toList().chunked(2)
                         .mapIndexed { index, word ->
-                            CandidateWord("", word[0], word[1]).apply {
+                            CandidateWord(
+                                "", word[0], word[1],
+                                hideComment = DirectRimePresentation.hideCandidateComments(expected.schema),
+                            ).apply {
                                 selectionTarget = CandidateSelectionTarget(selectionContext, start + index, global = true)
                             }
                         }

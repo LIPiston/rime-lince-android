@@ -2193,6 +2193,12 @@ end
                             "ime=${connection.runImmediately { inputMethodEntryCached }}; " +
                             "candidates=${horizontalCandidates()?.candidates?.toList()}", failure)
                     }
+                    if (schema.startsWith("double_pinyin")) {
+                        val horizontal = requireNotNull(horizontalCandidates()).candidates
+                        val expanded = connection.runOnReady { getCandidates(0, 10) }
+                        assertTrue(horizontal.all { it.displayComment.isEmpty() })
+                        assertTrue(expanded.isNotEmpty() && expanded.all { it.displayComment.isEmpty() })
+                    }
                     shell("screencap -p /data/local/tmp/lince-compact-$schema.png")
                     var before = ""
                     instrumentation.runOnMainSync { before = editor.text.toString() }

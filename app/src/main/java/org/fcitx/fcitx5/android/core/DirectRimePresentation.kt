@@ -69,13 +69,20 @@ internal object DirectRimePresentation {
 
     fun candidates(snapshot: Snapshot): Array<CandidateWord> =
         Array(snapshot.candidates.size) { index ->
-            // Codes remain separate metadata; only the schema-provided comment is displayed.
             CandidateWord(
                 snapshot.labels.getOrElse(index) { "${(index + 1) % 10} " },
                 snapshot.candidates[index],
                 snapshot.comments.getOrElse(index) { "" },
+                hideComment = hideCandidateComments(snapshot.schema),
             )
         }
+
+    fun hideCandidateComments(schema: String) = schema in doublePinyinSchemas
+
+    private val doublePinyinSchemas = setOf(
+        "double_pinyin", "double_pinyin_mspy", "double_pinyin_flypy",
+        "double_pinyin_14", "double_pinyin_flypy_14",
+    )
 
     fun candidateEvent(
         snapshot: Snapshot,

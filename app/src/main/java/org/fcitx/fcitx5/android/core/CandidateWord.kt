@@ -10,13 +10,14 @@ data class CandidateWord @JvmOverloads constructor(
     val text: String,
     val comment: String,
     val spaceBetweenComment: Boolean = true,
+    val hideComment: Boolean = false,
 ) {
     // Set once by the producer before publication. Presentation equality deliberately
     // excludes this metadata so a new candidate version need not re-layout identical text.
     internal var selectionTarget: CandidateSelectionTarget? = null
 
     val isCorrection: Boolean get() = comment.startsWith("纠错 · ")
-    val displayComment: String get() = if (isCorrection) "" else comment
+    val displayComment: String get() = if (hideComment || isCorrection) "" else comment
 
     fun textWithComment(): String {
         return buildString {

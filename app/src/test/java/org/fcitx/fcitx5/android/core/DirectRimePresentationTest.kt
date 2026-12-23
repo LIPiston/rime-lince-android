@@ -25,6 +25,7 @@ class DirectRimePresentationTest {
         highlighted: Int = 1,
         preview: String = "预览",
         tabsRevision: Long = 30,
+        schema: String = "fixture",
     ) = Snapshot(
         generation,
         11,
@@ -33,7 +34,7 @@ class DirectRimePresentationTest {
         gate,
         "",
         preedit,
-        "fixture",
+        schema,
         false,
         page,
         lastPage,
@@ -201,5 +202,19 @@ class DirectRimePresentationTest {
 
         assertEquals(listOf("首选", "次选", "三选"), candidates.map { it.text })
         assertEquals(listOf("1 ", "2 ", "3 "), candidates.map { it.label })
+    }
+
+    @Test fun doublePinyinCandidateCommentsAreHiddenWithoutChangingWords() {
+        for (schema in listOf("double_pinyin", "double_pinyin_flypy", "double_pinyin_mspy",
+            "double_pinyin_14", "double_pinyin_flypy_14")) {
+            val words = DirectRimePresentation.candidates(
+                snapshot(schema = schema, comments = arrayOf("nǐ", "纠错 · 好"))
+            )
+            assertEquals(schema, listOf("你", "好"), words.map { it.textWithComment() })
+            assertTrue(words[1].isCorrection)
+        }
+        for (schema in listOf("lince", "double_pinyin_custom")) {
+            assertEquals("nǐ", DirectRimePresentation.candidates(snapshot(schema = schema))[0].displayComment)
+        }
     }
 }
