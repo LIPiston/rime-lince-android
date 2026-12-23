@@ -180,6 +180,31 @@ class LinceBundleInstallerTest {
         assertFalse(install(bundle(user, meta, 4, data, version = "163:new")))
     }
 
+    @Test fun replacementRetainsOnlyDictionaryCachesWithCurrentSources() {
+        val user = temp.newFolder(); val meta = temp.newFolder()
+        val sources = mapOf("default.yaml" to "old", "lince.dict.yaml" to "dictionary",
+            "cn_dicts/base.dict.yaml" to "pack")
+        install(bundle(user, meta, 1, sources, version = "old"))
+        put(user, "build/lince.table.bin", "table")
+        put(user, "build/lince.reverse.bin", "reverse")
+        put(user, "build/base.reverse.bin", "pack reverse")
+        put(user, "build/lince.prism.bin", "old prism")
+        put(user, "build/lince.schema.yaml", "old compiled schema")
+        put(user, "build/retired.table.bin", "retired dictionary")
+        val upgraded = bundle(user, meta, 2, sources + ("default.yaml" to "new"), version = "new")
+        assertTrue(upgraded.activate(true, { changed ->
+            assertTrue(changed)
+            assertEquals("table", File(user, "build/lince.table.bin").readText())
+            assertEquals("reverse", File(user, "build/lince.reverse.bin").readText())
+            assertEquals("pack reverse", File(user, "build/base.reverse.bin").readText())
+            assertFalse(File(user, "build/lince.prism.bin").exists())
+            assertFalse(File(user, "build/lince.schema.yaml").exists())
+            assertFalse(File(user, "build/retired.table.bin").exists())
+        }, { fail("no stop") }, { _, _ -> }))
+        assertEquals("table", File(user, "build/lince.table.bin").readText())
+        assertEquals("new", File(user, "default.yaml").readText())
+    }
+
     @Test fun appUpgradeKeepsModelEnabledPerSchemaAndDiscardsUnrelatedCustomSettings() {
         val user = temp.newFolder(); val meta = temp.newFolder()
         val source = "translator: {enable_correction: true}\n"

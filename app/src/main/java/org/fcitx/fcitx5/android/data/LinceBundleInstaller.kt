@@ -250,7 +250,7 @@ internal class LinceBundleInstaller(
                 if (change.remove) check(target.delete())
                 else copyAtomic(child(tx, "new/${change.path}"), target)
             }
-            if (build.exists()) removeTree(build)
+            if (build.exists()) retainDictionaryCaches(build, manifest)
             start(true)
             verify(manifest, previous == null)
             FileUtil.writeAtomically(stateFile, json.encodeToString(State(root.path, manifest.contentSha256,
@@ -345,6 +345,26 @@ internal class LinceBundleInstaller(
                     val to = child(target, relative)
                     if (from.isDirectory) check(to.isDirectory || to.mkdirs()) else copyAtomic(from, to)
                 }
+            }
+        }
+        /** Keep only Rime dictionary tables it can validate against a current source file.
+         * Deployment checks each table/reverse checksum and rebuilds stale data; compiled
+         * schemas, prisms, removed dictionaries, and all other cache files are disposable. */
+        private fun retainDictionaryCaches(build: File, manifest: Manifest) {
+            val dictionaries = manifest.files.asSequence().mapNotNull { resource ->
+                resource.path.takeIf { it.endsWith(".dict.yaml") }
+                    ?.substringAfterLast('/')?.removeSuffix(".dict.yaml")
+            }.toSet()
+            val files = build.listFiles() ?: error("无法读取 Rime 编译目录：$build")
+            files.forEach { file ->
+                val suffix = when {
+                    file.name.endsWith(".table.bin") -> ".table.bin"
+                    file.name.endsWith(".reverse.bin") -> ".reverse.bin"
+                    else -> null
+                }
+                val reusable = file.isFile && file.canonicalFile == file.absoluteFile && suffix != null &&
+                    file.name.removeSuffix(suffix) in dictionaries
+                if (!reusable) removeTree(file)
             }
         }
         private fun treeSize(source: File): Long {
