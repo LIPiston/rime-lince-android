@@ -192,9 +192,9 @@ internal class LinceBundleInstaller(
                     }
                 }
             }
-            // Keep only the app's model choice. Regenerate its patch against the new schema
+            // Rebuild recognized fuzzy rules and the model choice against the new schema
             // before deployment, in the same journal as resource replacement and rollback.
-            val modelSettings = mutableSetOf<String>()
+            val migratedSettings = mutableSetOf<String>()
             if (previous != null) LinceInputSettings.schemas.keys.forEach { schema ->
                 val schemaPath = "$schema.schema.yaml"
                 val customPath = "$schema.custom.yaml"
@@ -204,12 +204,10 @@ internal class LinceBundleInstaller(
                 val source = child(root, schemaPath)
                 val old = LinceInputSettings.Document(schema,
                     if (source.exists()) readSettings(source) else "{}\n", readSettings(custom))
-                if (old.modelEnabled()) {
-                    val updated = LinceInputSettings.Document(schema,
-                        readSettings(child(tx, "new/$schemaPath")), "patch: {}\n").modelAfterUpgrade()
+                old.settingsAfterUpgrade(readSettings(child(tx, "new/$schemaPath")))?.let { updated ->
                     FileUtil.writeAtomically(child(tx, "new/$customPath"), updated)
                     changes += Change(customPath, true)
-                    modelSettings += customPath
+                    migratedSettings += customPath
                 }
             }
             // Replace the complete scheme tree, including edits, retired dictionaries and
@@ -219,7 +217,7 @@ internal class LinceBundleInstaller(
                     RimePersonalData.preserves(file.relativeTo(root).invariantSeparatorsPath))
             }) { file ->
                 val path = file.relativeTo(root).invariantSeparatorsPath
-                if (file.isFile && path !in incoming && path !in modelSettings && !RimePersonalData.installationFile(path)) {
+                if (file.isFile && path !in incoming && path !in migratedSettings && !RimePersonalData.installationFile(path)) {
                     changes += Change(path, true, true)
                 }
             }

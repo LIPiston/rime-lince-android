@@ -56,6 +56,20 @@ class LinceInputSettingsTest {
         assertTrue(disabled.contains("grammar/collocation_penalty: -3"))
     }
 
+    @Test fun upgradeRebuildsOnlyKnownRulesOnTopOfNewSource() {
+        val rule = LinceInputSettings.groups.getValue("initials").first()
+        val old = document(document().toggle(rule, true))
+        val next = "speller: {algebra: ['erase/^new$/']}\n"
+        val updated = requireNotNull(document(old.model(true)).settingsAfterUpgrade(next))
+        val migrated = LinceInputSettings.Document("lince", next, updated)
+        assertTrue(migrated.enabled(rule))
+        assertTrue(migrated.modelEnabled())
+        assertTrue(updated.contains("erase/^new$/"))
+        assertFalse(updated.contains("erase/^hm$/"))
+        assertFalse(updated.contains("page_size"))
+        assertEquals(updated, migrated.settingsAfterUpgrade(next))
+    }
+
     @Test fun everyPinnedFuzzyGroupHasStableSchemaRules() {
         assertEquals(setOf("initials", "finals", "syllables", "legacy"), LinceInputSettings.groups.keys)
         assertEquals(10, LinceInputSettings.groups.getValue("initials").size)

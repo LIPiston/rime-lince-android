@@ -60,6 +60,39 @@ internal object LinceInputSettings {
             return list.value.map { (it as? ScalarNode)?.value ?: error("拼写包含引用，无法安全编辑") }
                 .also { require(it.none { rule -> rule.startsWith("__") }) }
         }
+        private fun editableRules(node: org.yaml.snakeyaml.nodes.Node?): List<String>? {
+            val list = node as? SequenceNode ?: return null
+            return list.value.map {
+                val rule = (it as? ScalarNode)?.value ?: return null
+                if (rule.startsWith("__")) return null
+                rule
+            }
+        }
+
+        // A toggle prepends known rules and leaves all unrelated source rules in order.
+        private fun migratedRules(next: Document): List<String>? {
+            val edited = editableRules(yaml.member(patch, "speller/algebra")) ?: return null
+            val old = editableRules(yaml.get(source, "speller/algebra")) ?: return null
+            val known = groups.values.flatten().map { it.algebra }.toSet()
+            val added = edited.filter { it in known && it !in old }.distinct()
+            val removed = old.filter { it in known && it !in edited }
+            if (added.isEmpty() && removed.isEmpty()) return null
+            if (edited.filterNot { it in known } != old.filterNot { it in known }) return null
+            val fresh = editableRules(next.yaml.get(next.source, "speller/algebra")) ?: return null
+            return added + fresh.filterNot { it in added || it in removed }
+        }
+
+        fun settingsAfterUpgrade(newSource: String): String? {
+            val next = Document(schema, newSource, "patch: {}\n")
+            val rules = migratedRules(next)
+            if (rules != null) next.set("speller/algebra", next.yaml.sequence(rules.map(next.yaml::string)))
+            return when {
+                modelEnabled() -> next.modelAfterUpgrade()
+                rules != null -> next.yaml.dump(next.custom)
+                else -> null
+            }
+        }
+
         fun enabled(rule: Rule) = rule.algebra in algebra()
         fun modelEnabled() = (yaml.get(effective, "grammar/language") as? ScalarNode)?.value == MODEL
         fun captureModelBaseline(savedBaseline: Map<String, String?>? = null): Map<String, String?> {
