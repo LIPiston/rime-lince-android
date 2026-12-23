@@ -64,6 +64,8 @@
     <string name="prediction_direct_backspace">联想时退格直接删字</string>
     <string name="clipboard_paste_once">仅粘贴本次</string>
     <string name="clipboard_paste_failed">当前输入框无法粘贴</string>
+    <string name="compact_hint_nine">输入 64，左栏选 ni 或 mi。长按数字键输入数字。</string>
+    <string name="compact_hint_fourteen">左右滑选单个字母，上下滑输入符号。</string>
     <string name="clipboard_sync_settings" translatable="false">远端剪贴板同步设置</string>
     <string name="clipboard_sync_settings_summary" translatable="false">配置内置同步账号、服务端配置与行为</string>
     <string name="expanded_candidate_style">展开候选词样式</string>

@@ -175,7 +175,13 @@ internal class SchemeSelectionPreferences(
                                     "double_pinyin_flypy", "double_pinyin_flypy_14" -> context.getString(R.string.ui_flypy_pinyin)
                                     else -> ""
                                 }
+                                val hint = when (action.name) {
+                                    "lince_9" -> R.string.compact_hint_nine
+                                    "lince_14", "double_pinyin_14", "double_pinyin_flypy_14" -> R.string.compact_hint_fourteen
+                                    else -> null
+                                }
                                 text = (if (selected) "✓ " else "") + action.shortText + if (detail.isEmpty()) "" else "\n$detail"
+                                if (hint != null) append("\n" + context.getString(hint))
                                 setPadding(context.dp(16), context.dp(24), context.dp(16), context.dp(24))
                                 minimumHeight = context.dp(88)
                             }
