@@ -40,10 +40,26 @@ jobs:
         run: |
           ./gradlew --no-daemon -p build-logic :convention:test
           python3 tools/check-junit-results.py build-logic/convention/build/test-results/test/
+      # Keep this SDK suffix aligned with app/src/test @Config values and targetSdk.
+      - name: Restore Robolectric SDK artifacts
+        id: robolectric-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: ${{ runner.os }}-robolectric-4.17-sdk-23-24-27-28-29-30-31-32-33-35-36-v1
+          restore-keys: |
+            ${{ runner.os }}-robolectric-4.17-sdk-
+            ${{ runner.os }}-robolectric-4.17-
       - name: Test installer, lifecycle and affected settings
         run: |
           ./gradlew :app:testDebugUnitTest --tests '*LinceBundleInstallerTest' --tests '*DirectRimeEngineOperationsTest' --tests '*DirectRimeConfigSafetyTest' --tests '*DirectRimeStatusHintContractTest' --tests '*BundledPresetsUpgradeTest' --tests '*LegacyThemeFilenameTest' --tests '*MonetDefaultMappingTest' --tests '*ThemeBundleArchiveTest' --tests '*SettingsEntryNavigationTest' --tests '*LinceInputSettingsTest' --tests '*RimeAssistantFilesTest' --tests '*RimeSchemeUpdateWorkerTest' --tests '*CandidateBroadcastTest' --tests '*CandidateRenderingStateTest' --tests '*PickerPagesTest' --tests '*RetiredMacroTest' --tests '*InputViewFloatingTest' --tests '*OneHandGeometryTest' --tests '*InputWindowManagerTest' --tests '*KeyboardEditorWorkspaceTest' --tests '*RetiredLayoutAiDataTest' --tests '*UvvStatisticsTest' --tests '*InputStatsActivityTest' --tests '*LinceKeyboardRegressionTest' --tests '*SubModeSchemaLabelsTest' --tests '*BroadcastReceiverCompatibilityTest' --tests '*DirectBootStartupTest'
           python3 tools/check-junit-results.py
+      - name: Save Robolectric SDK artifacts
+        if: success() && steps.robolectric-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: ${{ runner.os }}-robolectric-4.17-sdk-23-24-27-28-29-30-31-32-33-35-36-v1
       - name: Native contracts
         run: |
           cmake -S direct-rime/src/main/cpp -B build/native-contract -DPREBUILT="$PWD/native/rime-sdk" -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_FLAGS='-pthread -fsanitize=address,undefined'
