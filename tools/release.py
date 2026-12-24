@@ -19,6 +19,9 @@ TAG = re.compile(r'(?P<base>(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)'
                  r'(?:-hotfix\.[1-9]\d*)?)(?:-(?P<prerelease>alpha|beta|rc)\.[1-9]\d*)?')
 APPLICATION_ID = 'io.github.lipiston.rimelince'
 CONTRIBUTORS = '## 本次更新贡献者'
+RESOURCE_SUBMODULE = 'rime/rime-lince'
+RESOURCE_SELECTION = Path('build/lince/resource-selection.json')
+COMMIT_SHA = re.compile(r'[a-f0-9]{40}')
 
 
 def run(*command):
@@ -108,6 +111,132 @@ def markdown_text(value):
     return re.sub(r'([\\`*{}\[\]()<>_!|])', r'\\\1', value)
 
 
+def resource_commit(value):
+    if not isinstance(value, str) or COMMIT_SHA.fullmatch(value) is None:
+        raise ValueError('Invalid rime-lince commit SHA-1')
+    return value
+
+
+def resource_repository(value):
+    """Accept only a plain HTTPS GitHub owner/repo URL for generated links."""
+    if not isinstance(value, str):
+        raise ValueError('Invalid rime-lince repository URL')
+    match = re.fullmatch(r'https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)', value)
+    if match is None:
+        raise ValueError('Invalid rime-lince repository URL')
+    owner, repository = match.groups()
+    if (re.fullmatch(r'[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?', owner) is None or
+            '--' in owner or len(repository) > 104):
+        raise ValueError('Invalid rime-lince repository URL')
+    repository = repository.removesuffix('.git')
+    if not repository or len(repository) > 100 or repository in ('.', '..'):
+        raise ValueError('Invalid rime-lince repository URL')
+    return f'https://github.com/{owner}/{repository}'
+
+
+def gitlink(android_commit):
+    resource_commit(android_commit)
+    record = run('git', 'ls-tree', android_commit, RESOURCE_SUBMODULE)
+    fields = record.split('\t', 1)
+    metadata = fields[0].split() if len(fields) == 2 else []
+    if len(metadata) != 3 or metadata[:2] != ['160000', 'commit'] or fields[1] != RESOURCE_SUBMODULE:
+        raise ValueError(f'Missing {RESOURCE_SUBMODULE} gitlink at {android_commit}')
+    return resource_commit(metadata[2])
+
+
+def current_resource(android_commit):
+    snapshot = ROOT / RESOURCE_SELECTION
+    if snapshot.is_file():
+        try:
+            selection = read(snapshot)
+            return resource_commit(selection['commit']), resource_repository(selection['repository'])
+        except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
+            print(f'Cannot read current resource selection; falling back to the Android gitlink: {error}',
+                  file=sys.stderr)
+    policy = read(ROOT / 'rime/bundle-policy.json')
+    repository = resource_repository(policy['repository'])
+    return gitlink(android_commit), repository
+
+
+def previous_release_resource(repository, tag):
+    """Read the resource snapshot attached to a previously published release."""
+    release = json.loads(run('gh', 'api', f'repos/{github_repository()}/releases/tags/{tag}'))
+    if not isinstance(release, dict):
+        raise ValueError('previous release response is not an object')
+    assets = release.get('assets')
+    if not isinstance(assets, list):
+        raise ValueError('previous release has no valid asset list')
+    matches = [asset for asset in assets if isinstance(asset, dict) and
+               asset.get('name') == 'resource-selection.json']
+    if len(matches) != 1:
+        raise ValueError('previous release has no unique resource-selection.json asset')
+    asset_id = matches[0].get('id')
+    if not isinstance(asset_id, int) or isinstance(asset_id, bool) or asset_id <= 0:
+        raise ValueError('previous resource-selection asset has an invalid ID')
+    selection = json.loads(run('gh', 'api', f'repos/{github_repository()}/releases/assets/{asset_id}',
+                               '-H', 'Accept: application/octet-stream'))
+    selected_repository = resource_repository(selection['repository'])
+    if selected_repository != repository:
+        raise ValueError('previous release uses a different rime-lince repository')
+    return resource_commit(selection['commit'])
+
+
+def resource_changelog(previous_tag, previous_android_commit, current_android_commit):
+    heading = '### 词库与方案资源（rime-lince）'
+    try:
+        current, repository = current_resource(current_android_commit)
+    except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError,
+            subprocess.SubprocessError) as error:
+        print(f'Cannot read current rime-lince commit; keeping Android changelog: {error}', file=sys.stderr)
+        return [heading, '', '无法读取本次资源提交，未列出资源变更。', '']
+
+    try:
+        previous = previous_release_resource(repository, previous_tag)
+    except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError,
+            subprocess.SubprocessError) as error:
+        print(f'Cannot read previous release resource snapshot; falling back to its tag gitlink: {error}',
+              file=sys.stderr)
+        try:
+            previous = gitlink(previous_android_commit)
+        except (OSError, ValueError, subprocess.SubprocessError) as fallback_error:
+            print(f'Cannot read previous rime-lince gitlink: {fallback_error}', file=sys.stderr)
+            return [heading, '', '无法读取上一版资源提交，未列出资源变更。', '']
+
+    if previous == current:
+        return [heading, '', '此范围内词库与方案资源没有新增提交。', '']
+
+    url = repository
+    revision = f'{previous}..{current}'
+    compare = f'[资源完整差异]({url}/compare/{previous}...{current})'
+    source = ROOT / RESOURCE_SUBMODULE
+    check = subprocess.run(['git', '-C', str(source), 'merge-base', '--is-ancestor', previous, current],
+                           cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if check.returncode != 0:
+        reason = '提交对象缺失或上一版资源提交不是本次资源提交的祖先'
+        detail = check.stderr.strip()
+        print(f'Cannot list rime-lince range {revision}: {reason}' + (f': {detail}' if detail else ''),
+              file=sys.stderr)
+        return [heading, '', f'资源提交范围 `{revision}` 因{reason}无法列出明细。', compare, '']
+
+    try:
+        records = run('git', '-C', str(source), 'log', '--reverse', '--topo-order',
+                      '--format=%H%x00%s', revision, '--')
+        entries = []
+        for record in records.splitlines():
+            sha, separator, subject = record.partition('\0')
+            if not separator:
+                raise ValueError('Malformed rime-lince log record')
+            sha = resource_commit(sha)
+            subject = markdown_text(''.join(' ' if ord(char) < 0x20 else char for char in subject))
+            entries.append(f'- {subject} ([`{sha[:9]}`]({url}/commit/{sha}))')
+        if not entries:
+            raise ValueError('No commits found for a non-empty rime-lince range')
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        print(f'Cannot list rime-lince range {revision}: {error}', file=sys.stderr)
+        return [heading, '', f'资源提交范围 `{revision}` 无法安全列出明细。', compare, '']
+    return [heading, '', *entries, '', compare, '']
+
+
 def contributor_links(repository, commits, authors):
     owner, repo = repository.split('/')
     accounts = {}
@@ -144,6 +273,7 @@ def contributor_links(repository, commits, authors):
 
 
 def commit_changelog(tag, repository, commit):
+    resource_commit(commit)
     version = release_order(tag)
     pages = json.loads(run('gh', 'api', f'repos/{repository}/releases?per_page=100', '--paginate', '--slurp'))
     candidates = []
@@ -167,16 +297,20 @@ def commit_changelog(tag, repository, commit):
             ancestry.check_returncode()
     else:
         raise ValueError('No previous published stable release on this history; provide release notes manually')
+    resource_commit(base)
     revision = f'{base}..{commit}'
     records = run('git', 'log', '--reverse', '--topo-order', '--format=%H%x00%s', revision, '--')
     url = f'https://github.com/{repository}'
     lines = ['## 更新日志', '', f'自正式版 `{previous}` 至 `{tag}` 的提交：', '']
     for record in records.splitlines():
         sha, subject = record.split('\0', 1)
-        lines.append(f'- {markdown_text(subject)} ([`{sha[:9]}`]({url}/commit/{sha}))')
+        sha = resource_commit(sha)
+        subject = markdown_text(''.join(' ' if ord(char) < 0x20 else char for char in subject))
+        lines.append(f'- {subject} ([`{sha[:9]}`]({url}/commit/{sha}))')
     if not records:
         lines.append('此范围内没有新增提交。')
     lines.extend(['', f'[完整差异]({url}/compare/{base}...{commit})', ''])
+    lines.extend(resource_changelog(previous, base, commit))
     try:
         authors = run('git', 'shortlog', '-se', '--group=author', '--group=trailer:co-authored-by', revision, '--')
     except subprocess.CalledProcessError as error:

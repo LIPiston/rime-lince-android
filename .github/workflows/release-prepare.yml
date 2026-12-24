@@ -51,6 +51,13 @@ jobs:
           RELEASE_TAG: ${{ inputs.tag }}
           CHANNEL: ${{ inputs.channel }}
         run: python3 tools/release.py identity --tag "$RELEASE_TAG" --channel "$CHANNEL" --github-output "$GITHUB_OUTPUT"
+      - name: Select latest Lince main once for this release
+        run: python3 tools/lince/update_source.py select
+      - uses: actions/upload-artifact@v7
+        with:
+          name: lince-resource-selection
+          path: build/lince/resource-selection.json
+          if-no-files-found: error
       - name: Generate changelog or leave a manual-entry placeholder
         env:
           GH_TOKEN: ${{ github.token }}
@@ -60,13 +67,6 @@ jobs:
         with:
           name: lince-release-changelog
           path: build/lince/CHANGELOG.md
-          if-no-files-found: error
-      - name: Select latest Lince main once for this release
-        run: python3 tools/lince/update_source.py select
-      - uses: actions/upload-artifact@v7
-        with:
-          name: lince-resource-selection
-          path: build/lince/resource-selection.json
           if-no-files-found: error
   checks:
     needs: identity

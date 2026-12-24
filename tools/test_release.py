@@ -186,25 +186,76 @@ class ChangelogTest(unittest.TestCase):
         self.git('init', '-q', '-b', 'main')
         self.git('config', 'user.name', 'Test')
         self.git('config', 'user.email', 'test@example.invalid')
+        self.resource_root = self.root / 'rime/rime-lince'
+        self.resource_root.mkdir(parents=True)
+        subprocess.run(['git', 'init', '-q', '-b', 'main', str(self.resource_root)], check=True)
+        self.resource_git('config', 'user.name', 'Resource Test')
+        self.resource_git('config', 'user.email', 'resource@example.invalid')
+        self.resource_git('config', 'commit.gpgsign', 'false')
+        self.resource_baseline = self.resource_commit('词库初始基线')
+        self.tag_resource = self.resource_commit('resource: 上版标签中的资源')
+        self.previous_release_resource = self.resource_commit('resource: 上版 Release 实际资源')
+        self.current_resource = self.resource_commit('fix: GitHub [词库] <候选>')
+        policy = self.root / 'rime/bundle-policy.json'
+        policy.parent.mkdir(parents=True, exist_ok=True)
+        policy.write_text(json.dumps(dict(repository='https://github.com/test/rime-lince.git')),
+                          encoding='utf-8')
+        self.git('add', 'rime/bundle-policy.json')
+        self.set_gitlink(self.tag_resource)
         self.commit('继承的上游历史', '0.0.1')
         self.base = self.commit('上个正式版内容', '0.1.0')
+        self.set_gitlink(self.current_resource)
         self.first = self.commit('feat: 新功能 [label] <script>', '0.1.1-rc.1')
         self.commit('fix: 修复问题', '0.1.2')  # A tag alone is not a published release.
         self.commit('ci: 构建调整', '0.1.3')
         self.commit('docs: 文档更新', '0.1.4')
         self.git('tag', '0.2.0')
+        self.snapshot_path = self.root / 'build/lince/resource-selection.json'
+        self.write_snapshot(self.current_resource)
         self.pages = [[self.published('0.0.1'), self.published('0.1.0')], [
             self.published('0.1.1-rc.1', prerelease=True),
             self.published('0.1.3', draft=True),
             self.published('0.1.4', prerelease=True),
             self.published('0.2.0'), self.published('1.0.0')]]
         self.api_error = None
+        self.release_api_error = None
+        self.release_asset_overrides = {
+            '0.1.0': dict(commit=self.previous_release_resource,
+                          repository='https://github.com/test/rime-lince.git')}
+        self.downloaded_asset = None
         self.actors = []
         original_run = release.run
 
         def run(*command):
             if command[:3] == ('gh', 'api', 'graphql'):
                 return json.dumps({'data': {'repository': {'c0': {'authors': {'nodes': self.actors}}}}})
+            if command[:2] == ('gh', 'api') and len(command) == 3 and '/releases/tags/' in command[2]:
+                if self.release_api_error:
+                    raise self.release_api_error
+                tag = command[2].rsplit('/', 1)[1]
+                override = self.release_asset_overrides.get(tag, 'from_gitlink')
+                self.downloaded_asset = None
+                if isinstance(override, BaseException):
+                    raise override
+                if override == 'missing':
+                    assets = []
+                else:
+                    if override == 'from_gitlink':
+                        try:
+                            previous_android = self.git('rev-parse', f'refs/tags/{tag}^{{commit}}')
+                            selected = dict(commit=self.gitlink(previous_android),
+                                            repository='https://github.com/test/rime-lince.git')
+                        except (subprocess.CalledProcessError, ValueError):
+                            selected = None
+                    else:
+                        selected = override
+                    assets = [] if selected is None else [dict(id=101, name='resource-selection.json')]
+                    self.downloaded_asset = selected
+                return json.dumps(dict(assets=assets))
+            if command[:2] == ('gh', 'api') and '/releases/assets/' in command[2]:
+                if self.downloaded_asset is None:
+                    raise subprocess.CalledProcessError(1, command, 'asset missing')
+                return json.dumps(self.downloaded_asset)
             if command[0] == 'gh':
                 self.assertEqual(command, ('gh', 'api', 'repos/test/repo/releases?per_page=100',
                                            '--paginate', '--slurp'))
@@ -221,6 +272,29 @@ class ChangelogTest(unittest.TestCase):
 
     def git(self, *args):
         return subprocess.check_output(['git', *args], cwd=self.root, text=True, stderr=subprocess.PIPE).strip()
+
+    def resource_git(self, *args):
+        return subprocess.check_output(['git', '-C', str(self.resource_root), *args], text=True,
+                                        stderr=subprocess.PIPE).strip()
+
+    def resource_commit(self, subject):
+        path = self.resource_root / 'resources.txt'
+        with path.open('a', encoding='utf-8') as stream:
+            stream.write(subject + '\n')
+        self.resource_git('add', 'resources.txt')
+        self.resource_git('commit', '-q', '-m', subject)
+        return self.resource_git('rev-parse', 'HEAD')
+
+    def set_gitlink(self, commit):
+        self.git('update-index', '--add', '--cacheinfo', f'160000,{commit},rime/rime-lince')
+
+    def gitlink(self, android_commit):
+        fields = self.git('ls-tree', android_commit, 'rime/rime-lince').split('\t', 1)[0].split()
+        return fields[2]
+
+    def write_snapshot(self, commit, repository='https://github.com/test/rime-lince.git'):
+        self.snapshot_path.parent.mkdir(parents=True, exist_ok=True)
+        self.snapshot_path.write_text(json.dumps(dict(commit=commit, repository=repository)), encoding='utf-8')
 
     def commit(self, subject, tag):
         self.git('-c', 'commit.gpgsign=false', 'commit', '-q', '--allow-empty', '-m', subject)
@@ -241,8 +315,131 @@ class ChangelogTest(unittest.TestCase):
         self.assertIn('fix: 修复问题', text)
         self.assertIn(f'https://github.com/test/repo/commit/{self.first}', text)
         self.assertIn(f'/compare/{self.base}...', text)
+        self.assertIn('### 词库与方案资源（rime-lince）', text)
+        self.assertIn(r'fix: GitHub \[词库\] \<候选\>', text)
+        self.assertIn(f'https://github.com/test/rime-lince/commit/{self.current_resource}', text)
+        self.assertIn(f'https://github.com/test/rime-lince/compare/{self.previous_release_resource}...'
+                      f'{self.current_resource}', text)
+        self.assertNotIn('resource: 上版标签中的资源', text)
+        self.assertNotIn('resource: 上版 Release 实际资源', text)
+        self.assertLess(text.index('词库与方案资源'), text.index(release.CONTRIBUTORS))
         self.assertLess(text.index('新功能'), text.index('修复问题'))
         self.assertEqual(self.errors.getvalue(), '')
+
+    def test_previous_release_without_resource_asset_falls_back_to_tag_gitlink(self):
+        self.release_asset_overrides['0.1.0'] = 'missing'
+        release.changelog('0.2.0', self.output)
+        text = self.output.read_text()
+        self.assertIn(f'https://github.com/test/rime-lince/compare/{self.tag_resource}...'
+                      f'{self.current_resource}', text)
+        self.assertIn('resource: 上版 Release 实际资源', text)
+        self.assertIn('fix: GitHub', text)
+        self.assertIn('falling back to its tag gitlink', self.errors.getvalue())
+        self.assertIn('no unique resource-selection.json asset', self.errors.getvalue())
+
+    def test_previous_release_resource_api_failure_falls_back_to_tag_gitlink(self):
+        self.release_api_error = subprocess.CalledProcessError(1, ['gh', 'api'], 'not found')
+        release.changelog('0.2.0', self.output)
+        self.assertIn(f'/compare/{self.tag_resource}...{self.current_resource}', self.output.read_text())
+        self.assertIn('falling back to its tag gitlink', self.errors.getvalue())
+
+    def test_invalid_previous_snapshot_sha_falls_back_without_losing_android_log(self):
+        self.release_asset_overrides['0.1.0'] = dict(
+            commit='Z' * 40, repository='https://github.com/test/rime-lince.git')
+        release.changelog('0.2.0', self.output)
+        text = self.output.read_text()
+        self.assertIn('fix: 修复问题', text)
+        self.assertIn(f'/compare/{self.tag_resource}...{self.current_resource}', text)
+        self.assertIn('Invalid rime-lince commit SHA-1', self.errors.getvalue())
+
+    def test_equal_resource_commits_are_reported_explicitly(self):
+        self.release_asset_overrides['0.1.0'] = dict(
+            commit=self.current_resource, repository='https://github.com/test/rime-lince.git')
+        release.changelog('0.2.0', self.output)
+        text = self.output.read_text()
+        self.assertIn('此范围内词库与方案资源没有新增提交。', text)
+        self.assertNotIn('/commit/', text.split('### 词库与方案资源（rime-lince）', 1)[1])
+
+    def test_invalid_current_snapshot_uses_current_gitlink(self):
+        self.write_snapshot('invalid-sha')
+        release.changelog('0.2.0', self.output)
+        text = self.output.read_text()
+        self.assertIn(f'https://github.com/test/rime-lince/commit/{self.current_resource}', text)
+        self.assertIn('falling back to the Android gitlink', self.errors.getvalue())
+
+    def test_missing_current_snapshot_falls_back_to_tag_gitlink(self):
+        self.snapshot_path.unlink()
+        release.changelog('0.2.0', self.output)
+        text = self.output.read_text()
+        self.assertIn(f'https://github.com/test/rime-lince/commit/{self.current_resource}', text)
+        self.assertIn('### 词库与方案资源（rime-lince）', text)
+
+    def test_resource_repository_url_is_validated_before_markdown_links(self):
+        self.assertEqual(release.resource_repository('https://github.com/test/rime-lince.git'),
+                         'https://github.com/test/rime-lince')
+        for value in ('https://github.com/test/rime-lince/extra',
+                      'https://github.com/test/rime-lince?query=1',
+                      'https://github.com/test/rime-lince#fragment',
+                      'https://user@github.com/test/rime-lince',
+                      'https://github.com/test/rime-lince/../../evil'):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, 'repository URL'):
+                release.resource_repository(value)
+
+    def test_invalid_current_repository_uses_policy_and_preserves_log(self):
+        self.write_snapshot(self.current_resource, 'https://github.com/test/rime-lince/../../evil')
+        release.changelog('0.2.0', self.output)
+        text = self.output.read_text()
+        self.assertIn('fix: 修复问题', text)
+        self.assertIn(f'https://github.com/test/rime-lince/commit/{self.current_resource}', text)
+        self.assertIn('Invalid rime-lince repository URL', self.errors.getvalue())
+
+    def test_non_ancestor_resource_range_keeps_android_changelog_and_compare_link(self):
+        self.resource_git('checkout', '--orphan', 'unrelated')
+        other = self.resource_root / 'unrelated.txt'
+        other.write_text('unrelated resource history\n', encoding='utf-8')
+        self.resource_git('add', '-A')
+        self.resource_git('commit', '-q', '-m', 'resource: 不相关分支')
+        unrelated = self.resource_git('rev-parse', 'HEAD')
+        self.release_asset_overrides['0.1.0'] = dict(
+            commit=unrelated, repository='https://github.com/test/rime-lince.git')
+        release.changelog('0.2.0', self.output)
+        text = self.output.read_text()
+        self.assertIn('fix: 修复问题', text)
+        self.assertIn(f'资源提交范围 `{unrelated}..{self.current_resource}`', text)
+        self.assertIn(f'/compare/{unrelated}...{self.current_resource}', text)
+        self.assertIn('不是本次资源提交的祖先', text)
+
+    def test_missing_resource_objects_keeps_android_changelog(self):
+        self.release_asset_overrides['0.1.0'] = dict(
+            commit='e' * 40, repository='https://github.com/test/rime-lince.git')
+        release.changelog('0.2.0', self.output)
+        text = self.output.read_text()
+        self.assertIn('fix: 修复问题', text)
+        self.assertIn(f'`{"e" * 40}..{self.current_resource}`', text)
+        self.assertIn('Cannot list rime-lince range', self.errors.getvalue())
+
+    def test_resource_section_survives_finalize_before_contributors_and_downloads(self):
+        self.git('config', 'user.name', 'Alice')
+        self.git('config', 'user.email', 'alice@example.invalid')
+        self.commit('feat: finalize resource section\n\nCo-authored-by: Test <test@example.invalid>',
+                    '0.2.4-rc.1')
+        release.changelog('0.2.4-rc.1', self.output)
+        staged = ReleaseTest()
+        project_root = Path(release.__file__).resolve().parents[1]
+        with patch.object(release, 'ROOT', project_root):
+            staged.setUp()
+        self.addCleanup(staged.temporary.cleanup)
+        with patch.object(release, 'ROOT', project_root):
+            staged.fixture()
+        (staged.directory / 'CHANGELOG.md').write_text(self.output.read_text(), encoding='utf-8')
+        with patch.object(release, 'ROOT', project_root), \
+                patch.object(release, 'run', return_value=staged.commit):
+            release.finalize(staged.directory, staged.tag)
+            release.verify(staged.directory, staged.tag, staged.commit)
+        notes = (staged.directory / 'RELEASE_NOTES.md').read_text(encoding='utf-8')
+        self.assertIn('### 词库与方案资源（rime-lince）', notes)
+        self.assertLess(notes.index('词库与方案资源'), notes.index(release.CONTRIBUTORS))
+        staged.assert_downloads()
 
     def test_contributors_only_include_current_authors_and_coauthors_once(self):
         self.git('config', 'user.name', 'Alice')
