@@ -118,6 +118,8 @@ import kotlin.math.min
 class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(KawaiiBarComponent::class),
     InputBroadcastReceiver {
 
+    private var toolbarEditing = false
+
     private val context by manager.context()
     private val theme by manager.theme()
     private val service by manager.inputMethodService()
@@ -313,6 +315,15 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
     }
 
     internal val toolbarRow get() = idleUi.buttonsUi.root
+    internal fun setToolbarEditing(enabled: Boolean) {
+        toolbarEditing = enabled
+        idleUi.setEditing(enabled)
+        if (candidateUiCreated) {
+            candidateUi.expandButton.swipeEnabled = !enabled &&
+                suggestionContext == null && expandButtonStateMachine.currentState != Hidden
+            if (enabled) candidateUi.expandButton.cancelGestures()
+        }
+    }
 
     internal fun saveToolbarOrder(ids: List<String>) {
         val current = org.fcitx.fcitx5.android.input.config.ToolbarLayout.load()
@@ -861,11 +872,13 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
         }
     }
 
+    private var candidateUiCreated = false
     private val candidateUi by lazy {
+        candidateUiCreated = true
         CandidateUi(context, theme, horizontalCandidate.view).apply {
             applyToolbarScale()
             expandButton.apply {
-                swipeEnabled = true
+                swipeEnabled = !toolbarEditing
                 swipeThresholdY = dp(resolveHeightDp().toFloat())
                 onGestureListener = swipeDownExpandCallback
             }
@@ -917,7 +930,7 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
 
     // set expand candidate button to create expand candidate
     private fun setExpandButtonToAttach() {
-        candidateUi.expandButton.swipeEnabled = true
+        candidateUi.expandButton.swipeEnabled = !toolbarEditing
         candidateUi.expandButton.setOnClickListener {
             service.restoreVirtualKeyboardForKawaiiBarAction()
             windowManager.attachWindow(
@@ -974,8 +987,12 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
     private val pages by lazy {
         KawaiiBarPages(context).apply {
             onSwipeDown = {
-                hideKeyboardAndExitAdjustingMode()
-                true
+                if (toolbarEditing) {
+                    false
+                } else {
+                    hideKeyboardAndExitAdjustingMode()
+                    true
+                }
             }
             isFocusable = false
             isFocusableInTouchMode = false

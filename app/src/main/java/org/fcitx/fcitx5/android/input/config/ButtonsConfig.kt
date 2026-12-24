@@ -148,9 +148,9 @@ data class ButtonsLayoutConfig(
                 ConfigurableButton("redo"),
                 ConfigurableButton("cursor_move"),
                 ConfigurableButton("clipboard"),
-                ConfigurableButton("voice_input"),
             ),
             statusAreaButtons = listOf(
+                ConfigurableButton("voice_input"),
                 ConfigurableButton("theme"),
                 ConfigurableButton("floating_toggle"),
                 ConfigurableButton("adjust_size"),

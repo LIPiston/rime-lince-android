@@ -58,6 +58,24 @@ class KawaiiBarPagesTest {
         }
     }
 
+    @Test fun rejectedSwipeDownRemainsAvailableToTheActivePage() {
+        withPages { bar, idle, _, _ ->
+            val events = mutableListOf<Int>()
+            var hideAttempts = 0
+            idle.setOnTouchListener { _, event -> events.add(event.actionMasked); true }
+            bar.onSwipeDown = {
+                hideAttempts++
+                false
+            }
+
+            assertTrue(touch(bar, MotionEvent.ACTION_DOWN, 10f))
+            assertTrue(touch(bar, MotionEvent.ACTION_MOVE, 58f))
+            assertTrue(touch(bar, MotionEvent.ACTION_UP, 58f))
+            assertEquals(1, hideAttempts)
+            assertEquals(listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP), events)
+        }
+    }
+
     private fun withPages(block: (KawaiiBarPages, View, View, View) -> Unit) {
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
             val activity = controller.get()

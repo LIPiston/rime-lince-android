@@ -56,7 +56,9 @@ class ButtonsBarUi(
     private var buttons: List<ConfigurableButton> = ButtonsLayoutConfig.default().kawaiiBarButtons
 ) : Ui {
 
-    override val root = view(::KawaiiBarRowLayout) { }
+    override val root = view(::KawaiiBarRowLayout) {
+        dropIndicatorColor = theme.genericActiveBackgroundColor
+    }
 
     // Map to store button references by ID
     private val buttonMap = mutableMapOf<String, ToolButton>()

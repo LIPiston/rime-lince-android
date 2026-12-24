@@ -5,17 +5,23 @@
 package org.fcitx.fcitx5.android.input.bar.ui.idle
 
 import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
 import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
+import android.view.animation.DecelerateInterpolator
 import android.widget.OverScroller
 import org.fcitx.fcitx5.android.input.bar.KawaiiBarComponent
 import org.fcitx.fcitx5.android.input.bar.ToolbarMetrics
+import org.fcitx.fcitx5.android.input.bar.ui.ToolButton
 import splitties.dimensions.dp
 import timber.log.Timber
+import java.util.IdentityHashMap
 import kotlin.math.abs
 
 /**
@@ -76,14 +82,37 @@ class KawaiiBarRowLayout(context: Context) : ViewGroup(context) {
             field = value
             isClickable = value
             isLongClickable = value
+            abortFling()
+            resetEditGesture()
         }
-    var onButtonDrop: ((String, Int) -> Unit)? = null
+    var onButtonDrop: ((String, Int, Float, Float) -> Unit)? = null
+    var onButtonDrag: ((String, Float, Float) -> Unit)? = null
+    var onButtonDragFinished: (() -> Unit)? = null
     private var dragChild: View? = null
     private var dragStartX = 0f
     private var touchDownX = 0f
     private var touchDownY = 0f
     private var draggingChild = false
     private var dropIndex = -1
+    private var dropGuideX = Float.NaN
+    private var dropGuideVisible = false
+    private var dropPreviewMode = DropPreviewMode.NONE
+    private val previewTargets = IdentityHashMap<View, PreviewTarget>()
+
+    private enum class DropPreviewMode { NONE, INTERNAL, EXTERNAL }
+    private data class PreviewTarget(val translationX: Float, val scaleX: Float)
+
+    /** The accent line is deliberately independent of the button background theme. */
+    var dropIndicatorColor: Int = Color.TRANSPARENT
+        set(value) {
+            field = value
+            invalidate()
+        }
+
+    private val editAnimationDuration: Long
+        get() = if (ToolButton.disableAnimation) 0L else 140L
+    private val editAnimationInterpolator = DecelerateInterpolator()
+    private val dropIndicatorPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
     /** True when all buttons fit in a single non-scrolling row. */
     var isEvenDistributionMode = true
@@ -99,6 +128,7 @@ class KawaiiBarRowLayout(context: Context) : ViewGroup(context) {
     init {
         overScrollMode = View.OVER_SCROLL_NEVER
         isHorizontalScrollBarEnabled = false
+        setWillNotDraw(false)
     }
 
     // region measurement
@@ -191,6 +221,24 @@ class KawaiiBarRowLayout(context: Context) : ViewGroup(context) {
             clampScroll()
         }
         logLayoutStateIfChanged()
+    }
+
+    override fun onViewRemoved(child: View) {
+        previewTargets.remove(child)
+        super.onViewRemoved(child)
+    }
+
+    override fun dispatchDraw(canvas: Canvas) {
+        super.dispatchDraw(canvas)
+        if (!dropGuideVisible || dropGuideX.isNaN() || dropIndicatorColor == Color.TRANSPARENT) return
+        dropIndicatorPaint.color = dropIndicatorColor
+        val x = dropGuideX - scrollX
+        val top = paddingTop + context.dp(7).toFloat()
+        val bottom = (height - paddingBottom - context.dp(7)).coerceAtLeast(top.toInt()).toFloat()
+        canvas.drawRoundRect(
+            x - context.dp(1.5f), top, x + context.dp(1.5f), bottom,
+            context.dp(1.5f), context.dp(1.5f), dropIndicatorPaint
+        )
     }
 
     private fun logLayoutStateIfChanged() {
@@ -330,40 +378,278 @@ class KawaiiBarRowLayout(context: Context) : ViewGroup(context) {
     private fun editTouch(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                resetEditGesture()
                 touchDownX = event.x
                 touchDownY = event.y
+                val contentX = event.x + scrollX
                 dragChild = (0 until childCount).map(::getChildAt).firstOrNull {
-                    event.x >= it.left && event.x <= it.right && event.y >= it.top && event.y <= it.bottom
+                    contentX >= it.left && contentX <= it.right && event.y >= it.top && event.y <= it.bottom
                 }
-                dragChild?.let { dragStartX = event.x - it.left }
+                dragChild?.let { dragStartX = contentX - it.left }
                 draggingChild = false
                 return true
             }
             MotionEvent.ACTION_MOVE -> dragChild?.let { child ->
-                if (kotlin.math.abs(event.x - touchDownX) > touchSlop ||
-                    kotlin.math.abs(event.y - touchDownY) > touchSlop) draggingChild = true
+                if (!draggingChild && (kotlin.math.abs(event.x - touchDownX) > touchSlop ||
+                    kotlin.math.abs(event.y - touchDownY) > touchSlop)) {
+                    draggingChild = true
+                    child.animate().cancel()
+                    child.animate()
+                        .alpha(0.72f)
+                        .scaleX(1.06f)
+                        .scaleY(1.06f)
+                        .setDuration(editAnimationDuration)
+                        .setInterpolator(editAnimationInterpolator)
+                        .start()
+                }
                 if (draggingChild) {
-                    dropIndex = (0 until childCount).minByOrNull { i ->
-                        kotlin.math.abs((getChildAt(i).left + getChildAt(i).right) / 2f - event.x)
-                    } ?: -1
-                    child.translationX = event.x - dragStartX - child.left
+                    val contentX = event.x + scrollX
+                    child.translationX = contentX - dragStartX - child.left
+                    child.translationY = event.y - touchDownY
                     child.elevation = context.dp(8).toFloat()
+                    val draggedCenter = contentX - dragStartX + child.measuredWidth / 2f
+                    updateEditPreview(draggedCenter)
+                    (child.tag as? String)?.let { onButtonDrag?.invoke(it, event.rawX, event.rawY) }
                 }
                 return true
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                if (event.actionMasked == MotionEvent.ACTION_UP && draggingChild && dropIndex >= 0) {
-                    (dragChild?.tag as? String)?.let { onButtonDrop?.invoke(it, dropIndex) }
+                if (event.actionMasked == MotionEvent.ACTION_UP && draggingChild) {
+                    val contentX = event.x + scrollX
+                    val child = dragChild
+                    if (child != null) {
+                        updateEditPreview(contentX - dragStartX + child.measuredWidth / 2f)
+                        (child.tag as? String)?.let { onButtonDrag?.invoke(it, event.rawX, event.rawY) }
+                    }
                 }
-                dragChild?.translationX = 0f
-                dragChild?.elevation = 0f
-                dragChild = null
-                draggingChild = false
-                dropIndex = -1
+                val dropped = if (event.actionMasked == MotionEvent.ACTION_UP && draggingChild) {
+                    val id = dragChild?.tag as? String
+                    val callback = onButtonDrop
+                    if (id != null && callback != null) Triple(id, dropIndex, callback) else null
+                } else {
+                    null
+                }
+                resetEditGesture(animateBack = dropped == null)
+                onButtonDragFinished?.invoke()
+                dropped?.third?.invoke(dropped.first, dropped.second, event.rawX, event.rawY)
                 return true
             }
         }
         return true
+    }
+
+    /** Animate the occupied slots out of the way as the dragged button crosses them. */
+    private fun updateEditPreview(draggedCenter: Float) {
+        val dragged = dragChild ?: return
+        dropPreviewMode = DropPreviewMode.INTERNAL
+        val others = (0 until childCount).map(::getChildAt).filter { it !== dragged && it.visibility != View.GONE }
+        val gap = others.count { draggedCenter > (it.left + it.right) / 2f }
+        val desiredOrder = others.toMutableList().apply { add(gap, dragged) }
+        val targetLefts = layoutLefts(desiredOrder)
+        // The callback consumes a gap in the original order, including the source. The
+        // animation preview consumes a gap after temporarily removing the source.
+        dropIndex = (0 until childCount).count { index ->
+            val child = getChildAt(index)
+            child.visibility != View.GONE && draggedCenter > (child.left + child.right) / 2f
+        }
+        dropGuideX = if (gap < desiredOrder.size) {
+            (targetLefts[gap] - context.dp(2)).toFloat()
+        } else {
+            val last = desiredOrder.lastOrNull()
+            if (last == null) (paddingLeft + startOffset).toFloat()
+            else (targetLefts.last() + last.measuredWidth + context.dp(2)).toFloat()
+        }
+        dropGuideVisible = true
+
+        others.forEach { child ->
+            val targetIndex = desiredOrder.indexOf(child)
+            val targetTranslation = (targetLefts[targetIndex] - child.left).toFloat()
+            animatePreview(child, targetTranslation, 1f)
+        }
+        invalidate()
+    }
+
+    private fun layoutLefts(order: List<View>): List<Int> {
+        var x = paddingLeft + startOffset
+        return order.map { child ->
+            val lp = child.layoutParams as MarginLayoutParams
+            x += lp.leftMargin
+            val left = x
+            x += child.measuredWidth + lp.rightMargin
+            left
+        }
+    }
+
+    /** Keep the row preview current when the dragged item originated in the status-area grid. */
+    fun previewExternalDrop(sourceId: String, rawX: Float, rawY: Float, toolbarIsFull: Boolean) {
+        if (!editing) return
+        val location = IntArray(2).also { getLocationOnScreen(it) }
+        if (rawX < location[0] || rawX > location[0] + width ||
+            rawY < location[1] || rawY > location[1] + height
+        ) {
+            clearExternalDropPreview()
+            return
+        }
+
+        val x = rawX - location[0] + scrollX
+        val indexes = (0 until childCount).filter { getChildAt(it).visibility != View.GONE }
+        if (indexes.isEmpty()) {
+            clearExternalDropPreview()
+            return
+        }
+        if (indexes.any { getChildAt(it).tag == sourceId }) return
+        dropPreviewMode = DropPreviewMode.EXTERNAL
+        val gap = indexes.count { index ->
+            val child = getChildAt(index)
+            x > (child.left + child.right) / 2f
+        }.coerceIn(0, indexes.size)
+        val capacity = toolbarIsFull
+        if (capacity) {
+            val targetIndex = indexes.minByOrNull { index ->
+                abs(x - (getChildAt(index).left + getChildAt(index).right) / 2f)
+            } ?: return
+            val target = getChildAt(targetIndex)
+            indexes.forEach { index ->
+                val child = getChildAt(index)
+                if (child === dragChild) return@forEach
+                val scale = if (child === target) 1.06f else 1f
+                animatePreview(child, child.translationX, scale)
+            }
+            dropGuideX = (target.left + target.right) / 2f
+            dropIndex = indexes.indexOf(targetIndex)
+            dropGuideVisible = true
+            invalidate()
+            return
+        }
+
+        val viewport = (width - paddingLeft - paddingRight).coerceAtLeast(0)
+        val metrics = resolveKawaiiBarRowMetrics(
+            availableWidth = viewport,
+            buttonCount = indexes.size + 1,
+            spacing = buttonSpacing,
+            minButtonWidth = minButtonWidth
+        )
+        if (!metrics.evenDistribution || metrics.buttonWidth <= 0) {
+            clearExternalDropPreview()
+            return
+        }
+        val stride = metrics.buttonWidth + buttonSpacing
+        val firstSlot = paddingLeft + metrics.startOffset
+        val guide = (firstSlot + gap * stride).toFloat()
+        indexes.forEachIndexed { ordinal, index ->
+            val child = getChildAt(index)
+            val lp = child.layoutParams as MarginLayoutParams
+            val targetSlot = if (ordinal < gap) ordinal else ordinal + 1
+            val targetLeft = firstSlot + targetSlot * stride + lp.leftMargin
+            val targetCenter = targetLeft + metrics.buttonWidth / 2f
+            val targetTranslation = targetCenter - (child.left + child.right) / 2f
+            val targetScale = (metrics.buttonWidth.toFloat() / child.measuredWidth.coerceAtLeast(1)).coerceAtMost(1f)
+            if (child !== dragChild) animatePreview(child, targetTranslation, targetScale)
+        }
+        dropGuideX = guide
+        dropIndex = gap
+        dropGuideVisible = true
+        invalidate()
+    }
+
+    fun clearInternalDropPreview() {
+        if (dropPreviewMode != DropPreviewMode.INTERNAL) return
+        val dragged = dragChild
+        (0 until childCount).map(::getChildAt).filter { it !== dragged }.forEach { child ->
+            resetPreview(child, resetTranslationY = true, resetAlpha = true)
+        }
+        dropPreviewMode = DropPreviewMode.NONE
+        dropGuideX = Float.NaN
+        dropGuideVisible = false
+        dropIndex = -1
+        invalidate()
+    }
+
+    fun clearExternalDropPreview() {
+        if (dropPreviewMode != DropPreviewMode.EXTERNAL) return
+        val dragged = dragChild
+        (0 until childCount).map(::getChildAt).filter { it !== dragged }.forEach { child ->
+            resetPreview(child, resetTranslationY = true, resetAlpha = false)
+        }
+        dropPreviewMode = DropPreviewMode.NONE
+        if (dragged == null) {
+            dropGuideX = Float.NaN
+            dropGuideVisible = false
+        }
+        invalidate()
+    }
+
+    private fun animatePreview(child: View, translationX: Float, scaleX: Float) {
+        val target = PreviewTarget(translationX, scaleX)
+        if (previewTargets[child] == target) return
+        previewTargets[child] = target
+        if (editAnimationDuration == 0L) {
+            child.animate().cancel()
+            child.translationX = translationX
+            child.scaleX = scaleX
+            child.scaleY = 1f
+        } else if (abs(child.translationX - translationX) > 0.5f || abs(child.scaleX - scaleX) > 0.005f) {
+            child.animate().cancel()
+            child.animate()
+                .translationX(translationX)
+                .scaleX(scaleX)
+                .scaleY(1f)
+                .setDuration(editAnimationDuration)
+                .setInterpolator(editAnimationInterpolator)
+                .start()
+        }
+    }
+
+    private fun resetPreview(child: View, resetTranslationY: Boolean, resetAlpha: Boolean) {
+        val hadPreviewTarget = previewTargets.remove(child) != null
+        if (!hadPreviewTarget && abs(child.translationX) <= 0.5f &&
+            (!resetTranslationY || abs(child.translationY) <= 0.5f) &&
+            (!resetAlpha || abs(child.alpha - 1f) <= 0.005f) &&
+            abs(child.scaleX - 1f) <= 0.005f && abs(child.scaleY - 1f) <= 0.005f
+        ) return
+        child.animate().cancel()
+        child.translationX = 0f
+        if (resetTranslationY) child.translationY = 0f
+        if (resetAlpha) child.alpha = 1f
+        child.scaleX = 1f
+        child.scaleY = 1f
+    }
+
+    private fun resetEditGesture(animateBack: Boolean = false) {
+        val dragged = dragChild
+        previewTargets.clear()
+        dropPreviewMode = DropPreviewMode.NONE
+        if (animateBack && draggingChild && editAnimationDuration > 0L) {
+            (0 until childCount).map(::getChildAt).forEach { child ->
+                child.animate().cancel()
+                child.animate()
+                    .translationX(0f)
+                    .translationY(if (child === dragged) 0f else child.translationY)
+                    .alpha(1f)
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .setDuration(editAnimationDuration)
+                    .setInterpolator(editAnimationInterpolator)
+                    .start()
+            }
+            dragged?.elevation = 0f
+        } else {
+            (0 until childCount).map(::getChildAt).forEach { child ->
+                child.animate().cancel()
+                child.translationX = 0f
+                child.translationY = 0f
+                child.alpha = 1f
+                child.scaleX = 1f
+                child.scaleY = 1f
+                child.elevation = 0f
+            }
+        }
+        dropGuideX = Float.NaN
+        dropGuideVisible = false
+        invalidate()
+        dragChild = null
+        draggingChild = false
+        dropIndex = -1
     }
 
     private fun recycleVelocityTracker() {
@@ -376,6 +662,12 @@ class KawaiiBarRowLayout(context: Context) : ViewGroup(context) {
         abortFling()
         recycleVelocityTracker()
         dragging = false
+        editing = false
+        onButtonDrop = null
+        onButtonDrag = null
+        onButtonDragFinished?.invoke()
+        onButtonDragFinished = null
+        resetEditGesture()
     }
 
     // endregion

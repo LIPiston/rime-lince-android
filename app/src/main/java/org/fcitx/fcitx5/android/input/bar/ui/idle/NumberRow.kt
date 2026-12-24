@@ -25,6 +25,11 @@ class NumberRow(ctx: Context, theme: Theme) : BaseKeyboard(ctx, theme, { Layout 
     private var collapseGestureTriggered: Boolean = false
 
     var onCollapseListener: (() -> Unit)? = null
+    var collapseGestureEnabled = true
+        set(value) {
+            field = value
+            if (!value) resetState()
+        }
 
     private fun checkGesture(ev: MotionEvent): Boolean {
         val startEvent = gestureStartEvent ?: return false
@@ -51,6 +56,12 @@ class NumberRow(ctx: Context, theme: Theme) : BaseKeyboard(ctx, theme, { Layout 
     }
 
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+        if (!collapseGestureEnabled) {
+            if (ev.actionMasked == MotionEvent.ACTION_CANCEL || ev.actionMasked == MotionEvent.ACTION_UP) {
+                resetState()
+            }
+            return super.onInterceptTouchEvent(ev)
+        }
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> gestureStartEvent = MotionEvent.obtain(ev)
             MotionEvent.ACTION_MOVE -> {
@@ -63,6 +74,7 @@ class NumberRow(ctx: Context, theme: Theme) : BaseKeyboard(ctx, theme, { Layout 
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (!collapseGestureEnabled) return super.onTouchEvent(event)
         var handled = false
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> gestureStartEvent = MotionEvent.obtain(event)

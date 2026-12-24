@@ -72,9 +72,14 @@ class IdleUi(
     var currentState = State.Toolbar
         private set
 
-    internal fun toggleEditing() {
-        buttonsUi.root.editing = !buttonsUi.root.editing
-        if (!buttonsUi.root.editing) buttonsUi.root.onButtonDrop = null
+    internal fun setEditing(enabled: Boolean) {
+        buttonsUi.root.editing = enabled
+        if (!enabled) buttonsUi.root.onButtonDrop = null
+        // The right edge button owns the fast swipe-to-hide gesture. It must not steal
+        // the drag while the status-area editor is moving a toolbar button.
+        hideKeyboardButton.swipeEnabled = !enabled
+        if (enabled) hideKeyboardButton.cancelGestures()
+        numberRow.collapseGestureEnabled = !enabled
     }
 
     private val disableAnimation by AppPrefs.getInstance().advanced.disableAnimation

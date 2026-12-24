@@ -23,6 +23,7 @@ import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.Paint
 import android.graphics.RenderEffect
 import android.graphics.RenderNode
@@ -1482,8 +1483,56 @@ class InputView(
     private val commonKeyActionListener = CommonKeyActionListener()
     private val windowManager = InputWindowManager()
     private val kawaiiBar = KawaiiBarComponent()
+    private var toolbarDragBitmap: Bitmap? = null
+    private var toolbarDragDrawable: BitmapDrawable? = null
+    private var toolbarDragSource: View? = null
     internal val toolbarRow get() = kawaiiBar.toolbarRow
+    internal fun setToolbarEditing(enabled: Boolean) = kawaiiBar.setToolbarEditing(enabled)
     internal fun refreshToolbarOrder() = kawaiiBar.reloadButtonsConfig()
+
+    /** Draw the active drag above both the toolbar and the replaceable status-area window. */
+    internal fun updateToolbarDragPreview(source: View) {
+        if (source.width <= 0 || source.height <= 0 || width <= 0 || height <= 0) return
+        if (toolbarDragSource !== source) clearToolbarDragPreview()
+        var drawable = toolbarDragDrawable
+        if (drawable == null) {
+            val bitmap = Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
+            val originalAlpha = source.alpha
+            source.alpha = 1f
+            try {
+                source.draw(Canvas(bitmap))
+            } finally {
+                source.alpha = originalAlpha
+            }
+            drawable = BitmapDrawable(resources, bitmap).apply { isFilterBitmap = true }
+            toolbarDragBitmap = bitmap
+            toolbarDragDrawable = drawable
+            toolbarDragSource = source
+            overlay.add(drawable)
+        }
+
+        val hostLocation = IntArray(2)
+        val sourceLocation = IntArray(2)
+        getLocationOnScreen(hostLocation)
+        source.getLocationOnScreen(sourceLocation)
+        val scaledWidth = (source.width * kotlin.math.abs(source.scaleX)).toInt().coerceAtLeast(1)
+        val scaledHeight = (source.height * kotlin.math.abs(source.scaleY)).toInt().coerceAtLeast(1)
+        val left = sourceLocation[0] - hostLocation[0]
+        val top = sourceLocation[1] - hostLocation[1]
+        drawable.setBounds(left, top, left + scaledWidth, top + scaledHeight)
+        source.alpha = 0f
+        invalidate()
+    }
+
+    internal fun clearToolbarDragPreview() {
+        toolbarDragDrawable?.let(overlay::remove)
+        toolbarDragSource?.alpha = 1f
+        toolbarDragBitmap?.takeIf { !it.isRecycled }?.recycle()
+        toolbarDragBitmap = null
+        toolbarDragDrawable = null
+        toolbarDragSource = null
+        invalidate()
+    }
     private val horizontalCandidate = HorizontalCandidateComponent()
     private val keyboardWindow = KeyboardWindow()
     private val keyEffects = KeyEffectView(context)
@@ -2393,7 +2442,6 @@ class InputView(
                 }
             }
         }
-        if ((windowManager.currentWindowOrNull() as? StatusAreaWindow)?.editTouch(event) == true) return true
         return super.dispatchTouchEvent(event)
     }
 
@@ -3991,6 +4039,7 @@ class InputView(
     }
 
     override fun onDetachedFromWindow() {
+        clearToolbarDragPreview()
         panelPreloader.cancel()
         removeCallbacks(macroFocusClear)
         macroFocusClearPending = false

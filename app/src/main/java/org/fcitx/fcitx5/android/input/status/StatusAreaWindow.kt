@@ -6,7 +6,10 @@ package org.fcitx.fcitx5.android.input.status
 
 import android.net.Uri
 import android.os.Build
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
+import android.view.animation.DecelerateInterpolator
 import android.widget.Toast
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
@@ -18,23 +21,22 @@ import org.fcitx.fcitx5.android.core.SubtypeManager
 import org.fcitx.fcitx5.android.daemon.FcitxConnection
 import org.fcitx.fcitx5.android.daemon.launchOnReady
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
-import org.fcitx.fcitx5.android.data.theme.DefaultIcons
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.input.FcitxInputMethodService
 import org.fcitx.fcitx5.android.input.action.ButtonAction
 import org.fcitx.fcitx5.android.input.action.executeMacroSteps
-import org.fcitx.fcitx5.android.input.bar.ui.ToolButton
 import org.fcitx.fcitx5.android.input.broadcast.InputBroadcastReceiver
 import org.fcitx.fcitx5.android.input.config.ButtonsLayoutConfig
 import org.fcitx.fcitx5.android.input.config.ConfigChangeListener
 import org.fcitx.fcitx5.android.input.config.ConfigProviders
 import org.fcitx.fcitx5.android.input.config.ConfigurableButton
+import org.fcitx.fcitx5.android.input.config.ToolbarLayout
 import org.fcitx.fcitx5.android.input.config.visibleButtons
 import org.fcitx.fcitx5.android.input.dependency.fcitx
 import org.fcitx.fcitx5.android.input.dependency.inputMethodService
 import org.fcitx.fcitx5.android.input.dependency.theme
-import org.fcitx.fcitx5.android.input.editorinfo.EditorInfoWindow
 import org.fcitx.fcitx5.android.input.keyboard.KeyboardWindow
+import org.fcitx.fcitx5.android.input.bar.ui.ToolButton
 import org.fcitx.fcitx5.android.input.popup.ThemedPopupMenu
 import org.fcitx.fcitx5.android.input.status.StatusAreaEntry.ActionEntry
 import org.fcitx.fcitx5.android.input.wm.InputWindow
@@ -44,10 +46,10 @@ import org.fcitx.fcitx5.android.utils.AppUtil
 import org.mechdancer.dependency.manager.must
 import splitties.dimensions.dp
 import splitties.views.backgroundColor
-import splitties.views.dsl.core.add
 import splitties.views.dsl.recyclerview.recyclerView
 import splitties.views.recyclerview.gridLayoutManager
 import timber.log.Timber
+import java.util.IdentityHashMap
 
 class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(StatusAreaWindow::class),
     InputBroadcastReceiver {
@@ -57,15 +59,10 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(Statu
     private val theme by manager.theme()
     private val windowManager: InputWindowManager by manager.must()
 
-    private val editorInfoInspector by AppPrefs.getInstance().internal.editorInfoInspector
-
     // Load buttons config from file or use default
     private fun loadButtonsConfig(): List<ConfigurableButton> {
         return try {
-            val snapshot = ConfigProviders.readButtonsLayoutConfig<ButtonsLayoutConfig>()
-            val config = snapshot?.value ?: ButtonsLayoutConfig.default()
-            val ordered = org.fcitx.fcitx5.android.input.config.ToolbarLayout.load()
-            ordered.statusAreaButtons
+            ToolbarLayout.load().statusAreaButtons
         } catch (e: Exception) {
             ButtonsLayoutConfig.default().statusAreaButtons
         }
@@ -76,6 +73,7 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(Statu
     private val buttonsChanged: ConfigChangeListener = {
         service.toolbarFolderPopup.dismiss()
         currentButtonsConfig = loadButtonsConfig()
+        if (editMode) editLayout = ToolbarLayout.load()
         renderEntries(currentActions)
     }
 
@@ -89,7 +87,7 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(Statu
         val action = ButtonAction.fromId(button.id)
         val label = button.label ?: action?.let { context.getString(it.defaultLabelRes) } ?: button.id
         val icon = if (!button.text.isNullOrEmpty()) 0 else action?.defaultIcon ?: R.drawable.ic_baseline_more_horiz_24
-        if (!button.macroSteps.isNullOrEmpty()) {
+        if (button.macroSteps != null) {
             return StatusAreaEntry.CustomEntry(button.id, button.macroSteps, label, icon,
                 displayText = button.text, customIcon = button.icon)
         }
@@ -104,12 +102,17 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(Statu
 
     private fun renderEntries(actions: Array<Action>) {
         currentActions = actions
+        menuPreviewTargets.clear()
         val session = fcitx.runImmediately { inputSession }
         val controls = RimeSwitches.controls(actions, session)
         val visible = RimeSwitches.toolbarActions(actions, session)
         adapter.entries = arrayOf(
-            StatusAreaEntry.Android(context.getString(R.string.edit_buttons), R.drawable.ic_baseline_edit_24,
-                StatusAreaEntry.Android.Type.EditButtons),
+            StatusAreaEntry.Android(
+                context.getString(if (editMode) R.string.done else R.string.edit_buttons),
+                R.drawable.ic_baseline_edit_24,
+                StatusAreaEntry.Android.Type.EditButtons,
+                active = editMode
+            ),
             StatusAreaEntry.Android(context.getString(R.string.open_app_settings),
                 R.drawable.ic_baseline_settings_24, StatusAreaEntry.Android.Type.AppSettings),
             *staticEntries(),
@@ -200,66 +203,371 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(Statu
 
     var popupMenu: ThemedPopupMenu? = null
     private var editMode = false
+    private var editLayout: ButtonsLayoutConfig? = null
     private var editSourceId: String? = null
+    private var editSourceView: View? = null
+    private var editDownX = 0f
+    private var editDownY = 0f
+    private var editDragMoved = false
+    private val menuPreviewTargets = IdentityHashMap<View, MenuPreviewTarget>()
 
-    fun editTouch(event: android.view.MotionEvent): Boolean {
+    private data class MenuPreviewTarget(val translationX: Float, val translationY: Float)
+
+    private val editAnimationDuration: Long
+        get() = if (ToolButton.disableAnimation) 0L else 140L
+    private val editAnimationInterpolator = DecelerateInterpolator()
+
+    private fun editTouch(sourceId: String, sourceView: View, event: MotionEvent): Boolean {
         if (!editMode) return false
         when (event.actionMasked) {
             android.view.MotionEvent.ACTION_DOWN -> {
-                editSourceId = buttonIdAt(event.rawX, event.rawY)
-                // Let the edit-mode toggle itself receive a normal click. Every other
-                // configurable button becomes the source of a drag gesture.
-                return editSourceId != null
+                resetEditTouch()
+                editSourceId = sourceId
+                editSourceView = sourceView
+                sourceView.parent?.requestDisallowInterceptTouchEvent(true)
+                editDownX = event.rawX
+                editDownY = event.rawY
+                editDragMoved = false
+                return true
             }
             android.view.MotionEvent.ACTION_UP -> {
                 val sourceId = editSourceId
-                editSourceId = null
+                val wasDrag = editDragMoved
+                resetEditTouch()
                 if (sourceId == null) return false
-                applyEditDrop(sourceId, event.rawX, event.rawY)
+                if (wasDrag) applyEditDrop(sourceId, event.rawX, event.rawY)
                 return true
             }
-            android.view.MotionEvent.ACTION_MOVE -> return editSourceId != null
+            android.view.MotionEvent.ACTION_MOVE -> {
+                if (editSourceId == null) return false
+                if (kotlin.math.hypot(
+                        (event.rawX - editDownX).toDouble(),
+                        (event.rawY - editDownY).toDouble()
+                    ) > android.view.ViewConfiguration.get(context).scaledTouchSlop
+                ) {
+                    if (!editDragMoved) {
+                        editSourceView?.animate()?.cancel()
+                        editSourceView?.animate()
+                            ?.alpha(0.72f)
+                            ?.scaleX(1.06f)
+                            ?.scaleY(1.06f)
+                            ?.setDuration(editAnimationDuration)
+                            ?.setInterpolator(editAnimationInterpolator)
+                            ?.start()
+                    }
+                    editDragMoved = true
+                    editSourceView?.alpha = 0.72f
+                    editSourceView?.elevation = context.dp(8).toFloat()
+                    editSourceView?.translationX = event.rawX - editDownX
+                    editSourceView?.translationY = event.rawY - editDownY
+                    updateMenuEditPreview(sourceId = editSourceId!!, x = event.rawX, y = event.rawY)
+                }
+                return true
+            }
             android.view.MotionEvent.ACTION_CANCEL -> {
                 val hadSource = editSourceId != null
-                editSourceId = null
+                resetEditTouch(animateBack = hadSource && editDragMoved)
                 return hadSource
             }
         }
         return true
     }
 
-    private fun buttonIdAt(x: Float, y: Float): String? {
-        val row = service.inputView?.toolbarRow
-        if (row != null) {
-            val location = IntArray(2).also { row.getLocationOnScreen(it) }
-            if (x >= location[0] && x <= location[0] + row.width &&
-                y >= location[1] && y <= location[1] + row.height) {
-                for (i in 0 until row.childCount) {
-                    val child = row.getChildAt(i)
-                    if (x >= location[0] + child.left && x <= location[0] + child.right &&
-                        y >= location[1] + child.top && y <= location[1] + child.bottom) {
-                        return child.tag as? String
-                    }
-                }
-            }
+    private fun resetEditTouch(animateBack: Boolean = false) {
+        service.inputView?.toolbarRow?.clearExternalDropPreview()
+        service.inputView?.clearToolbarDragPreview()
+        if (animateBack && editAnimationDuration > 0L) {
+            view.animateMenuTilesToOrigin(editAnimationDuration, editAnimationInterpolator)
+            editSourceView?.animate()?.cancel()
+            editSourceView?.animate()
+                ?.translationX(0f)
+                ?.translationY(0f)
+                ?.alpha(1f)
+                ?.scaleX(1f)
+                ?.scaleY(1f)
+                ?.setDuration(editAnimationDuration)
+                ?.setInterpolator(editAnimationInterpolator)
+                ?.start()
+        } else {
+            view.resetMenuTileTransforms()
+            editSourceView?.animate()?.cancel()
+            editSourceView?.alpha = 1f
+            editSourceView?.translationX = 0f
+            editSourceView?.translationY = 0f
+            editSourceView?.scaleX = 1f
+            editSourceView?.scaleY = 1f
         }
-        for (index in 0 until adapter.itemCount) {
-            val tile = view.findViewHolderForAdapterPosition(index)?.itemView ?: continue
-            val location = IntArray(2).also { tile.getLocationOnScreen(it) }
-            if (x >= location[0] && x <= location[0] + tile.width &&
-                y >= location[1] && y <= location[1] + tile.height) {
-                return when (val entry = adapter.entries[index]) {
-                    is StatusAreaEntry.ActionEntry -> entry.buttonAction.id
-                    is StatusAreaEntry.CustomEntry -> entry.buttonId
-                    is StatusAreaEntry.Folder -> entry.button.id
-                    else -> null
-                }
-            }
-        }
-        return null
+        menuPreviewTargets.clear()
+        editSourceView?.parent?.requestDisallowInterceptTouchEvent(false)
+        editSourceView?.elevation = 0f
+        editSourceView = null
+        editSourceId = null
+        editDragMoved = false
     }
 
-    private fun applyEditDrop(sourceId: String, x: Float, y: Float) {
+    private fun setEditMode(enabled: Boolean, redraw: Boolean = true) {
+        editMode = enabled
+        editLayout = if (enabled) ToolbarLayout.load() else null
+        resetEditTouch()
+        service.inputView?.let { inputView ->
+            inputView.setToolbarEditing(enabled)
+            inputView.toolbarRow.let { row ->
+                row.onButtonDrop = if (enabled) ({ id, gap, rawX, rawY ->
+                    applyEditDrop(id, rawX, rawY, gap)
+                }) else null
+                row.onButtonDrag = if (enabled) ({ id, rawX, rawY ->
+                    updateMenuEditPreview(id, rawX, rawY)
+                }) else null
+                row.onButtonDragFinished = if (enabled) ({
+                    inputView.clearToolbarDragPreview()
+                    row.clearExternalDropPreview()
+                    view.resetMenuTileTransforms()
+                }) else null
+            }
+        }
+        if (redraw) renderEntries(fcitx.runImmediately { statusAreaActionsCached })
+    }
+
+    private fun entryButtonId(entry: StatusAreaEntry): String? = when (entry) {
+        is StatusAreaEntry.ActionEntry -> entry.buttonAction.id
+        is StatusAreaEntry.CustomEntry -> entry.buttonId
+        is StatusAreaEntry.Folder -> entry.button.id
+        else -> null
+    }
+
+    private fun toolbarChildIndexes(layout: ButtonsLayoutConfig, row: View): List<Int> {
+        val group = row as ViewGroup
+        val fullIds = layout.kawaiiBarButtons.map { it.id }
+        return (0 until group.childCount).mapNotNull { position ->
+            val id = group.getChildAt(position).tag as? String ?: return@mapNotNull null
+            fullIds.indexOf(id).takeIf { it >= 0 }
+        }
+    }
+
+    /** Convert a gap among currently visible toolbar children to the complete config index. */
+    private fun toolbarInsertionIndex(
+        layout: ButtonsLayoutConfig,
+        row: View,
+        visibleGap: Int
+    ): Int {
+        val visibleIds = toolbarChildIndexes(layout, row).map { index ->
+            layout.kawaiiBarButtons[index].id
+        }
+        return ToolbarLayout.insertionIndex(layout.kawaiiBarButtons, visibleIds, visibleGap)
+    }
+
+    /** Find the complete config slot nearest to a screen-space drop point. */
+    private fun toolbarNearestIndex(
+        layout: ButtonsLayoutConfig,
+        row: View,
+        rowLocation: IntArray,
+        x: Float
+    ): Int? {
+        val group = row as ViewGroup
+        return (0 until group.childCount).mapNotNull { position ->
+            val child = group.getChildAt(position)
+            val id = child.tag as? String ?: return@mapNotNull null
+            val index = layout.kawaiiBarButtons.indexOfFirst { it.id == id }
+                .takeIf { it >= 0 } ?: return@mapNotNull null
+            val center = rowLocation[0] +
+                (child.left + child.right) / 2f - group.scrollX
+            Pair(kotlin.math.abs(x - center), index)
+        }.minByOrNull { it.first }?.second
+    }
+
+    private fun toolbarDropGap(row: View, rowLocation: IntArray, x: Float): Int {
+        val group = row as ViewGroup
+        return (0 until group.childCount).count { position ->
+            val child = group.getChildAt(position)
+            val center = rowLocation[0] +
+                (child.left + child.right) / 2f - group.scrollX
+            x >= center
+        }
+    }
+
+    private data class MenuTile(val position: Int, val id: String, val view: View)
+
+    private fun menuTiles(layout: ButtonsLayoutConfig, excludingId: String? = null): List<MenuTile> =
+        (0 until adapter.itemCount).mapNotNull { position ->
+            val id = entryButtonId(adapter.entries[position]) ?: return@mapNotNull null
+            if (id == excludingId || layout.statusAreaButtons.none { it.id == id }) return@mapNotNull null
+            val tile = view.findViewHolderForAdapterPosition(position)?.itemView
+                ?: return@mapNotNull null
+            MenuTile(position, id, tile)
+        }
+
+    private fun visibleMenuButtonIds(layout: ButtonsLayoutConfig, excludingId: String? = null): List<String> =
+        adapter.entries.mapNotNull(::entryButtonId)
+            .filter { id -> id != excludingId && layout.statusAreaButtons.any { it.id == id } }
+            .distinct()
+
+    private fun menuDropGap(menuIds: List<String>, tiles: List<MenuTile>, x: Float, y: Float): Int {
+        data class Target(val tile: MenuTile, val distance: Float, val after: Boolean)
+        val targets = tiles.map { tile ->
+            val location = IntArray(2).also { tile.view.getLocationOnScreen(it) }
+            // The hit target follows the animated tile, while its adapter order remains stable.
+            val centerX = location[0] - tile.view.translationX + tile.view.width / 2f
+            val centerY = location[1] - tile.view.translationY + tile.view.height / 2f
+            val after = if (kotlin.math.abs(x - centerX) > kotlin.math.abs(y - centerY)) {
+                if (view.layoutDirection == View.LAYOUT_DIRECTION_RTL) x <= centerX else x >= centerX
+            } else {
+                y >= centerY
+            }
+            Target(tile, kotlin.math.abs(x - centerX) + kotlin.math.abs(y - centerY), after)
+        }
+        val target = targets.minByOrNull { it.distance } ?: return menuIds.size
+        val ordinal = menuIds.indexOf(target.tile.id)
+        if (ordinal < 0) return menuIds.size
+        return (ordinal + if (target.after) 1 else 0).coerceIn(0, menuIds.size)
+    }
+
+    private fun menuInsertionIndex(
+        layout: ButtonsLayoutConfig,
+        x: Float,
+        y: Float,
+        sourceId: String? = null
+    ): Int {
+        val menuIds = visibleMenuButtonIds(layout, sourceId)
+        val tiles = menuTiles(layout, sourceId)
+        return ToolbarLayout.insertionIndex(
+            layout.statusAreaButtons,
+            menuIds,
+            menuDropGap(menuIds, tiles, x, y)
+        )
+    }
+
+    /** Preview the final grid order while the finger is still down. */
+    private fun updateMenuEditPreview(sourceId: String, x: Float, y: Float) {
+        val layout = editLayout ?: return
+        val row = service.inputView?.toolbarRow
+        val rowLocation = row?.let { IntArray(2).also { location -> it.getLocationOnScreen(location) } }
+        val inToolbar = row != null && rowLocation != null &&
+            x >= rowLocation[0] && x <= rowLocation[0] + row.width &&
+            y >= rowLocation[1] && y <= rowLocation[1] + row.height
+        if (inToolbar) {
+            if (layout.statusAreaButtons.any { it.id == sourceId }) {
+                row.previewExternalDrop(
+                    sourceId,
+                    x,
+                    y,
+                    toolbarIsFull = layout.kawaiiBarButtons.size >= ToolbarLayout.LIMIT
+                )
+            }
+            view.resetMenuTileTransforms(excluding = editSourceView)
+            findToolbarDragSource(sourceId)?.let { service.inputView?.updateToolbarDragPreview(it) }
+            return
+        }
+        val menuLocation = IntArray(2).also { view.getLocationOnScreen(it) }
+        val inMenu = x >= menuLocation[0] && x <= menuLocation[0] + view.width &&
+            y >= menuLocation[1] && y <= menuLocation[1] + view.height
+        if (layout.kawaiiBarButtons.any { it.id == sourceId }) {
+            row?.clearInternalDropPreview()
+        } else {
+            row?.clearExternalDropPreview()
+        }
+
+        if (!inMenu) {
+            view.resetMenuTileTransforms(excluding = editSourceView)
+            findToolbarDragSource(sourceId)?.let { service.inputView?.updateToolbarDragPreview(it) }
+            return
+        }
+
+        findToolbarDragSource(sourceId)?.let { service.inputView?.updateToolbarDragPreview(it) }
+        val menuIds = visibleMenuButtonIds(layout, sourceId)
+        val tiles = menuTiles(layout, sourceId)
+        val gap = menuDropGap(menuIds, tiles, x, y)
+        val desiredIds = menuIds.toMutableList().apply { add(gap, sourceId) }
+        val anchor = tiles.firstOrNull() ?: return
+        val spanCount = 4
+        val cellWidth = ((view.width - view.paddingLeft - view.paddingRight) / spanCount)
+            .takeIf { it > 0 } ?: return
+        val cellHeight = anchor.view.height.takeIf { it > 0 } ?: return
+        fun physicalColumn(position: Int) = if (view.layoutDirection == View.LAYOUT_DIRECTION_RTL) {
+            spanCount - 1 - position % spanCount
+        } else {
+            position % spanCount
+        }
+        val baseLeft = anchor.view.left - physicalColumn(anchor.position) * cellWidth
+        val baseTop = anchor.view.top - (anchor.position / spanCount) * cellHeight
+        val firstMenuPosition = 2 // The edit and app-settings entries are fixed at adapter positions 0 and 1.
+
+        tiles.forEach { tile ->
+            val targetPosition = firstMenuPosition + desiredIds.indexOf(tile.id)
+            val targetLeft = baseLeft + physicalColumn(targetPosition) * cellWidth
+            val targetTop = baseTop + (targetPosition / spanCount) * cellHeight
+            val targetX = targetLeft - tile.view.left.toFloat()
+            val targetY = targetTop - tile.view.top.toFloat()
+            animateMenuTile(tile.view, targetX, targetY)
+        }
+    }
+
+    private fun animateMenuTile(tile: View, targetX: Float, targetY: Float) {
+        val target = MenuPreviewTarget(targetX, targetY)
+        if (menuPreviewTargets[tile] == target) return
+        menuPreviewTargets[tile] = target
+        if (editAnimationDuration == 0L) {
+            tile.animate().cancel()
+            tile.translationX = targetX
+            tile.translationY = targetY
+        } else {
+            tile.animate().cancel()
+            tile.animate()
+                .translationX(targetX)
+                .translationY(targetY)
+                .setDuration(editAnimationDuration)
+                .setInterpolator(editAnimationInterpolator)
+                .start()
+        }
+    }
+
+    private fun findToolbarDragSource(sourceId: String): View? {
+        val row = service.inputView?.toolbarRow as? ViewGroup
+        return (0 until (row?.childCount ?: 0)).asSequence()
+            .mapNotNull { row?.getChildAt(it) }
+            .firstOrNull { it.tag == sourceId }
+            ?: editSourceView?.takeIf { editSourceId == sourceId }
+    }
+
+    private fun androidx.recyclerview.widget.RecyclerView.resetMenuTileTransforms(excluding: View? = null) {
+        for (index in 0 until childCount) {
+            val child = getChildAt(index)
+            if (child === excluding) continue
+            val hadPreviewTarget = menuPreviewTargets.remove(child) != null
+            if (!hadPreviewTarget && kotlin.math.abs(child.translationX) <= 0.5f &&
+                kotlin.math.abs(child.translationY) <= 0.5f && kotlin.math.abs(child.alpha - 1f) <= 0.005f &&
+                kotlin.math.abs(child.scaleX - 1f) <= 0.005f && kotlin.math.abs(child.scaleY - 1f) <= 0.005f &&
+                child.elevation == 0f
+            ) continue
+            child.animate().cancel()
+            child.translationX = 0f
+            child.translationY = 0f
+            child.alpha = 1f
+            child.scaleX = 1f
+            child.scaleY = 1f
+            child.elevation = 0f
+        }
+    }
+
+    private fun androidx.recyclerview.widget.RecyclerView.animateMenuTilesToOrigin(
+        duration: Long,
+        interpolator: DecelerateInterpolator
+    ) {
+        menuPreviewTargets.clear()
+        for (index in 0 until childCount) {
+            getChildAt(index).animate().cancel()
+            getChildAt(index).animate()
+                .translationX(0f)
+                .translationY(0f)
+                .alpha(1f)
+                .scaleX(1f)
+                .scaleY(1f)
+                .setDuration(duration)
+                .setInterpolator(interpolator)
+                .start()
+        }
+    }
+
+    private fun applyEditDrop(sourceId: String, x: Float, y: Float, toolbarGap: Int? = null) {
         val row = service.inputView?.toolbarRow
         val rowLocation = row?.let { location ->
             IntArray(2).also { location.getLocationOnScreen(it) }
@@ -267,39 +575,33 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(Statu
         val toToolbar = row != null && rowLocation != null &&
             x >= rowLocation[0] && x <= rowLocation[0] + row.width &&
             y >= rowLocation[1] && y <= rowLocation[1] + row.height
-        val layout = org.fcitx.fcitx5.android.input.config.ToolbarLayout.load()
+        val menuLocation = IntArray(2).also { view.getLocationOnScreen(it) }
+        val toMenu = x >= menuLocation[0] && x <= menuLocation[0] + view.width &&
+            y >= menuLocation[1] && y <= menuLocation[1] + view.height
+        if (!toToolbar && !toMenu) return
+        val layout = ToolbarLayout.load()
         val next = if (toToolbar) {
-            val targetRow = row!!
-            val targetLocation = rowLocation!!
-            val index = (0 until targetRow.childCount).minByOrNull { i ->
-                val child = targetRow.getChildAt(i)
-                kotlin.math.abs(x - (targetLocation[0] + (child.left + child.right) / 2f))
-            } ?: layout.kawaiiBarButtons.size
-            org.fcitx.fcitx5.android.input.config.ToolbarLayout.move(layout, sourceId, true, index)
-        } else {
-            val menuIds = layout.statusAreaButtons.map { it.id }.toSet()
-            val menuPositions = (0 until adapter.itemCount).filter { i ->
-                when (val entry = adapter.entries[i]) {
-                    is StatusAreaEntry.ActionEntry -> entry.buttonAction.id in menuIds
-                    is StatusAreaEntry.CustomEntry -> entry.buttonId in menuIds
-                    is StatusAreaEntry.Folder -> entry.button.id in menuIds
-                    else -> false
-                }
+            val targetRow = requireNotNull(row)
+            val targetLocation = requireNotNull(rowLocation)
+            val sourceIsMenu = layout.statusAreaButtons.any { it.id == sourceId }
+            val visibleGap = toolbarGap ?: toolbarDropGap(targetRow, targetLocation, x)
+            val index = if (sourceIsMenu && layout.kawaiiBarButtons.size >= ToolbarLayout.LIMIT) {
+                toolbarNearestIndex(layout, targetRow, targetLocation, x)
+                    ?: layout.kawaiiBarButtons.lastIndex
+            } else {
+                toolbarInsertionIndex(layout, targetRow, visibleGap)
             }
-            val index = menuPositions.minByOrNull { i ->
-                val tile = view.findViewHolderForAdapterPosition(i)?.itemView
-                if (tile == null) Float.MAX_VALUE else {
-                    val location = IntArray(2).also { tile.getLocationOnScreen(it) }
-                    kotlin.math.abs(x - (location[0] + tile.width / 2f)) +
-                        kotlin.math.abs(y - (location[1] + tile.height / 2f))
-                }
-            }?.let { position -> menuPositions.indexOf(position) } ?: layout.statusAreaButtons.size
-            org.fcitx.fcitx5.android.input.config.ToolbarLayout.move(layout, sourceId, false, index)
+            ToolbarLayout.move(layout, sourceId, true, index)
+        } else {
+            val index = menuInsertionIndex(layout, x, y, sourceId)
+            ToolbarLayout.move(layout, sourceId, false, index)
         }
         AppPrefs.getInstance().internal.toolbarOrder.setValue(
-            org.fcitx.fcitx5.android.input.config.ToolbarLayout.encode(next)
+            ToolbarLayout.encode(next)
         )
         service.inputView?.refreshToolbarOrder()
+        editLayout = next
+        currentButtonsConfig = loadButtonsConfig()
         renderEntries(fcitx.runImmediately { statusAreaActionsCached })
     }
 
@@ -313,7 +615,11 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(Statu
             }
 
             override fun onItemClick(view: View, entry: StatusAreaEntry) {
-                if (editMode) return
+                // The edit entry must remain clickable while editing so the user can leave
+                // edit mode. All other menu actions are disabled until the layout is saved by
+                // a drop gesture.
+                if (editMode && !(entry is StatusAreaEntry.Android &&
+                            entry.type == StatusAreaEntry.Android.Type.EditButtons)) return
                 when (entry) {
                     is StatusAreaEntry.Folder -> {
                         val target = entry.tapTarget
@@ -374,19 +680,7 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(Statu
                         }
                         StatusAreaEntry.Android.Type.AppSettings -> AppUtil.launchMain(context)
                         StatusAreaEntry.Android.Type.EditButtons -> {
-                            editMode = !editMode
-                            service.inputView?.toolbarRow?.let { row ->
-                                row.editing = editMode
-                                row.onButtonDrop = if (editMode) ({ id, index ->
-                                    val current = org.fcitx.fcitx5.android.input.config.ToolbarLayout.load()
-                                    val next = org.fcitx.fcitx5.android.input.config.ToolbarLayout.move(current, id, true, index)
-                                    org.fcitx.fcitx5.android.data.prefs.AppPrefs.getInstance().internal.toolbarOrder.setValue(
-                                        org.fcitx.fcitx5.android.input.config.ToolbarLayout.encode(next)
-                                    )
-                                    service.inputView?.refreshToolbarOrder()
-                                }) else null
-                            }
-                            renderEntries(fcitx.runImmediately { statusAreaActionsCached })
+                            setEditMode(!editMode)
                         }
                     }
                     is StatusAreaEntry.ActionEntry -> {
@@ -441,6 +735,18 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(Statu
                 return true
             }
 
+            override fun onItemTouch(view: View, entry: StatusAreaEntry, event: MotionEvent): Boolean {
+                if (!editMode || (entry is StatusAreaEntry.Android &&
+                            entry.type == StatusAreaEntry.Android.Type.EditButtons)) return false
+                val id = when (entry) {
+                    is StatusAreaEntry.ActionEntry -> entry.buttonAction.id
+                    is StatusAreaEntry.CustomEntry -> entry.buttonId
+                    is StatusAreaEntry.Folder -> entry.button.id
+                    else -> return false
+                }
+                return editTouch(id, view, event)
+            }
+
             override val theme = this@StatusAreaWindow.theme
         }
     }
@@ -478,6 +784,7 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(Statu
     }
 
     override fun onDetached() {
+        setEditMode(false, redraw = false)
         service.toolbarFolderPopup.dismiss()
         ConfigProviders.removeButtonsLayoutListener(buttonsChanged)
         popupMenu?.dismiss()
