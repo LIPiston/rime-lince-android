@@ -985,8 +985,11 @@ void testCandidateUsageObservation() {
     f.schema = "lince"; f.rawInput = "nihao"; f.rawCaret = 5; f.preedit = "ni hao";
     value = engine.action(1, value.revision, 13, 0, "");
     const auto selected = engine.candidateUsage(1, value.revision, 0, false);
-    CHECK(selected == std::vector<std::string>({"nihao", "词😀", "", "0"}));
-    CHECK(engine.candidateUsageKey(1, value.revision, ' ', 0).back() == "3");
+    CHECK(selected == std::vector<std::string>({"nihao", "词😀", "", "0", "0", "", "", "词😀"}));
+    CHECK(engine.candidateUsageEnter(1, value.revision, 0) ==
+        std::vector<std::string>({"nihao", "nihao", "", "-1", "0", "", "", "词😀"}));
+    CHECK(engine.candidateUsageEnter(1, value.revision, 1).empty());
+    CHECK(engine.candidateUsageKey(1, value.revision, ' ', 0)[3] == "3");
     CHECK(engine.candidateUsageKey(1, value.revision, '2', 0).empty()); // schema selects a/b/c
     CHECK(engine.candidateUsageKey(1, value.revision, ' ', 4).empty());
     CHECK(engine.candidateUsageKey(1, value.revision, 'x', 0).empty());
@@ -994,7 +997,9 @@ void testCandidateUsageObservation() {
     CHECK(engine.candidateUsage(1, value.revision - 1, 0, false).empty());
     CHECK(engine.candidateUsage(1, value.revision, 10001, false).empty());
     const auto reads = f.rawReads;
-    f.privateMode = true; CHECK(engine.candidateUsage(1, value.revision, 0, false).empty());
+    f.privateMode = true;
+    CHECK(engine.candidateUsage(1, value.revision, 0, false).empty());
+    CHECK(engine.candidateUsageEnter(1, value.revision, 0).empty());
     f.privateMode = false; f.noLearning = true; CHECK(engine.candidateUsage(1, value.revision, 0, false).empty());
     f.noLearning = false; f.ascii = true; CHECK(engine.candidateUsage(1, value.revision, 0, false).empty());
     f.ascii = false; CHECK(f.rawReads == reads);
@@ -1104,16 +1109,18 @@ void testCorrectionMenu() {
         originals[4], "", originals[5], "", originals[6], ""};
     checkSlices(menu);
     CHECK(engine.candidateUsage(1, value.revision, 1, false) ==
-        std::vector<std::string>({"numenhao", "你们好", "nimenhao", "1"}));
+        std::vector<std::string>({"numenhao", "你们好", "nimenhao", "1", "1", "nimenhao", "你们好", originals[0]}));
     CHECK(engine.candidateUsage(1, value.revision, 2, false) ==
-        std::vector<std::string>({"numenhao", originals[1], "", "2"}));
+        std::vector<std::string>({"numenhao", originals[1], "", "2", "1", "nimenhao", "你们好", originals[0]}));
+    CHECK(engine.candidateUsageEnter(1, value.revision, 0) ==
+        std::vector<std::string>({"numenhao", "numenhao", "", "-1", "1", "nimenhao", "你们好", originals[0]}));
     CHECK(value.labels == std::vector<std::string>({"1 ", "2 ", "3 "}) && value.highlighted == 0);
     CHECK(engine.action(1, value.revision - 1, 1, 1, "").gate == Stale && selectedInput.empty());
     value = engine.action(1, value.revision, 2, 1, "");
     CHECK(value.page == 1 && value.candidates == std::vector<std::string>({"你们号", originals[2], "你们哈"}));
     CHECK(value.preview == "你们号");
     CHECK(engine.candidateUsageKey(1, value.revision, '3', 0) ==
-        std::vector<std::string>({"numenhao", "你们哈", "nimenha", "5"}));
+        std::vector<std::string>({"numenhao", "你们哈", "nimenha", "5", "1", "nimenhao", "你们好", originals[0]}));
     value = engine.key(1, '3', 0, false);
     CHECK(selectedInput == "nimenha" && f.selectedGlobal == 0);
     offer("numenhao", variants);
@@ -1125,6 +1132,40 @@ void testCorrectionMenu() {
     offer("numenhao", variants);
     value = engine.action(1, value.revision, 12, 3, "");
     CHECK(f.deletedGlobal == 5); // A new synthetic word has no original deletion target.
+
+    // A complete ASCII dictionary match is an explicit original path. It may
+    // not be replaced by a Chinese correction, while the normal Chinese case
+    // above still offers and ranks corrections.
+    auto english = [&](const std::string& raw, const std::string& word) {
+        originals = savedOriginals;
+        originals[0] = word;
+        originalMetadata.assign(7, "LC1:0:" + std::to_string(raw.size()) + ":-54");
+        offer(raw, "nimenhao\t0"); // A higher-scored Chinese correction must not win.
+        CHECK(value.candidates[0] == word && value.comments[0].empty());
+        CHECK(engine.candidates(1, 0, 64).size() == originals.size() * 2);
+    };
+    english("github", "GitHub");
+    CHECK(engine.candidateUsage(1, value.revision, 0, false) ==
+        std::vector<std::string>({"github", "GitHub", "", "0", "0", "", "", "GitHub"}));
+    english("githubpages", "GitHub Pages");
+    english("githubcopilot", "GitHub Copilot");
+    english("githubactions", "GitHub Actions");
+    english("ios", "iOS");
+    english("gists", "gists"); // Lowercase dictionary words also have genuine Phrase metadata.
+    originalMetadata[0].clear();
+    offer("gists", "nimenhao\t0");
+    CHECK(value.candidates[0] == "gists" && value.candidates[1] == "你们好"); // Raw echo does not suppress correction.
+    originalMetadata[0] = "LC1:0:2:-54";
+    offer("gists", "nimenhao\t0");
+    CHECK(value.candidates[0] == "你们好"); // A partial ASCII match does not gain protection.
+    originalMetadata.assign(7, "LC1:0:6:-54");
+    originals[0] = "普通首选";
+    originals[1] = "GitHub";
+    offer("github", "nimenhao\t0");
+    CHECK(value.candidates[0] == "普通首选" && value.candidates[1] == "GitHub");
+    CHECK(value.candidates[2] == "你们好"); // Lower matches are barriers, not a global correction veto.
+    originals = savedOriginals;
+    resetScores();
 
     // The best correction can win first. Space and numeric selection must use
     // the displayed menu, and the preview must follow its new first candidate.

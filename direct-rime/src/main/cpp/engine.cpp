@@ -1161,8 +1161,39 @@ std::vector<std::string> Engine::candidateUsage(int64_t generation, int64_t revi
     const auto words = candidates(generation, global, 1);
     if (words.size() < 2 || words[0].empty() || words[0].size() > 512) return {};
     const int correction = correctedMenu ? correctionIndex(global) : -1;
+    const auto original = rawCandidates(0, 1);
+    const std::string originalTop = original.size() >= 2 ? original[0] : "";
+    const bool offered = correctedMenu && correctionRootMatches();
+    const std::string topPinyin = offered ? corrections_.front().input : "";
+    const std::string topText = offered ? corrections_.front().text : "";
     return {raw->text, words[0], correction >= 0 ? corrections_[correction].input : "",
-        std::to_string(global)};
+        std::to_string(global), offered ? "1" : "0", topPinyin, topText, originalTop};
+}
+std::vector<std::string> Engine::candidateUsageEnter(int64_t generation, int64_t revision, int mask) {
+    owner();
+    if (gate(generation) != Ready || revision != revision_ || sessionNoLearning_ ||
+        (mask & ((1 << 0) | (1 << 2) | (1 << 3) | (1 << 6) | (1 << 26))) ||
+        !strokeSequence_.empty() || api_->get_option(session_, "ascii_mode") ||
+        api_->get_option(session_, "private_mode") || api_->get_option(session_, "_no_learning")) return {};
+    char schema[1024]{};
+    if (!api_->get_current_schema(session_, schema, sizeof(schema)) ||
+        (std::string(schema) != "lince" && std::string(schema) != "double_pinyin" &&
+         std::string(schema) != "double_pinyin_flypy")) return {};
+    const auto raw = rawInput(generation, revision);
+    if (!raw || raw->text.empty() || raw->text.size() > 64 || raw->caret != static_cast<int>(raw->text.size()) ||
+        !std::all_of(raw->text.begin(), raw->text.end(), [](char c) {
+            return (c >= 'a' && c <= 'z') || c == '\'' || c == ';';
+        })) return {};
+    RimeContext context{}; RIME_STRUCT_INIT(RimeContext, context);
+    if (!api_->get_context(session_, &context)) return {};
+    ScopeExit cleanup([&] { api_->free_context(&context); });
+    if (context.composition.sel_start != 0) return {};
+    const bool offered = !corrections_.empty() && correctionRootMatches();
+    if (!corrections_.empty() && !offered) return {};
+    const auto original = rawCandidates(0, 1);
+    const std::string originalTop = original.size() >= 2 ? original[0] : "";
+    return {raw->text, raw->text, "", "-1", offered ? "1" : "0",
+        offered ? corrections_.front().input : "", offered ? corrections_.front().text : "", originalTop};
 }
 std::vector<std::string> Engine::candidateUsageKey(int64_t generation, int64_t revision, int sym, int mask) {
     owner();

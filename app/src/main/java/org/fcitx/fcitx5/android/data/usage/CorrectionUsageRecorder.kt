@@ -23,6 +23,14 @@ internal class CorrectionUsageRecorder private constructor(private val context: 
     data class Observation(
         val token: Long, val schema: String, val raw: String, val chosen: String,
         val corrected: String, val rank: Int, val method: String, val correctionEnabled: Boolean,
+        val correctionOffered: Boolean = corrected.isNotEmpty(),
+        val correctionOutcome: String = correctionUsageOutcome(method, correctionOffered, corrected),
+        val topCorrectionPinyin: String = "",
+        val topCorrectionText: String = "",
+        val originalTopText: String = "",
+        val commitScope: String = "whole",
+        val chosenScript: String = correctionUsageScript(chosen),
+        val exactRawMatch: Boolean = chosen.equals(raw, ignoreCase = true),
     )
     private sealed interface Command {
         data class Record(val observation: Observation) : Command
@@ -54,7 +62,9 @@ internal class CorrectionUsageRecorder private constructor(private val context: 
                                     value.corrected, value.rank, value.method,
                                     if (value.schema != "lince") "unknown_double_pinyin"
                                     else if (PinyinCorrection.fullySegmentable(value.raw)) "segmentable" else "not_segmentable",
-                                    value.correctionEnabled))
+                                    value.correctionEnabled, value.correctionOffered, value.correctionOutcome,
+                                    value.topCorrectionPinyin, value.topCorrectionText, value.originalTopText,
+                                    value.commitScope, value.chosenScript, value.exactRawMatch))
                             } catch (_: Exception) { dropped.incrementAndGet() }
                         }
                     }

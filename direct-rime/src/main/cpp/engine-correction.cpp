@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: LGPL-2.1-or-later */
 #include "engine.h"
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -19,6 +20,23 @@ std::string text(const char* value) { return value ? value : ""; }
 bool spelling(const std::string& value) {
     return value.size() >= 2 && value.size() <= 25 &&
         std::all_of(value.begin(), value.end(), [](char c) { return (c >= 'a' && c <= 'z') || c == '\'' || c == ';'; });
+}
+// Text equality alone cannot distinguish a lowercase dictionary word from a
+// raw-code echo. Callers must also require full Phrase coverage in the private
+// probe metadata before treating this as an explicit dictionary match.
+bool explicitAsciiMatch(const std::string& candidate, const std::string& input) {
+    if (candidate.empty() || candidate.size() > 512) return false;
+    std::string compact;
+    compact.reserve(candidate.size());
+    for (const unsigned char c : candidate) {
+        if (c >= 0x80) return false;
+        if (std::isspace(c)) continue;
+        compact.push_back(static_cast<char>(std::tolower(c)));
+    }
+    if (compact.size() != input.size()) return false;
+    for (size_t i = 0; i < compact.size(); ++i)
+        if (compact[i] != static_cast<char>(std::tolower(static_cast<unsigned char>(input[i])))) return false;
+    return true;
 }
 bool supported(const std::string& schema) {
     static const std::set<std::string> schemas{"lince", "double_pinyin",
@@ -130,6 +148,7 @@ void Engine::buildCorrection(const std::string& variants) {
     std::map<std::string, double> originalWeights;
     if (!api_->set_input(probe, original.c_str()) || text(api_->get_input(probe)) != original) return;
     const auto probedOriginals = rawCandidates(0, competitionLimit, probe);
+    std::set<std::string> explicitDictionaryWords;
     for (size_t i = 0; i + 1 < probedOriginals.size(); i += 2) {
         const auto weight = probeWeight(probedOriginals[i + 1], original.size(), false);
         if (weight) {
@@ -137,7 +156,20 @@ void Engine::buildCorrection(const std::string& variants) {
             if (found == originalWeights.end()) originalWeights.emplace(probedOriginals[i], *weight);
             else found->second = std::max(found->second, *weight);
         }
+        // LC1 is emitted only for genuine Phrase/Sentence objects. Requiring
+        // full coverage distinguishes "gists" from a plain raw-code echo and
+        // rejects prefix dictionary matches even if their text happens to fit.
+        if (explicitAsciiMatch(probedOriginals[i], original) &&
+            probeWeight(probedOriginals[i + 1], original.size(), true))
+            explicitDictionaryWords.insert(probedOriginals[i]);
     }
+    std::vector<int> protectedOriginals;
+    for (size_t i = 0; i + 1 < originals.size(); i += 2)
+        if (explicitDictionaryWords.count(originals[i])) protectedOriginals.push_back(static_cast<int>(i / 2));
+    // Keep a full English dictionary match at the top; lower matches form a
+    // barrier before which no corrections can be inserted. This does not skip
+    // segmentable Chinese pinyin: “我们在聊一会／我们再聊一会” still competes.
+    if (!protectedOriginals.empty() && protectedOriginals.front() == 0) return;
     // External profiles without metadata have no defensible common score scale.
     if (!originals.empty() && originalWeights.empty()) return;
     std::istringstream lines(variants);
@@ -203,8 +235,10 @@ void Engine::buildCorrection(const std::string& variants) {
         for (size_t i = 0; i + 1 < originals.size(); i += 2) {
             if (std::binary_search(correctionPromoted_.begin(), correctionPromoted_.end(), static_cast<int>(i / 2))) continue;
             const auto weight = originalWeights.find(originals[i]);
+            const bool beforeProtected = std::any_of(protectedOriginals.begin(), protectedOriginals.end(),
+                [index = static_cast<int>(i / 2)](int protectedIndex) { return index <= protectedIndex; });
             // Unscored schema items keep their native priority.
-            while (next < corrections_.size() && weight != originalWeights.end() &&
+            while (!beforeProtected && next < corrections_.size() && weight != originalWeights.end() &&
                    *corrections_[next].score > weight->second) {
                 correctionPositions_.push_back(position++);
                 ++next;

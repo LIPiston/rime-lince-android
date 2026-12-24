@@ -64,8 +64,11 @@ public:
     Snapshot action(int64_t generation, int64_t revision, int action, int index,
                     const std::string& value, bool statistics = false);
     std::optional<RawInput> rawInput(int64_t generation, int64_t revision);
-    // Opt-in observation before a candidate commit; rejects private/stale/partial input.
+    // Opt-in observation before a candidate commit; returns raw, chosen, correction,
+    // absolute index and the current correction context.
     std::vector<std::string> candidateUsage(int64_t generation, int64_t revision, int index, bool pageLocal);
+    // Opt-in observation before Enter commits the raw spelling.
+    std::vector<std::string> candidateUsageEnter(int64_t generation, int64_t revision, int mask);
     std::vector<std::string> candidateUsageKey(int64_t generation, int64_t revision, int sym, int mask);
     bool deploy();
     // True when the last forced deployment reported failures but left a usable workspace.

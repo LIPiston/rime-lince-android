@@ -618,10 +618,13 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
             if (!up) statusHints.clear()
             val previous = snapshot
             if (!up) publicationState.clearCorrectionTransition()
-            val usage = if (up || bypass || (sym != 32 && sym != 0xff80 && sym !in 48..57 && sym !in 0xffb0..0xffb9)) null
-                else candidateUsageObservation(if (sym == 32 || sym == 0xff80) "space" else "number_key") {
-                    Native.candidateUsageKey(it.generation, it.revision, sym, states.toInt())
-                }
+            val enter = sym == 0xff0d || sym == 0xff8d || sym == 0xff0a
+            val selectionKey = sym == 32 || sym == 0xff80 || sym in 48..57 || sym in 0xffb0..0xffb9
+            val usage = if (up || bypass || (!enter && !selectionKey)) null else if (enter)
+                candidateUsageObservation("enter") { Native.candidateUsageEnter(it.generation, it.revision, states.toInt()) }
+            else candidateUsageObservation(if (sym == 32 || sym == 0xff80) "space" else "number_key") {
+                Native.candidateUsageKey(it.generation, it.revision, sym, states.toInt())
+            }
             val result = if (bypass) null else interactivePriority.run { Native.key(expected, sym, states.toInt(), up) }
             recordCandidateUsage(usage, result)
             val nativeAt = if (BuildConfig.INPUT_DIAGNOSTICS) SystemClock.elapsedRealtimeNanos() else 0L
@@ -763,17 +766,32 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
         // Optional diagnostics must not prevent an input operation or log its contents on failure.
         return try {
             val data = read(current)
-            if (data.size != 4 || data[1].length > 128 || data[1].none { it.code in 0x3400..0x9fff }) null
-            else CorrectionUsageRecorder.Observation(state.token, current.schema, data[0], data[1], data[2],
-                data[3].toInt(), method, AppPrefs.isInitialized() && AppPrefs.getInstance().keyboard.autoCorrection.getValue())
+            if (data.size != 8 || data[0].length !in 1..64 ||
+                data[0].any { it !in 'a'..'z' && it != '\'' && it != ';' } ||
+                data[1].isEmpty() || data[1].length > 128 ||
+                data[2].length > 128 || data[5].length > 128 || data[6].length > 512 || data[7].length > 512) null
+            else {
+                val corrected = data[2]
+                val offered = data[4] == "1"
+                val rank = data[3].toIntOrNull() ?: return null
+                CorrectionUsageRecorder.Observation(state.token, current.schema, data[0], data[1], corrected,
+                    rank, method,
+                    AppPrefs.isInitialized() && AppPrefs.getInstance().keyboard.autoCorrection.getValue(),
+                    correctionOffered = offered,
+                    topCorrectionPinyin = data[5], topCorrectionText = data[6], originalTopText = data[7],
+                    exactRawMatch = data[1].equals(data[0], ignoreCase = true))
+            }
         } catch (_: Exception) { null }
     }
 
     private fun recordCandidateUsage(usage: CorrectionUsageRecorder.Observation?, result: Snapshot?) {
-        // Count only a complete matching Rime commit delivered to this editor. Partial choices,
-        // failed recomposition, stale targets, releases and raw Enter never become training labels.
+        // Count only a matching Rime commit delivered to this editor. A non-empty preedit is a
+        // valid partial segment commit; stale targets, failed recomposition and releases fail the
+        // exact text check and are discarded. Enter is separately marked by its observation.
         if (usage != null && result?.ready == true && result.generation == inputSession &&
-            result.commit == usage.chosen && result.preedit.isEmpty()) correctionUsage.offer(usage)
+            result.commit == usage.chosen && result.commit.isNotEmpty()) {
+            correctionUsage.offer(usage.copy(commitScope = if (result.preedit.isEmpty()) "whole" else "partial"))
+        }
     }
 
     override suspend fun select(idx: Int) = idx >= 0 && performAction(if (pagingMode == 0) 11 else 1, idx)?.ready == true

@@ -384,6 +384,10 @@ extern "C" JNIEXPORT jobjectArray JNICALL JNI_METHOD(candidateUsage)(JNIEnv* env
     try { return strings(env, instance().candidateUsage(generation, revision, index, pageLocal)); }
     catch (const std::exception& e) { error(env, e); return nullptr; }
 }
+extern "C" JNIEXPORT jobjectArray JNICALL JNI_METHOD(candidateUsageEnter)(JNIEnv* env, jobject, jlong generation, jlong revision, jint mask) {
+    try { return strings(env, instance().candidateUsageEnter(generation, revision, mask)); }
+    catch (const std::exception& e) { error(env, e); return nullptr; }
+}
 extern "C" JNIEXPORT jobject JNICALL JNI_METHOD(rawInput)(JNIEnv* env, jobject, jlong generation, jlong revision) {
     try {
         auto value = instance().rawInput(generation, revision);

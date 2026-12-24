@@ -34,6 +34,15 @@ class PinyinCorrectionTest {
         assertEquals("nimenhao", PinyinCorrection.variants("numenhao", "lince").first())
     }
 
+    @Test fun `dictionary word protection does not disable normal Chinese typo variants`() {
+        // Whether a decoded ASCII dictionary candidate protects the native menu is
+        // decided by the native candidate list. Spelling search remains available
+        // for Chinese corrections and does not globally skip segmentable input.
+        assertEquals("nimenhao", PinyinCorrection.variants("numenhao", "lince").first())
+        assertTrue(PinyinCorrection.variants("github", "lince").isNotEmpty())
+        assertTrue(PinyinCorrection.fullySegmentable("nihao"))
+    }
+
     @Test fun `three nearby key errors can be corrected in the same sentence`() {
         assertEquals("wojintianqulebeijing", PinyinCorrection.variants("wijinyianqulebeijinf", "lince").first())
     }
