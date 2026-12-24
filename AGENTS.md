@@ -3,7 +3,7 @@
 供本仓库及 fork 的 AI 编程助手使用。路径相对仓库根；遵循当前授权与目录指令。开始修改前必须阅读 [规则总表](docs/RULES.zh-CN.md)，全部现行文档及其职责见 [文档索引](docs/DOCUMENTATION.zh-CN.md)，产品介绍见 [项目说明](README.md)。事实以代码、构建和本次验证为先，历史报告不代表当前通过。
 
 本项目为中州鹅衍生的独立猞猁拼音 Android 应用；保留上游历史和组件许可。
-`rime/rime-lince` 的 Gitlink 是资源基线；CI／发行自动选择上游 main 并固定本次快照，覆盖只写生成副本。当前代码主线为 `main`；分支和远端以现场检查及当前授权为准。
+`rime/rime-lince` 的 Gitlink 是可按需调整的资源基线；更新时审查所选上游提交，并递增 `rime/bundle-policy.json` 的 `resourceEpoch`。CI／发行自动选择上游 main 并固定本次快照，覆盖只写生成副本。当前代码主线为 `main`；分支和远端以现场检查及当前授权为准。
 
 ## 项目与入口
 
@@ -34,7 +34,7 @@
 
 先查 `git status --short --branch`、`git branch -vv`、`git submodule status`、`git worktree list` 和 `git remote -v`，保留已有修改与暂存。分支和远端以现场为准。
 
-有 `origin` 且需要更新时用 `git fetch --no-recurse-submodules --prune origin`；按构建需要初始化子模块；CI／发行按资源快照流程自动获取 main，普通本地构建保留固定基线。找符号同时查生产调用和测试，文件存在不等于仍在使用。
+有 `origin` 且需要更新时用 `git fetch --no-recurse-submodules --prune origin`；按构建需要初始化子模块。资源 Gitlink 可按审查结果更新；普通本地构建要求已提交基线与上游 main 一致，CI／发行则按资源快照流程选择 main，并要求其为 Gitlink 基线的后继提交。找符号同时查生产调用和测试，文件存在不等于仍在使用。
 
 按改动阅读相关契约：
 
