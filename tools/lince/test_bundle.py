@@ -138,12 +138,51 @@ class BundleTest(unittest.TestCase):
         self.assertIsNotNone(executable, 'Install host Lua to check the generated prediction overlay')
         subprocess.run([executable, str(bundle.ROOT / 'tools/lince/test_prediction_backspace.lua'),
                         str(self.output / 'data/lua/lince_prediction.lua')], check=True)
-        original = (bundle.ROOT / 'rime/rime-lince/lua/lince_prediction.lua').read_bytes()
-        for incompatible in (b'-- changed upstream', original + original,
-                             self.data['lua/lince_prediction.lua']):
-            with self.subTest(content=incompatible[:40]), \
-                    self.assertRaisesRegex(ValueError, 'BackSpace overlay target'):
-                bundle.prediction_backspace(incompatible)
+
+    def test_prediction_hook_is_added_when_upstream_keeps_only_select_character(self):
+        source = (bundle.ROOT / 'rime/rime-lince/lua/select_character.lua').read_text()
+        hook = (bundle.ROOT / 'rime/android/prediction/select_character.lua.inc').read_text()
+        # Older pinned baselines still contain this Android-only hook. Model the
+        # cleaned upstream file by removing it before exercising the overlay.
+        cleaned = source.replace(hook, '', 1)
+        generated = bundle.prediction_select_character(cleaned.encode()).decode()
+        self.assertEqual(1, generated.count(hook))
+        self.assertIn('context:set_property("lince_stats_commit", part1)', generated)
+        self.assertIn('context:clear()', generated)
+
+    def test_prediction_build_does_not_read_submodule_prediction_files(self):
+        source = bundle.ROOT / 'rime/rime-lince'
+        forbidden = {source / path for path in bundle.PREDICTION_RUNTIME}
+        forbidden.update(source / 'others/docs/licenses' / name for name in bundle.PREDICTION_NOTICES)
+        read_bytes = Path.read_bytes
+
+        def without_legacy(file):
+            self.assertNotIn(file, forbidden, 'Android must build after upstream removes prediction')
+            return read_bytes(file)
+
+        with tempfile.TemporaryDirectory() as folder, patch.object(Path, 'read_bytes', without_legacy):
+            manifest = bundle.generate(Path(folder) / 'bundle')
+        records = {r['path']: r for r in manifest['files']}
+        for path in bundle.PREDICTION_RUNTIME:
+            self.assertEqual('rime/android/prediction/runtime/' + path, records[path]['source'])
+            self.assertIn('prediction-adapter', records[path]['licenses'])
+
+    def test_prediction_character_hook_keeps_base_character_selection(self):
+        original = (bundle.ROOT / 'rime/rime-lince/lua/select_character.lua').read_bytes()
+        hook = (bundle.ROOT / 'rime/android/prediction/select_character.lua.inc').read_bytes()
+        cleaned = original.replace(hook, b'')
+        anchor = b'        context:set_property("lince_stats_commit", part1)\n'
+        expected = cleaned.replace(anchor, anchor + hook, 1)
+        generated = bundle.prediction_select_character(original)
+        self.assertEqual(expected, generated)
+        self.assertEqual(expected, bundle.prediction_select_character(cleaned))
+        self.assertEqual(expected, bundle.prediction_select_character(generated))
+        self.assertIn(b'engine:commit_text(part1)', cleaned)
+        self.assertIn(b'context:push_input(part2)', cleaned)
+        for incompatible in (b'-- changed base script', original + original,
+                             cleaned + b'\ncontext:set_property("lince_prediction_unknown", "x")'):
+            with self.subTest(content=incompatible[:40]), self.assertRaisesRegex(ValueError, 'select_character'):
+                bundle.prediction_select_character(incompatible)
 
     def test_scowl_dictionary_replaces_retired_google_path_and_keeps_notice(self):
         self.assertIn('en_dicts/scowl.dict.yaml', self.data)

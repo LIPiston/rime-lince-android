@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "sources": {
+    "lince-functional-fixture-v1": {
+      "title": "猞猁联想链路原创功能夹具",
+      "author": "LIPiston / rime-lince contributors",
+      "license": "GPL-3.0-only",
+      "origin": "others/prediction/fixture.tsv",
+      "purpose": "functional-fixture",
+      "description": "本次原型编写的短词对，分数人为指定；不是语料统计、用户文本或高质量公共预测库。"
+    }
+  }
+}

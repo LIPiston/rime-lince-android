@@ -1,0 +1,20 @@
+{
+  "format": 1,
+  "tatoeba": {
+    "file": "tatoeba-cmn-20261219.tsv.bz2",
+    "sha256": "aa78ac9fe4686e3a2b366251d5d1d4a84caa0b05b3a8a96aa4d833893b6171ed",
+    "url": "https://downloads.tatoeba.org/exports/per_language/cmn/cmn_sentences_detailed.tsv.bz2",
+    "snapshot_utc": "2026-12-19",
+    "license": "CC-BY-2.0-FR",
+    "license_url": "https://creativecommons.org/licenses/by/2.0/fr/",
+    "terms": "https://tatoeba.org/en/terms_of_use",
+    "downloads": "https://tatoeba.org/en/downloads"
+  },
+  "lufsx": {
+    "file": "lufsx-overrides.tsv",
+    "sha256": "7eed0f1314d9fc6afb66f50f34aa51275ad66937e1dd65475ce9265bcdac868f",
+    "commit": "01f2125a13f0d8feb22c2582d2e2582c133ba320",
+    "license": "GPL-3.0-only",
+    "origin": "https://github.com/LufsX/rime/blob/01f2125a13f0d8feb22c2582d2e2582c133ba320/tools/predict/overrides.tsv"
+  }
+}

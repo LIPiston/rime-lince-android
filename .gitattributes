@@ -23,6 +23,9 @@ docs/notices/native-headers/COPYING.* -text -whitespace
 docs/notices/native-headers/LICENSE.* -text -whitespace
 docs/notices/native-headers/COPYRIGHT.* -text -whitespace
 
+# Empty third TSV field is significant in the migrated prediction overrides.
+tools/lince/prediction/resources/data/lufsx-overrides.tsv -whitespace
+
 # Preserve the exact source bytes of vendored Foxy Rime knowledge.
 app/src/main/assets/assistants/rime/foxy/** -text
 app/src/main/assets/assistants/rime/*.md text eol=lf

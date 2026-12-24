@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "policyVersion": 1,
-  "resourceEpoch": 20,
+  "resourceEpoch": 21,
   "repository": "https://github.com/LIPiston/rime-lince.git",
   "androidUpstreamCommit": "8c724066c963fcf5399062450066ae16a4d46f5b",
   "schemas": [
@@ -24,7 +24,6 @@
     "radical_pinyin.dict.yaml",
     "symbols_v.yaml",
     "symbols_caps_v.yaml",
-    "lince_prediction.yaml",
     "custom_phrase.txt"
   ],
   "directories": [
@@ -46,6 +45,14 @@
     "lua/cold_word_drop/reduce_freq_words.lua"
   ],
   "licenses": [
+    {
+      "id": "prediction-adapter",
+      "status": "reviewed",
+      "license": "GPL-3.0-only",
+      "source": "LIPiston/rime-lince ccd6f1d9128b4eb1638f396641ca434f972c7dcf; extracted and maintained in rime-lince-android",
+      "evidence": "licenses/prediction/Android-MIGRATION.md",
+      "patterns": ["lince_prediction.yaml", "lua/lince_prediction*.lua"]
+    },
     {
       "id": "prediction-public",
       "status": "reviewed",

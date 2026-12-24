@@ -1,0 +1,113 @@
+{
+  "formatVersion": 1,
+  "repository": "https://github.com/LIPiston/rime-lince",
+  "commit": "ccd6f1d9128b4eb1638f396641ca434f972c7dcf",
+  "license": "GPL-3.0-only AND third-party notices",
+  "notes": [
+    "2026-12-24 extracted into rime-lince-android; sourceSha256 identifies the original source before Android adaptations.",
+    "Runtime sources include existing Android BackSpace, saved-switch and chat overlays; build/test paths are adapted to this repository.",
+    "Frozen predict.db and attribution assets retain their own manifest and licenses."
+  ],
+  "files": [
+    {
+      "source": "lince_prediction.yaml",
+      "sourceSha256": "ceeb4830b37b1b3a113ac5a6e26612275246eb5fa3021678d92f7abbc2db1e88",
+      "destination": "rime/android/prediction/runtime/lince_prediction.yaml"
+    },
+    {
+      "source": "lua/lince_prediction.lua",
+      "sourceSha256": "7b77f4f6db78ad6d88d2cdff880e55a6ce34a8defe2a2af491ec6f074f6d75a5",
+      "destination": "rime/android/prediction/runtime/lua/lince_prediction.lua"
+    },
+    {
+      "source": "lua/lince_prediction_filter.lua",
+      "sourceSha256": "ce55e498a9d37e096dca6a4d0ab21e1da16ed3ddb9c5d5e410b99f3f73aa5d07",
+      "destination": "rime/android/prediction/runtime/lua/lince_prediction_filter.lua"
+    },
+    {
+      "source": "lua/lince_prediction_fallback.lua",
+      "sourceSha256": "3768af0affa8d46ec7c53e9f8c49bd1ef26fdf3a60cf4aa21b8c11a28b7edd1d",
+      "destination": "rime/android/prediction/runtime/lua/lince_prediction_fallback.lua"
+    },
+    {
+      "source": "lua/lince_prediction_learning.lua",
+      "sourceSha256": "e7e4e032603e17d47dd1f58da4f89bd71500c58d90a169ddbef2f640ebe61575",
+      "destination": "rime/android/prediction/runtime/lua/lince_prediction_learning.lua"
+    },
+    {
+      "source": "others/scripts/prediction.py",
+      "sourceSha256": "ad8d60692d8cc88fac53320c0fa53b5456b8c9092108ce355c5c594222542d6c",
+      "destination": "tools/lince/prediction/prediction.py"
+    },
+    {
+      "source": "others/scripts/build_prediction_public.py",
+      "sourceSha256": "4cb35cfd81efb63c8da62a285e7d99c009a3e8accc61570a23b8eada870d8390",
+      "destination": "tools/lince/prediction/build_prediction_public.py"
+    },
+    {
+      "source": "others/scripts/prepare_prediction_native.py",
+      "sourceSha256": "3624db7d3f54b3dcf5998093210a4af8e147c2a5d5934aaddd58396e4b96c798",
+      "destination": "tools/lince/prediction/prepare_prediction_native.py"
+    },
+    {
+      "source": "others/scripts/test_prediction.py",
+      "sourceSha256": "95fb1700c052f78ca78bdcb81607efc7b0beb5a67c72f5112e63032a83eda6a7",
+      "destination": "tools/lince/prediction/test_prediction.py"
+    },
+    {
+      "source": "others/scripts/test_prediction_rime.py",
+      "sourceSha256": "c7db847442e0dc14eee37a9c8fc4c149a646cde8cb403784af8235b5b23ad82e",
+      "destination": "tools/lince/prediction/test_prediction_rime.py"
+    },
+    {
+      "source": "others/prediction/data/lufsx-overrides.tsv",
+      "sourceSha256": "7eed0f1314d9fc6afb66f50f34aa51275ad66937e1dd65475ce9265bcdac868f",
+      "destination": "tools/lince/prediction/resources/data/lufsx-overrides.tsv"
+    },
+    {
+      "source": "others/prediction/data/sources.lock.json",
+      "sourceSha256": "b5204155a327c6d07fadb941c4f6167dc141ff92517c63ce150af08cd83d6152",
+      "destination": "tools/lince/prediction/resources/data/sources.lock.json"
+    },
+    {
+      "source": "others/prediction/data/tatoeba-cmn-20261219.tsv.bz2",
+      "sourceSha256": "aa78ac9fe4686e3a2b366251d5d1d4a84caa0b05b3a8a96aa4d833893b6171ed",
+      "destination": "tools/lince/prediction/resources/data/tatoeba-cmn-20261219.tsv.bz2"
+    },
+    {
+      "source": "others/prediction/fixture.tsv",
+      "sourceSha256": "02a1e114920aae674063f76bc7e8f99aed6e8b55ec75ce27fdf510f49bcb9664",
+      "destination": "tools/lince/prediction/resources/fixture.tsv"
+    },
+    {
+      "source": "others/prediction/gram-contract.schema.json",
+      "sourceSha256": "f55708d87c7e2c407c73697a73076b555382d3feadb7593815d3635669f6d19d",
+      "destination": "tools/lince/prediction/resources/gram-contract.schema.json"
+    },
+    {
+      "source": "others/prediction/learning.custom.yaml",
+      "sourceSha256": "64eae368dc763c138a2b504985d1cfb39ffbefeadda71c6615e41dda4b9e5225",
+      "destination": "tools/lince/prediction/resources/learning.custom.yaml"
+    },
+    {
+      "source": "others/prediction/native_tool.cc",
+      "sourceSha256": "56973590253ad2cdd26036e1e98f0975cdf28429d9d3365cb46f6cdcf15a97fa",
+      "destination": "tools/lince/prediction/resources/native_tool.cc"
+    },
+    {
+      "source": "others/prediction/rime_probe.cc",
+      "sourceSha256": "e2d75dee62e59cab8d8cff835df6aac5c41dfd5683f19a9d2a05e1521b306a1f",
+      "destination": "tools/lince/prediction/resources/rime_probe.cc"
+    },
+    {
+      "source": "others/prediction/sources.json",
+      "sourceSha256": "5730a5384475bcb008c01bf527e98dc48d96f3a3920f8d18f8029476c9bf5941",
+      "destination": "tools/lince/prediction/resources/sources.json"
+    },
+    {
+      "source": "others/prediction/suffixes.txt",
+      "sourceSha256": "ac2f93eac82bd40192a5a8b77578b272e9c49f2a15eb126aa1ace18effae9b5f",
+      "destination": "tools/lince/prediction/resources/suffixes.txt"
+    }
+  ]
+}
