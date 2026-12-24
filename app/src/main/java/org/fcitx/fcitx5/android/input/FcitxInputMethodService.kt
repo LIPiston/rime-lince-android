@@ -72,12 +72,15 @@ import kotlinx.coroutines.withContext
 import kotlin.coroutines.EmptyCoroutineContext
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.BuildConfig
+import org.fcitx.fcitx5.android.FcitxApplication
 import org.fcitx.fcitx5.android.core.CapabilityFlags
 import org.fcitx.fcitx5.android.core.CapabilityFlag
 import org.fcitx.fcitx5.android.core.FcitxAPI
 import org.fcitx.fcitx5.android.core.FcitxEvent
 import org.fcitx.fcitx5.android.core.FcitxKeyMapping
 import org.fcitx.fcitx5.android.core.FormattedText
+import org.fcitx.fcitx5.android.core.HostContextCollector
+import org.fcitx.fcitx5.android.core.HostContextSnapshot
 import org.fcitx.fcitx5.android.core.InputMethodEntry
 import org.fcitx.fcitx5.android.core.KeyState
 import org.fcitx.fcitx5.android.core.KeyStates
@@ -352,6 +355,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     private var capabilityFlags = CapabilityFlags.DefaultFlags
 
     private val selection = CursorTracker()
+    private val hostContextCollector = HostContextCollector()
 
     /**
      * 万象退格保护的 Android 应用层实现（持按住序列，直到手指抬起）。
@@ -377,9 +381,11 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     private var backspaceGuardPanelPreeditNotEmpty = false
 
     private fun feedBackspaceGuardComposingState() {
-        backspaceBoundaryGuard.onComposingStateChanged(
-            backspaceGuardClientPreeditNotEmpty || backspaceGuardPanelPreeditNotEmpty
-        )
+        val nonEmpty = backspaceGuardClientPreeditNotEmpty || backspaceGuardPanelPreeditNotEmpty
+        backspaceBoundaryGuard.onComposingStateChanged(nonEmpty)
+        if (hostContextCollector.onComposingStateChanged(nonEmpty) != null) {
+            postFcitxJob { setHostContext(null) }
+        }
     }
 
     /** 输入会话切换时同时清掉 composing 缓存，避免旧会话状态污染新编辑器。 */
@@ -608,6 +614,67 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     }
 
     fun postFcitxKeyJob(block: suspend FcitxAPI.() -> Unit): Job = postFcitxKeyJob("key", block)
+
+    /**
+     * Admit a text key through the normal FIFO and hand one transient host context snapshot to
+     * the same owner before the key reaches Rime. Candidate display order remains unchanged
+     * until a comparable ordinary Rime score source is available.
+     */
+    fun postFcitxTextKeyJob(block: suspend FcitxAPI.() -> Unit): Job {
+        val hostContext = captureHostContextForInputKey()
+        var delivered = false
+        return postFcitxKeyJob {
+            if (hostContext != null) {
+                setHostContext(hostContext)
+                delivered = true
+            }
+            block()
+        }.also { job ->
+            if (hostContext != null) job.invokeOnCompletion {
+                if (!delivered) hostContextCollector.retry(hostContext)
+            }
+        }
+    }
+
+    /** Read the current editor once at the beginning of a text composition. */
+    private fun captureHostContextForInputKey(): HostContextSnapshot? {
+        val connection = applicationInputConnection ?: run {
+            excludeHostContextForCurrentComposition()
+            return null
+        }
+        if (panelInputConnection != null ||
+            FcitxApplication.getInstance().isDirectBootMode ||
+            capabilityFlags.flags and (CapabilityFlag.PasswordOrSensitive.flag or CapabilityFlag.Disable.flag) != 0UL
+        ) {
+            excludeHostContextForCurrentComposition()
+            return null
+        }
+        if (backspaceGuardClientPreeditNotEmpty || backspaceGuardPanelPreeditNotEmpty || composing.isNotEmpty()) {
+            excludeHostContextForCurrentComposition()
+            return null
+        }
+        val cursor = currentInputSelection
+        return hostContextCollector.capture(
+            inputSession = FcitxDaemon.currentInputSession,
+            editorSession = inputSessionGeneration,
+            connection = connection,
+            cursorStart = cursor.start,
+            cursorEnd = cursor.end,
+            protectedEditor = capabilityFlags.flags and CapabilityFlag.PasswordOrSensitive.flag != 0UL,
+            directBoot = FcitxApplication.getInstance().isDirectBootMode,
+        ) { connection.getTextBeforeCursor(HostContextCollector.MAX_READ_UNITS, 0) }
+    }
+
+    private fun clearHostContextAfterComposition() {
+        hostContextCollector.resetComposition()
+        postFcitxJob { setHostContext(null) }
+    }
+
+    private fun excludeHostContextForCurrentComposition() {
+        if (hostContextCollector.excludeCurrentComposition() != null) {
+            postFcitxJob { setHostContext(null) }
+        }
+    }
 
     /** Literal keys, clipboard text and final voice results share the admitted input FIFO. */
     fun commitLiteralTextOrdered(
@@ -891,6 +958,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
                 }
                 if (requestResult == CommitRequestResult.NO_CONNECTION || requestResult == CommitRequestResult.REQUEST_REJECTED)
                     Logx.w(LogTag.RimeInputQueue, "commit_request_failed generation=${event.inputSession} result=$requestResult")
+                if (requestResult == CommitRequestResult.REQUEST_ACCEPTED) clearHostContextAfterComposition()
                 if (startedAt != 0L) Logx.i(LogTag.RimeInputTiming,
                     "commit generation=${event.inputSession} ordinal=$ordinal event_wait_us=${if (event.commitProducedNanos > 0) (startedAt - event.commitProducedNanos) / 1000 else -1} service_commit_us=${(SystemClock.elapsedRealtimeNanos() - startedAt) / 1000} request_result=$requestResult")
             }
@@ -1614,7 +1682,11 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
             }
             val adjustedSym = adjustAlphabetSymForCaps(sym, states)
             val up = forwardedEvent.action == KeyEvent.ACTION_UP
-            postFcitxKeyJob {
+            if (!up && HostContextCollector.isLikelyTextInputKey(adjustedSym.sym)) {
+                postFcitxTextKeyJob {
+                    sendKey(adjustedSym, states, forwardedEvent.scanCode, up, timestamp)
+                }
+            } else postFcitxKeyJob {
                 sendKey(adjustedSym, states, forwardedEvent.scanCode, up, timestamp)
             }
             return true
@@ -2044,6 +2116,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         inputView?.onEditorInputSessionStarting()
         inputView?.clearTypingEffects()
         panelDismiss?.invoke()
+        hostContextCollector.resetSession()
         anchorPosition.fill(0f)
         decorLocationUpdated = false
         Logx.i(LogTag.ColdStart, "service.onStartInput restarting=$restarting")
@@ -2239,6 +2312,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         } else {
             // cursor update can't match any prediction: it's treated as a user input
             selection.resetTo(newSelStart, newSelEnd)
+            clearHostContextAfterComposition()
         }
         // skip selection range update, we only care about selection cursor (zero width) here
         if (newSelStart != newSelEnd) return
@@ -2474,6 +2548,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         panelDismiss?.invoke()
         editorSession.end()
         endEditorWork()
+        hostContextCollector.resetSession()
         FcitxDaemon.invalidateInputSession()
         Timber.d("onFinishInput")
         onBackspaceGuardSessionChanged()

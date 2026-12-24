@@ -13,6 +13,7 @@ import org.fcitx.fcitx5.android.core.CapabilityFlag
 import org.fcitx.fcitx5.android.core.CapabilityFlags
 import org.fcitx.fcitx5.android.core.FcitxAPI
 import org.fcitx.fcitx5.android.core.FcitxKeyMapping
+import org.fcitx.fcitx5.android.core.HostContextCollector
 import org.fcitx.fcitx5.android.daemon.launchOnReady
 import org.fcitx.fcitx5.android.daemon.FcitxDaemon
 import org.fcitx.fcitx5.android.daemon.FcitxDisconnectedException
@@ -232,10 +233,17 @@ class CommonKeyActionListener :
                 service.backspaceBoundaryGuard.onUserKeyAction()
             }
             when (action) {
-                is FcitxKeyAction -> service.postFcitxKeyJob {
+                is FcitxKeyAction -> if (!action.up && action.act.length == 1 &&
+                    HostContextCollector.isLikelyTextInputKey(action.act[0].code)
+                ) service.postFcitxTextKeyJob {
+                    sendKey(action.act, action.states.states, action.code, action.up)
+                } else service.postFcitxKeyJob {
                     sendKey(action.act, action.states.states, action.code, action.up)
                 }
-                is SymAction -> service.postFcitxKeyJob {
+                is SymAction -> if (!action.up && HostContextCollector.isLikelyTextInputKey(action.sym.sym)
+                ) service.postFcitxTextKeyJob {
+                    sendKey(action.sym, action.states, up = action.up)
+                } else service.postFcitxKeyJob {
                     sendKey(action.sym, action.states, up = action.up)
                 }
                 is CommitAction -> service.commitLiteralTextOrdered(action.text, calculatorKey = action.calculatorKey)

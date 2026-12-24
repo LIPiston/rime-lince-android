@@ -73,6 +73,9 @@ interface FcitxAPI : FcitxImmediateState {
     fun invalidateInputSession(): Long = 0
     suspend fun startInputSession(generation: Long, program: String) {}
 
+    /** Transient context from the current Android editor; unsupported engines ignore it. */
+    suspend fun setHostContext(snapshot: HostContextSnapshot?) {}
+
     /** Only the visible vertical T9 bar needs command-prefix information. */
     suspend fun setT9SymbolTracking(enabled: Boolean) {}
 

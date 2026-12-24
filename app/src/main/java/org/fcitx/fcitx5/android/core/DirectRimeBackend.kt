@@ -166,6 +166,9 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
     private var activeUid = -1
     private var flags = CapabilityFlags.DefaultFlags
     private var appliedNoLearning: Boolean? = null
+    // Kept only for the current owner session. The locked public Rime API has no ordinary
+    // candidate score consumer yet, so this stage transports context without changing order.
+    private var hostContext: HostContextSnapshot? = null
     private var bindingKeys = 0
     private var bindingSelections = 0
     // Written on the owner, read on the caller's dispatcher (select() evaluates its argument
@@ -429,6 +432,7 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
 
     private fun begin(generation: Long) {
         if (!started || generation != inputSession) return
+        hostContext = null
         val request = binding?.takeIf { it.generation == generation }
         if (request?.needsRime == false) { clearBinding(generation); return }
         if (request == null) prepareInputSession(generation, program, flags, true)
@@ -478,9 +482,15 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
         forwardedKeys.clear()
         begin(generation)
     }
+
+    override suspend fun setHostContext(snapshot: HostContextSnapshot?) = onOwner {
+        hostContext = snapshot?.takeIf { it.inputSession == inputSession }
+    }
+
     private fun clearBinding(generation: Long) {
         correctionJob?.cancel()
         assetPrewarmer.invalidate()
+        hostContext = null
         snapshot?.let { if (started) Native.end(it.generation) }
         snapshot = null
         appliedNoLearning = null

@@ -2,7 +2,7 @@
 
 导航：[文档索引](../DOCUMENTATION.zh-CN.md) · [候选重排实施计划](../CANDIDATE_RERANKING_PLAN.zh-CN.md) · [整段拼音纠错评测](CORRECTION_EVALUATION.zh-CN.md)
 
-`tools/candidate-rerank-eval/evaluate.py` 只比较从真实 Android／native 链路捕获的候选顺序，不实现排序模型，也不接入产品代码。Android 测试 `DirectRimeFrontendTest.captureCandidateRerankCorpus` 可用内置合成开发集生成捕获文件；它通过真实 owner 读取候选，并对唯一目标候选做提交映射探测。2026-12-24 在 OnePlus 7 GM1901、Android 16/API 36、arm64-v8a 上捕获 42 个开发样本，候选均可用且 42/42 个映射探测匹配。采集器每例只检查一个候选，未覆盖所有显示位置、分页或删除；该公开开发集不能作为独立验收集，本次没有重排器，因此没有质量提升结论，也没有时延、性能或能耗结论。
+`tools/candidate-rerank-eval/evaluate.py` 只比较从真实 Android／native 链路捕获的候选顺序，不实现排序模型，也不接入产品代码。Android 测试 `DirectRimeFrontendTest.captureCandidateRerankCorpus` 可用内置合成开发集生成捕获文件；它通过真实 owner 读取候选，并对唯一目标候选做提交映射探测。2026-12-24 在 OnePlus 7 GM1901、Android 16/API 36、arm64-v8a 上捕获 42 个开发样本，候选均可用且 42/42 个映射探测匹配。2026-12-24 对上下文采集改动再次运行时，设备在测试完成前断开，未收到有效报告；该次失败不覆盖此前成功捕获。采集器每例只检查一个候选，未覆盖所有显示位置、分页或删除；该公开开发集不能作为独立验收集，本次没有重排器，因此没有质量提升结论，也没有时延、性能或能耗结论。
 
 ## 捕获格式
 
