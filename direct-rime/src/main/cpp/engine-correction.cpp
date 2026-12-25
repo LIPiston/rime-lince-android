@@ -17,10 +17,6 @@ constexpr int competitionLimit = 32;
 // plausible edit can outrank a nearby-key explanation. This is a heuristic.
 constexpr double keyboardCostWeight = 6.0;
 std::string text(const char* value) { return value ? value : ""; }
-bool spelling(const std::string& value) {
-    return value.size() >= 2 && value.size() <= 25 &&
-        std::all_of(value.begin(), value.end(), [](char c) { return (c >= 'a' && c <= 'z') || c == '\'' || c == ';'; });
-}
 // Text equality alone cannot distinguish a lowercase dictionary word from a
 // raw-code echo. Callers must also require full Phrase coverage in the private
 // probe metadata before treating this as an explicit dictionary match.
@@ -37,11 +33,6 @@ bool explicitAsciiMatch(const std::string& candidate, const std::string& input) 
     for (size_t i = 0; i < compact.size(); ++i)
         if (compact[i] != static_cast<char>(std::tolower(static_cast<unsigned char>(input[i])))) return false;
     return true;
-}
-bool supported(const std::string& schema) {
-    static const std::set<std::string> schemas{"lince", "double_pinyin",
-        "double_pinyin_flypy"};
-    return schemas.count(schema);
 }
 // Only a candidate covering the entire, unconfirmed input may replace the whole spelling.
 bool wholeCandidate(const RimeContext& ctx) {
@@ -103,9 +94,9 @@ void Engine::buildCorrection(const std::string& variants) {
         !RIME_API_AVAILABLE(api_, candidate_list_end) || api_->get_option(session_, "ascii_mode") ||
         api_->get_option(session_, "private_mode") || api_->get_option(session_, "_no_learning")) return;
     char schema[1024]{};
-    if (!api_->get_current_schema(session_, schema, sizeof(schema)) || !supported(schema)) return;
+    if (!api_->get_current_schema(session_, schema, sizeof(schema)) || !correctionSchemaSupported(schema)) return;
     const auto original = text(api_->get_input(session_));
-    if (!spelling(original) || original.size() > 24 || api_->get_caret_pos(session_) != original.size()) return;
+    if (!correctionSpelling(original) || original.size() > 24 || api_->get_caret_pos(session_) != original.size()) return;
     RimeContext root{}; RIME_STRUCT_INIT(RimeContext, root);
     if (!api_->get_context(session_, &root)) return;
     // Invalid trailing spelling can leave the original menu covering only a prefix.
@@ -188,7 +179,7 @@ void Engine::buildCorrection(const std::string& variants) {
             searchCost = value;
             variant.resize(delimiter);
         }
-        if (!spelling(variant) || variant == original) continue;
+        if (!correctionSpelling(variant) || variant == original) continue;
         api_->clear_composition(probe);
         if (!api_->set_input(probe, variant.c_str()) || text(api_->get_input(probe)) != variant) continue;
         RimeContext ctx{}; RIME_STRUCT_INIT(RimeContext, ctx);

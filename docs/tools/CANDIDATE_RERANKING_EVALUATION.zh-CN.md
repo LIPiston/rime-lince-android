@@ -120,4 +120,123 @@ python3 tools/candidate-rerank-eval/context_scores.py \
 
 输出保留请求中的候选顺序和 `nativeIndex`，不生成显示顺序、质量指标或映射通过记录；`candidateOrderChanged`、`nativeCoverageVerified`、`qualityEvaluated` 均为 false。此格式会被真实候选比较器拒绝，不能冒充已运行的重排版本。当前先完成输入覆盖和自然上下文覆盖率核对，再决定是否进入产品影子评分。
 
+## 0.4B 模型辅助开发实验（计划中）
+
+执行状态（2026-12-25）：按用户决定仅更新计划，暂不下载模型或安装推理环境，不运行句子生成、候选评分和蒸馏。以下为后续恢复实施时的评测协议，不代表已有实验产物或通过结论。
+
+此节是尚未运行的研究协议。第一候选为 [Qwen2.5-0.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct)，官方模型卡标注 0.49B 参数、中文在内的多语言支持和 Apache-2.0；精确 0.4B [ChunMengDie-1.0-0.4B](https://huggingface.co/XingChina/ChunMengDie-1.0-0.4b) 模型卡自述输出不稳定并不建议生产，仅可作弱模型对照。模型家族、权重、Tokenizer、量化和运行环境确定后，仍须登记文件摘要、核对实际许可证及数据来源；参数量不说明中文能力、推理速度或派生资产可分发性。尚未下载或运行这些权重。教师在离线机器运行，不增加 Android 运行库，不加载产品会话，也不读取个人日志。
+
+### 合成句子与搭配表
+
+生成请求按提示模板／主题／语体冻结，保存提示版本、参数、种子、模型摘要和逐条来源。去除精确及近重复句，按提示／主题来源组隔离 train/dev；审查异常文本和可能记忆复现。只从通过筛查的训练句构建有明确 `synthetic-model` 来源标记的上下文搭配表。评测报告至少给出句子数、重复率、人工抽查错误率、可用 Rime 候选组数、完整覆盖率、同音可比较组数、计数命中及未知／回退原因。该表用于开发探索，不能与自然语料计数混成同一分布，也不能证明用户意图。
+
+### 真实菜单候选评分与蒸馏
+
+从固定真实菜单捕获请求，保留 `input`、独立提供的上下文、候选文字和 `nativeIndex`，不可让教师添加或改写候选。对同一组候选做顺序置换和重复评分，以测位置偏见、稳定性和模板敏感性；另包括误导／无关上下文及保护样本。保存教师版本、完整模板、分数／软标签和所有回放结果，再只用 train 生成小型蒸馏表或轻量评分器，dev 只用于冻结选择与阈值。报告教师耗时不等于手机耗时；另测最终资产大小、查询复杂度、未知回退和候选映射。
+
+两项产物分开保存和标注来源，禁止把合成句当真实用户目标、把教师分数当独立标签，或在两个实验之间循环生成证据。真实 Rime 候选请求能证明菜单可用性，不自动证明哪个候选符合用户意图。质量验收仍要求此前未参与生成、提示、蒸馏或调参的独立目标集和真实基线捕获；已揭盲的 Tatoeba test 不可复用。所有原始／派生资产放在被忽略的 `build/candidate-rerank/`，仓库只保留工具、协议和不含样本正文的摘要。
+
 完成一项重排后，先在开发集冻结候选身份、参数和模型，再以独立验证集分别采集基线和阶段版本。只有目标切片的配对区间下界高于零、整体质量和保护切片过门槛，并且同一 Android 设备上的延迟、CPU、内存、唤醒和直接能耗证据均通过，才把该项作为下一阶段基线。设备没有直接能耗测量能力时，能耗状态必须保持“未测”，阶段不能标为低功耗已验收。当前 GM1901 捕获只用于校验真实候选链路和采集格式；将其与自身比较所得零差值不是重排质量结果。
+
+## 完整输入覆盖审计（C1-A）
+
+`Native.auditCorrectionCoverage(generation, revision, timeoutMs)` 是仅供测试／诊断使用的有界入口，不接入普通候选更新、选择映射、偏好或学习数据库。诊断开关默认关闭；未显式调用 `Native.setCoverageAuditEnabled(true)` 时，审计在读取会话、输入或修订前直接返回 `status=unavailable`、`reason=diagnostic-disabled`，普通调用不能创建探测会话。测试应用中的诊断开关只在本轮隔离审计期间打开，结束前关闭。
+
+审计在唯一 owner 下串行运行，读取真实菜单前 32 项（多读一项判断截断），并保留每项真实原生全局序号、文字、注释及前后状态。私密探测会话设置 `private_mode`、`_no_learning` 和 `_lince_correction_probe`；独立 oracle 会话只设置私密／不学习、关闭 LC1 过滤，用于重放同一原始输入。探测／oracle 菜单各最多扫描 256 项；超过即标记截断，截断菜单中的同文唯一或缺失都保持未知。当前只接受 `lince`、`double_pinyin`、`double_pinyin_flypy`；其他方案返回 `unsupported`，不创建探测会话。
+
+`LC1:start:end:weight` 的 `start`／`end` 是**原始输入的 UTF-8 字节跨度**，`start` 必须为 0，完整覆盖要求 `end` 等于本次原始输入的字节长度；码点数与 UTF-16 单元数是独立身份统计，不代替字节跨度。RimeComposition 的长度是 preedit 字节跨度（例如 `ni hao` 为 6），不能与原始输入（`nihao` 为 5）假定等长；资格检查分别核对 raw input 的 caret 字节数与 composition 的选中／光标跨度。生产纠错的 24 字节输入预算保持不变，25 字节直接返回 `unsupported/input-too-long`。权重只沿用既有合法范围检查，不做上下文评分或概率解释。
+
+真实候选与私密探测只按**同一原生序号上的菜单前缀对齐**关联：在输入、方案和选项状态一致的前提下，从序号 0 起逐项核对原生序号与文字，任何位置不一致都使该例所有行保持 `unavailable/probe-correspondence`。同文候选、仅文字相等但位置不同、同文不同覆盖、前缀与完整冲突、缺少 LC1、格式／权重非法、超时、过期、选项不一致和扫描截断分别记录，不推断为已关联；探测序号只作为单独列记录，不冒充真实序号。oracle 同样要求菜单前缀对齐，并在每个候选重放前清理 composition／待读 commit，重新输入原始串；通过 `highlight_candidate` 和 `get_candidate_preview` 读取选中项文字与 `text_after_selection` 原始后缀，核对 LC1 跨度，再在临时会话中选取对应原生序号。完整覆盖要求实际提交等于候选文字且剩余输入为空；前缀要求无提交、composition 仍存在、输入未变且预览后缀与 LC1 `end` 一致。原会话只调用读取 API，不调用选择、输入、选项或提交 API；前后比较输入、光标、菜单、选中位置、修订和状态，任一变化记为 `stale` 并保留。临时探测／oracle 会话在结束时销毁。
+
+原始流格式版本为 `C1A format=1`，每例包含 `#CASE`、`COV1` 头、固定 14 列 `R<TAB>...` 候选行；无行拒绝例记录 `#UNSUPPORTED`，诊断门控拒绝记录 `#GATE disabled`。汇总器生成带 `formatVersion=1` 的逐候选 JSON 报告，保留 `casesDetail` 中的每行真实序号、种类、LC1 跨度／权重、oracle 状态、提交／剩余输入和原因，同时按方案统计完整、前缀、缺失、歧义、缺失／非法元数据、截断、超时、过期、不可观测、假阳性（oracle 矛盾）、未知、截断和超时例数。未知和不可观测不计为通过；`fullContradictedCount` 是完整覆盖声明的假阳性数，`partialContradictedCount` 是前缀声明的矛盾数，`fullUnobservableCount` 是不可观测数，截断分别按真实菜单 32 项、探测／oracle 256 项和超时例报告。
+
+可复现命令：
+
+```sh
+python3 tools/candidate-rerank-eval/capture_coverage_android.py \
+  --serial <设备序列号> \
+  --output-dir build/candidate-rerank/c1-a --timeout 1200
+
+python3 tools/candidate-rerank-eval/coverage_audit.py \
+  build/candidate-rerank/c1-a/lines.tsv \
+  --dataset app/src/androidTest/assets/candidate-rerank/seed-v1.json \
+  --output build/candidate-rerank/c1-a/coverage-report-v1.json
+```
+
+`capture_coverage_android.py` 在 Gradle 清理测试应用前取回 `lines.tsv`、`identity.txt`、APK 摘要、设备身份、源码 diff／未跟踪文件摘要和测试日志；测试使用隔离 profile，不读取用户日志、个人词库或私人输入，不卸载、清空或重置个人应用。固定配置为关闭自动纠错、不配置 Qwen 模型、不下载模型；不改变普通候选顺序、学习、词汇联想、`select_character`／以词定字或 SDK／资源子模块。审计成本仅记录本轮实际设备运行时间与方法；功能通过不等于时延、低功耗或直接能耗通过，直接能耗未测。
+
+## 自然上下文覆盖与离线影子评分（C1-B）
+
+与计数工具同属源码独立实现的离线工具，不接入 Android 候选显示路径，不改写普通顺序。既有 `build/candidate-rerank/public-context-requests-v1.json` 的 `contextSelection` 明确写着“查看捕获菜单后选匹配数最多的前文”，属于反向挑选最有利前文的开发实验；它不能作为 C1-B 自然上下文覆盖或验收证据，本阶段不采用。
+
+C1-B 先用提前写好的 42 个自然中文前文（按冻结的公开开发目标手写，不看菜单和计数命中）与冻结候选捕获生成固定请求文件；候选身份只取自既有冻结捕获的前 32 项，覆盖证据随后由 C1-A 报告独立关联。请求文件必须以独占方式创建并记录 SHA-256，首次评分后不得修改。离线影子快照使用 `generation`、`revision`、`candidateVersion`、`schema`、每个候选的 `nativeIndex`／`text`，离线夹具的身份值不是产品发布的实际版本号。
+
+```sh
+python3 tools/candidate-rerank-eval/c1b_prefixed_requests.py \
+  --seed app/src/androidTest/assets/candidate-rerank/seed-v1.json \
+  --capture build/candidate-rerank/context-gated-capture.json \
+  --output build/candidate-rerank/c1-b/pre-fixed-requests-v1.json
+
+python3 tools/candidate-rerank-eval/c1b_context_audit.py \
+  --bundle rime/android/prediction \
+  --requests build/candidate-rerank/c1-b/pre-fixed-requests-v1.json \
+  --coverage build/candidate-rerank/c1-a/coverage-report-v1.json \
+  --output build/candidate-rerank/c1-b/c1b-context-shadow-report-v1.json
+```
+
+`c1b_context_audit.py` 只在 C1-A 例状态为 `ok`、输入和方案一致、真实序号与文字同时匹配、候选行 `kind=complete`、`oracleStatus=verified-complete`、`probeStart=0` 且 `probeEnd` 等于输入 UTF-8 字节长度时计入完整覆盖；前缀、截断、缺失或身份不符都保持输入覆盖未知。上下文只接受完整精确的连续汉字（至多 16 字）；人工、混合、通用来源排除，未知上下文、缺失词对和隐私拒绝保持未知，不当作零分或负证据。报告分别给出自然上下文组数、同源纯语料组数、完整覆盖候选数、计数命中数、可比较候选组数，以及缺失／隐私拒绝／来源排除／输入覆盖未知和扫描截断的候选数。至少两个**同上下文、同来源量纲、身份明确且独立完整覆盖**的候选才构成可比较组；否则 `blocking.dataInsufficient=true`、`blocking.canAdvanceToC1C=false`，保持离线。
+
+`context_scores.py` 增加仅测试／离线可用的影子评分函数 `ContextCountSource.shadow_score(...)` 与 `apply_shadow_result(...)`。结果回带不可变快照身份和逐候选计数；许可拒绝、上下文无效或来源排除、候选少于两个、缺词对、提供方结果长度不符或含 NaN／越界值、超时、评分后快照代次／修订／候选版本／方案变化、候选集合或顺序变化、许可撤销或修订变化，全部丢弃并返回当前快照原顺序。相同分数按原 Rime 顺序稳定保持，不产生产品换序。离线报告只记录影子尝试和回退原因，`candidateOrderChanged`、`productIntegrated`、`qualityEvaluated`、`directEnergyMeasured` 均为 false。
+
+本轮 42 组手写自然前文均未在公开 Top4 计数组中出现（`unknownContextGroups=42`），因此 `sameSourceCorpusGroups=0`、`countHits=0`、`comparableCandidateGroups=0`；42 组菜单均超过 32 项，请求只保留前 32 项并记录 6,214 个未扫描候选；1,344 个候选槽中 177 个有完整覆盖证据，1,167 个保持覆盖未知（前缀 751、截断 416）。影子评分 42 次全部因未知上下文回退，0 次应用。该结果只证明当前公开计数表与自然前文需求、完整覆盖和菜单窗口之间存在数据缺口，不能用于质量、时延或能耗结论；不进入 C1-C。
+
+### 语料同音请求生成与完整计数审计（C1-B-v2）
+
+`tools/candidate-rerank-eval/c1b_v2_corpus_requests.py` 仅从仓库内已固定、逐句署名的 `tools/lince/prediction/resources/data/tatoeba-cmn-20261219.tsv.bz2`（CC-BY-2.0-FR）`train` 切分构建非 Top4 截断的同句相邻词对计数表（严格隔离 `dev`／`test` 句桶与上下文桶），并与只读 `rime/rime-lince/cn_dicts/{base,ext}.dict.yaml` 拼音表交叉生成“同上下文 + 同拼音 + ≥2 个不同候选”的冻结请求集。生成过程不读取任何真实 Rime 菜单、不使用违规后缀匹配、不混入 `lufsx-overrides.tsv` 或通用兜底，并以独占方式写出文件。工具同时输出与公开 Top4 `entries.json` 的截断对照，以及词典相对 `rime/android/prediction/manifest.json` 的 SHA-256 漂移标记；若提供 `--coverage <c1a-report.json>`，则按 `complete` + `verified-complete` + `probeStart=0` + `probeEnd=inputBytes` + 唯一文字精确关联。
+
+```sh
+python3 tools/candidate-rerank-eval/c1b_v2_corpus_requests.py \
+  --corpus tools/lince/prediction/resources/data/tatoeba-cmn-20261219.tsv.bz2 \
+  --lock tools/lince/prediction/resources/data/sources.lock.json \
+  --dict rime/rime-lince/cn_dicts/base.dict.yaml \
+  --dict rime/rime-lince/cn_dicts/ext.dict.yaml \
+  --manifest rime/android/prediction/manifest.json \
+  --top4-entries rime/android/prediction/entries.json \
+  --requests-output build/candidate-rerank/c1-b-v2/tatoeba-train-homophone-requests-v2.json \
+  --audit-output build/candidate-rerank/c1-b-v2/c1b-v2-audit-report.json
+```
+
+25 组冻结 C1-B-v2 请求已完成 GM1901 隔离 C1-A 覆盖审计：通过 `capture_coverage_android.py --requests-v2` 与 `CandidateCoverageAuditDeviceTest#auditedInjectedRequestsCoveragePreservesTheRealSession` 纯 ASCII 参数注入，得到 `coverageCasesMatched=25`、`completeCoverageCandidates=31/51`、`comparableCandidateGroups=15/25`、`oracleCoveragePending=false`（10 组因 probe/oracle 256 项触顶保持未知）。完整词对计数仍是规范化去重训练句的出现次数，不是校准概率，也不接入生产排序；因样本来自 `train` 且规模有限，**`canAdvanceToC1C` 仍为 `false`**。
+
+### 严格 Held-Out 评测协议（`train`/`dev`/`test`）
+
+`tools/candidate-rerank-eval/heldout_eval.py` 按规范化唯一句子 SHA-256 切分 `tatoeba-cmn-20261219.tsv.bz2`（`test` 0..9、`dev` 10..19、`train` 20..99），显式校验 `sentenceLeakageCount=0` 并统计作者重叠；候选请求与排序权重仅由 `train`（`min_count=2`）与只读拼音词典生成，不读真实 Rime 菜单，也不因 `dev`/`test` 缺失观测而丢弃分组。未接入真实 Rime 候选顺序时，基线明确标为 `alphabetical-placeholder-no-rime-capture`。配对 cluster bootstrap 估计量为 **`equal-weight-context-mean-paired-delta`**（先求每个独立 `context` 的组内平均配对差值，再对各 `context` 等权有放回抽样），独立观测上下文少于 30 时输出 `null`。已揭盲的 Tatoeba `test` 仅作探索性协议验证，不得重新包装或改阈值重跑。
+
+```sh
+# 1. 仅跑 dev 并冻结请求集
+python3 tools/candidate-rerank-eval/heldout_eval.py \
+  --corpus tools/lince/prediction/resources/data/tatoeba-cmn-20261219.tsv.bz2 \
+  --lock tools/lince/prediction/resources/data/sources.lock.json \
+  --dict rime/rime-lince/cn_dicts/base.dict.yaml \
+  --dict rime/rime-lince/cn_dicts/ext.dict.yaml \
+  --requests-output build/candidate-rerank/heldout-v1/requests-heldout-protocol-v1.json \
+  --report-output build/candidate-rerank/heldout-v1/dev-report-v1.json
+
+```
+
+Tatoeba 这份 test 已按冻结请求运行并揭盲，不能再执行 `--run-test`、更换阈值重跑或把它重新标记为新验收集。对尚未揭盲的新语料，应先固定语料及哈希、作者／来源切分、请求集哈希和开发参数，再将 `--run-test` 用于一次性验收；请求与报告必须写入新的独占目录。30 个独立上下文只是 bootstrap 输出区间的最低门槛，不代表样本量已满足统计功效或产品质量验收。
+
+### 独立中文验收语料准入校验（Intake Validator）
+
+`tools/candidate-rerank-eval/corpus_intake.py` 是供未来接收外部许可语料（如 Common Voice `zh-CN`、AISHELL-1、`zhwiki` 或用户原创语料）使用的离线准入校验器，**不下载外部数据、不读取真实 Rime 菜单、不宣称质量通过**。外部语料的实际来源与许可须由用户／维护者提供并确认；已揭盲的 Tatoeba `test` 不可重新包装为新验收数据。
+
+- **输入格式**：UTF-8 TSV（含表头）。必填列：`sentence_id`、`text`、`source_group`、`license`；可选列：`source_url`、`split`。
+- **切分与拒收规则**：默认不信任外部 `split`，工具统一按 `sha256(source_group)[:8] % 100` 重算（`acceptance` 0..19、`development` 20..99），并保留原始 1-indexed 行号拒收空文本、缺 `sentence_id`／`source_group`／`license`、非中文目标句、重复 `sentence_id`、重复规范化句子，以及显式 `split` 中出现的跨切分句子泄漏与 `source_group` 跨 `acceptance`/`development` 重叠。
+- **门槛语义**：输出的 manifest JSON 仅报告数据侧检查；`30` 个独立 `source_group` 只是 **bootstrap 最低门槛，不是充分样本量**。C1-B 独立验收还要求至少 30 个可观测上下文组、每组至少两个同音候选经真实 Rime 菜单与隔离 C1-A oracle 验证完整覆盖。
+
+```sh
+python3 tools/candidate-rerank-eval/corpus_intake.py \
+  --input <外部语料intake.tsv> \
+  --source-url <官方来源与许可URL> \
+  --output build/candidate-rerank/intake-manifest.json
+```

@@ -467,6 +467,15 @@ extern "C" JNIEXPORT jstring JNICALL JNI_METHOD(syncDir)(JNIEnv* env, jobject) {
     catch (const std::exception& e) { error(env, e); return nullptr; }
 }
 
+extern "C" JNIEXPORT jobjectArray JNICALL JNI_METHOD(auditCorrectionCoverage)(JNIEnv* env, jobject, jlong generation, jlong revision, jint timeoutMs) {
+    try { return strings(env, instance().auditCorrectionCoverage(generation, revision, timeoutMs)); }
+    catch (const std::exception& e) { error(env, e); return nullptr; }
+}
+
+extern "C" JNIEXPORT void JNICALL JNI_METHOD(setCoverageAuditEnabled)(JNIEnv*, jobject, jboolean enabled) {
+    instance().setCoverageAuditEnabled(enabled != JNI_FALSE);
+}
+
 extern "C" JNIEXPORT jobjectArray JNICALL JNI_METHOD(candidates)(JNIEnv* env, jobject, jlong generation, jint offset, jint limit) {
     try { return strings(env, instance().candidates(generation, offset, limit)); }
     catch (const std::exception& e) { error(env, e); return nullptr; }

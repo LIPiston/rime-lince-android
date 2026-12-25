@@ -1,6 +1,7 @@
 #include "engine.h"
 #include <rime_levers_api.h>
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstddef>
 #include <cstring>
@@ -734,6 +735,7 @@ void testFrontendExtensions() {
 }
 RimeApi candidateSequenceApi() {
     auto a = api();
+    a.select_schema = [](RimeSessionId, const char*) -> Bool { return true; };
     a.get_current_schema = [](RimeSessionId, char* id, size_t size) -> Bool {
         std::snprintf(id, size, "%s", f.schema.c_str()); return true;
     };
@@ -978,6 +980,7 @@ void testReadOnlyRefresh() {
 }
 void testCandidateUsageObservation() {
     f = {}; auto a = api();
+    a.select_schema = [](RimeSessionId, const char*) -> Bool { return true; };
     a.get_current_schema = [](RimeSessionId, char* id, size_t size) -> Bool {
         std::snprintf(id, size, "%s", f.schema.c_str()); return true;
     };
@@ -1010,6 +1013,451 @@ void testCandidateUsageObservation() {
     CHECK(f.keys == 0 && f.selected == -1);
     engine.stop();
 }
+void testCorrectionCoverageRules() {
+    const auto probeMetadata = [](const std::string& comment) {
+        return parseCoverageMetadata(comment, 8).state == CoverageMetadata::State::Valid;
+    };
+    CHECK(probeMetadata("LC1:0:8:-2"));
+    CHECK(probeMetadata("LC1:0:8:-1.5"));
+    CHECK(!probeMetadata("LC1:0:9:-2"));
+    CHECK(!probeMetadata("LC1:0:0:-2"));
+    CHECK(probeMetadata("LC1:0:8:0"));
+    CHECK(!probeMetadata("LC1:0:8:1"));
+    CHECK(!probeMetadata("LC1:0:8:nan"));
+    CHECK(!probeMetadata("LC1:0:8:-10000"));
+    CHECK(!probeMetadata("LC1:0:8:-2x"));
+    CHECK(!probeMetadata("LC1:0:8:-2:"));
+    CHECK(!probeMetadata("LC2:0:8:-2"));
+    CHECK(!probeMetadata("LC1:1:8:-2"));
+    CHECK(!probeMetadata(std::string(97, 'x')));
+    CHECK(!probeMetadata("LC1:-1:8:-2"));
+
+    const std::vector<CoverageCandidate> real{{0, "完整", ""}, {1, "前缀", ""}, {2, "无元数据", ""},
+        {3, "无效", ""}, {4, "重复", ""}, {5, "重复", ""}, {6, "双重复", ""}, {7, "双重复", ""}};
+    const std::vector<CoverageCandidate> probe{{0, "完整", "LC1:0:8:-2"},
+        {1, "前缀", "LC1:0:7:-3"}, {2, "无元数据", ""}, {3, "无效", "LC1:0:9:-2"},
+        {4, "重复", ""}, {5, "重复", ""}, {6, "双重复", ""}, {7, "双重复", ""}};
+    CHECK(coveragePrefixAligned(real, probe));
+    auto check = [&](size_t index, CoverageKind kind, const char* reason,
+                     bool truncated = false, bool options = true, bool aligned = true) {
+        const auto result = classifyCoverage(index, real, probe, 8, truncated, options, aligned);
+        CHECK(result.kind == kind);
+        CHECK(std::string(result.reason) == reason);
+        return result;
+    };
+    CHECK(check(0, CoverageKind::Complete, "complete").probeIndex == 0);
+    CHECK(check(1, CoverageKind::Prefix, "prefix").probeIndex == 1);
+    CHECK(check(2, CoverageKind::MissingMetadata, "no-lc1").probeIndex == 2);
+    CHECK(check(3, CoverageKind::InvalidMetadata, "invalid-lc1").probeIndex == 3);
+    CHECK(check(4, CoverageKind::Duplicate, "duplicate-real+probe").probeIndex == -1);
+    CHECK(check(6, CoverageKind::Duplicate, "duplicate-real+probe").probeIndex == -1);
+    // Truncation overrides a matching text: uniqueness in a truncated scan is unknown.
+    CHECK(check(0, CoverageKind::TruncatedUnknown, "probe-truncated", true).probeIndex == -1);
+    // Option parity and positional alignment are required before any metadata is trusted.
+    CHECK(check(0, CoverageKind::AvailableUnknown, "probe-options", false, false).probeIndex == -1);
+    CHECK(check(0, CoverageKind::AvailableUnknown, "probe-correspondence", false, true, false).probeIndex == -1);
+
+    // A completed probe menu that lacks the aligned position is missing; equal text
+    // elsewhere is never substituted for the position.
+    const std::vector<CoverageCandidate> realShort{{0, "完整", ""}, {1, "前缀", ""}, {2, "缺失", ""}};
+    const std::vector<CoverageCandidate> shortProbe{{0, "完整", "LC1:0:8:-2"},
+        {1, "前缀", "LC1:0:7:-3"}};
+    CHECK(coveragePrefixAligned(realShort, shortProbe));
+    const auto missing = classifyCoverage(2, realShort, shortProbe, 8, false, true, true);
+    CHECK(missing.kind == CoverageKind::Missing && std::string(missing.reason) == "not-in-probe" &&
+        missing.probeIndex == -1);
+
+    // Same text at a different native index is not a match.
+    const std::vector<CoverageCandidate> realMoved{{0, "唯一", ""}};
+    const std::vector<CoverageCandidate> probeMoved{{0, "其他", ""}, {1, "唯一", "LC1:0:8:-2"}};
+    CHECK(!coveragePrefixAligned(realMoved, probeMoved));
+    const auto moved = classifyCoverage(0, realMoved, probeMoved, 8, false, true, false);
+    CHECK(moved.kind == CoverageKind::AvailableUnknown &&
+        std::string(moved.reason) == "probe-correspondence" && moved.probeIndex == -1);
+
+    // A real duplicate without a probe duplicate is also ambiguous.
+    const std::vector<CoverageCandidate> realDup{{0, "双重复", ""}, {1, "双重复", ""}};
+    const std::vector<CoverageCandidate> singleProbe{{0, "双重复", "LC1:0:8:-2"}};
+    const auto dupReal = classifyCoverage(0, realDup, singleProbe, 8, false, true, true);
+    CHECK(dupReal.kind == CoverageKind::Duplicate &&
+        std::string(dupReal.reason) == "duplicate-real" && dupReal.probeIndex == -1);
+    // A probe duplicate without a real duplicate is also ambiguous.
+    const std::vector<CoverageCandidate> singleReal{{0, "重复", ""}};
+    const std::vector<CoverageCandidate> probeDup{{0, "重复", ""}, {1, "重复", "LC1:0:8:-2"}};
+    const auto dupProbe = classifyCoverage(0, singleReal, probeDup, 8, false, true, true);
+    CHECK(dupProbe.kind == CoverageKind::Duplicate &&
+        std::string(dupProbe.reason) == "duplicate-probe" && dupProbe.probeIndex == -1);
+
+    // Supplementary-plane characters occupy two UTF-16 code units, like Java Strings.
+    CHECK(correctionUtf8Codepoints("你😀") == 2);
+    CHECK(correctionUtf16Units("你😀") == 3);
+    CHECK(correctionUtf16Units("a😀") == 3);
+    CHECK(correctionUtf16Units("numenhao") == 8);
+    CHECK(correctionUtf16Units("\xc0\xaf") == 0);
+}
+
+void testCorrectionCoverageAudit() {
+    static const RimeSessionId realSession = 7;
+    static RimeSessionId createdReal = 0;
+    static std::map<RimeSessionId, std::string> inputs;
+    static std::map<RimeSessionId, std::map<std::string, bool>> options;
+    static std::map<RimeSessionId, std::string> commits;
+    static std::map<RimeSessionId, size_t> highlighted;
+    static std::vector<std::pair<std::string, std::string>> realMenu, probeMenu, oracleMenu;
+    static bool slowProbe = false, selectedReal = false;
+    static int oracleSelects = 0;
+
+    realMenu = {{"完整词A", ""}, {"前缀词B", ""}, {"无注释词C", ""}, {"重复词", ""},
+        {"重复词", ""}, {"无效词E", ""}, {"额外探测词", ""}};
+    probeMenu = {{"完整词A", "LC1:0:8:-2"}, {"前缀词B", "LC1:0:7:-3"},
+        {"无注释词C", ""}, {"重复词", ""}, {"重复词", ""}, {"无效词E", "LC1:0:9:-2"},
+        {"额外探测词", "LC1:0:8:-1"}};
+    oracleMenu = realMenu;
+
+    inputs.clear(); options.clear(); commits.clear(); highlighted.clear();
+    createdReal = 0; slowProbe = false; selectedReal = false; oracleSelects = 0;
+    f = {}; f.schema = "lince"; f.schemas = {{"lince", "Lince"}};
+    auto a = api();
+    a.create_session = []() -> RimeSessionId {
+        const auto id = 6 + ++f.created;
+        inputs.erase(id); options.erase(id); commits.erase(id); highlighted.erase(id);
+        if (!createdReal) createdReal = id;
+        return id;
+    };
+    a.destroy_session = [](RimeSessionId id) -> Bool {
+        ++f.destroyed; inputs.erase(id); options.erase(id); commits.erase(id); highlighted.erase(id); return true;
+    };
+    // Real schema activation resets options; the audit must reapply them afterwards.
+    a.select_schema = [](RimeSessionId id, const char*) -> Bool {
+        options[id].clear();
+        return true;
+    };
+    a.get_current_schema = [](RimeSessionId, char* schema, size_t size) -> Bool {
+        std::strncpy(schema, "lince", size); return true;
+    };
+    a.set_option = [](RimeSessionId id, const char* key, Bool value) {
+        options[id][key] = value;
+    };
+    a.get_option = [](RimeSessionId id, const char* key) -> Bool {
+        return options[id][key];
+    };
+    a.get_input = [](RimeSessionId id) -> const char* { return inputs[id].c_str(); };
+    a.get_caret_pos = [](RimeSessionId id) -> size_t { return inputs[id].size(); };
+    a.set_input = [](RimeSessionId id, const char* value) -> Bool {
+        inputs[id] = value; commits[id].clear(); highlighted.erase(id); return true;
+    };
+    a.clear_composition = [](RimeSessionId id) {
+        inputs[id].clear(); commits[id].clear(); highlighted.erase(id);
+    };
+    a.get_commit = [](RimeSessionId id, RimeCommit* commit) -> Bool {
+        if (commits[id].empty()) return false;
+        commit->text = const_cast<char*>(commits[id].c_str());
+        return true;
+    };
+    a.free_commit = [](RimeCommit*) -> Bool { ++f.freedCommit; return true; };
+    static auto menuPointer = [](RimeSessionId id) -> std::vector<std::pair<std::string, std::string>>* {
+        if (id == realSession) return &realMenu;
+        return options[id]["_lince_correction_probe"] ? &probeMenu : &oracleMenu;
+    };
+    a.get_context = [](RimeSessionId id, RimeContext* context) -> Bool {
+        static RimeCandidate candidates[64];
+        auto* menu = menuPointer(id);
+        if (!menu || menu->size() > 64) return false;
+        for (size_t i = 0; i < menu->size(); ++i) {
+            candidates[i].text = const_cast<char*>((*menu)[i].first.data());
+            candidates[i].comment = const_cast<char*>((*menu)[i].second.data());
+            candidates[i].reserved = nullptr;
+        }
+        context->composition.preedit = const_cast<char*>(inputs[id].c_str());
+        context->composition.length = static_cast<int>(inputs[id].size());
+        context->composition.cursor_pos = static_cast<int>(inputs[id].size());
+        context->composition.sel_start = 0;
+        context->composition.sel_end = static_cast<int>(inputs[id].size());
+        context->menu.candidates = candidates;
+        context->menu.num_candidates = static_cast<int>(menu->size());
+        context->menu.page_size = 5;
+        context->menu.page_no = 0;
+        context->menu.is_last_page = true;
+        context->menu.highlighted_candidate_index = 0;
+        context->menu.select_keys = const_cast<char*>("12345");
+        context->commit_text_preview = menu->empty() ? nullptr :
+            const_cast<char*>((*menu)[0].first.data());
+        return true;
+    };
+    a.candidate_list_from_index = [](RimeSessionId id, RimeCandidateListIterator* iterator, int offset) -> Bool {
+        iterator->ptr = reinterpret_cast<void*>(static_cast<uintptr_t>(id));
+        iterator->index = offset - 1;
+        return true;
+    };
+    a.candidate_list_next = [](RimeCandidateListIterator* iterator) -> Bool {
+        const auto id = static_cast<RimeSessionId>(reinterpret_cast<uintptr_t>(iterator->ptr));
+        auto* menu = menuPointer(id);
+        if (!menu || ++iterator->index >= static_cast<int>(menu->size())) return false;
+        iterator->candidate.text = const_cast<char*>((*menu)[iterator->index].first.data());
+        iterator->candidate.comment = const_cast<char*>((*menu)[iterator->index].second.data());
+        if (slowProbe && id != realSession && options[id]["_lince_correction_probe"] &&
+            iterator->index == 0) {
+            slowProbe = false;
+            std::this_thread::sleep_for(std::chrono::milliseconds(80));
+        }
+        return true;
+    };
+    a.candidate_list_end = [](RimeCandidateListIterator*) { ++f.freedIterator; };
+    a.select_candidate = [](RimeSessionId id, size_t index) -> Bool {
+        if (id == realSession) { selectedReal = true; return true; }
+        auto* menu = menuPointer(id);
+        if (!menu || index >= menu->size()) return false;
+        ++oracleSelects;
+        const auto word = (*menu)[index].first;
+        commits[id].clear();
+        if (word == "前缀词B") {
+            // Partial selection keeps the raw composition unchanged and commits nothing.
+        } else {
+            commits[id] = word;
+            inputs[id].clear();
+        }
+        return true;
+    };
+    a.highlight_candidate = [](RimeSessionId id, size_t index) -> Bool {
+        auto* menu = menuPointer(id);
+        if (!menu || index >= menu->size()) return false;
+        highlighted[id] = index;
+        return true;
+    };
+    a.get_candidate_preview = [](RimeSessionId id, RimeCandidatePreview* preview) -> Bool {
+        auto* menu = menuPointer(id);
+        if (!menu || menu->empty()) return false;
+        const auto found = highlighted.find(id);
+        const size_t index = found == highlighted.end() ? 0 : found->second;
+        if (index >= menu->size()) return false;
+        static std::string after;
+        const auto& word = (*menu)[index].first;
+        after = word == "前缀词B" ? "o" : "";
+        preview->selected_text = const_cast<char*>(word.c_str());
+        preview->text_before_selection = nullptr;
+        preview->text_after_selection = after.empty() ? nullptr : const_cast<char*>(after.c_str());
+        return true;
+    };
+    a.free_candidate_preview = [](RimeCandidatePreview*) -> Bool { return true; };
+
+    Engine engine(&a); engine.start("shared", "user");
+    auto value = engine.begin(1, "editor");
+    CHECK(createdReal == realSession);
+    inputs[realSession] = "numenhao";
+    options[realSession]["private_mode"] = false;
+    options[realSession]["_no_learning"] = false;
+    options[realSession]["ascii_mode"] = false;
+    const auto rawBefore = inputs[realSession];
+
+    auto audit = [&](int timeoutMs) {
+        return engine.auditCorrectionCoverage(1, value.revision, timeoutMs);
+    };
+    auto parseHeaders = [](const std::vector<std::string>& lines) {
+        std::map<std::string, std::string> headers;
+        for (size_t i = 1; i < lines.size() && lines[i].rfind("R\t", 0) != 0; ++i) {
+            const auto equals = lines[i].find('=');
+            CHECK(equals != std::string::npos);
+            headers[lines[i].substr(0, equals)] = lines[i].substr(equals + 1);
+        }
+        return headers;
+    };
+    auto parseRows = [](const std::vector<std::string>& lines) {
+        std::vector<std::vector<std::string>> rows;
+        for (const auto& line : lines) {
+            if (line.rfind("R\t", 0) != 0) continue;
+            std::vector<std::string> fields;
+            size_t start = 0;
+            while (true) {
+                const auto tab = line.find('\t', start);
+                fields.push_back(line.substr(start, tab == std::string::npos ? std::string::npos : tab - start));
+                if (tab == std::string::npos) break;
+                start = tab + 1;
+            }
+            CHECK(fields.size() == 14);
+            rows.push_back(std::move(fields));
+        }
+        return rows;
+    };
+
+    // The diagnostic entry is inert unless an explicit test/diagnostic call enables it.
+    const auto disabled = audit(1000);
+    const auto disabledHeaders = parseHeaders(disabled);
+    CHECK(disabledHeaders.at("status") == "unavailable");
+    CHECK(disabledHeaders.at("reason") == "diagnostic-disabled");
+    CHECK(disabledHeaders.at("realRows") == "0");
+    CHECK(disabledHeaders.at("sessionUnchanged") == "1");
+    CHECK(inputs[realSession] == rawBefore);
+    CHECK(!selectedReal);
+    engine.setCoverageAuditEnabled(true);
+
+    // The 24-byte production correction budget is preserved; 25 bytes is rejected
+    // without creating a probe session or touching the real session.
+    inputs[realSession] = std::string(25, 'a');
+    const auto tooLong = audit(1000);
+    const auto tooLongHeaders = parseHeaders(tooLong);
+    CHECK(tooLongHeaders.at("status") == "unsupported");
+    CHECK(tooLongHeaders.at("reason") == "input-too-long");
+    CHECK(tooLongHeaders.at("realRows") == "0");
+    CHECK(inputs[realSession] == std::string(25, 'a'));
+    CHECK(!selectedReal);
+    inputs[realSession] = rawBefore;
+
+    const auto lines = audit(1000);
+    CHECK(!lines.empty() && lines[0] == "COV1");
+    const auto headers = parseHeaders(lines);
+    const auto rows = parseRows(lines);
+    CHECK(headers.at("status") == "ok");
+    CHECK(headers.at("sessionUnchanged") == "1");
+    CHECK(headers.at("commitConserved") == "1");
+    CHECK(headers.at("commitConservedBasis") == "structural-read-only");
+    CHECK(headers.at("realScanned") == "7");
+    CHECK(headers.at("realTruncated") == "0");
+    CHECK(headers.at("probeScanned") == "7");
+    CHECK(headers.at("probeTruncated") == "0");
+    CHECK(headers.at("probeOptionParity") == "1");
+    CHECK(headers.at("oracleOptionParity") == "1");
+    CHECK(headers.at("probePrivate") == "1");
+    CHECK(headers.at("probeNoLearning") == "1");
+    CHECK(headers.at("realOptionsPrivate") == "0");
+    CHECK(headers.at("oracleFilterOff") == "1");
+    CHECK(headers.at("oraclePrivate") == "1");
+    CHECK(headers.at("oracleNoLearning") == "1");
+    CHECK(headers.at("realVsProbeMenuDiff") == "0");
+    CHECK(headers.at("realVsOracleMenuDiff") == "0");
+    CHECK(headers.at("probeCorrespondence") == "1");
+    CHECK(headers.at("oracleCorrespondence") == "1");
+    CHECK(headers.at("oracleScanned") == "7");
+    CHECK(headers.at("oracleTruncated") == "0");
+    CHECK(headers.at("oracleTimedOut") == "0");
+    CHECK(rows.size() == 7);
+    for (size_t i = 0; i < rows.size(); ++i)
+        CHECK(rows[i][1] == std::to_string(i));
+    CHECK(rows[0][2] == "complete" && rows[0][5] == "0" && rows[0][6] == "0" &&
+        rows[0][7] == "8" && rows[0][8] == "-2" && rows[0][10] == "verified-complete" &&
+        rows[0][11] == "完整词A" && rows[0][12].empty());
+    CHECK(rows[1][2] == "prefix" && rows[1][5] == "1" && rows[1][6] == "0" &&
+        rows[1][7] == "7" && rows[1][8] == "-3" && rows[1][10] == "verified-partial" &&
+        rows[1][11].empty() && rows[1][12] == "o");
+    CHECK(rows[2][2] == "missing-metadata" && rows[2][5] == "2" &&
+        rows[2][6].empty() && rows[2][7].empty() && rows[2][8].empty() &&
+        rows[2][10] == "verified-complete" && rows[2][11] == "无注释词C");
+    CHECK(rows[3][2] == "duplicate" && rows[3][5] == "-1" && rows[3][6].empty() &&
+        rows[3][10] == "ambiguous-oracle");
+    CHECK(rows[4][2] == "duplicate" && rows[4][5] == "-1" &&
+        rows[4][10] == "ambiguous-oracle");
+    CHECK(rows[5][2] == "invalid-metadata" && rows[5][5] == "5" && rows[5][6].empty() &&
+        rows[5][7].empty() && rows[5][8].empty() &&
+        rows[5][10] == "verified-complete" && rows[5][11] == "无效词E");
+    CHECK(rows[6][2] == "complete" && rows[6][5] == "6" && rows[6][6] == "0" &&
+        rows[6][7] == "8" && rows[6][8] == "-1" && rows[6][10] == "verified-complete" &&
+        rows[6][11] == "额外探测词" && rows[6][12].empty());
+    CHECK(inputs[realSession] == rawBefore);
+    CHECK(!selectedReal);
+    CHECK(oracleSelects == 5);
+    CHECK(f.destroyed == f.created - 1);
+
+    // A stale revision is rejected without creating a session or touching the real input.
+    const auto stale = engine.auditCorrectionCoverage(1, value.revision - 1, 1000);
+    const auto staleHeaders = parseHeaders(stale);
+    CHECK(staleHeaders.at("status") == "stale");
+    CHECK(staleHeaders.at("sessionUnchanged") == "0");
+    CHECK(inputs[realSession] == rawBefore);
+
+    // Probe timeout is reported as unknown rows and never falls through to the oracle.
+    slowProbe = true;
+    const auto timedOut = audit(30);
+    const auto timeoutHeaders = parseHeaders(timedOut);
+    const auto timeoutRows = parseRows(timedOut);
+    CHECK(timeoutHeaders.at("status") == "timeout");
+    CHECK(timeoutHeaders.at("reason") == "probe-timeout");
+    CHECK(timeoutHeaders.at("probeTimedOut") == "1");
+    CHECK(timeoutHeaders.at("oracleScanned") == "0");
+    CHECK(timeoutRows.size() == 7);
+    for (const auto& row : timeoutRows) CHECK(row[2] == "timeout");
+    CHECK(inputs[realSession] == rawBefore);
+    CHECK(!selectedReal);
+
+    // The next audit is clean again: probe/oracle sessions and options were cleaned up.
+    const auto recovered = audit(1000);
+    CHECK(parseHeaders(recovered).at("status") == "ok");
+
+    // If the private probe menu diverges at a native index, equal text elsewhere
+    // must not be used to link rows; the oracle still independently checks the real menu.
+    probeMenu[1].first = "不同词";
+    oracleMenu = realMenu;
+    const int selectsBeforeMismatch = oracleSelects;
+    const auto mismatched = audit(1000);
+    const auto mismatchHeaders = parseHeaders(mismatched);
+    const auto mismatchRows = parseRows(mismatched);
+    CHECK(mismatchHeaders.at("status") == "ok");
+    CHECK(mismatchHeaders.at("probeCorrespondence") == "0");
+    CHECK(mismatchHeaders.at("realVsProbeMenuDiff") == "1");
+    CHECK(mismatchHeaders.at("oracleCorrespondence") == "1");
+    for (const auto& row : mismatchRows) {
+        CHECK(row[2] == "unavailable");
+        CHECK(row[13] == "probe-correspondence");
+        CHECK(row[5] == "-1");
+    }
+    CHECK(oracleSelects > selectsBeforeMismatch);
+
+    // Real-menu scan is bounded at 32; the header reports truncation and the oracle
+    // still inspects the full independent menu.
+    realMenu.clear(); probeMenu.clear(); oracleMenu.clear();
+    for (int i = 0; i < 33; ++i) {
+        const auto word = "截断词" + std::to_string(i);
+        realMenu.push_back({word, ""});
+        probeMenu.push_back({word, "LC1:0:8:-2"});
+        oracleMenu.push_back({word, ""});
+    }
+    const auto truncated = audit(1000);
+    const auto truncHeaders = parseHeaders(truncated);
+    const auto truncRows = parseRows(truncated);
+    CHECK(truncHeaders.at("status") == "ok");
+    CHECK(truncHeaders.at("realScanned") == "32");
+    CHECK(truncHeaders.at("realTruncated") == "1");
+    CHECK(truncHeaders.at("probeScanned") == "33");
+    CHECK(truncHeaders.at("probeTruncated") == "0");
+    CHECK(truncHeaders.at("oracleScanned") == "33");
+    CHECK(truncRows.size() == 32);
+    for (const auto& row : truncRows) CHECK(row[2] == "complete");
+
+    // Probe/oracle scans over 256 are truncated: neither a unique scanned match nor
+    // an absent match proves coverage or uniqueness.
+    realMenu = {{"完整词A", ""}, {"尾词", ""}};
+    probeMenu.clear(); oracleMenu.clear();
+    probeMenu.push_back({"完整词A", "LC1:0:8:-2"});
+    oracleMenu.push_back({"完整词A", ""});
+    for (int i = 0; i < 255; ++i) {
+        const auto word = "填充词" + std::to_string(i);
+        probeMenu.push_back({word, "LC1:0:8:-2"});
+        oracleMenu.push_back({word, ""});
+    }
+    probeMenu.push_back({"尾词", "LC1:0:8:-2"});
+    oracleMenu.push_back({"尾词", ""});
+    const int selectsBeforeTruncated = oracleSelects;
+    const auto scanTruncated = audit(1000);
+    const auto scanHeaders = parseHeaders(scanTruncated);
+    const auto scanRows = parseRows(scanTruncated);
+    CHECK(scanHeaders.at("status") == "ok");
+    CHECK(scanHeaders.at("probeScanned") == "256");
+    CHECK(scanHeaders.at("probeTruncated") == "1");
+    CHECK(scanHeaders.at("oracleScanned") == "256");
+    CHECK(scanHeaders.at("oracleTruncated") == "1");
+    CHECK(scanRows.size() == 2);
+    for (const auto& row : scanRows) {
+        CHECK(row[2] == "truncated-unknown");
+        CHECK(row[10] == "unknown-truncated");
+    }
+    CHECK(oracleSelects == selectsBeforeTruncated);
+
+    // Re-disabling refuses future calls without touching the real editor.
+    engine.setCoverageAuditEnabled(false);
+    const auto disabledAgain = audit(1000);
+    CHECK(parseHeaders(disabledAgain).at("reason") == "diagnostic-disabled");
+    CHECK(inputs[realSession] == rawBefore);
+    engine.stop();
+}
+
 void testCorrectionMenu() {
     // Separate probe inputs/options model the temporary private session without touching
     // the live editor. The Chinese fixture tests menu/selection contracts, not decoding.
@@ -1028,6 +1476,7 @@ void testCorrectionMenu() {
     f = {}; f.schema = "lince"; f.schemas = {{"lince", "Lince"}};
     auto a = api();
     a.create_session = []() -> RimeSessionId { return 6 + ++f.created; };
+    a.select_schema = [](RimeSessionId, const char*) -> Bool { return true; };
     a.get_current_schema = [](RimeSessionId, char* id, size_t size) -> Bool {
         std::strncpy(id, "lince", size); return true;
     };
@@ -2227,6 +2676,7 @@ void testInputTypeSelection() {
     a.get_prebuilt_data_dir_s = [](char* value, size_t size) {
         std::snprintf(value, size, "%s", f.prebuiltDirectory.c_str());
     };
+    a.select_schema = [](RimeSessionId, const char*) -> Bool { return true; };
     a.get_current_schema = [](RimeSessionId, char* id, size_t size) -> Bool {
         std::snprintf(id, size, "%s", f.schema.c_str()); return true;
     };
@@ -2381,7 +2831,7 @@ int main(int argc, char** argv) {
         testSchemaPrivacySurvivesOrdinaryEditors(); testStartInChineseResetsRestoredAscii();
         testInitialOptionsPreserveSavedChoices();
         testSettingsSessionPreservesEditorGenerationAndRejectsActiveEditors();
-        testCandidateUsageObservation(); testCorrectionMenu();
+        testCandidateUsageObservation(); testCorrectionCoverageRules(); testCorrectionCoverageAudit(); testCorrectionMenu();
         testStrokeContract();
         testInputContract(); testUvvStatisticsIsReadOnly(); testEngineLogLevel(); testMaintenanceAndAbi(); testFrontendExtensions(); testCandidateSequenceKeys(); testCandidateSequence(); testCandidateDeleteKeys(); testReadOnlyRefresh(); testOptionalInputStatistics(); testInputStatisticsUnicodeAndPresentationReuse(); testSyncCompletion(); testUserDictionaryRestore(); testSyncDirectoryIsReadFromRime(); testPresentationReuse(); testUnicode(); testOptionInvalidation(); testStatusCache(); testCandidateIteratorFailureDoesNotReclosePartialApiState(); testFrontendWritesOnlySaveableOptions(); testAsciiToggleSharesSavedOptionRule(); testSavedOptionsFlushUserYamlAtomically(); testSavedOptionsFlushFailsClosedForUnaddressableKeys(); testSavedOptionsFlushRetriesAfterWriteFailure(); testDirtyPrimeStillFlushesPendingSaveOption(); testDirtyPrimeFlushFailureKeepsBaselineUnknown(); testInternalSwitcherSaveOptionFlushesUserYaml(); testSessionReuseAndEditorIsolation(); testCrossApplicationSessionReuse(); testLearningPolicyChangesReplaceNativeSession(); testGeneratedConfigInvalidation(); testUsableDeploymentWarning(); testEvoPrismResolution(); testInputTypeSelection(); testCurrentSchemaPreference(); std::cout << "engine contract: passed\n";
     }

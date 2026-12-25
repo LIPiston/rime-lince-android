@@ -46,6 +46,125 @@ def han(text):
         0x20000 <= ord(c) <= 0x323AF for c in text)
 
 
+def normalize_snapshot(snapshot):
+    """Validate and copy the immutable offline shadow snapshot identity."""
+    if not isinstance(snapshot, dict):
+        raise ValueError("snapshot must be an object")
+    fields = {}
+    for field in ("generation", "revision", "candidateVersion"):
+        value = snapshot.get(field)
+        if type(value) is not int or value < 0:
+            raise ValueError(f"invalid snapshot {field}")
+        fields[field] = value
+    schema = snapshot.get("schema")
+    if not isinstance(schema, str) or not 1 <= len(schema) <= 128:
+        raise ValueError("invalid snapshot schema")
+    candidates = snapshot.get("candidates")
+    if not isinstance(candidates, list) or len(candidates) > MAX_CANDIDATES:
+        raise ValueError(f"snapshot needs 0..{MAX_CANDIDATES} candidates")
+    normalized = []
+    seen = set()
+    for candidate in candidates:
+        if not isinstance(candidate, dict):
+            raise ValueError("snapshot candidate must be an object")
+        if "nativeIndex" not in candidate or "text" not in candidate:
+            raise ValueError("snapshot candidate missing native identity")
+        index, text = candidate["nativeIndex"], candidate["text"]
+        if (type(index) is not int or index < 0 or index in seen or
+                not isinstance(text, str) or not 1 <= len(text) <= 256):
+            raise ValueError("invalid snapshot candidate native identity or text")
+        seen.add(index)
+        normalized.append({"nativeIndex": index, "text": text})
+    fields["schema"] = schema
+    fields["candidates"] = normalized
+    return fields
+
+
+def apply_shadow_result(result, current_snapshot, *, allowed=True, permission_revision=None, now_ms=0):
+    """Apply an offline shadow result only if its snapshot and permission are still current."""
+    if not isinstance(result, dict) or "identity" not in result:
+        raise ValueError("invalid shadow result")
+    if type(allowed) is not bool:
+        raise ValueError("allowed must be boolean")
+    current = normalize_snapshot(current_snapshot)
+    original = [dict(c) for c in current["candidates"]]
+    decision = {
+        "sourceIdentity": result["identity"],
+        "currentIdentity": current,
+        "applied": False,
+        "reason": None,
+        "order": original,
+        "shadowOrderChanged": False,
+        "candidateOrderChanged": False,
+    }
+    if not allowed:
+        decision["reason"] = "privacy-denied"
+        return decision
+    if permission_revision is not None:
+        if type(permission_revision) is not int:
+            raise ValueError("permission revision must be an integer")
+        if result.get("permissionRevision") != permission_revision:
+            decision["reason"] = "permission-changed"
+            return decision
+    deadline = result.get("deadlineMs")
+    if deadline is not None:
+        if type(deadline) is not int or type(now_ms) is not int:
+            raise ValueError("shadow deadline and now must be integers")
+        if now_ms >= deadline:
+            decision["reason"] = "timeout"
+            return decision
+    source_identity = result["identity"]
+    if not isinstance(source_identity, dict) or "candidates" not in source_identity:
+        decision["reason"] = "invalid-result"
+        return decision
+    for field in ("generation", "revision", "candidateVersion", "schema"):
+        if source_identity.get(field) != current[field]:
+            decision["reason"] = "snapshot-changed"
+            return decision
+    if source_identity.get("candidates") != original:
+        decision["reason"] = "candidates-changed"
+        return decision
+    scores = result.get("scores")
+    if not isinstance(scores, list) or len(scores) != len(original):
+        decision["reason"] = "invalid-result"
+        return decision
+    for row, expected in zip(scores, original):
+        if (not isinstance(row, dict) or row.get("nativeIndex") != expected["nativeIndex"] or
+                row.get("text") != expected["text"]):
+            decision["reason"] = "invalid-result"
+            return decision
+        value = row.get("clippedSentenceCount")
+        if value is not None and (type(value) is not int or not 2 <= value <= 100_000):
+            decision["reason"] = "invalid-result"
+            return decision
+    if result.get("reason") is not None:
+        decision["reason"] = result["reason"]
+        return decision
+    if result.get("shadowApplied") is not True:
+        decision["reason"] = "invalid-result"
+        return decision
+    proposed = result.get("proposedOrder")
+    if not isinstance(proposed, list) or len(proposed) != len(original):
+        decision["reason"] = "invalid-result"
+        return decision
+    if any(not isinstance(row, dict) or type(row.get("nativeIndex")) is not int for row in proposed):
+        decision["reason"] = "invalid-result"
+        return decision
+    if any(row.get("nativeIndex") != expected["nativeIndex"] or row.get("text") != expected["text"]
+           for row, expected in zip(sorted(proposed, key=lambda x: x["nativeIndex"]),
+                                    sorted(original, key=lambda x: x["nativeIndex"]))):
+        decision["reason"] = "invalid-result"
+        return decision
+    if sorted(row["nativeIndex"] for row in proposed) != sorted(c["nativeIndex"] for c in original):
+        decision["reason"] = "invalid-result"
+        return decision
+    decision["applied"] = True
+    decision["reason"] = None
+    decision["order"] = proposed
+    decision["shadowOrderChanged"] = proposed != original
+    return decision
+
+
 class ContextCountSource:
     def __init__(self, bundle):
         raw_manifest = read_bytes(bundle / "manifest.json")
@@ -154,6 +273,81 @@ class ContextCountSource:
         scored = sum(row["clippedSentenceCount"] is not None for row in scores)
         return {"id": request["id"], "reason": reason, "scores": scores,
                 "scoredCandidates": scored, "missingCandidates": len(scores) - scored}
+
+    def shadow_score(self, snapshot, context, *, allowed=False, permission_revision=0,
+                     now_ms=0, deadline_ms=None, provider=None):
+        """Offline/test-only shadow ranking; never called by Android candidate consumers."""
+        if type(allowed) is not bool:
+            raise ValueError("allowed must be boolean")
+        if type(permission_revision) is not int or permission_revision < 0:
+            raise ValueError("invalid permission revision")
+        identity = normalize_snapshot(snapshot)
+        candidates = identity["candidates"]
+        original = [dict(candidate) for candidate in candidates]
+        result = {
+            "identity": identity,
+            "context": context if isinstance(context, str) else None,
+            "allowed": allowed,
+            "permissionRevision": permission_revision,
+            "deadlineMs": deadline_ms,
+            "scores": [{"nativeIndex": row["nativeIndex"], "text": row["text"],
+                        "clippedSentenceCount": None} for row in candidates],
+            "proposedOrder": original,
+            "shadowApplied": False,
+            "shadowOrderChanged": False,
+            "candidateOrderChanged": False,
+            "reason": None,
+        }
+        if deadline_ms is not None:
+            if type(deadline_ms) is not int or type(now_ms) is not int:
+                raise ValueError("shadow deadline and now must be integers")
+            if now_ms >= deadline_ms:
+                result["reason"] = "timeout"
+                return result
+        if not allowed:
+            result["reason"] = "privacy-denied"
+            return result
+        if not han(context):
+            result["reason"] = "invalid-context"
+            return result
+        kind = self.kinds.get(context)
+        if kind != "corpus":
+            result["reason"] = "excluded-" + (kind or "unknown-context")
+            return result
+        counts = self.groups[context]
+        if provider is not None:
+            try:
+                provided = provider([(row["nativeIndex"], row["text"]) for row in candidates])
+            except Exception:
+                result["reason"] = "invalid-score"
+                return result
+            if not isinstance(provided, (list, tuple)) or len(provided) != len(candidates):
+                result["reason"] = "invalid-score"
+                return result
+            values = []
+            for value in provided:
+                if value is None:
+                    values.append(None)
+                elif type(value) is not int or not 2 <= value <= 100_000:
+                    result["reason"] = "invalid-score"
+                    return result
+                else:
+                    values.append(value)
+        else:
+            values = [counts.get(row["text"]) for row in candidates]
+        for row, value in zip(result["scores"], values):
+            row["clippedSentenceCount"] = value
+        if len(candidates) < 2:
+            result["reason"] = "insufficient-candidates"
+            return result
+        if any(value is None for value in values):
+            result["reason"] = "missing-count"
+            return result
+        order = sorted(range(len(candidates)), key=lambda index: (-values[index], index))
+        result["proposedOrder"] = [dict(candidates[index]) for index in order]
+        result["shadowApplied"] = True
+        result["shadowOrderChanged"] = order != list(range(len(candidates)))
+        return result
 
 
 def audit(bundle, requests=None):

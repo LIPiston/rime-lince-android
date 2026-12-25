@@ -1,6 +1,7 @@
 #pragma once
 #include <rime_api.h>
 #include "stroke-filter.h"
+#include "correction-audit.h"
 #include <atomic>
 #include <array>
 #include <cstdint>
@@ -103,6 +104,14 @@ public:
     bool restoreUserDictionary(const std::string& snapshot);
     std::string syncDir() const;
     std::vector<std::string> candidates(int64_t generation, int offset, int limit);
+    // Diagnostic cross-check of LC1 coverage metadata. Uses isolated probe/oracle
+    // sessions; never mutates the real session, input, selection or pending commit.
+    // Wire rows are COV1 header lines followed by fixed-column R<TAB>... lines.
+    std::vector<std::string> auditCorrectionCoverage(int64_t generation, int64_t revision,
+                                                     int timeoutMs = 1000);
+    // Diagnostic gate: the audit entry is inert unless an explicit test/diagnostic
+    // call enables it. Ordinary builds and ordinary calls never create probe sessions.
+    void setCoverageAuditEnabled(bool enabled);
     std::vector<int64_t> sessionStats() const;
     // ns: core/session, read_commit/context/status, input_tabs, core thread CPU.
     // Then core deltas: minor/major faults, voluntary/involuntary context switches.
@@ -222,6 +231,8 @@ private:
     int correctionPage_ = 0, correctionPageSize_ = 5, correctionHighlight_ = 0;
     // Probe notifications must never invalidate/persist the real editor's options.
     std::atomic<RimeSessionId> correctionProbe_{0};
+    // Diagnostic-only coverage audit; disabled unless an explicit test/diagnostic call enables it.
+    std::atomic<bool> coverageAuditEnabled_{false};
     std::set<int> correctionSuppressedReleases_;
     std::optional<StatusCache> statusCache_;
     bool saveOptionsLoaded_ = false;

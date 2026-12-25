@@ -175,4 +175,8 @@ internal object Native {
     /** Actual librime sync root after configuration/deployment, including custom sync_dir. */
     external fun syncDir(): String
     external fun candidates(generation: Long, offset: Int, limit: Int): Array<String>
+    /** Diagnostic-only LC1 coverage audit; does not mutate the real session, input or commit. */
+    external fun auditCorrectionCoverage(generation: Long, revision: Long, timeoutMs: Int = 1000): Array<String>
+    /** Explicit test/diagnostic gate; the audit entry refuses ordinary calls while disabled. */
+    external fun setCoverageAuditEnabled(enabled: Boolean)
 }
