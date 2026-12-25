@@ -23,6 +23,7 @@ import org.fcitx.fcitx5.android.data.WanxiangAdvancedFiles
 import org.fcitx.fcitx5.android.data.RimeProfileImportTransaction
 import org.fcitx.fcitx5.android.data.RimeProfileUpdateInstaller
 import org.fcitx.fcitx5.android.data.usage.CorrectionUsageRecorder
+import org.fcitx.fcitx5.android.data.usage.ShortSessionCaptureRecorder
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.prefs.ManagedPreference
 import org.fcitx.fcitx5.android.utils.LogTag
@@ -55,6 +56,8 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
     }
     private val assetPrewarmer = DirectRimeAssetPrewarmer(this.context, engineScope)
     private val correctionUsage by lazy { CorrectionUsageRecorder.get(this.context) }
+    private val shortSessionCapture by lazy { ShortSessionCaptureRecorder.get(this.context) }
+    @Volatile private var internalPanelActive = false
     private val registry = FcitxLifecycleRegistry()
     override val lifecycle: FcitxLifecycle get() = registry
     override val isReady get() = registry.currentState == FcitxLifecycle.State.READY && started
@@ -104,6 +107,9 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
     }
     override fun setKeyboardWindowVisible(visible: Boolean) {
         if (!directBootMode && assetPrewarmer.setVisible(visible)) engineScope.launch { requestAssetPrewarm() }
+    }
+    override fun setInternalPanelActive(active: Boolean) {
+        internalPanelActive = active
     }
     override fun onKeyboardTouchStarted() {
         if (!directBootMode) assetPrewarmer.inputStarted()
@@ -797,15 +803,25 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
             }
         }
     }
+    private data class PendingCapture(
+        val chosen: String,
+        val usage: CorrectionUsageRecorder.Observation?,
+        val shortSession: ShortSessionCaptureRecorder.Observation?,
+    )
+
+    private fun isCaptureForbidden(): Boolean =
+        directBootMode || internalPanelActive || appliedNoLearning != false || bypassesRime() || maintenance ||
+            flags.flags and CapabilityFlag.PasswordOrSensitive.flag != 0UL
+
     private fun candidateUsageObservation(
         method: String, read: (Snapshot) -> Array<String>,
-    ): CorrectionUsageRecorder.Observation? {
-        if (directBootMode || appliedNoLearning != false || bypassesRime() || maintenance ||
-            flags.flags and CapabilityFlag.PasswordOrSensitive.flag != 0UL) return null
+    ): PendingCapture? {
+        if (isCaptureForbidden()) return null
         val current = snapshot ?: return null
         if (!current.ready || current.ascii || current.generation != inputSession || !PinyinCorrection.supports(current.schema)) return null
-        val state = correctionUsage.consent.value
-        if (!state.enabled) return null
+        val usageState = correctionUsage.consent.value
+        val shortToken = shortSessionCapture.activeTokenOrNull()
+        if (!usageState.enabled && shortToken == null) return null
         // Optional diagnostics must not prevent an input operation or log its contents on failure.
         return try {
             val data = read(current)
@@ -817,23 +833,40 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
                 val corrected = data[2]
                 val offered = data[4] == "1"
                 val rank = data[3].toIntOrNull() ?: return null
-                CorrectionUsageRecorder.Observation(state.token, current.schema, data[0], data[1], corrected,
-                    rank, method,
-                    AppPrefs.isInitialized() && AppPrefs.getInstance().keyboard.autoCorrection.getValue(),
-                    correctionOffered = offered,
-                    topCorrectionPinyin = data[5], topCorrectionText = data[6], originalTopText = data[7],
-                    exactRawMatch = data[1].equals(data[0], ignoreCase = true))
+                val usage = if (!usageState.enabled) null else {
+                    CorrectionUsageRecorder.Observation(usageState.token, current.schema, data[0], data[1], corrected,
+                        rank, method,
+                        AppPrefs.isInitialized() && AppPrefs.getInstance().keyboard.autoCorrection.getValue(),
+                        correctionOffered = offered,
+                        topCorrectionPinyin = data[5], topCorrectionText = data[6], originalTopText = data[7],
+                        exactRawMatch = data[1].equals(data[0], ignoreCase = true))
+                }
+                val shortSession = shortToken?.let { token ->
+                    ShortSessionCaptureRecorder.Observation(
+                        token = token,
+                        schema = current.schema,
+                        rawPinyin = data[0],
+                        chosenText = data[1],
+                        selectionMethod = method,
+                        candidateIndex = rank,
+                    )
+                }
+                PendingCapture(data[1], usage, shortSession)
             }
         } catch (_: Exception) { null }
     }
 
-    private fun recordCandidateUsage(usage: CorrectionUsageRecorder.Observation?, result: Snapshot?) {
+    private fun recordCandidateUsage(pending: PendingCapture?, result: Snapshot?) {
         // Count only a matching Rime commit delivered to this editor. A non-empty preedit is a
         // valid partial segment commit; stale targets, failed recomposition and releases fail the
         // exact text check and are discarded. Enter is separately marked by its observation.
-        if (usage != null && result?.ready == true && result.generation == inputSession &&
-            result.commit == usage.chosen && result.commit.isNotEmpty()) {
-            correctionUsage.offer(usage.copy(commitScope = if (result.preedit.isEmpty()) "whole" else "partial"))
+        if (pending == null || isCaptureForbidden() || result?.ready != true ||
+            result.generation != inputSession || result.commit != pending.chosen || result.commit.isEmpty()) return
+        pending.usage?.let {
+            correctionUsage.offer(it.copy(commitScope = if (result.preedit.isEmpty()) "whole" else "partial"))
+        }
+        pending.shortSession?.let {
+            shortSessionCapture.offer(it)
         }
     }
 

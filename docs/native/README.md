@@ -16,11 +16,11 @@
 
 `native/rime-prelude` 提供共享标点及按键预设。资源子模块 `rime/rime-lince` 通过生成包提供七个中文方案及词典／Lua／OpenCC，范围见 [bundle-policy.json](../../rime/bundle-policy.json)。英语主词库由固定 SCOWL 输出生成，来源、参数、完整声明和重建命令见资源中的 [English-Dictionary.md](../../rime/rime-lince/others/docs/English-Dictionary.md)；该文档和 `SCOWL-Copyright.txt` 会进入 Android 包内 `bundled/rime-lince/licenses/`。
 
-Android 资源基线由 [bundle-policy.json](../../rime/bundle-policy.json) 和 `rime/rime-lince` Gitlink 共同固定；当前 Gitlink 为 `733ca2323f47c96142a3514964d903c61fb9c8f2`，基线资源序号为 21。该资源提交已移除 CyIME 专用 14 键和打包适配；Android 侧生成全拼九键／14 键、自然码与小鹤双拼 14 键，微软双拼适配已从主仓移除；接入见[实施计划](../layout/BUILTIN_COMPACT_LAYOUTS_PLAN.zh-CN.md)。普通构建和 CI／发行均按下述规则派生实际序号。`excludedFiles` 明确排除搜狗热词数据，生成副本同时移除 `lince.dict.yaml` 对它的导入；上游已移除此导入时保留原样；格式不兼容或重复导入时失败。[Wiki 词库注释](../../rime/android/notices)补充非商业用途、数据许可、修改说明和页面链接示例，只改生成文件头，保留词条、注音、权重及顺序。香港天文台在指定非商业用途及完整声明范围内已审查，Wiki 词库的来源链接覆盖仍由策略分别记录。Android 源码归档省略搜狗数据，并在 `SOURCE_ARCHIVE.json` 的 `omittedFiles` 记录路径、大小、摘要和原因；其余固定子模块文件保持原字节，归档另含覆盖脚本及注释，可重建相同资源。此范围不修改上游仓库或 Git 历史。
+Android 资源基线由 [bundle-policy.json](../../rime/bundle-policy.json) 和 `rime/rime-lince` Gitlink 共同固定；当前 Gitlink 为 `ea66db38b8fb1e78cafc8ccb80380d0c886adbf7`，基线资源序号为 22。Gitlink 是便于复现和追溯的当前基线，可按维护需要更新到经审查的上游提交；更新时核对资源内容、覆盖兼容性和历史关系，并递增 `rime/bundle-policy.json` 中的 `resourceEpoch`，确保更新后的资源序号高于既有版本。该资源提交移除已迁移至 Android 的上屏后联想运行时；Android 侧生成全拼九键／14 键、自然码与小鹤双拼 14 键，微软双拼适配已从主仓移除；接入见[实施计划](../layout/BUILTIN_COMPACT_LAYOUTS_PLAN.zh-CN.md)。联想运行时与生成工具由 Android 仓库维护，来源迁移见 APK 的 `licenses/prediction/Android-MIGRATION.md`。普通构建和 CI／发行均按下述规则派生实际序号。`excludedFiles` 明确排除搜狗热词数据，生成副本同时移除 `lince.dict.yaml` 对它的导入；上游已移除此导入时保留原样；格式不兼容或重复导入时失败。[Wiki 词库注释](../../rime/android/notices)补充非商业用途、数据许可、修改说明和页面链接示例，只改生成文件头，保留词条、注音、权重及顺序。香港天文台在指定非商业用途及完整声明范围内已审查，Wiki 词库的来源链接覆盖仍由策略分别记录。Android 源码归档省略搜狗数据，并在 `SOURCE_ARCHIVE.json` 的 `omittedFiles` 记录路径、大小、摘要和原因；其余固定子模块文件保持原字节，归档另含覆盖脚本及注释，可重建相同资源。此范围不修改上游仓库或 Git 历史。
 
 CI 自动获取 `rime-lince/main`。发行在 identity 阶段只获取一次，生成 `resource-selection.json`；CI 检查、四个 ABI 和源码归档复用该快照，构建中途 main 更新不影响本轮。快照工具仅在构建 checkout 中更新资源子模块、索引 Gitlink 和策略文件，不创建提交、不推送，也不改资源文件。所有构建的包内实际序号统一为基线 `resourceEpoch × 1,000,000 + 基线之后的提交数`；普通固定基线构建的提交数为 0，例如基线 18 写入 `18000000`，可升级此前基线 17 的 `17000000` 快照。已固定快照的派生序号直接使用，不再次相乘；清单中的策略摘要也按实际序号计算，确保同一基线提交的普通构建与快照构建内容身份相同。Android 覆盖、声明或基线变更须递增基线序号。只接受基线的后继提交；网络失败、历史改写、资源脏工作区和不兼容覆盖均停止。
 
-普通本地构建仍用仓库基线并联网检查 main 是否一致。需要与 CI 一样获取最新资源时，先在无个人资源／策略修改的 checkout 运行：
+本地 Debug 构建使用仓库固定基线；来源检查确认子模块 HEAD 与 Gitlink 一致，不因上游 `main` 前移或暂时无法联网而阻断。CI 和发行仍在开始阶段选择 `main`，允许新的 `main` 沿着 Gitlink 基线前进，校验来源与历史并冻结本轮快照；若 Gitlink 提交尚不是当前 `main` 的祖先（例如基线领先于 `main`，或提交来自不连续历史），快照选择会停止，待上游 `main` 包含该提交后再选择。发行构建继续严格校验该快照。需要在本地显式更新基线并检查上游时，在无个人资源／策略修改的 checkout 运行：
 
 ```sh
 python3 tools/lince/update_source.py select

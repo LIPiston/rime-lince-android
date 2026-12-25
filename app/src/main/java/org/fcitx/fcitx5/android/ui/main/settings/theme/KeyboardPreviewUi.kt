@@ -665,21 +665,11 @@ class KeyboardPreviewUi(override val ctx: Context, val theme: Theme) : Ui {
             id = View.generateViewId()
             isEnabled = false
         }
-        val hideButton = ToolButton(ctx, R.drawable.ic_baseline_arrow_drop_down_24, theme, barStyle = true).apply {
-            id = View.generateViewId()
-            isEnabled = false
-        }
         applySystemButtonPreview(
             ctx,            menuButton,
             config.toolbarToggleButton,
             R.drawable.ic_baseline_more_horiz_24,
             "system.toolbar_toggle"
-        )
-        applySystemButtonPreview(
-            ctx,            hideButton,
-            config.hideKeyboardButton,
-            R.drawable.ic_baseline_arrow_drop_down_24,
-            "system.hide_keyboard"
         )
         val buttonsUi = ButtonsBarUi(ctx, theme, config.kawaiiBarButtons)
         for (index in 0 until buttonsUi.root.childCount) {
@@ -701,18 +691,10 @@ class KeyboardPreviewUi(override val ctx: Context, val theme: Theme) : Ui {
             }
         )
         fakeKawaiiBar.addView(
-            hideButton,
-            ConstraintLayout.LayoutParams(buttonSize, buttonSize).apply {
-                endToEnd = ConstraintLayout.LayoutParams.PARENT_ID
-                topToTop = ConstraintLayout.LayoutParams.PARENT_ID
-                bottomToBottom = ConstraintLayout.LayoutParams.PARENT_ID
-            }
-        )
-        fakeKawaiiBar.addView(
             buttonsUi.root,
             ConstraintLayout.LayoutParams(0, 0).apply {
                 startToEnd = menuButton.id
-                endToStart = hideButton.id
+                endToEnd = ConstraintLayout.LayoutParams.PARENT_ID
                 topToTop = ConstraintLayout.LayoutParams.PARENT_ID
                 bottomToBottom = ConstraintLayout.LayoutParams.PARENT_ID
             }

@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 import subprocess
+import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 import check_source
@@ -51,3 +53,12 @@ class UpstreamCheckTest(unittest.TestCase):
                     return_value=subprocess.CompletedProcess([], 0, output)):
                 with self.assertRaisesRegex(ValueError, '响应无效'):
                     check_source.check_upstream('a' * 40)
+
+    def test_default_source_guard_does_not_query_moving_upstream(self):
+        commit = 'a' * 40
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.object(sys, 'argv', ['check_source.py', '--stamp', directory + '/source.json']), \
+                patch.object(check_source, 'provenance', return_value=(None, commit, False)), \
+                patch.object(check_source, 'check_upstream') as upstream:
+            check_source.main()
+            upstream.assert_not_called()

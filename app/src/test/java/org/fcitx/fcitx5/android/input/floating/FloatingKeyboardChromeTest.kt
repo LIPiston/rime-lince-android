@@ -20,6 +20,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import splitties.dimensions.dp
 import android.app.Activity
+import org.fcitx.fcitx5.android.R
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [23, 35], application = FcitxApplication::class, shadows = [EditorApplicationShadow::class])
@@ -30,6 +31,7 @@ class FloatingKeyboardChromeTest {
     private var ends = 0
     private var docked = 0
     private var reset = 0
+    private var hidden = 0
     private var reveals = 0
     private var corner: FloatingCorner? = null
     private val listener = object : FloatingKeyboardChrome.Listener {
@@ -45,7 +47,8 @@ class FloatingKeyboardChromeTest {
     @Before fun setUp() {
         AppPrefs.getInstance().advanced.disableAnimation.setValue(true)
         chrome = FloatingKeyboardChrome(context, ThemePreset.PixelLight, listener,
-            { docked++ }, { reset++ }, { reveals++; chrome.setControlsVisible(true); chrome.frame.showBriefly() }, {})
+            { docked++ }, { reset++ }, { hidden++ },
+            { reveals++; chrome.setControlsVisible(true); chrome.frame.showBriefly() }, {})
         Robolectric.buildActivity(Activity::class.java).setup().get().setContentView(chrome.footer)
         shadowOf(Looper.getMainLooper()).idle()
         layout(chrome.footer, context.dp(320), context.dp(48))
@@ -62,6 +65,8 @@ class FloatingKeyboardChromeTest {
         assertEquals(0, docked)
         tap(chrome.footer, chrome.resetButton.x + context.dp(24), context.dp(24).toFloat(), 500)
         assertEquals(1, reset)
+        tap(chrome.footer, chrome.hideKeyboardButton.x + context.dp(24), context.dp(24).toFloat(), 700)
+        assertEquals(1, hidden)
 
         chrome.setControlsVisible(false)
         fun gripTap(time: Long) = tap(chrome.footer, chrome.dragHandle.x + chrome.dragHandle.width / 2f,
@@ -135,6 +140,9 @@ class FloatingKeyboardChromeTest {
         assertEquals(context.dp(48), chrome.resetButton.height)
         assertEquals(context.dp(48), chrome.dragHandle.height)
         assertTrue(chrome.dragHandle.right <= chrome.resetButton.left)
+        assertTrue(chrome.hideKeyboardButton.right <= chrome.dragHandle.left)
+        assertEquals(context.dp(48), chrome.hideKeyboardButton.width)
+        assertEquals(context.getString(R.string.hide_keyboard), chrome.hideKeyboardButton.contentDescription)
     }
 
     private fun tap(view: View, x: Float, y: Float, time: Long) {

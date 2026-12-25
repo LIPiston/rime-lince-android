@@ -127,14 +127,6 @@ data class ButtonsLayoutConfig(
     @SerialName("toolbarToggleButton")
     val toolbarToggleButton: ConfigurableButton = ConfigurableButton("toolbar_toggle"),
 
-    /**
-     * Configuration for the hide keyboard button.
-     * Always present on the right side of the idle bar.
-     * Supports custom icon, text, and label.
-     */
-    @SerialName("hideKeyboardButton")
-    val hideKeyboardButton: ConfigurableButton = ConfigurableButton("hide_keyboard"),
-
     /** Legacy v1 position; retained for decoding old user files. */
     val kawaiiBarPosition: Int? = null
 ) {

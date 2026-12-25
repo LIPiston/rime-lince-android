@@ -35,7 +35,6 @@ import org.fcitx.fcitx5.android.input.keyboard.CommonKeyActionListener
 import org.fcitx.fcitx5.android.input.popup.PopupComponent
 import splitties.dimensions.dp
 import splitties.views.dsl.constraintlayout.after
-import splitties.views.dsl.constraintlayout.before
 import splitties.views.dsl.constraintlayout.centerVertically
 import splitties.views.dsl.constraintlayout.constraintLayout
 import splitties.views.dsl.constraintlayout.endOfParent
@@ -61,8 +60,7 @@ class IdleUi(
     private val popup: PopupComponent,
     private val commonKeyActionListener: CommonKeyActionListener,
     private val buttonsConfig: List<ConfigurableButton> = ButtonsLayoutConfig.default().kawaiiBarButtons,
-    private var toolbarToggleConfig: ConfigurableButton = ConfigurableButton("toolbar_toggle"),
-    private var hideKeyboardConfig: ConfigurableButton = ConfigurableButton("hide_keyboard")
+    private var toolbarToggleConfig: ConfigurableButton = ConfigurableButton("toolbar_toggle")
 ) : Ui {
 
     enum class State {
@@ -75,10 +73,10 @@ class IdleUi(
     internal fun setEditing(enabled: Boolean) {
         buttonsUi.root.editing = enabled
         if (!enabled) buttonsUi.root.onButtonDrop = null
-        // The right edge button owns the fast swipe-to-hide gesture. It must not steal
+        // The status-area button owns the password number-row swipe. It must not steal
         // the drag while the status-area editor is moving a toolbar button.
-        hideKeyboardButton.swipeEnabled = !enabled
-        if (enabled) hideKeyboardButton.cancelGestures()
+        menuButton.swipeEnabled = !enabled
+        if (enabled) menuButton.cancelGestures()
         numberRow.collapseGestureEnabled = !enabled
     }
 
@@ -103,8 +101,6 @@ class IdleUi(
 
     @DrawableRes
     private val defaultMenuIcon = R.drawable.ic_baseline_more_horiz_24
-    @DrawableRes
-    private val defaultHideKeyboardIcon = R.drawable.ic_baseline_arrow_drop_down_24
 
     private val fixedButtonPresses = ToolButton.PressTracker()
 
@@ -115,12 +111,6 @@ class IdleUi(
         if (toolbarToggleConfig.label.isNullOrEmpty()) {
             contentDescription = ctx.getString(R.string.status_area)
         }
-    }
-
-    val hideKeyboardButton = ToolButton(ctx, R.drawable.ic_baseline_arrow_drop_down_24, theme, barStyle = true).apply {
-        fixedButtonPresses.watch(this)
-        applySystemButtonConfig(this, hideKeyboardConfig, defaultHideKeyboardIcon)
-        contentDescription = hideKeyboardConfig.label ?: ctx.getString(R.string.hide_keyboard)
     }
 
     val buttonsUi = ButtonsBarUi(ctx, theme, buttonsConfig)
@@ -210,18 +200,14 @@ class IdleUi(
             startOfParent()
             centerVertically()
         })
-        add(hideKeyboardButton, lParams(size, size) {
-            endOfParent()
-            centerVertically()
-        })
         add(animator, lParams(matchConstraints, matchParent) {
             after(menuButton)
-            before(hideKeyboardButton)
+            endOfParent()
             centerVertically()
         })
         add(voiceStatusBar, lParams(matchConstraints, matchParent) {
             after(menuButton)
-            before(hideKeyboardButton)
+            endOfParent()
             centerVertically()
         })
     }
@@ -234,7 +220,7 @@ class IdleUi(
     /**
      * 应用「工具栏大小」缩放。
      *
-     * 固定按钮（状态区、隐藏键盘）的边长在这里显式更新：它们在 [idleBody] 里是按
+     * 固定状态区按钮的边长在这里显式更新：它在 [idleBody] 里是按
      * 构造时的 40dp 写进 ConstraintLayout.LayoutParams 的，工具栏变高后若不动，
      * 点击热区会小于视觉上的栏高。图标缩放由 [ToolButton.applyToolbarScale] 负责。
      *
@@ -247,18 +233,13 @@ class IdleUi(
         // 固定按钮是正方形（边长 = 栏高），所以图标上限跟着栏高走：
         // 栏调高它们才有空间长大，栏压矮时又被自动收住。
         val slotDp = KawaiiBarComponent.resolveHeightDp()
-        listOf(menuButton, hideKeyboardButton).forEach { button ->
-            button.updateLayoutParams<androidx.constraintlayout.widget.ConstraintLayout.LayoutParams> {
-                width = size
-                height = size
-            }
-            button.applyToolbarScale(scale, slotDp)
+        menuButton.updateLayoutParams<androidx.constraintlayout.widget.ConstraintLayout.LayoutParams> {
+            width = size
+            height = size
         }
+        menuButton.applyToolbarScale(scale, slotDp)
         voiceInputFinishButton.updateLayoutParams<LinearLayout.LayoutParams> { width = size }
         voiceInputFinishButton.applyToolbarScale(scale, slotDp)
-
-        // 下滑隐藏键盘的手势阈值按栏高算；改了栏高却不改阈值，用户会滑不动（或一碰就触发）。
-        hideKeyboardButton.swipeThresholdY = size.toFloat()
         buttonsUi.refreshLayout()
     }
 
@@ -286,7 +267,6 @@ class IdleUi(
 
     private fun systemSlotFromButtonId(buttonId: String): String? = when (buttonId) {
         "toolbar_toggle" -> "system.toolbar_toggle"
-        "hide_keyboard" -> "system.hide_keyboard"
         else -> buttonId.takeIf { it.startsWith("system.") }
     }
 
@@ -345,29 +325,19 @@ class IdleUi(
         if (toolbarIcon != null && toolbarIcon.startsWith("file:")) {
             updateMenuButtonIcon()
         }
-        val hideIcon = hideKeyboardConfig.icon
-        if (hideIcon != null && hideIcon.startsWith("file:")) {
-            refreshHideKeyboardButtonIcon()
-        }
     }
 
     /** Refresh all toolbar and system button icons (called when icon theme changes). */
     fun refreshAllIcons() {
         // Re-apply icon theme to system buttons
         updateMenuButtonIcon()
-        refreshHideKeyboardButtonIcon()
         // Re-resolve every center button's icon from the current icon theme
         buttonsUi.reloadIcons()
     }
 
-    fun updateSystemButtonConfigs(
-        newToolbarToggleConfig: ConfigurableButton,
-        newHideKeyboardConfig: ConfigurableButton
-    ) {
+    fun updateSystemButtonConfigs(newToolbarToggleConfig: ConfigurableButton) {
         toolbarToggleConfig = newToolbarToggleConfig
-        hideKeyboardConfig = newHideKeyboardConfig
         applySystemButtonConfig(menuButton, toolbarToggleConfig, defaultMenuIcon)
-        refreshHideKeyboardButtonIcon()
         updateMenuButtonIcon()
         updateMenuButtonContentDescription()
     }
@@ -429,10 +399,6 @@ class IdleUi(
                 iconRotation = targetRotation
             }
         }
-    }
-
-    private fun refreshHideKeyboardButtonIcon() {
-        applySystemButtonConfig(hideKeyboardButton, hideKeyboardConfig, defaultHideKeyboardIcon)
     }
 
     fun showVoiceStatus(label: String = "Recording") {

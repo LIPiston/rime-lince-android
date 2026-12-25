@@ -135,12 +135,11 @@ object IconSlots {
     )
 
     /**
-     * Slots for system buttons (status area, hide keyboard, voice input).
+     * Slots for system buttons (status area and voice input).
      * These support emoji/text and graphics, including inline SVG/PNG.
      */
     val SYSTEM_SLOTS = listOf(
         "system.toolbar_toggle",
-        "system.hide_keyboard",
         "system.voice_input",
         // 扩展窗口（状态区 / 剪贴板 / 文本编辑）标题栏左侧的返回键是同一个 TitleUi，
         // 三处共用一个槽位，主题作者画一次即可。

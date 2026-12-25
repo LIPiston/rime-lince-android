@@ -112,9 +112,22 @@ class BuiltinCompactLayoutsTest {
                 })
             assertFalse(layout.flatten().any { label(it) == ";" })
             val bottom = layout.last()
-            assertEquals(listOf("!@#", "123"), bottom.take(2).map(::label))
-            assertEquals(KeyAction.LayoutSwitchAction(NumberKeyboard.Name),
-                bottom[1].behaviors.filterIsInstance<KeyDef.Behavior.Press>().single().action)
+            assertEquals("?123", label(bottom.first()))
+            assertEquals(KeyAction.LayoutSwitchAction(""),
+                bottom.first().behaviors.filterIsInstance<KeyDef.Behavior.Press>().single().action)
+            assertTrue(bottom.any { it is CommaKey })
+            assertTrue(bottom.any { it is SpaceKey })
+            assertTrue(bottom.any { it is SymbolKey })
+            assertTrue(bottom.last() is ReturnKey)
+            for (showLanguage in listOf(false, true)) {
+                fun signature(rows: List<List<KeyDef>>) = rows.last().map { key ->
+                    listOf(key::class, label(key), key.appearance.percentWidth,
+                        key.behaviors.filterIsInstance<KeyDef.Behavior.Press>().singleOrNull()?.action)
+                }
+                assertEquals(schema,
+                    signature(TextKeyboard.getDefaultLayout(showLanguage)),
+                    signature(BuiltinCompactLayouts.layout(schema, showLanguage)))
+            }
         }
     }
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Always-run source guard; explicitly check upstream before preparing a build."""
+"""Validate the checked-out source, optionally requiring the current upstream main."""
 import argparse
 import json
 import os

@@ -2,7 +2,7 @@
 
 导航：[文档索引](DOCUMENTATION.zh-CN.md) · [工作入口](../AGENTS.md) · [致谢与许可](CREDITS.zh-CN.md)
 
-更新日期：2026-12-22。适用范围为本仓库的 AI 协作、项目边界、文档、构建、验证和发行。规则编号供讨论和精确修改使用，例如“将 GIT-03 改为……”。删除条目后不重排其余编号，便于核对历史引用。
+更新日期：2026-12-24。适用范围为本仓库的 AI 协作、项目边界、文档、构建、验证和发行。规则编号供讨论和精确修改使用，例如“将 GIT-03 改为……”。删除条目后不重排其余编号，便于核对历史引用。
 
 本表集中维护通用规则；界面尺寸、布局字段、IPC 和采样协议的完整细则仍由下列专门文件维护，表中直接链接其唯一维护入口。代码、锁文件、构建和实际测试是核对实现事实的依据；发现实现与规则不一致时记录差异，不用历史报告宣称当前通过。
 
@@ -47,9 +47,9 @@ git remote -v
 | --- | --- |
 | APP-01 | 产品名为“猞猁拼音”，applicationId 为 `io.github.lipiston.rimelince`；Debug 显示名称为“猞猁拼音测试版”，包名使用 `.debug`。现有 Fcitx namespace、类名、IPC/AIDL、布局字段和资源标识可按需要迁移；先核对生产调用、JNI／反射、外部服务及已有配置／备份，配套更新实现和升级验证。涉及 applicationId 或组件身份时另核安装、授权和数据连续性。 |
 | APP-02 | 不设产品 flavor，APK 按 Debug／Release 输出到常规目录，架构为 Kotlin → 单一 owner → JNI → librime。 |
-| APP-03 | `rime/rime-lince` 的 Gitlink 是资源基线；CI 自动获取上游 main，发行在开始时选择一次资源快照，后续全部任务使用同一 SHA。默认全拼 `lince` 加自然码、小鹤两种双拼，并提供全拼 `lince_14`／`lince_9`、自然码与小鹤双拼 14 键变体；`melt_eng`、`radical_pinyin` 只作依赖；完整 ID 和范围以 [bundle-policy.json](../rime/bundle-policy.json) 为准。 |
+| APP-03 | `rime/rime-lince` 的 Gitlink 是可按需更新的资源基线；更新时审查上游提交及资源兼容性，并递增 [bundle-policy.json](../rime/bundle-policy.json) 的 `resourceEpoch`。CI 自动获取上游 main，发行在开始时选择一次资源快照，后续全部任务使用同一 SHA。默认全拼 `lince` 加自然码、小鹤两种双拼，并提供全拼 `lince_14`／`lince_9`、自然码与小鹤双拼 14 键变体；`melt_eng`、`radical_pinyin` 只作依赖；完整 ID 和范围以 [bundle-policy.json](../rime/bundle-policy.json) 为准。 |
 | APP-04 | 内置方案不依赖 CyIME 的 `t9_processor`。猞猁九键使用标准 librime 拼写代数、数字编码和现有音节 tabs；14 键使用生成 schema 与 Android 内置布局。布局辅助栏／T9 字段按现有实现维护；五笔与双拼九键暂不包含。 |
-| APP-05 | Android 覆盖只写 `app/build/generated/lince-assets/`，不改资源文件、不执行 CyIME 打包脚本。CI／发行在临时 checkout 拉取资源 main，更新临时索引中的 Gitlink 和策略序号，记录快照；不创建提交或推送。快照内检查不再追逐 main；普通本地构建仍检查基线与 main 是否一致。网络失败、改写历史、dirty 资源或覆盖／依赖不兼容时停止。 |
+| APP-05 | Android 覆盖只写 `app/build/generated/lince-assets/`，不改资源文件、不执行 CyIME 打包脚本。本地 Debug 使用固定基线并检查子模块 HEAD 与 Gitlink 一致，不因上游 main 前移或暂时无法联网阻断；显式选择快照时仍校验快照与 Gitlink。CI／发行在临时 checkout 拉取资源 main，更新临时索引中的 Gitlink 和策略序号，记录快照；不创建提交或推送。资源 Gitlink 可按维护需要移动到经审查的上游提交；快照选择只接受该基线的后继提交，快照内检查不再追逐 main。网络失败、改写历史、dirty 资源或覆盖／依赖不兼容时，CI／发行资源选择停止；Release 另拒绝 dirty 子模块。 |
 | APP-06 | 保留通用导入、备份、恢复、主题／布局编辑、重新部署、外部 Android 语音服务；普通中文输入不依赖网络。 |
 | APP-08 | 设置当前开放通用 Rime 方案更新，未提供万象专用管理入口；通用“中州韵设置”表示 Rime 功能。新增功能按当前产品需求设计，并同步实现、兼容处理和验证。Android 源码与发行仓库为 [LIPiston/rime-lince-android](https://github.com/LIPiston/rime-lince-android)；自动更新启用前核对真实签名发行流程和下载资产，不编造下载、隐私政策或问题反馈网址。 |
 | APP-09 | 保留中州鹅、Fcitx5 Android、librime、OpenCC、猞猁、雾凇及其他组件的来源、版权头和许可。历史出处中的旧名称、固定提交及标签不能批量替换成猞猁名称。图标来源见 [branding/NOTICE.md](branding/NOTICE.md)。 |

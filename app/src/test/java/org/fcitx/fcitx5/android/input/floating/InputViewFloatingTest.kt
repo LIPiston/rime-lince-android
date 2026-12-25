@@ -29,6 +29,7 @@ import org.fcitx.fcitx5.android.data.prefs.SplitKeyboardStateManager
 import org.fcitx.fcitx5.android.data.theme.ThemePreset
 import org.fcitx.fcitx5.android.input.FcitxInputMethodService
 import org.fcitx.fcitx5.android.input.InputView
+import org.fcitx.fcitx5.android.input.KeyboardDismissalGuideView
 import org.fcitx.fcitx5.android.input.bar.KawaiiBarComponent
 import org.fcitx.fcitx5.android.input.wm.InputWindowManager
 import org.fcitx.fcitx5.android.input.keyboard.KeyboardHeightPercentBase
@@ -329,6 +330,62 @@ class InputViewFloatingTest {
         chrome.frame.hide()
         input.getFloatingKeyboardRegion(region)
         assertFalse(region.contains(0, 0))
+    }
+
+    @Test fun dismissalGuideCloseRemainsInsideDockedAndFloatingTouchRegions() {
+        for (floating in listOf(false, true)) {
+            create(floating)
+            attachToWindow()
+            var closed = 0
+            input.showHideKeyboardGuide { closed++ }
+            layout()
+            input.viewTreeObserver.dispatchOnPreDraw()
+            val guide = ReflectionHelpers.getField<KeyboardDismissalGuideView>(input, "hideKeyboardGuide")
+            assertTrue(guide.height >= input.context.dp(104))
+            assertTrue(guide.y >= 0)
+            assertTrue(guide.y + guide.height <= input.keyboardView.y)
+            val location = IntArray(2)
+            guide.closeButton.getLocationInWindow(location)
+            val region = Region()
+            if (floating) input.getFloatingKeyboardRegion(region) else input.getDockedKeyboardRegion(region)
+            assertTrue(region.contains(location[0] + guide.closeButton.width / 2,
+                location[1] + guide.closeButton.height / 2))
+            guide.closeButton.performClick()
+            assertEquals(1, closed)
+            assertNull(ReflectionHelpers.getField<Any?>(input, "hideKeyboardGuide"))
+            host!!.pause().stop().destroy()
+            host = null
+        }
+    }
+
+    @Test fun interruptedDismissalGuideCanReappearAndFollowsFloatingKeyboard() {
+        create()
+        attachToWindow()
+        var closed = 0
+        input.showHideKeyboardGuide { closed++ }
+        layout()
+        input.viewTreeObserver.dispatchOnPreDraw()
+        val oldGuide = ReflectionHelpers.getField<KeyboardDismissalGuideView>(input, "hideKeyboardGuide")
+        input.clearHideKeyboardGuide()
+        oldGuide.closeButton.performClick()
+        assertEquals(0, closed)
+        input.showHideKeyboardGuide { closed++ }
+        layout()
+        input.keyboardView.translationX = input.context.dp(30).toFloat()
+        input.keyboardView.translationY = 0f
+        input.viewTreeObserver.dispatchOnPreDraw()
+        val guide = ReflectionHelpers.getField<KeyboardDismissalGuideView>(input, "hideKeyboardGuide")
+        assertEquals(input.keyboardView.translationX, guide.translationX)
+        assertTrue(guide.y >= 0)
+        assertTrue(guide.y + guide.height <= input.height)
+        val region = Region()
+        input.getFloatingKeyboardRegion(region)
+        val location = IntArray(2)
+        guide.closeButton.getLocationInWindow(location)
+        assertTrue(region.contains(location[0] + guide.closeButton.width / 2,
+            location[1] + guide.closeButton.height / 2))
+        guide.closeButton.performClick()
+        assertEquals(1, closed)
     }
 
     @Test fun pooledPreviewTouchRegionFollowsTranslationAndDisappearsWithoutRelayout() {
