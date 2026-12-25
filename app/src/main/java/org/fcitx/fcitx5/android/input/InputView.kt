@@ -25,6 +25,10 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.Paint
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ObjectAnimator
+import android.animation.AnimatorSet
 import android.graphics.RenderEffect
 import android.graphics.RenderNode
 import android.graphics.Shader
@@ -1486,6 +1490,8 @@ class InputView(
     private var toolbarDragBitmap: Bitmap? = null
     private var toolbarDragDrawable: BitmapDrawable? = null
     private var toolbarDragSource: View? = null
+    private var hideKeyboardGuide: TextView? = null
+    private var hideKeyboardGuideAnimator: Animator? = null
     internal val toolbarRow get() = kawaiiBar.toolbarRow
     internal fun setToolbarEditing(enabled: Boolean) = kawaiiBar.setToolbarEditing(enabled)
     internal fun refreshToolbarOrder() = kawaiiBar.reloadButtonsConfig()
@@ -1532,6 +1538,58 @@ class InputView(
         toolbarDragDrawable = null
         toolbarDragSource = null
         invalidate()
+    }
+
+    /** Show the first-use dismissal hint without taking focus or intercepting keyboard input. */
+    internal fun showHideKeyboardGuide() {
+        if (hideKeyboardGuide != null || !isAttachedToWindow) return
+        val guide = TextView(context).apply {
+            text = context.getString(R.string.hide_keyboard_guide)
+            setTextColor(theme.keyTextColor)
+            textSize = 14f
+            gravity = Gravity.CENTER
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+            background = GradientDrawable().apply {
+                setColor(theme.keyBackgroundColor)
+                cornerRadius = dp(18).toFloat()
+            }
+            isClickable = false
+            isFocusable = false
+            alpha = 0f
+        }
+        hideKeyboardGuide = guide
+        addView(guide, ConstraintLayout.LayoutParams(wrapContent, wrapContent).apply {
+            topToTop = keyboardView.id
+            startToStart = keyboardView.id
+            endToEnd = keyboardView.id
+            topMargin = dp(4)
+        })
+        guide.post {
+            if (hideKeyboardGuide !== guide) return@post
+            val movement = ObjectAnimator.ofFloat(guide, View.TRANSLATION_Y, 0f, dp(20).toFloat(), 0f).apply {
+                duration = 1_200L
+                repeatCount = 1
+                interpolator = android.view.animation.DecelerateInterpolator()
+            }
+            val fade = ObjectAnimator.ofFloat(guide, View.ALPHA, 0f, 1f, 1f, 0f).apply {
+                duration = 2_400L
+            }
+            AnimatorSet().apply {
+                playTogether(movement, fade)
+                addListener(object : AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(animation: Animator) {
+                        if (hideKeyboardGuide === guide) {
+                            removeView(guide)
+                            hideKeyboardGuide = null
+                        }
+                        if (hideKeyboardGuideAnimator === animation) hideKeyboardGuideAnimator = null
+                    }
+                })
+                hideKeyboardGuideAnimator = this
+                start()
+            }
+            guide.announceForAccessibility(guide.text)
+        }
     }
     private val horizontalCandidate = HorizontalCandidateComponent()
     private val keyboardWindow = KeyboardWindow()
@@ -4040,6 +4098,12 @@ class InputView(
     }
 
     override fun onDetachedFromWindow() {
+        hideKeyboardGuideAnimator?.cancel()
+        hideKeyboardGuideAnimator = null
+        hideKeyboardGuide?.let {
+            removeView(it)
+            hideKeyboardGuide = null
+        }
         clearToolbarDragPreview()
         panelPreloader.cancel()
         removeCallbacks(macroFocusClear)

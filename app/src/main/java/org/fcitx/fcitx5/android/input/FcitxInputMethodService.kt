@@ -1444,6 +1444,14 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         InputFeedbacks.syncSystemPrefs()
         applyPendingThemeIfPossible()
         inputView?.onFloatingWindowShown()
+        val guideVersion = BuildConfig.VERSION_CODE
+        val shownInputView = inputView?.takeIf { it.isAttachedToWindow }
+        if (shownInputView != null &&
+            FirstKeyboardGuide.shouldShow(prefs.internal.hideKeyboardGuideVersion.getValue(), guideVersion)
+        ) {
+            prefs.internal.hideKeyboardGuideVersion.setValue(guideVersion)
+            shownInputView.showHideKeyboardGuide()
+        }
     }
 
     override fun onWindowHidden() {
