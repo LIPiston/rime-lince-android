@@ -31,7 +31,7 @@ import java.time.Duration
 class VoiceToolbarButtonsTest {
     private class HostActivity : SettingsUiActivity()
 
-    @Test fun finishRecordingRemainsReachableWhileTheToolbarIsHidden() {
+    @Test fun finishRecordingRemainsReachableWithOnlyTheStatusAreaToolbarControl() {
         val controller = Robolectric.buildActivity(HostActivity::class.java).setup()
         try {
             val activity = controller.get()
@@ -44,9 +44,7 @@ class VoiceToolbarButtonsTest {
                 ui.root.setViewTreeLifecycleOwner(activity)
                 ui.applyToolbarScale()
                 var finished = 0
-                var hidden = 0
                 ui.voiceInputFinishButton.setOnClickListener { finished++ }
-                ui.hideKeyboardButton.setOnClickListener { hidden++ }
                 for (state in IdleUi.State.entries) {
                     ui.updateState(state)
                     assertFalse(ui.voiceInputFinishButton.isShown)
@@ -55,16 +53,17 @@ class VoiceToolbarButtonsTest {
                         View.MeasureSpec.makeMeasureSpec(120, View.MeasureSpec.EXACTLY))
                     ui.root.layout(0, 0, 1080, 120)
                     assertTrue(ui.voiceInputFinishButton.isShown)
-                    assertTrue(ui.hideKeyboardButton.isShown)
+                    assertTrue(ui.menuButton.isShown)
+                    assertEquals(3, (ui.root.getChildAt(0) as android.view.ViewGroup).childCount)
                     assertFalse(ui.buttonsUi.root.isShown)
                     val finishBounds = Rect()
                     ui.voiceInputFinishButton.getDrawingRect(finishBounds)
                     ui.root.offsetDescendantRectToMyCoords(ui.voiceInputFinishButton, finishBounds)
-                    val hideBounds = Rect()
-                    ui.hideKeyboardButton.getDrawingRect(hideBounds)
-                    ui.root.offsetDescendantRectToMyCoords(ui.hideKeyboardButton, hideBounds)
                     assertTrue(finishBounds.width() > 0 && finishBounds.height() > 0)
-                    assertFalse(Rect.intersects(finishBounds, hideBounds))
+                    val menuBounds = Rect()
+                    ui.menuButton.getDrawingRect(menuBounds)
+                    ui.root.offsetDescendantRectToMyCoords(ui.menuButton, menuBounds)
+                    assertFalse(Rect.intersects(finishBounds, menuBounds))
                     val before = finished
                     val now = SystemClock.uptimeMillis()
                     for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
@@ -73,7 +72,6 @@ class VoiceToolbarButtonsTest {
                         try { ui.root.dispatchTouchEvent(event) } finally { event.recycle() }
                     }
                     assertEquals(before + 1, finished)
-                    assertEquals(0, hidden)
                     ui.showVoiceStatus("Recognizing")
                     assertTrue(ui.voiceInputFinishButton.isShown)
                     ui.hideVoiceStatus()
@@ -85,7 +83,7 @@ class VoiceToolbarButtonsTest {
         } finally { controller.pause().stop().destroy() }
     }
 
-    @Test fun voiceUsesConfigurableToolbarButtonAndHideRemainsFixed() {
+    @Test fun voiceUsesConfigurableToolbarButtonAndStatusAreaRemainsFixed() {
         val controller = Robolectric.buildActivity(HostActivity::class.java).setup()
         try {
             val activity = controller.get()
@@ -100,10 +98,9 @@ class VoiceToolbarButtonsTest {
             activity.setContentView(ui.root)
             ui.root.setViewTreeLifecycleOwner(activity)
             val voiceButton = requireNotNull(ui.buttonsUi.getButton("voice_input"))
-            var hidden = 0
             var started = 0
             var menus = 0
-            ui.hideKeyboardButton.setOnClickListener { hidden++ }
+            ui.menuButton.setOnClickListener { menus++ }
             voiceButton.setOnClickListener { started++ }
             voiceButton.setOnLongClickListener { menus++; true }
             voiceButton.longPressFeedbackEnabled = false
@@ -114,10 +111,10 @@ class VoiceToolbarButtonsTest {
             }
             ui.applyToolbarScale()
             layout()
-            assertEquals(View.VISIBLE, ui.hideKeyboardButton.visibility)
+            assertEquals(View.VISIBLE, ui.menuButton.visibility)
             assertTrue(voiceButton.width > 0)
-            ui.hideKeyboardButton.performClick()
-            assertEquals(1, hidden)
+            ui.menuButton.performClick()
+            assertEquals(1, menus)
             assertEquals(0, started)
 
             val down = SystemClock.uptimeMillis()
@@ -129,11 +126,13 @@ class VoiceToolbarButtonsTest {
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(
                 AppPrefs.getInstance().keyboard.longPressDelay.getValue().toLong() + 50))
             touch(MotionEvent.ACTION_UP)
-            assertEquals(1, menus)
+            // The first count is the status-area button click; the second is this
+            // configurable voice button's long-press callback.
+            assertEquals(2, menus)
             assertEquals(0, started)
             ui.buttonsUi.updateConfig(emptyList())
             layout()
-            assertEquals(View.VISIBLE, ui.hideKeyboardButton.visibility)
+            assertEquals(View.VISIBLE, ui.menuButton.visibility)
             assertNull(ui.buttonsUi.getButton("voice_input"))
         } finally { controller.pause().stop().destroy() }
     }

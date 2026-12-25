@@ -40,6 +40,19 @@ class ButtonsLayoutConfigTest {
         assertTrue(listOf(folder.copy(members = listOf(inner))).visibleButtons().isEmpty())
     }
 
+    @Test fun oldHideKeyboardButtonConfigIsIgnored() {
+        val restored = UserJsonConfigStore.parser.decodeFromString<ButtonsLayoutConfig>("""
+            {
+              "kawaiiBarButtons": [{"id":"undo"}],
+              "statusAreaButtons": [],
+              "toolbarToggleButton": {"id":"toolbar_toggle"},
+              "hideKeyboardButton": {"id":"hide_keyboard", "text":"旧"}
+            }
+        """.trimIndent())
+        assertEquals(listOf("undo"), restored.kawaiiBarButtons.map { it.id })
+        assertEquals(ConfigurableButton("toolbar_toggle"), restored.toolbarToggleButton)
+    }
+
     @Test fun inputMethodOptionsIsHiddenByDefaultAndRetainsExplicitFolderBinding() {
         val defaults = ButtonsLayoutConfig.default()
         assertFalse((defaults.kawaiiBarButtons + defaults.statusAreaButtons).any { it.id == "input_method_options" })
@@ -150,12 +163,10 @@ class ButtonsLayoutConfigTest {
             macroSteps = listOf(MacroStep.Text("自定义"))
         )
         val toolbarToggle = ConfigurableButton("toolbar_toggle", icon = "file:menu.png")
-        val hideKeyboard = ConfigurableButton("hide_keyboard", text = "收")
         val config = ButtonsLayoutConfig(
             kawaiiBarButtons = listOf(folder),
             statusAreaButtons = listOf(macro, ConfigurableButton("undo")),
-            toolbarToggleButton = toolbarToggle,
-            hideKeyboardButton = hideKeyboard
+            toolbarToggleButton = toolbarToggle
         )
 
         val reordered = ToolbarLayout.reorder(
@@ -167,7 +178,6 @@ class ButtonsLayoutConfigTest {
         assertEquals(macro, reordered.kawaiiBarButtons.first())
         assertEquals(folder, reordered.kawaiiBarButtons.last())
         assertEquals(toolbarToggle, reordered.toolbarToggleButton)
-        assertEquals(hideKeyboard, reordered.hideKeyboardButton)
 
         val restored = ToolbarLayout.decode(ToolbarLayout.encode(reordered), config)
         assertEquals(reordered, restored)

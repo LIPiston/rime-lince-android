@@ -49,6 +49,9 @@
 | [SOURCE_DELIVERY.md](notices/SOURCE_DELIVERY.md) | 本次 Android 修改及组件对应源码的交付状态、获取与核对说明 |
 | [CORRECTION_RESEARCH.zh-CN.md](CORRECTION_RESEARCH.zh-CN.md) | 当前纠错方案、候选竞争与模型取舍、质量结果、可选使用样本及研究来源 |
 | [tools/CORRECTION_EVALUATION.zh-CN.md](tools/CORRECTION_EVALUATION.zh-CN.md) | 纠错评测的语料、冻结门槛、隔离 profile、模型加载核验与复现入口 |
+| [CANDIDATE_RERANKING_PLAN.zh-CN.md](CANDIDATE_RERANKING_PLAN.zh-CN.md) | 宿主上下文、个人偏好、神经与整句重排的分阶段实施、失效回退和独立质量评测计划 |
+| [tools/CANDIDATE_RERANKING_EVALUATION.zh-CN.md](tools/CANDIDATE_RERANKING_EVALUATION.zh-CN.md) | 候选重排配对捕获格式、质量指标、映射检查和本地比较器入口 |
+| [development/PREDICTION.zh-CN.md](development/PREDICTION.zh-CN.md) | 方案“联想”开关的 Android 资源归属、行为验证和性能验收边界 |
 | [clearurls/NOTICE.md](notices/clearurls/NOTICE.md) | ClearURLs 随包数据来源与许可 |
 | [development/BUNDLED_FIXTURES.md](development/BUNDLED_FIXTURES.md) | 历史随包资源夹具的来源、固定字节、摘要及当前使用状态 |
 | [development/UI_IMPROVEMENT_PLAN.zh-CN.md](development/UI_IMPROVEMENT_PLAN.zh-CN.md) | Gboard 主题／方案页面参考下的 UI 改进实施设计：入口、页面组织、代码落点与分阶段验收 |

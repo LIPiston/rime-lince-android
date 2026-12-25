@@ -65,7 +65,6 @@ internal fun getDefaultIconResForSlot(slot: String): Int = when (slot) {
     "toolbar.settings_ime" -> R.drawable.ic_baseline_language_24
     "toolbar.edit_layout" -> R.drawable.ic_baseline_keyboard_24
     "system.toolbar_toggle" -> R.drawable.ic_baseline_more_horiz_24
-    "system.hide_keyboard" -> R.drawable.ic_baseline_arrow_drop_down_24
     "system.voice_input" -> R.drawable.ic_baseline_keyboard_voice_24
     "system.back" -> R.drawable.ic_baseline_arrow_back_24
     "system.editor_info" -> R.drawable.ic_baseline_info_24

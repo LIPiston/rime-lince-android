@@ -105,6 +105,8 @@ Android 前端及其修改沿用 [LGPL-2.1-or-later](../LICENSE)。Android 侧�
 
 联想数据来自 Tatoeba 中文快照（2026-12-19）、LufsX/rime 固定提交 `01f2125a13f0d8feb22c2582d2e2582c133ba320` 的手工接续子集，以及猞猁原创通用兜底。Tatoeba 按 CC BY 2.0 France 保留作者、句子链接和修改说明，完整逐句署名在 `attribution.tsv.bz2`；LufsX 子集及通用兜底按 GPL-3.0-only 保留来源与完整正文。统计规范化、分词与裁剪的细节见 [Tatoeba 声明](../rime/android/prediction/Tatoeba-NOTICE.txt)、[LufsX 声明](../rime/android/prediction/LufsX-rime-NOTICE.txt)及[构建入口](native/README.md#离线联想资源)。数据许可分别适用，不以工具代码许可替代。APK 与对应源码归档包含这些材料；未纳入私人输入，质量仍处于试验阶段。
 
+联想运行源码、构建与评测工具由本 Android 仓库维护；迁移前来源摘要、目标路径和保留范围见[迁移说明](../rime/android/prediction/Android-MIGRATION.md)。以词定字继续由 Rime 方案资源维护；Android 生成副本单独注入联想所需的提交通知，不改变以词定字行为。
+
 ## 英语方案与 Lua
 
 - **Easy English 骨架**：BlindingDark/rime-easy-en 可见历史始于 2019-05-17，最初提交已有 [LGPLv3](https://github.com/BlindingDark/rime-easy-en/blob/bc695f079f6e891ca49e6250cd7d71dbd961b9c1/LICENSE)；同日[首版方案](https://github.com/BlindingDark/rime-easy-en/blob/2eb2ef44e529bd811327c39fcb25765308bb0bd8/easy_en.schema.yaml)署名 Patrick，[README](https://github.com/BlindingDark/rime-easy-en/blob/54a4a07289412efc54134092c0d945f895a71ed3/README.md)感谢 Patricivs。保留 Patrick、BlindingDark、tumuyan、雾凇和猞猁署名。未找到更早个人仓库；此依据不自动覆盖其他分支新增内容或旧英语词库。

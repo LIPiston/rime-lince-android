@@ -392,8 +392,9 @@ tasks.register("exportReleaseSources") {
 }
 
 // Git metadata is a small input, so changing Gitlink, HEAD or dirty status invalidates the
-// resource task even when file sizes are unchanged. CI selects one snapshot before
-// Gradle starts; this guard validates that selection or checks the local baseline.
+// resource task even when file sizes are unchanged. Local Debug builds validate the
+// checked-out Gitlink without chasing a moving upstream branch; CI and Release keep
+// their explicit frozen-snapshot and upstream checks.
 val linceAssets = layout.buildDirectory.dir("generated/lince-assets")
 val linceProvenance = layout.buildDirectory.file("lince/source.json")
 val validateLinceSource = tasks.register<Exec>("validateLinceSource") {
@@ -401,14 +402,14 @@ val validateLinceSource = tasks.register<Exec>("validateLinceSource") {
     outputs.upToDateWhen { false }
     workingDir(rootProject.projectDir)
     commandLine(providers.gradleProperty("pythonExecutable").getOrElse("python3"),
-        "tools/lince/check_source.py", "--check-upstream", "--stamp", linceProvenance.get().asFile.absolutePath)
+        "tools/lince/check_source.py", "--stamp", linceProvenance.get().asFile.absolutePath)
 }
 val prepareLinceBundle = tasks.register<Exec>("prepareLinceBundle") {
     dependsOn(validateLinceSource)
     workingDir(rootProject.projectDir)
     inputs.files(rootProject.fileTree("rime/rime-lince") { exclude(".git") },
         rootProject.fileTree("rime/android"), rootProject.file("rime/bundle-policy.json"),
-        rootProject.fileTree("tools/lince") { include("*.py") },
+        rootProject.fileTree("tools/lince") { include("**/*.py") },
         rootProject.file("native/rime-sdk.lock.json"))
     inputs.file(linceProvenance)
     outputs.dir(linceAssets)
@@ -430,7 +431,7 @@ run {
     val prepareProjectLicenseNotices = tasks.register<Exec>("prepareProjectLicenseNotices") {
         workingDir(rootProject.projectDir)
         inputs.files(rootProject.fileTree("docs"), rootProject.file("LICENSE"),
-            rootProject.fileTree("tools/lince") { include("*.py") },
+            rootProject.fileTree("tools/lince") { include("**/*.py") },
             rootProject.fileTree("tools/stroke-data"),
             rootProject.fileTree("tools/settings-ui-palettes"),
             rootProject.file("native/rime-prelude/LICENSE"),

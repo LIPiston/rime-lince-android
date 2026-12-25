@@ -37,6 +37,8 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
 
     inner class Internal : ManagedPreferenceInternal(sharedPreferences) {
         val firstRun = bool("first_run", true)
+        // The old hide_keyboard_guide_version was written on display, without acknowledgement.
+        val hideKeyboardGuideAcknowledgedVersion = int("hide_keyboard_guide_acknowledged_version", 0)
         val toolbarOrder = string("toolbar_order", "")
         val lastSymbolLayout = string("last_symbol_layout", PickerWindow.Key.Symbol.name)
         val lastPickerType = string("last_picker_type", PickerWindow.Key.Emoji.name)

@@ -2,7 +2,6 @@
 package org.fcitx.fcitx5.android.input.keyboard
 
 import org.fcitx.fcitx5.android.core.KeySym
-import org.fcitx.fcitx5.android.input.picker.PickerWindow
 
 /** Explicit schema contracts, never infer a layout from an arbitrary schema name. */
 internal object BuiltinCompactLayouts {
@@ -62,12 +61,12 @@ internal object BuiltinCompactLayouts {
                 BackspaceKey(percentWidth = 0.15f)
             ),
             listOf(
-                LayoutSwitchKey("!@#", PickerWindow.Key.Symbol.name, percentWidth = 0.12f),
-                LayoutSwitchKey("123", NumberKeyboard.Name, percentWidth = 0.12f),
-                CommaKey(0.1f, KeyDef.Appearance.Variant.Alternative), SpaceKey(),
-                SymbolKey(".", 0.1f, KeyDef.Appearance.Variant.Alternative),
+                LayoutSwitchKey("?123", ""),
+                CommaKey(0.1f, KeyDef.Appearance.Variant.Alternative),
                 *if (showLanguage) arrayOf(LanguageKey()) else emptyArray(),
-                ReturnKey(percentWidth = 0.17f)
+                SpaceKey(),
+                SymbolKey(".", 0.1f, KeyDef.Appearance.Variant.Alternative),
+                ReturnKey()
             )
         )
         val groups = listOf("ABC", "DEF", "GHI", "JKL", "MNO", "PQRS", "TUV", "WXYZ")

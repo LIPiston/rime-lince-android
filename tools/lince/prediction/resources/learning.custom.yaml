@@ -1,0 +1,11 @@
+# ISOLATED EXPERIMENT ONLY. Never include this in normal installed schemas.
+# Requires an owner to set session, acknowledge actual commits, and reset on
+# editor changes/failures. Merely enabling prediction never enables this file.
+patch:
+  __include: lince_prediction:/patch
+  "lince_prediction/experimental_learning": true
+  "engine/translators/@before 0": lua_translator@*lince_prediction_learning
+  "switches/+":
+    - name: prediction_learning
+      states: [学习暂停, 本地学习]
+      reset: 1

@@ -20,6 +20,10 @@ USER_PRESETS = {
         '9b383709df94bf9bad7623ad8b5515160b4095df97d811e534504ff94a6211cd',
 }
 RETIRED_RESOURCE_PATHS = {'en_dicts/en.dict.yaml', 'cn_dicts/hotwords.dict.yaml'}
+PREDICTION_RUNTIME = ('lince_prediction.yaml', 'lua/lince_prediction.lua',
+                      'lua/lince_prediction_filter.lua', 'lua/lince_prediction_fallback.lua',
+                      'lua/lince_prediction_learning.lua')
+PREDICTION_NOTICES = ('Tatoeba-NOTICE.txt', 'LufsX-rime-NOTICE.txt', 'LufsX-rime-GPL-3.0.txt')
 
 
 def sha(data):
@@ -218,7 +222,7 @@ def credits_notice(source, commit):
             '> Android 声明补充：萌娘和 Minecraft 词库头加入非商业用途、数据许可、修改说明和页面链接示例；示例不表示完整原页面映射。\n'
             '> Android 排除：搜狗热词 cn_dicts/hotwords.dict.yaml 及其主词典引用；下方原始来源表仍保留上游记录，不表示 Android 包含该词库。\n'
             '> Android 联想：[来源、修改与署名](prediction/Tatoeba-NOTICE.txt)、[LufsX 声明](prediction/LufsX-rime-NOTICE.txt)；完整逐句署名位于同目录 attribution.tsv.bz2。\n'
-            '> Android 联想交互修改：首次退格仅取消当前联想并消费按键，保留已上屏正文及联想开关。\n'
+            '> Android 联想源码、数据工具及交互现由 Android 仓库维护，见 [迁移与来源](prediction/Android-MIGRATION.md)；首次退格仅取消当前联想并消费按键，保留已上屏正文及联想开关。\n'
             '> 本声明不表示全部资源已获公开分发授权。\n\n' + text).encode('utf-8')
 
 
@@ -240,22 +244,9 @@ def prediction_assets(data, schemas):
             raise ValueError('Missing prediction asset: ' + path)
     data['predict.db'] = contents.pop('predict.db')
     data['lince-prediction-resources/keys.bin'] = contents.pop('lince_prediction.reverse.bin')
-    patch = data['lince_prediction.yaml'].decode()
-    if patch.count('reset: 0') != 1:
-        raise ValueError('Prediction switch overlay target changed')
-    # Saved switches must not declare reset, which runs after librime restores user.yaml.
-    patch = patch.replace('    reset: 0\n', '')
-    data['lince_prediction.yaml'] = (patch + '\n  "switches/+":\n'
-        '    - name: prediction_direct_backspace\n'
-        '      states: [退格收起联想, 退格直接删字]\n').encode()
-    path = 'lua/lince_prediction_filter.lua'
-    target = b'        for index = 1, math.min(#items, 4) do yield(items[index]) end'
-    if data[path].count(target) != 1:
-        raise ValueError('Prediction filter overlay target changed')
-    chat = (ROOT / 'rime/android/prediction_chat.lua').read_bytes()
-    data[path] = chat + data[path].replace(target,
-        b'        items = chat_replies(env.engine.context, segment, items)\n' + target)
-    data['lua/lince_prediction.lua'] = prediction_backspace(data['lua/lince_prediction.lua'])
+    for path in PREDICTION_RUNTIME:
+        data[path] = (directory / 'runtime' / path).read_bytes()
+    data['lua/select_character.lua'] = prediction_select_character(data['lua/select_character.lua'])
     for schema in schemas:
         path = schema + '.schema.yaml'
         if re.search(r'^__patch:', data[path].decode(), re.M):
@@ -271,27 +262,23 @@ def prediction_assets(data, schemas):
                        '__patch:\n  - lince_prediction:/patch\n'
                        f'  - {schema}.custom:/patch?\n').encode()
     contents['manifest.json'] = (directory / 'manifest.json').read_bytes()
+    contents['Android-MIGRATION.md'] = (directory / 'Android-MIGRATION.md').read_bytes()
+    contents['source-migration.json'] = (directory / 'source-migration.json').read_bytes()
     return {'prediction/' + path: content for path, content in contents.items()}
 
 
-def prediction_backspace(content):
-    """Dismiss the current prediction on BackSpace without deleting editor text."""
+def prediction_select_character(content):
+    """Own the prediction hook; accept both the old source and the cleaned base script."""
     text = content.decode('utf-8')
-    before = '''        if repr == "Escape" then return 1 end
-        -- kRejected 直接交还宿主，确保一次退格删除编辑器内容。
-        if repr == "BackSpace" or repr == "Delete" then return 0 end
-'''
-    after = '''        -- Android：首次退格只取消当前联想，保留已上屏正文。
-        if repr == "Escape" then return 1 end
-        if repr == "BackSpace" then
-            return ctx:get_option("prediction_direct_backspace") and 0 or 1
-        end
-        -- Delete 仍交还宿主，保留删除编辑器内容的既有行为。
-        if repr == "Delete" then return 0 end
-'''
-    if text.count(before) != 1 or after in text:
-        raise ValueError('Prediction BackSpace overlay target changed or already patched')
-    return text.replace(before, after, 1).encode('utf-8')
+    hook = (ROOT / 'rime/android/prediction/select_character.lua.inc').read_text()
+    anchor = '        context:set_property("lince_stats_commit", part1)\n'
+    if text.count(anchor) != 1 or text.count(hook) > 1:
+        raise ValueError('Prediction select_character overlay target changed')
+    if hook in text:
+        text = text.replace(hook, '', 1)
+    if 'lince_prediction' in '\n'.join(line for line in text.splitlines() if not line.lstrip().startswith('--')):
+        raise ValueError('Prediction select_character contains an unknown legacy hook')
+    return text.replace(anchor, anchor + hook, 1).encode('utf-8')
 
 
 def correction_assets(data, schemas):
@@ -332,7 +319,8 @@ def generate(destination, release=False):
     if excluded != {'cn_dicts/hotwords.dict.yaml'}:
         raise ValueError('Unexpected Android resource exclusions')
     data = {}
-    for path in sorted(set(paths) - excluded - compact.keys()):
+    # Prediction belongs to Android, including when the pinned baseline still has old copies.
+    for path in sorted(set(paths) - excluded - compact.keys() - set(PREDICTION_RUNTIME)):
         file = source / path
         if not resource(path) or file.is_symlink() or not file.is_file():
             raise ValueError('Missing/unsafe required file: ' + path)
@@ -362,6 +350,9 @@ def generate(destination, release=False):
         records.append(dict(path=path, sha256=sha(content), size=len(content),
             source='rime/android/prediction/' + ('lince_prediction.reverse.bin' if path.endswith('/keys.bin') else path)
                 if path in ('predict.db', 'lince-prediction-resources/keys.bin') else
+                'rime/android/prediction/runtime/' + path if path in PREDICTION_RUNTIME else
+                'rime/android/prediction/select_character.lua.inc:lua/select_character.lua'
+                if path == 'lua/select_character.lua' else
                 'tools/lince/correction_prior.py:cn_dicts/base.dict.yaml' if path == 'lince-correction-prior.bin' else
                 'rime/android/lince_correction_score.lua' if path == 'lua/lince_correction_score.lua' else
                 'tools/lince/compact_schemas.py:' + path if path in compact else path,
@@ -372,8 +363,11 @@ def generate(destination, release=False):
                'English-Dictionary.md': resource_doc_notice(source / 'others/docs/English-Dictionary.md', head)}
     notices.update(prediction_notices)
     for p in (source / 'others/docs/licenses').glob('*'):
-        if p.is_file():
+        if p.is_file() and p.name not in PREDICTION_NOTICES:
             notices[p.name] = p.read_bytes()
+    # Retain the old flat notice paths used by historical Credits links, independently of upstream.
+    for name in PREDICTION_NOTICES:
+        notices[name] = (ROOT / 'rime/android/prediction' / name).read_bytes()
     manifest = dict(formatVersion=1, policyVersion=policy['policyVersion'], resourceEpoch=policy['resourceEpoch'],
         repository=policy['repository'], commit=head, dirty=dirty,
         releaseId=head + ('-dirty' if dirty else ''), androidUpstreamCommit=policy['androidUpstreamCommit'],

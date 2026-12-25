@@ -473,6 +473,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
             inputView = newInputView
         }
         Logx.i(LogTag.ColdStart, "replaceInputView duration=${SystemClock.elapsedRealtime() - startedAt}ms")
+        newInputView.post { showHideKeyboardGuideIfNeeded(newInputView) }
         newInputView
     }
 
@@ -1444,10 +1445,25 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         InputFeedbacks.syncSystemPrefs()
         applyPendingThemeIfPossible()
         inputView?.onFloatingWindowShown()
+        showHideKeyboardGuideIfNeeded(inputView)
+    }
+
+    private fun showHideKeyboardGuideIfNeeded(shownInputView: InputView?) {
+        if (shownInputView == null || inputView !== shownInputView || !isInputViewShown ||
+            !shownInputView.isAttachedToWindow || !shownInputView.isShown || shownInputView.isPhysicalCandidateBarMode
+        ) return
+        val guideVersion = BuildConfig.VERSION_CODE
+        if (FirstKeyboardGuide.shouldShow(prefs.internal.hideKeyboardGuideAcknowledgedVersion.getValue(), guideVersion)
+        ) {
+            shownInputView.showHideKeyboardGuide {
+                prefs.internal.hideKeyboardGuideAcknowledgedVersion.setValue(guideVersion)
+            }
+        }
     }
 
     override fun onWindowHidden() {
         toolbarFolderPopup.dismiss()
+        inputView?.clearHideKeyboardGuide()
         inputView?.clearTypingEffects()
         inputView?.onFloatingWindowHidden()
         FcitxDaemon.setKeyboardWindowVisible(false)
@@ -2112,6 +2128,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
             contentView.post {
                 isInInputLifecycleCriticalPhase = false
                 applyPendingThemeIfPossible()
+                showHideKeyboardGuideIfNeeded(inputView)
             }
             updateStatusIcon()
         }
@@ -2441,6 +2458,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
 
     override fun onFinishInputView(finishingInput: Boolean) {
         toolbarFolderPopup.dismiss()
+        inputView?.clearHideKeyboardGuide()
         // A gesture may still be initializing its App before a window is attached.
         panelDismiss?.invoke()
         inputView?.clearTypingEffects()
