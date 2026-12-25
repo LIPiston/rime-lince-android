@@ -356,10 +356,6 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
         service.requestHideSelf(0)
     }
 
-    private val hideKeyboardCallback = View.OnClickListener {
-        hideKeyboardAndExitAdjustingMode()
-    }
-
     private val swipeDownExpandCallback = CustomGestureView.OnGestureListener { _, e ->
         if (e.type == CustomGestureView.GestureType.Up && e.totalY > 0) {
             hideKeyboardAndExitAdjustingMode()
@@ -496,8 +492,7 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
     private fun loadButtonsConfig(reloadFromFile: Boolean = true): ButtonsLayoutConfig {
         val config = cachedButtonsConfig?.takeUnless { reloadFromFile } ?: run {
             val loaded = org.fcitx.fcitx5.android.input.config.ToolbarLayout.load()
-            val allButtons = loaded.kawaiiBarButtons + loaded.statusAreaButtons +
-                listOf(loaded.toolbarToggleButton, loaded.hideKeyboardButton)
+            val allButtons = loaded.kawaiiBarButtons + loaded.statusAreaButtons + loaded.toolbarToggleButton
             ConfigProviders.setWatchedIconFileNames(extractIconFileNames(allButtons))
             cachedButtonsConfig = loaded
             loaded
@@ -516,7 +511,6 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
     private var asciiMode = false
     private var currentButtonsConfig: List<ConfigurableButton> = emptyList()
     private var currentToolbarToggleConfig: ConfigurableButton = ConfigurableButton("toolbar_toggle")
-    private var currentHideKeyboardConfig: ConfigurableButton = ConfigurableButton("hide_keyboard")
     
     private val idleUi: IdleUi
         get() {
@@ -524,9 +518,8 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
                 val config = loadButtonsConfig()
                 currentButtonsConfig = config.kawaiiBarButtons
                 currentToolbarToggleConfig = config.toolbarToggleButton
-                currentHideKeyboardConfig = config.hideKeyboardButton
                 _idleUi = IdleUi(context, theme, popup, commonKeyActionListener, currentButtonsConfig,
-                    currentToolbarToggleConfig, currentHideKeyboardConfig)
+                    currentToolbarToggleConfig)
                 // onImeUpdate 可能先于第一次取 idleUi 到达，建好之后按已知状态补一次。
                 _idleUi!!.buttonsUi.setAsciiMode(asciiMode)
                 setupIdleUiCallbacks(_idleUi!!)
@@ -564,11 +557,7 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
             }
             windowManager.attachWindow(StatusAreaWindow())
         }
-        ui.hideKeyboardButton.apply {
-            setOnClickListener {
-                restoreVirtualKeyboardMode()
-                hideKeyboardCallback.onClick(it)
-            }
+        ui.menuButton.apply {
             swipeEnabled = true
             swipeThresholdY = dp(resolveHeightDp().toFloat())
             onGestureListener = swipeHideKeyboardCallback
@@ -693,15 +682,12 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
     private fun applyButtonsConfig(config: ButtonsLayoutConfig) {
         val newButtons = config.kawaiiBarButtons
         val newToolbarToggle = config.toolbarToggleButton
-        val newHideKeyboard = config.hideKeyboardButton
         val buttonsChanged = newButtons != currentButtonsConfig
-        val systemButtonsChanged = newToolbarToggle != currentToolbarToggleConfig ||
-            newHideKeyboard != currentHideKeyboardConfig
+        val systemButtonsChanged = newToolbarToggle != currentToolbarToggleConfig
         if (buttonsChanged || systemButtonsChanged) {
             cleanupOrphanedIconFiles(
                 currentButtonsConfig, newButtons,
-                currentToolbarToggleConfig, newToolbarToggle,
-                currentHideKeyboardConfig, newHideKeyboard
+                currentToolbarToggleConfig, newToolbarToggle
             )
         }
         if (buttonsChanged) {
@@ -712,8 +698,7 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
         }
         if (systemButtonsChanged) {
             currentToolbarToggleConfig = newToolbarToggle
-            currentHideKeyboardConfig = newHideKeyboard
-            _idleUi?.updateSystemButtonConfigs(newToolbarToggle, newHideKeyboard)
+            _idleUi?.updateSystemButtonConfigs(newToolbarToggle)
         }
     }
 
@@ -734,8 +719,7 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
     private fun getAllReferencedIconFileNames(): Set<String>? {
         val snapshot = ConfigProviders.readButtonsLayoutConfig<ButtonsLayoutConfig>() ?: return null
         val config = snapshot.value
-        val allButtons = config.kawaiiBarButtons + config.statusAreaButtons +
-            listOf(config.toolbarToggleButton, config.hideKeyboardButton)
+        val allButtons = config.kawaiiBarButtons + config.statusAreaButtons + config.toolbarToggleButton
         return extractIconFileNames(allButtons)
     }
 
@@ -743,14 +727,12 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
         oldKawaiiButtons: List<ConfigurableButton>,
         newKawaiiButtons: List<ConfigurableButton>,
         oldToolbarToggle: ConfigurableButton = ConfigurableButton("toolbar_toggle"),
-        newToolbarToggle: ConfigurableButton = ConfigurableButton("toolbar_toggle"),
-        oldHideKeyboard: ConfigurableButton = ConfigurableButton("hide_keyboard"),
-        newHideKeyboard: ConfigurableButton = ConfigurableButton("hide_keyboard")
+        newToolbarToggle: ConfigurableButton = ConfigurableButton("toolbar_toggle")
     ) {
         val oldIcons = extractIconFileNames(oldKawaiiButtons) +
-            extractIconFileNames(listOf(oldToolbarToggle, oldHideKeyboard))
+            extractIconFileNames(listOf(oldToolbarToggle))
         val newLocalIcons = extractIconFileNames(newKawaiiButtons) +
-            extractIconFileNames(listOf(newToolbarToggle, newHideKeyboard))
+            extractIconFileNames(listOf(newToolbarToggle))
         // Icons that were in the old config but not in the new local config
         val removed = oldIcons - newLocalIcons
         if (removed.isEmpty()) return
@@ -1016,7 +998,7 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
         // 展开候选列表 / 下滑隐藏键盘的手势阈值都按栏高算，跟着一起更新。
         val height = resolveHeightPx(context).toFloat()
         candidateUi.expandButton.swipeThresholdY = height
-        idleUi.hideKeyboardButton.swipeThresholdY = height
+        idleUi.menuButton.swipeThresholdY = height
     }
 
     override fun onScopeSetupFinished(scope: DynamicScope) {

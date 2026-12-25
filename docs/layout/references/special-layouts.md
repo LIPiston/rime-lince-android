@@ -34,12 +34,11 @@
 {
   "kawaiiBarButtons":[{"id":"clipboard"}],
   "statusAreaButtons":[{"id":"theme"}],
-  "toolbarToggleButton":{"id":"toolbar_toggle"},
-  "hideKeyboardButton":{"id":"hide_keyboard"}
+  "toolbarToggleButton":{"id":"toolbar_toggle"}
 }
 ```
 
-前两个数组是模型必需字段；后两个有默认。无用户配置时，工具栏默认只有撤销、重做、文字编辑和剪贴板四个按钮，其余内置按钮（包括语音输入）放在状态区工具菜单。按钮字段为 id（必填）、icon、iconAscii、label、text、longPressAction、macroSteps。text 优先图标；iconAscii 仅语言键 ASCII 态使用。longPressAction 虽有模型声明，未发现生产消费者；不能承诺写它即可自定义长按。当前编辑模式把工具栏限制为五个顶层按钮；状态区没有这个数量限制。([P12](<sources.md#p12>))
+前两个数组是模型必需字段，`toolbarToggleButton` 有默认值。旧文件中的 `hideKeyboardButton` 字段会被忽略；工具栏不再显示固定收起键盘按钮，可以下滑工具栏收起键盘。无用户配置时，工具栏默认只有撤销、重做、文字编辑和剪贴板四个按钮，其余内置按钮（包括语音输入）放在状态区工具菜单。按钮字段为 id（必填）、icon、iconAscii、label、text、longPressAction、macroSteps。text 优先图标；iconAscii 仅语言键 ASCII 态使用。longPressAction 虽有模型声明，未发现生产消费者；不能承诺写它即可自定义长按。当前编辑模式把工具栏限制为五个顶层按钮；状态区没有这个数量限制。([P12](<sources.md#p12>))
 
 “编辑按钮”模式支持在工具栏和状态区之间拖放及调整各自顺序。工具栏最多显示五个按钮，已满时将状态区按钮拖入工具栏会与落点按钮交换。“调整大小”是单独的键盘图标按钮，点击后进入键盘尺寸调整模式；“浮动键盘”只负责切换浮动状态。
 
