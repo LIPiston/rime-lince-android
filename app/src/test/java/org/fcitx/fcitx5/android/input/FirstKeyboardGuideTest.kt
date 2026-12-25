@@ -12,4 +12,9 @@ class FirstKeyboardGuideTest {
         assertTrue(FirstKeyboardGuide.shouldShow(241, 242))
         assertFalse(FirstKeyboardGuide.shouldShow(242, 241))
     }
+
+    @Test fun invalidBuildVersionDoesNotShowTheGuide() {
+        assertFalse(FirstKeyboardGuide.shouldShow(0, 0))
+        assertFalse(FirstKeyboardGuide.shouldShow(0, -1))
+    }
 }

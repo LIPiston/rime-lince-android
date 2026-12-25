@@ -687,7 +687,8 @@
     <string name="hide_candidates_list">隐藏</string>
     <string name="switch_to_voice_input">切换到语音输入</string>
     <string name="hide_keyboard">隐藏键盘</string>
-    <string name="hide_keyboard_guide">↓ 下滑工具栏收起键盘\n也可以使用系统的收起键盘按键</string>
+    <string name="hide_keyboard_guide">下滑工具栏收起键盘\n也可以使用系统的收起键盘按键</string>
+    <string name="hide_keyboard_guide_close">关闭引导</string>
     <string name="private_mode">隐私模式（点击打开状态区域）</string>
     <string name="return_to_toolbar">返回工具栏</string>
     <string name="back_to_keyboard">返回键盘</string>
