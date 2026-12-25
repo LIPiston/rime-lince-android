@@ -30,6 +30,7 @@ internal class FloatingKeyboardChrome(
     private val listener: Listener,
     private val onDock: () -> Unit,
     private val onReset: () -> Unit,
+    private val onHideKeyboard: () -> Unit,
     private val onReveal: () -> Unit,
     onTouchableRegionChanged: () -> Unit,
 ) {
@@ -97,12 +98,25 @@ internal class FloatingKeyboardChrome(
         setOnClickListener { lastTapTime = 0L; onReset() }
     }
 
+    val hideKeyboardButton = ImageView(context).apply {
+        setImageResource(R.drawable.ic_baseline_arrow_drop_down_24)
+        imageTintList = ColorStateList.valueOf(theme.altKeyTextColor)
+        setPadding(context.dp(12), context.dp(12), context.dp(12), context.dp(12))
+        background = ripple()
+        contentDescription = context.getString(R.string.hide_keyboard)
+        isFocusable = true
+        setOnClickListener { lastTapTime = 0L; onHideKeyboard() }
+    }
+
     val footer: FrameLayout = object : FrameLayout(context) {
         private var waking = false
         init {
             layoutDirection = View.LAYOUT_DIRECTION_LTR
             isMotionEventSplittingEnabled = false
             addView(dragHandle, LayoutParams(context.dp(96), context.dp(FOOTER_HEIGHT_DP), Gravity.CENTER))
+            addView(hideKeyboardButton, LayoutParams(context.dp(48), context.dp(FOOTER_HEIGHT_DP), Gravity.LEFT).apply {
+                leftMargin = context.dp(4)
+            })
             addView(resetButton, LayoutParams(context.dp(48), context.dp(FOOTER_HEIGHT_DP), Gravity.RIGHT).apply {
                 rightMargin = context.dp(4)
             })
@@ -135,8 +149,10 @@ internal class FloatingKeyboardChrome(
         controlsVisible = visible
         lastTapTime = 0L
         dragHandle.alpha = if (visible) 1f else 0f
+        hideKeyboardButton.alpha = if (visible) 1f else 0f
         resetButton.alpha = if (visible) 1f else 0f
         dragHandle.importantForAccessibility = if (visible) View.IMPORTANT_FOR_ACCESSIBILITY_YES else View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        hideKeyboardButton.importantForAccessibility = dragHandle.importantForAccessibility
         resetButton.importantForAccessibility = dragHandle.importantForAccessibility
     }
 

@@ -2042,6 +2042,7 @@ class InputView(
             },
             onDock = { if (isEffectiveFloating) toggleFloatingMode() },
             onReset = { resetFloatingSize() },
+            onHideKeyboard = { service.requestHideSelf(0) },
             onReveal = { showFloatingMoveHandle() },
             onTouchableRegionChanged = { requestFloatingTouchableRegionUpdate() },
         ).also { chrome ->
