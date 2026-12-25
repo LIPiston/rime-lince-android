@@ -83,6 +83,18 @@ class DirectRimeFrontendTest {
         }
         assertTrue(message, satisfied)
     }
+    private fun copyBundledRimeData(directory: File) {
+        fun copyBundle(path: String, target: File) {
+            val children = context.assets.list(path).orEmpty()
+            if (children.isEmpty()) {
+                context.assets.open(path).use { input -> target.outputStream().use { input.copyTo(it) } }
+            } else {
+                check(target.isDirectory || target.mkdirs())
+                children.forEach { copyBundle("$path/$it", File(target, it)) }
+            }
+        }
+        copyBundle("bundled/rime-lince/data", directory)
+    }
     @Before fun prepare(): Unit = runBlocking {
         originalShowImeWithHardKeyboard = shell("settings get secure show_ime_with_hard_keyboard")
         originalScreenOffTimeout = shell("settings get system screen_off_timeout")
@@ -116,6 +128,8 @@ class DirectRimeFrontendTest {
             archive.inputStream().use {
                 org.fcitx.directrime.ProfileArchive.extract(it, directory, maxBytes = 1024L * 1024 * 1024)
             }
+        } else if (testName.methodName == "captureCandidateRerankCorpus") {
+            copyBundledRimeData(directory)
         } else {
             instrumentation.context.assets.list("smoke")!!.forEach { name ->
                 instrumentation.context.assets.open("smoke/$name").use { input -> File(directory, name).outputStream().use { input.copyTo(it) } }
@@ -156,16 +170,7 @@ class DirectRimeFrontendTest {
             if (testName.methodName in setOf("pinyinCorrectionCompetesWithOriginalCandidates",
                     "candidateUsageRecordsOnlyOptInCompleteCommits",
                     "compactKeyboardsTypeUsingFullBundledResources")) {
-                fun copyBundle(path: String, target: File) {
-                    val children = context.assets.list(path).orEmpty()
-                    if (children.isEmpty()) {
-                        context.assets.open(path).use { input -> target.outputStream().use { input.copyTo(it) } }
-                    } else {
-                        check(target.isDirectory || target.mkdirs())
-                        children.forEach { copyBundle("$path/$it", File(target, it)) }
-                    }
-                }
-                copyBundle("bundled/rime-lince/data", directory)
+                copyBundledRimeData(directory)
             }
         }
         connection.runOnReady {
@@ -514,6 +519,173 @@ class DirectRimeFrontendTest {
             preference.setValue(savedCorrection)
             exported.delete()
         }
+    }
+
+    /** Captures only the checked-in synthetic corpus through the real built-in Rime owner. */
+    @Test fun captureCandidateRerankCorpus(): Unit = runBlocking {
+        val datasetBytes = instrumentation.context.assets.open("candidate-rerank/seed-v1.json").use { it.readBytes() }
+        val dataset = org.json.JSONObject(String(datasetBytes, Charsets.UTF_8))
+        val datasetCases = dataset.getJSONArray("cases")
+        val captureCases = org.json.JSONArray()
+        val deviceTag = InstrumentationRegistry.getArguments().getString("candidateRerankDeviceTag")?.trim()
+        require(!deviceTag.isNullOrEmpty() && deviceTag.matches(Regex("[a-zA-Z0-9_.-]{1,64}"))) {
+            "candidateRerankDeviceTag is required and must be a stable non-sensitive label"
+        }
+
+        suspend fun enter(case: org.json.JSONObject) {
+            val input = case.getString("input")
+            require(input.isNotEmpty() && input.all { it in 'a'..'z' }) { "Corpus input must be lowercase ASCII" }
+            val sensitive = case.optString("kind") == "protected"
+            connection.runOnReady {
+                reset()
+                setCapFlags(if (sensitive) CapabilityFlags(CapabilityFlag.Sensitive) else CapabilityFlags.DefaultFlags)
+                startInputSession(invalidateInputSession(), "frontend.rerank.capture")
+                setRimeOption("ascii_mode", false)
+                input.forEach { sendKey(it, KeyState.Virtual.state) }
+            }
+        }
+
+        suspend fun readCandidatesStable(): List<CandidateWord> = withTimeout(10_000) {
+            var result: List<CandidateWord>? = null
+            while (result == null) {
+                try {
+                    result = connection.runOnReady { getCandidates(0, 256).toList() }
+                } catch (_: CancellationException) {
+                    currentCoroutineContext().ensureActive()
+                    delay(25)
+                }
+            }
+            checkNotNull(result)
+        }
+
+        val originalCandidates = ArrayList<List<CandidateWord>>(datasetCases.length())
+        for (index in 0 until datasetCases.length()) {
+            val spec = datasetCases.getJSONObject(index)
+            enter(spec)
+            val words = readCandidatesStable()
+            originalCandidates += words
+            val capturedCandidates = org.json.JSONArray().apply {
+                words.forEach { word ->
+                    val target = checkNotNull(word.selectionTarget)
+                    check(target.global) { "Captured candidate must use a global native index" }
+                    val nativeIndex = target.index
+                    put(org.json.JSONObject().put("text", word.text).put("nativeIndex", nativeIndex))
+                }
+            }
+            val captured = org.json.JSONObject()
+                .put("id", spec.getString("id"))
+                .put("unitId", spec.getString("unitId"))
+                .put("split", spec.getString("split"))
+                .put("kind", spec.getString("kind"))
+                .put("input", spec.getString("input"))
+                .put("target", if (spec.isNull("target")) org.json.JSONObject.NULL else spec.get("target"))
+                .put("candidates", capturedCandidates)
+                // This phase has no reranker or observable fallback state.
+                .put("fallback", org.json.JSONObject.NULL)
+            if (spec.has("targetNativeIndices")) captured.put("targetNativeIndices", spec.getJSONArray("targetNativeIndices"))
+            captureCases.put(captured)
+        }
+
+        // Mapping probes run after all quality snapshots so their commits cannot train later cases.
+        for (index in 0 until datasetCases.length()) {
+            val spec = datasetCases.getJSONObject(index)
+            val targets = if (spec.isNull("target")) emptySet() else when (val value = spec.get("target")) {
+                is String -> setOf(value)
+                is org.json.JSONArray -> (0 until value.length()).map { value.getString(it) }.toSet()
+                else -> error("Unsupported target type for ${spec.getString("id")}")
+            }
+            val targetNativeIndices = if (spec.has("targetNativeIndices")) {
+                val values = spec.getJSONArray("targetNativeIndices")
+                (0 until values.length()).map { values.getInt(it) }.toSet()
+            } else emptySet()
+            val original = when {
+                targetNativeIndices.isNotEmpty() -> originalCandidates[index].withIndex()
+                    .firstOrNull { it.value.selectionTarget?.index in targetNativeIndices }
+                targets.isNotEmpty() -> originalCandidates[index].withIndex()
+                    .firstOrNull { it.value.text in targets && originalCandidates[index].count { word -> word.text == it.value.text } == 1 }
+                spec.getString("kind") in setOf("normal", "protected") -> originalCandidates[index]
+                    .withIndex().firstOrNull()
+                else -> null
+            } ?: continue
+            val expectedNativeIndex = checkNotNull(original.value.selectionTarget).also { check(it.global) }.index
+            val mappingCheck = org.json.JSONObject()
+                .put("displayIndex", original.index)
+                .put("expectedNativeIndex", expectedNativeIndex)
+            val outputChecks = org.json.JSONArray()
+            fun unobservable(reason: String, requestedNativeIndex: Int? = null) {
+                outputChecks.put(mappingCheck
+                    .put("status", "unobservable")
+                    .put("reason", reason)
+                    .put("requestedNativeIndex", requestedNativeIndex ?: org.json.JSONObject.NULL)
+                    .put("committedText", org.json.JSONObject.NULL))
+            }
+            if (originalCandidates[index].count { it.text == original.value.text } != 1) {
+                unobservable("duplicate-candidate-text")
+                captureCases.getJSONObject(index).put("mappingChecks", outputChecks)
+                continue
+            }
+            enter(spec)
+            val current = readCandidatesStable()
+            val shown = current.getOrNull(original.index)
+            if (shown?.text != original.value.text || shown.selectionTarget?.index != expectedNativeIndex ||
+                shown.selectionTarget?.global != true) {
+                unobservable("candidate-changed")
+                captureCases.getJSONObject(index).put("mappingChecks", outputChecks)
+                continue
+            }
+            val target = checkNotNull(shown.selectionTarget)
+            val accepted = connection.runOnReady {
+                selectCandidateIfCurrent(target.index, target.global, target.context)
+            }
+            if (!accepted) {
+                unobservable("selection-rejected", target.index)
+                captureCases.getJSONObject(index).put("mappingChecks", outputChecks)
+                continue
+            }
+            val committed = withTimeoutOrNull(10_000) { commits.receive() }
+            if (committed == null) {
+                unobservable("commit-timeout", target.index)
+            } else {
+                mappingCheck
+                    .put("requestedNativeIndex", target.index)
+                    .put("committedText", committed)
+                    .put("status", if (committed == shown.text) "matched" else "mismatch")
+                outputChecks.put(mappingCheck)
+            }
+            captureCases.getJSONObject(index).put("mappingChecks", outputChecks)
+            if (accepted && committed == null) {
+                // Do not let a late commit from a timed-out probe be attributed to the next case.
+                break
+            }
+        }
+
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(datasetBytes)
+            .joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }
+        fun apkSha256(path: String): String {
+            val messageDigest = java.security.MessageDigest.getInstance("SHA-256")
+            File(path).inputStream().buffered().use { input ->
+                val buffer = ByteArray(32 * 1024)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    messageDigest.update(buffer, 0, count)
+                }
+            }
+            return messageDigest.digest().joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }
+        }
+        val report = org.json.JSONObject()
+            .put("manifest", org.json.JSONObject()
+                .put("formatVersion", 1)
+                .put("datasetId", dataset.getString("datasetId"))
+                .put("datasetSha256", digest)
+                .put("device", org.json.JSONObject()
+                    .put("tag", deviceTag)
+                    .put("api", android.os.Build.VERSION.SDK_INT)
+                    .put("model", android.os.Build.MODEL)
+                    .put("abi", android.os.Build.SUPPORTED_ABIS.firstOrNull() ?: "unknown"))
+                .put("source", "app=${BuildConfig.APPLICATION_ID};version=${BuildConfig.VERSION_NAME};git=${BuildConfig.BUILD_GIT_HASH};appApkSha256=${apkSha256(context.applicationInfo.sourceDir)};testApkSha256=${apkSha256(instrumentation.context.applicationInfo.sourceDir)};capture=DirectRimeFrontendTest.captureCandidateRerankCorpus"))
+            .put("cases", captureCases)
+        File(context.filesDir, "candidate-rerank-baseline.json").writeText(report.toString(2))
     }
 
     @Test fun nativeSnapshotsShareOnlyEqualDisplayArrays(): Unit = runBlocking {
@@ -2211,6 +2383,14 @@ end
                 }
                 connection.runOnReady { reset(); selectTestSchema("lince") }
                 await("The original full-pinyin scheme must restore QWERTY") { key("n") != null && key("BN") == null }
+                connection.runOnReady {
+                    setRimeOption("prediction", false)
+                    "hao".forEach { sendKey(it, KeyState.Virtual.state) }
+                    val index = getCandidates(0, 10).indexOfFirst { it.text == "好" }
+                    assertTrue(index >= 0 && selectGlobal(index))
+                }
+                assertTrue("The disabled association switch must suppress follow-up candidates",
+                    connection.runOnReady { getCandidates(0, 10).isEmpty() })
                 connection.runOnReady {
                     setRimeOption("prediction", true)
                     assertTrue(statusArea().any { it.name == "prediction_direct_backspace" })

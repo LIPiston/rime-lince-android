@@ -16,7 +16,7 @@
 
 `native/rime-prelude` 提供共享标点及按键预设。资源子模块 `rime/rime-lince` 通过生成包提供七个中文方案及词典／Lua／OpenCC，范围见 [bundle-policy.json](../../rime/bundle-policy.json)。英语主词库由固定 SCOWL 输出生成，来源、参数、完整声明和重建命令见资源中的 [English-Dictionary.md](../../rime/rime-lince/others/docs/English-Dictionary.md)；该文档和 `SCOWL-Copyright.txt` 会进入 Android 包内 `bundled/rime-lince/licenses/`。
 
-Android 基线资源序号为 21，本次资源基线为 `733ca2323f47c96142a3514964d903c61fb9c8f2`。该资源提交恢复全拼与双拼单字母中文候选，并补充中英混输及相关回归检查；CyIME 专用适配已在此前基线移除，Android 侧生成全拼九键／14 键、自然码与小鹤双拼 14 键，微软双拼适配已从主仓移除；接入见[实施计划](../layout/BUILTIN_COMPACT_LAYOUTS_PLAN.zh-CN.md)。普通构建和 CI／发行均按下述规则派生实际序号。`excludedFiles` 明确排除搜狗热词数据，生成副本同时移除 `lince.dict.yaml` 对它的导入；上游已移除此导入时保留原样；格式不兼容或重复导入时失败。[Wiki 词库注释](../../rime/android/notices)补充非商业用途、数据许可、修改说明和页面链接示例，只改生成文件头，保留词条、注音、权重及顺序。香港天文台在指定非商业用途及完整声明范围内已审查，Wiki 词库的来源链接覆盖仍由策略分别记录。Android 源码归档省略搜狗数据，并在 `SOURCE_ARCHIVE.json` 的 `omittedFiles` 记录路径、大小、摘要和原因；其余固定子模块文件保持原字节，归档另含覆盖脚本及注释，可重建相同资源。此范围不修改上游仓库或 Git 历史。
+Android 资源基线由 [bundle-policy.json](../../rime/bundle-policy.json) 和 `rime/rime-lince` Gitlink 共同固定；当前 Gitlink 为 `733ca2323f47c96142a3514964d903c61fb9c8f2`，基线资源序号为 21。该资源提交恢复全拼与双拼单字母中文候选，并补充中英混输及相关回归检查；CyIME 专用适配已移除，Android 侧生成全拼九键／14 键、自然码与小鹤双拼 14 键，微软双拼适配已从主仓移除；接入见[实施计划](../layout/BUILTIN_COMPACT_LAYOUTS_PLAN.zh-CN.md)。联想运行时与生成工具由 Android 仓库维护，来源迁移见 APK 的 `licenses/prediction/Android-MIGRATION.md`。普通构建和 CI／发行均按下述规则派生实际序号。`excludedFiles` 明确排除搜狗热词数据，生成副本同时移除 `lince.dict.yaml` 对它的导入；上游已移除此导入时保留原样；格式不兼容或重复导入时失败。[Wiki 词库注释](../../rime/android/notices)补充非商业用途、数据许可、修改说明和页面链接示例，只改生成文件头，保留词条、注音、权重及顺序。香港天文台在指定非商业用途及完整声明范围内已审查，Wiki 词库的来源链接覆盖仍由策略分别记录。Android 源码归档省略搜狗数据，并在 `SOURCE_ARCHIVE.json` 的 `omittedFiles` 记录路径、大小、摘要和原因；其余固定子模块文件保持原字节，归档另含覆盖脚本及注释，可重建相同资源。此范围不修改上游仓库或 Git 历史。
 
 CI 自动获取 `rime-lince/main`。发行在 identity 阶段只获取一次，生成 `resource-selection.json`；CI 检查、四个 ABI 和源码归档复用该快照，构建中途 main 更新不影响本轮。快照工具仅在构建 checkout 中更新资源子模块、索引 Gitlink 和策略文件，不创建提交、不推送，也不改资源文件。所有构建的包内实际序号统一为基线 `resourceEpoch × 1,000,000 + 基线之后的提交数`；普通固定基线构建的提交数为 0，例如基线 18 写入 `18000000`，可升级此前基线 17 的 `17000000` 快照。已固定快照的派生序号直接使用，不再次相乘；清单中的策略摘要也按实际序号计算，确保同一基线提交的普通构建与快照构建内容身份相同。Android 覆盖、声明或基线变更须递增基线序号。只接受基线的后继提交；网络失败、历史改写、资源脏工作区和不兼容覆盖均停止。
 
@@ -85,19 +85,19 @@ native 在共享的 24ms 软预算内先读取原拼写前 32 项的评分，再
 
 已在当前方案启用的离线 `.gram` 长句模型也会参与临时会话的组句，其影响随 Sentence 权重进入纠错排序，无须另建模型会话。它帮助比较词句搭配，键盘编辑代价仍负责约束误触解释；当前探测没有带入正在输入句子之外的编辑器上下文。启用模型会改变分数分布及有限时间内能探测的数量，须分别核对短句、长句、正常输入和耗时，不能假定一定提高准确率。
 
-生成方案的顶层 `__patch` 在启用联想后显式追加对应的可选 `<schema>.custom:/patch?`，保持用户设置最后生效。Rime 遇到显式顶层补丁会跳过自动 custom 补丁；漏掉此项会使长句模型、模糊音等 custom 设置无法进入部署结果。包内不附带用户 custom 或模型文件。
+Android 生成方案的顶层 `__patch` 显式追加联想补丁及对应的可选 `<schema>.custom:/patch?`，保持用户设置最后生效。Rime 遇到显式顶层补丁会跳过自动 custom 补丁；漏掉 custom 项会使长句模型、模糊音等用户设置无法进入部署结果。包内不附带用户 custom 或模型文件。
 
 ## 离线联想资源
 
 SDK 已含 predictor，Android 生成覆盖为七方案追加 `lince_prediction:/patch` 并默认打开联想。覆盖将英文输入和联想加入 `switcher/save_options`，移除联想与 Emoji 的强制 `reset`；native 在创建会话前只为没有保存值的 `switcher/initial_options` 补写默认值到 librime 的 user config，已有关闭选择优先，外部未声明的方案不受影响。受校验的 [prediction 资产](../../rime/android/prediction/manifest.json)提供 `predict.db` 与逆查索引；索引安装为 `lince-prediction-resources/keys.bin`。来源清单、词对、逐句署名压缩表及完整声明放在 APK 的 `bundled/rime-lince/licenses/prediction/`，不复制进用户词库。
 
-当前数据是公开语料试验库：Tatoeba 中文冻结快照统计，加 LufsX 手工会话接续的已审查子集及猞猁原创通用兜底；含8,162个上下文、18,802个去重词对，不使用私人输入。它不代表高质量语言模型。关闭联想、隐私模式或禁止学习时不提供联想；连续选择最多四次。在简体、非个人、完整命中且已有候选时，生成的 `lua/lince_prediction_filter.lua` 对「好、收到、可以、等我、一起」使用[手工接续](../../rime/android/prediction_chat.lua)。候选栏无需展开时可点叉号收起联想。默认有联想时首次点击退格只取消当前联想，不删除已上屏正文；候选清空后工具栏恢复，可使用收起键盘入口。下一次退格正常删除，新的中文上屏仍可触发联想。「输入与候选 → 方案开关 → 联想时退格直接删字」打开时，首次退格收起联想并交给编辑器处理。`prediction_direct_backspace` 随方案开关保存。退格行为仅覆盖生成副本中的 `lua/lince_prediction.lua`，保留联想开关和 Delete 的既有语义；目标代码缺失、重复或已适配时生成失败，须重新审查。
+当前数据是公开语料试验库：Tatoeba 中文冻结快照统计，加 LufsX 手工会话接续的已审查子集及猞猁原创通用兜底；含8,162个上下文、18,802个去重词对，不使用私人输入。它不代表高质量语言模型。关闭联想、隐私模式或禁止学习时不提供联想；连续选择最多四次。在简体、非个人、完整命中且已有候选时，生成的 `lua/lince_prediction_filter.lua` 对「好、收到、可以、等我、一起」使用维护在 Android 仓库联想运行目录中的手工接续。候选栏无需展开时可点叉号收起联想。默认有联想时首次点击退格只取消当前联想，不删除已上屏正文；候选清空后工具栏恢复，可使用收起键盘入口。下一次退格正常删除，新的中文上屏仍可触发联想。「输入与候选 → 方案开关 → 联想时退格直接删字」打开时，首次退格收起联想并交给编辑器处理。`prediction_direct_backspace` 随方案开关保存。退格行为由 Android 维护的生成运行副本处理，保留联想开关和 Delete 的既有语义。
 
 重建使用固定子模块内的来源锁、原始快照和工具；需要宿主 C++／librime 开发环境及 OpenCC Python binding，普通 APK 构建只校验并使用已登记资产：
 
 ```sh
-python3 -B rime/rime-lince/others/scripts/prepare_prediction_native.py --work build/lince/prediction-native
-python3 -B rime/rime-lince/others/scripts/build_prediction_public.py --native-tool build/lince/prediction-native/native_tool --output build/lince/prediction-rebuilt
+python3 -B tools/lince/prediction/prepare_prediction_native.py --work build/lince/prediction-native
+python3 -B tools/lince/prediction/build_prediction_public.py --native-tool build/lince/prediction-native/native_tool --output build/lince/prediction-rebuilt
 ```
 
 输出目录须不存在；产物在其 `bundle/` 下。更新 `rime/android/prediction/` 时一并保留 manifest、词对与署名／许可材料，核对全部摘要并递增资源序号。来源和许可见[致谢](../CREDITS.zh-CN.md)。

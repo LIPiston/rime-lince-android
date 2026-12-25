@@ -1,0 +1,24 @@
+# 可选原型：仅在安装 predictor、生成 predict.db 后引用。
+# 普通方案不引用本文件，缺少插件时仍可部署。
+patch:
+  # 放在中英文开关之后，展开方案选单时可在第一页看到。
+  "switches/@before 1":
+    name: prediction
+    states: [联想关, 联想开]
+  "engine/processors/@before 0": lua_processor@*lince_prediction
+  "engine/translators/@before 0": predict_translator
+  "engine/translators/@before 1": lua_translator@*lince_prediction_fallback
+  "engine/filters/+": [lua_filter@*lince_prediction_filter]
+  "traditionalize/tags/+": [prediction]
+  predictor:
+    db: predict.db
+    legacy_mode: true
+    max_candidates: 4
+    # 两端的原生迭代计数未在普通上屏时可靠重置，由 Lua 按提交计数。
+    max_iterations: 0
+  lince_prediction:
+    max_selections: 4
+
+  "switches/+":
+    - name: prediction_direct_backspace
+      states: [退格收起联想, 退格直接删字]

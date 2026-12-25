@@ -408,7 +408,7 @@ val prepareLinceBundle = tasks.register<Exec>("prepareLinceBundle") {
     workingDir(rootProject.projectDir)
     inputs.files(rootProject.fileTree("rime/rime-lince") { exclude(".git") },
         rootProject.fileTree("rime/android"), rootProject.file("rime/bundle-policy.json"),
-        rootProject.fileTree("tools/lince") { include("*.py") },
+        rootProject.fileTree("tools/lince") { include("**/*.py") },
         rootProject.file("native/rime-sdk.lock.json"))
     inputs.file(linceProvenance)
     outputs.dir(linceAssets)
@@ -430,7 +430,7 @@ run {
     val prepareProjectLicenseNotices = tasks.register<Exec>("prepareProjectLicenseNotices") {
         workingDir(rootProject.projectDir)
         inputs.files(rootProject.fileTree("docs"), rootProject.file("LICENSE"),
-            rootProject.fileTree("tools/lince") { include("*.py") },
+            rootProject.fileTree("tools/lince") { include("**/*.py") },
             rootProject.fileTree("tools/stroke-data"),
             rootProject.fileTree("tools/settings-ui-palettes"),
             rootProject.file("native/rime-prelude/LICENSE"),
