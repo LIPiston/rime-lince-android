@@ -132,3 +132,19 @@
 本计划本身不表示四项已实现或已验证；发布前每项结论须绑定本次源码、资源、模型、构建 APK 和实际测试范围。
 
 现有方案开关“联想”提供的是中文上屏后的接续词预测，属于独立的 Rime 资源功能，不等同于本计划中的上下文候选重排。联想源码、数据工具和静态资产已迁到 Android 仓库维护；模拟器和 GM1901 实机的完整资源测试均验证开关及接续显示。该实机 instrumentation 只证明功能链路，不证明时延、CPU、内存或功耗达标；这些数据仍由用户后续在实机测量，再决定联想实现及各候选重排阶段的性能门槛是否通过。
+
+## 已知依赖与待办
+
+### TODO [A1 / rime-sdk 升级]：`Engine::clearSession()` 清空 `commit_history`
+
+- 核对结果（2026-12-25）：锁定 SDK `native/rime-sdk/librime/*/include/rime_api.h` 当前仅提供 `commit_composition`、`clear_composition` 与 `clear_tabs`，**不存在** `clear_commit_history` C API。
+- 约束：不要在 `Engine::clearSession()` 中硬塞合成 `XK_Return` 穿透未知 Lua 处理器。
+- 当前边界：Android 与内置 `rime/rime-lince` 默认均不开启 `translator/contextual_suggestions: true`（`LinceInputSettings` 与 `WanxiangCommonSettings` 在启用/保存路径维持 `false`，资源策略与脚本均未默认设为 `true`）。
+- 后续动作：待上游 `rime-sdk` 升级并提供原生 `clear_commit_history` C API 后，再在 `direct-rime/src/main/cpp/engine.cpp` 的 `Engine::clearSession()` 中以 `RIME_API_AVAILABLE(api_, clear_commit_history)` 接入并补原生契约测试。
+
+### S1：“帮帮猞猁”独立授权的确认上屏记录
+
+- 已在「开发者 → 帮帮猞猁」新增独立的「记录确认上屏日志」手动持续开关，与 `correction_usage_enabled` 聚合记录完全分离（独立目录 `noBackupFilesDir/short-session-capture`、独立 `consent` 文件、独立 SQLite 文件 `sessions.db`、独立导出格式 `lince-short-session-capture-v1`）。
+- 默认关闭，开启前需用户明确授权确认；开启后持续记录直到用户手动关闭（无 5 分钟倒计时／自动停止），切换输入框后继续生效；有界存储保护保留 7 天、最多 1000 条、内容上限 512 KiB（数据库文件上限 1 MiB）。
+- 复用 `DirectRimeBackend` 唯一 owner 默认拒绝门控与确认上屏校验，排除密码、敏感、`IME_FLAG_NO_PERSONALIZED_LEARNING`、方案 `private_mode`／`_no_learning`、内部输入面板和 Direct Boot。仅记录序号、墙钟时间、方案 ID、原始拼音、确认上屏文字、选择方式和候选序号；不读取前文、包名、剪贴板、未提交按键流或删除前正文。
+- 保留独立的「导出输入记录」按钮（导出前提示可能含个人聊天／隐私内容，不自动上传）、按会话查看／单独删除与一键彻底删除。

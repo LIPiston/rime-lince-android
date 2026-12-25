@@ -705,6 +705,22 @@ class SettingsEntryNavigationTest {
         assertTrue(consent.findViewById<TextView>(android.R.id.message)!!.text.contains("私人内容"))
         consent.getButton(AlertDialog.BUTTON_NEGATIVE).performClick()
         assertFalse(enabled.isChecked)
+
+        val shortEnabled = assistance.find(activity.getString(R.string.short_session_capture_enabled)) as SwitchPreferenceCompat
+        assertFalse(shortEnabled.isChecked)
+        assertFalse(shortEnabled.isPersistent)
+        assistance.find(activity.getString(R.string.short_session_capture_sessions))
+        val shortExport = assistance.find(activity.getString(R.string.short_session_capture_export_all))
+        assistance.find(activity.getString(R.string.short_session_capture_clear))
+        assertFalse(shortEnabled.callChangeListener(true))
+        val shortConsent = requireNotNull(ShadowDialog.getLatestDialog()) as AlertDialog
+        assertTrue(shortConsent.findViewById<TextView>(android.R.id.message)!!.text.contains("手动关闭"))
+        shortConsent.getButton(AlertDialog.BUTTON_NEGATIVE).performClick()
+        assertFalse(shortEnabled.isChecked)
+        shortExport.performClick()
+        val exportWarning = requireNotNull(ShadowDialog.getLatestDialog()) as AlertDialog
+        assertTrue(exportWarning.findViewById<TextView>(android.R.id.message)!!.text.contains("个人聊天"))
+        exportWarning.getButton(AlertDialog.BUTTON_NEGATIVE).performClick()
     }
 
     @Test fun rimeGroupIsLastAndShowsTheCompatibilityNoteBelowItsTitle() = page { activity, current ->

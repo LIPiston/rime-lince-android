@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="short_session_capture_enabled">记录确认上屏日志</string>
+    <string name="short_session_capture_summary">默认关闭。手动开启后持续记录确认上屏词条及时间，直到手动关闭；独立存储且不自动上传。</string>
+    <string name="short_session_capture_summary_active">记录中，本次已记 %1$d 条（关闭开关立即停止）</string>
+    <string name="short_session_capture_consent">开启后将持续在本机记录确认上屏的内容，直到你手动关闭；切换输入框后仍会继续生效。\n\n仅记录：单调递增序号、时间、方案 ID、原始拼音组合、确认上屏文字、选择方式及必要候选序号。不会读取宿主前文、其他应用内容、剪贴板、未提交按键流、包名或删除前正文。\n\n密码、敏感字段、禁止个性化学习、方案隐私模式、内部输入面板和 Direct Boot 期间零写入。数据保存在独立的 noBackupFilesDir/short-session-capture 目录，不进入 Android 备份、Rime userdb、WebDAV 或网络服务；最长保留 7 天、最多 1000 条、内容上限 512 KiB（数据库文件上限 1 MiB）。\n\n这与「记录候选使用数据」相互独立。</string>
+    <string name="short_session_capture_sessions">查看输入记录会话</string>
+    <string name="short_session_capture_sessions_summary">按会话查看本机记录，支持单独导出或删除。</string>
+    <string name="short_session_capture_sessions_empty">暂无输入记录会话</string>
+    <string name="short_session_capture_session_title">会话 #%1$d</string>
+    <string name="short_session_capture_session_item">会话 #%1$d · %2$s · %3$d 条 · %4$s</string>
+    <string name="short_session_capture_session_active_badge">（记录中）</string>
+    <string name="short_session_capture_session_meta">开始：%1$s\n结束：%2$s\n条数：%3$d · 大小：%4$s · 丢弃：%5$d</string>
+    <string name="short_session_capture_session_no_entries">此会话暂无记录条目。</string>
+    <string name="short_session_capture_export_action">导出</string>
+    <string name="short_session_capture_delete_action">删除</string>
+    <string name="short_session_capture_export_all">导出输入记录</string>
+    <string name="short_session_capture_export_all_summary">导出为 JSON 前会提示隐私风险；不会自动发送。</string>
+    <string name="short_session_capture_export_warning_title">导出隐私风险确认</string>
+    <string name="short_session_capture_export_warning_message">导出的 JSON 文件包含真实输入拼音、确认上屏文字和记录时间，可能涉及个人聊天或隐私内容。保存至云盘或分享给他人后，接收方将按其规则处理，本应用无法替你删除副本。确定继续导出？</string>
+    <string name="short_session_capture_delete_session_confirm">彻底删除会话 #%1$d 及其全部记录？已导出的文件需自行删除。</string>
+    <string name="short_session_capture_clear">彻底删除全部输入记录</string>
+    <string name="short_session_capture_clear_summary">关闭开关并删除本机全部会话及数据库文件；已导出的文件需自行删除。</string>
+    <string name="short_session_capture_clear_confirm">将关闭记录开关（如已开启）并彻底删除本机全部会话及数据库文件？已导出的文件需自行删除。</string>
+    <string name="short_session_capture_failed">输入记录操作失败，请重试</string>
+    <string name="short_session_capture_stopped">已停止记录</string>
+    <string name="short_session_capture_started">已开启记录</string>
+</resources>

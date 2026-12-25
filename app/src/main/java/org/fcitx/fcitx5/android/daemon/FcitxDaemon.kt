@@ -133,6 +133,9 @@ object FcitxDaemon {
         engine.prepareInputSession(generation, program, flags, needsRime)
     fun requireInputSession(): Boolean = engine.requireInputSession(engine.inputSession)
     fun setKeyboardWindowVisible(visible: Boolean) = engine.setKeyboardWindowVisible(visible)
+    fun setInternalPanelActive(active: Boolean) {
+        if (engineDelegate.isInitialized()) engine.setInternalPanelActive(active)
+    }
     fun onKeyboardTouchStarted() = engine.onKeyboardTouchStarted()
     fun captureInputKey() = engine.captureInputKey()
     fun canDeliverInputKey(ticket: InputKeyGate.Ticket) = engine.canDeliverInputKey(ticket)

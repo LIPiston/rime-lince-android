@@ -2548,10 +2548,14 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
 
     internal var panelInputConnection: android.view.inputmethod.InputConnection? = null
         set(value) {
+            val activeChanged = (field != null) != (value != null)
             if (field !== value) {
                 inputView?.clearTypingEffects()
             }
             field = value
+            if (activeChanged) {
+                FcitxDaemon.setInternalPanelActive(value != null)
+            }
         }
     internal var panelDismiss: (() -> Unit)? = null
     internal val applicationInputConnection get() = super.getCurrentInputConnection()
