@@ -76,6 +76,8 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
             epoch.incrementAndGet().also { binding = null; keyGate.invalidate(it) }
         }
         assetPrewarmer.invalidate()
+        hostContext = null
+        publicationState.invalidateHostContext(generation)
         return generation
     }
     override fun prepareInputSession(generation: Long, program: String, flags: CapabilityFlags, needsRime: Boolean) {
@@ -86,7 +88,11 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
             // generation; only invalidating that generation may revoke it.
             val requested = needsRime || binding?.let { it.generation == generation && it.needsRime } == true
             val next = Binding(generation, program, flags, requested)
-            if (next != binding) { binding = next; keyGate.prepare(generation, requested) }
+            if (next != binding) {
+                binding = next
+                keyGate.prepare(generation, requested)
+                publicationState.invalidateHostContext(generation)
+            }
         }
     }
     override fun requireInputSession(generation: Long): Boolean = synchronized(bindingLock) {
@@ -168,7 +174,7 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
     private var appliedNoLearning: Boolean? = null
     // Kept only for the current owner session. The locked public Rime API has no ordinary
     // candidate score consumer yet, so this stage transports context without changing order.
-    private var hostContext: HostContextSnapshot? = null
+    @Volatile private var hostContext: HostContextSnapshot? = null
     private var bindingKeys = 0
     private var bindingSelections = 0
     // Written on the owner, read on the caller's dispatcher (select() evaluates its argument
@@ -266,6 +272,7 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
     override val clientPreeditCached get() = publicationState.clientPreeditCached
     override val inputPanelCached get() = publicationState.inputPanelCached
     override val candidateEventCached get() = publicationState.lastCandidateEvent
+    override val hostContextPermission get() = publicationState.hostContextPermissionCached
 
     override fun frontendPublicationFrame() = publicationState.publicationFrame()
 
@@ -484,7 +491,25 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
     }
 
     override suspend fun setHostContext(snapshot: HostContextSnapshot?) = onOwner {
-        hostContext = snapshot?.takeIf { it.inputSession == inputSession }
+        val current = this.snapshot
+        val permission = current?.let {
+            HostContextPermission(it.generation, it.hostContextPolicyRevision, it.hostContextAllowed)
+        }
+        when {
+            snapshot == null -> hostContext = null
+            snapshot.clearing -> {
+                val existing = hostContext
+                if (existing != null && existing.inputSession == snapshot.inputSession &&
+                    existing.composition <= snapshot.composition
+                ) hostContext = null
+            }
+            else -> hostContext = snapshot.takeIf {
+                permission?.allowed == true &&
+                    permission.inputSession == inputSession &&
+                    it.inputSession == inputSession &&
+                    it.permissionRevision == permission.policyRevision
+            }
+        }
     }
 
     private fun clearBinding(generation: Long) {
@@ -526,7 +551,15 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
     ) {
         if (value.generation != inputSession || value.gate == 3) return
         val previous = snapshot
+        val previousPermission = previous?.let {
+            HostContextPermission(it.generation, it.hostContextPolicyRevision, it.hostContextAllowed)
+        }
         snapshot = value
+        val currentPermission = HostContextPermission(
+            value.generation, value.hostContextPolicyRevision, value.hostContextAllowed,
+        )
+        if (previousPermission != currentPermission) hostContext = null
+        if (!value.hostContextAllowed) hostContext = null
         // Deliberately not bypassesRime(): an editor with no schema types through the editor but
         // still needs the panel to explain why Chinese and candidates are missing.
         val directInput = forwardsKeysDirectly()

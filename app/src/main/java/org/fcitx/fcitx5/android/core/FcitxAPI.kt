@@ -27,6 +27,8 @@ interface FcitxImmediateState {
     val candidateActionContext: CandidateActionContext get() = CandidateActionContext(inputSession, 0)
     val candidateTabActionContext: CandidateTabActionContext get() = CandidateTabActionContext(inputSession, 0)
     val acceptsInput: Boolean get() = true
+    /** Native privacy permission for transient host context, captured with the display frame. */
+    val hostContextPermission: HostContextPermission get() = HostContextPermission()
 
     val isReady: Boolean
 

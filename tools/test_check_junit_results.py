@@ -142,6 +142,72 @@ class CheckJunitResultsTest(unittest.TestCase):
         self.assertIn("'report_files': 2", result.stdout)
         self.assertIn("unexpected=['example.Tests#test0']", result.stdout)
 
+    def wrap_report(self, path, **attributes):
+        root = ET.Element("testsuites", attributes)
+        root.append(ET.parse(path).getroot())
+        ET.ElementTree(root).write(path, encoding="utf-8", xml_declaration=True)
+        return root
+
+    def test_android_test_container_counts_each_case_once(self):
+        path = self.report("passed", "passed")
+        self.wrap_report(path, tests="2", failures="0", errors="0", skipped="0")
+        result = self.check()
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertIn("'tests': 2", result.stdout)
+        self.assertIn("'executed': 2", result.stdout)
+
+    def test_multiple_nested_suites_preserve_skip_identities(self):
+        passed = ET.parse(self.report("passed")).getroot()
+        path = self.report("skipped")
+        root = self.wrap_report(path)
+        root.append(passed)
+        ET.ElementTree(root).write(path, encoding="utf-8")
+        self.wrap_report(path, tests="2", failures="0", errors="0", skipped="1")
+        result = self.check()
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("unexpected=['example.Tests#test0']", result.stdout)
+        result = self.check({"example.Tests#test0": "Explicit local skip"})
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertIn("'executed': 1", result.stdout)
+
+    def test_container_cannot_hide_failures_errors_or_skips(self):
+        for status, key in (("failure", "failures"), ("error", "errors"), ("skipped", "skipped")):
+            with self.subTest(status=status):
+                path = self.report("passed", status)
+                self.wrap_report(path, tests="2", failures="0", errors="0", skipped="0")
+                result = self.check()
+                self.assertNotEqual(0, result.returncode)
+                self.assertIn(f"Inconsistent JUnit {key}", result.stdout)
+
+    def test_valid_nested_failures_and_errors_are_still_rejected(self):
+        for status in ("failure", "error"):
+            with self.subTest(status=status):
+                self.wrap_report(self.report("passed", status))
+                result = self.check()
+                self.assertNotEqual(0, result.returncode)
+                self.assertIn("no failures or errors", result.stdout)
+
+    def test_case_failure_cannot_be_hidden_by_suite_summary(self):
+        for status, key in (("failure", "failures"), ("error", "errors")):
+            with self.subTest(status=status):
+                path = self.report(status)
+                tree = ET.parse(path)
+                tree.getroot().set(key, "0")
+                tree.write(path, encoding="utf-8")
+                self.wrap_report(path, tests="1", failures="0", errors="0", skipped="0")
+                result = self.check()
+                self.assertNotEqual(0, result.returncode)
+                self.assertIn(f"Inconsistent JUnit {key}", result.stdout)
+
+    def test_unknown_report_format_is_rejected(self):
+        path = self.report("passed")
+        tree = ET.parse(path)
+        tree.getroot().tag = "report"
+        tree.write(path, encoding="utf-8")
+        result = self.check()
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("Unsupported JUnit root", result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

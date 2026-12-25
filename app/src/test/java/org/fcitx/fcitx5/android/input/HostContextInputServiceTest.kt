@@ -12,6 +12,8 @@ import org.fcitx.fcitx5.android.FcitxApplication
 import org.fcitx.fcitx5.android.core.CapabilityFlag
 import org.fcitx.fcitx5.android.core.CapabilityFlags
 import org.fcitx.fcitx5.android.core.HostContextSnapshot
+import org.fcitx.fcitx5.android.core.HostContextPermission
+import org.fcitx.fcitx5.android.daemon.FcitxDaemon
 import org.fcitx.fcitx5.android.input.cursor.CursorTracker
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.editor.EditorApplicationShadow
 import org.junit.Assert.assertEquals
@@ -41,13 +43,25 @@ class HostContextInputServiceTest {
     private fun service(
         flags: CapabilityFlags = CapabilityFlags.DefaultFlags,
         contextCollectionEnabled: Boolean = true,
+        permissionAllowed: Boolean = true,
     ): FcitxInputMethodService =
         Robolectric.buildService(FcitxInputMethodService::class.java).get().also { service ->
+            val generation = FcitxDaemon.currentInputSession
             // No native engine is needed. Invalidation still queues against a cancelled
             // connection, just as it does after an editor connection has gone away.
             service.fcitx = object : FcitxConnection {
                 override val lifecycleScope = CoroutineScope(Job().apply { cancel() })
-                override fun <T> runImmediately(block: FcitxImmediateState.() -> T): T = error("No engine")
+                override fun <T> runImmediately(block: FcitxImmediateState.() -> T): T = block(
+                    object : FcitxImmediateState {
+                        override val eventFlow = kotlinx.coroutines.flow.MutableSharedFlow<org.fcitx.fcitx5.android.core.FcitxEvent<*>>()
+                        override val isReady = true
+                        override val inputMethodEntryCached = org.fcitx.fcitx5.android.core.InputMethodEntry("test")
+                        override val statusAreaActionsCached = emptyArray<org.fcitx.fcitx5.android.core.Action>()
+                        override val clientPreeditCached = org.fcitx.fcitx5.android.core.FormattedText.Empty
+                        override val inputPanelCached = org.fcitx.fcitx5.android.core.FcitxEvent.InputPanelEvent.Data()
+                        override val hostContextPermission = HostContextPermission(generation, 1L, permissionAllowed)
+                    }
+                )
                 override suspend fun <T> runOnReady(block: suspend FcitxAPI.() -> T): T = error("No engine")
                 override fun runIfReady(block: suspend FcitxAPI.() -> Unit) = error("No engine")
             }
@@ -85,6 +99,17 @@ class HostContextInputServiceTest {
         assertEquals(1, connection.reads)
     }
 
+    @Test fun nativePrivacyDenialNeverReadsEditorText() {
+        val started = service(permissionAllowed = false)
+        val connection = ReadingConnection(started)
+        attach(started, connection)
+
+        assertNull(capture(started))
+        assertEquals(0, connection.reads)
+        assertTrue(ReflectionHelpers.getField<org.fcitx.fcitx5.android.core.HostContextCollector>(
+            started, "hostContextCollector").captured)
+    }
+
     @Test fun activeCompositionKeepsItsInitialContextWithoutReadingAgain() {
         val started = service()
         val connection = ReadingConnection(started)
@@ -98,7 +123,7 @@ class HostContextInputServiceTest {
         assertNull(capture(started))
         assertEquals(1, connection.reads)
         assertEquals("Ending the composition must invalidate the original context",
-            first.copy(composition = first.composition + 1, text = ""),
+            first.copy(composition = first.composition + 1, text = "", clearing = true),
             collector.onComposingStateChanged(false))
     }
 

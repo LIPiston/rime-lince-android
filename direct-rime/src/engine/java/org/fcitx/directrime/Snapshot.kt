@@ -34,7 +34,11 @@ class Snapshot(
     /** Only a bounded prefix of the original candidate menu was scanned. */
     val strokeTruncated: Boolean = false,
     /** Root composition identity: append/undo keep it; clear and ordinary edits invalidate it. */
-    val strokeEpoch: Long = 0L
+    val strokeEpoch: Long = 0L,
+    /** Native privacy decision for transient Android host context. */
+    val hostContextAllowed: Boolean = false,
+    /** Changes whenever the native privacy decision changes. */
+    val hostContextPolicyRevision: Long = 0L
 ) {
     companion object {
         /** JNI has compared all display fields. Keep prior snapshots immutable and never replay their commit. */
@@ -44,7 +48,8 @@ class Snapshot(
             previous.cursorBytes, previous.candidates, previous.comments, previous.tabs,
             previous.schemaName, previous.highlighted, previous.preview, previous.labels,
             inputStatistics, previous.tabsRevision, previous.strokeSequence, previous.strokeAvailable,
-            previous.strokeTruncated, previous.strokeEpoch
+            previous.strokeTruncated, previous.strokeEpoch, previous.hostContextAllowed,
+            previous.hostContextPolicyRevision
         )
     }
 
@@ -61,6 +66,8 @@ class Snapshot(
         optionsRevision == previous.optionsRevision && tabsRevision == previous.tabsRevision &&
         strokeSequence == previous.strokeSequence && strokeAvailable == previous.strokeAvailable &&
         strokeTruncated == previous.strokeTruncated && strokeEpoch == previous.strokeEpoch &&
+        hostContextAllowed == previous.hostContextAllowed &&
+        hostContextPolicyRevision == previous.hostContextPolicyRevision &&
         preedit == previous.preedit &&
         cursorBytes == previous.cursorBytes && schema == previous.schema &&
         schemaName == previous.schemaName && ascii == previous.ascii && page == previous.page &&

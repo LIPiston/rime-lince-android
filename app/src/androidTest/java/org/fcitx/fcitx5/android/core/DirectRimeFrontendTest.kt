@@ -2377,6 +2377,21 @@ end
                         reset()
                         selectTestSchema("direct_smoke")
                         setRimeOption("ascii_mode", false)
+                        setRimeOption("private_mode", false)
+                    }
+                    await("Native Rime privacy permission must allow an ordinary session") {
+                        connection.runImmediately {
+                            hostContextPermission.allowed &&
+                                hostContextPermission.inputSession == inputSession
+                        }
+                    }
+                    connection.runOnReady { setRimeOption("private_mode", true) }
+                    await("Rime private_mode must revoke host context permission") {
+                        connection.runImmediately { !hostContextPermission.allowed }
+                    }
+                    connection.runOnReady { setRimeOption("private_mode", false) }
+                    await("Leaving Rime private_mode must restore permission for a new composition") {
+                        connection.runImmediately { hostContextPermission.allowed }
                     }
                     instrumentation.runOnMainSync {
                         editor.setText("测试前文")

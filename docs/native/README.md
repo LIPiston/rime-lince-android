@@ -87,7 +87,7 @@ native 在共享的 24ms 软预算内先读取原拼写前 32 项的评分，再
 
 Android 生成方案的顶层 `__patch` 显式追加联想补丁及对应的可选 `<schema>.custom:/patch?`，保持用户设置最后生效。Rime 遇到显式顶层补丁会跳过自动 custom 补丁；漏掉 custom 项会使长句模型、模糊音等用户设置无法进入部署结果。包内不附带用户 custom 或模型文件。
 
-候选上下文重排尚未启用：`HostContextCollector` 的短前文采集只允许 Debug 测试主动开启，正常输入默认不读取。测试快照暂存在现有 Kotlin owner 的内存中，未传给 native 评分器，也不改变候选顺序；普通候选的可比较分数来源和 Rime 隐私模式采集许可仍待完成。阶段与验收门槛见[候选重排计划](../CANDIDATE_RERANKING_PLAN.zh-CN.md)。
+候选上下文重排尚未启用：`HostContextCollector` 的短前文采集只允许 Debug 测试主动开启，正常输入默认不读取。当前原生快照已按真实 `private_mode`、`_no_learning`、强制不学习策略、状态读取稳定性和选项修订生成默认拒绝许可；许可与显示帧一起发布，owner 在接收瞬态上下文时复核会话和许可修订，变化或旧代次会清除上下文。组合清理带采集序号，迟到的旧清理不能移除较新的组合快照。上下文仍未传给评分器，也不改变候选顺序；普通候选的可比较分数来源、完整真机隐私回归和质量／资源验收仍未完成。阶段与验收门槛见[候选重排计划](../CANDIDATE_RERANKING_PLAN.zh-CN.md)。
 
 ## 离线联想资源
 
@@ -114,7 +114,7 @@ python3 -m unittest discover -s tools/lince -p 'test_*.py' -v
 python3 tools/check-junit-results.py
 ```
 
-检查器默认拒绝任何跳过，现有 CI 使用此模式。本地验证存在预期不适用的用例时，可用 UTF-8 JSON 文件逐项登记精确的 `类名#用例名` 和原因，例如：
+检查器支持 JVM 的单个 `testsuite` 和 AndroidTest 的嵌套 `testsuites`，按实际用例计数，并核对每层声明的汇总，避免重复计数或漏掉失败。默认拒绝任何跳过，现有 CI 使用此模式。本地验证存在预期不适用的用例时，可用 UTF-8 JSON 文件逐项登记精确的 `类名#用例名` 和原因，例如：
 
 ```json
 {

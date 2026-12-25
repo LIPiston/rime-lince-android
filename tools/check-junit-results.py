@@ -5,6 +5,33 @@ from pathlib import Path
 import xml.etree.ElementTree as ET
 
 
+def read_suite(suite, report):
+    if suite.tag not in ("testsuite", "testsuites"):
+        raise ValueError(f"Unsupported JUnit root {suite.tag!r}: {report}")
+    cases = list(suite.findall("testcase"))
+    counts = {
+        "tests": len(cases),
+        "failures": sum(case.find("failure") is not None for case in cases),
+        "errors": sum(case.find("error") is not None for case in cases),
+        "skipped": sum(case.find("skipped") is not None for case in cases),
+    }
+    for child in suite:
+        if child.tag in ("testsuite", "testsuites"):
+            child_counts, child_cases = read_suite(child, report)
+            for key in counts:
+                counts[key] += child_counts[key]
+            cases.extend(child_cases)
+    for key, value in counts.items():
+        declared = suite.get(key)
+        # Container summaries are optional, but any supplied summary must agree
+        # with the actual cases. Count each case only once across nested suites.
+        if declared is None and suite.tag == "testsuites":
+            continue
+        if int(declared or "0") != value:
+            raise ValueError(f"Inconsistent JUnit {key} counts: {report}")
+    return counts, cases
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", nargs="?", type=Path,
@@ -30,12 +57,8 @@ def main() -> int:
         reports = sorted(args.root.rglob("TEST-*.xml"))
         for report in reports:
             suite = ET.parse(report).getroot()
-            counts = {key: int(suite.get(key, "0")) for key in totals}
-            cases = suite.findall("testcase")
+            counts, cases = read_suite(suite, report)
             skipped_cases = [case for case in cases if case.find("skipped") is not None]
-            if (any(value < 0 for value in counts.values()) or
-                    counts["tests"] != len(cases) or counts["skipped"] != len(skipped_cases)):
-                raise ValueError(f"Inconsistent JUnit test/skip counts: {report}")
             for key in totals:
                 totals[key] += counts[key]
             for case in skipped_cases:

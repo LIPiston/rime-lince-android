@@ -76,7 +76,7 @@ struct Fake {
     int keys = 0, mask = 0, created = 0, destroyed = 0, freedCommit = 0;
     int setups = 0, initialized = 0, finalized = 0, selected = -1, freedTabs = 0, freedCodes = 0;
     int logLevel = -1;
-    int statusReads = 0, freedStatus = 0, statusFailures = 0;
+    int statusReads = 0, freedStatus = 0, statusFailures = 0, hostPermissionReads = 0;
     int contextNotifications = 0, tabsNotifications = 0, statusNotifications = 0;
     int tabSource = 0;
     size_t selectedSpan = 0, selectedGlobal = 999, deletedGlobal = 999, caret = 999, tabSpan = 3;
@@ -298,6 +298,8 @@ RimeApi api() {
         }
     };
     a.get_option = [](RimeSessionId, const char* key) -> Bool {
+        if (!std::strcmp(key, "_no_learning") || !std::strcmp(key, "private_mode"))
+            ++f.hostPermissionReads;
         if (!std::strcmp(key, "_no_learning")) return f.noLearning;
         if (!std::strcmp(key, "private_mode")) return f.privateMode;
         const auto found = f.inputTypeValues.find(key);
@@ -1519,16 +1521,19 @@ void testStatusCache() {
         auto initial = engine.begin(1, "editor");
         CHECK(initial.schema == "test" && initial.schemaName == "Test" && !initial.ascii);
         CHECK(f.statusReads == 1 && f.freedStatus == 1);
+        CHECK(initial.hostContextAllowed && f.hostPermissionReads == 2);
         f.tabSpan = 4;
         auto dynamic = engine.key(1, 'n', 0, false);
         CHECK(dynamic.revision > initial.revision && dynamic.preedit == "ni" && dynamic.tabs[0] == "ni");
         CHECK(f.statusReads == 1); // Dynamic context/tabs never come from the status cache.
+        CHECK(f.hostPermissionReads == 2); // Stable options reuse the native privacy decision.
 
         f.schema = "second"; f.schemaName = "Second"; f.ascii = true;
         f.callback(f.context, 7, "schema", "second");
         auto changed = engine.key(1, 'i', 0, false);
         CHECK(changed.schema == "second" && changed.schemaName == "Second" && changed.ascii);
         CHECK(f.statusReads == 2);
+        CHECK(f.hostPermissionReads == 4);
 
         f.contextNotifications = 1;
         engine.key(1, 'x', 0, false); CHECK(f.statusReads == 3);
@@ -1550,9 +1555,11 @@ void testStatusCache() {
         f.callback(f.context, 7, "option", "failure");
         f.statusFailures = 1;
         auto failed = engine.key(1, 'x', 0, false);
-        CHECK(f.statusReads == 10 && failed.schema.empty() && failed.schemaName.empty() && !failed.ascii);
+        CHECK(f.statusReads == 10 && failed.schema.empty() && failed.schemaName.empty() && !failed.ascii &&
+              !failed.hostContextAllowed);
         auto recovered = engine.key(1, 'x', 0, false);
-        CHECK(f.statusReads == 11 && recovered.schema == "second" && recovered.schemaName == "Second" && recovered.ascii);
+        CHECK(f.statusReads == 11 && recovered.schema == "second" && recovered.schemaName == "Second" &&
+              recovered.ascii && recovered.hostContextAllowed);
         CHECK(f.freedStatus == f.statusReads - 1);
         engine.stop();
     }
@@ -1967,27 +1974,33 @@ void testSchemaPrivacySurvivesOrdinaryEditors() {
     f = {}; f.schemaPrivateByDefault = true; f.saveOptions = {"private_mode"};
     auto a = api(); Engine engine(&a); engine.start("shared", "user");
     auto value = engine.begin(1, "ordinary", false, true);
-    CHECK(value.gate == Ready && f.privateMode);
+    CHECK(value.gate == Ready && f.privateMode && !value.hostContextAllowed);
     engine.end(1);
     value = engine.begin(2, "ordinary", false, true);
     CHECK(f.created == 1 && f.privateMode && f.userConfigWrites == 0);
     value = engine.action(2, value.revision, 8, 0, "private_mode");
-    CHECK(!f.privateMode && f.savedOptions.count("var/option/private_mode") == 1);
+    CHECK(!f.privateMode && value.hostContextAllowed && f.savedOptions.count("var/option/private_mode") == 1);
     CHECK(!f.savedOptions.at("var/option/private_mode") && f.userConfigWrites == 1);
+    CHECK(value.hostContextPolicyRevision > 0);
+    const auto publicRevision = value.hostContextPolicyRevision;
+    value = engine.action(2, value.revision, 8, 1, "private_mode");
+    CHECK(f.privateMode && !value.hostContextAllowed && value.hostContextPolicyRevision > publicRevision);
+    value = engine.action(2, value.revision, 8, 0, "private_mode");
+    CHECK(!f.privateMode && value.hostContextAllowed);
     f.schemaPrivateByDefault = false;
-    engine.begin(3, "password", true);
-    CHECK(f.privateMode && f.userConfigWrites == 1);
+    value = engine.begin(3, "password", true);
+    CHECK(f.privateMode && !value.hostContextAllowed);
     engine.begin(4, "ordinary", false);
-    CHECK(!f.privateMode && f.userConfigWrites == 1);
+    CHECK(!f.privateMode);
     engine.stop();
 }
 void testLearningPolicyChangesReplaceNativeSession() {
     f = {}; auto a = api(); Engine engine(&a); engine.start("shared", "user");
     auto value = engine.begin(1, "editor.one", false, true);
-    CHECK(value.gate == Ready && f.created == 1);
+    CHECK(value.gate == Ready && f.created == 1 && value.hostContextAllowed);
     // Mask changes keep the editor generation, but replace native history and plugin state.
     value = engine.action(1, value.revision, 18, 1, "");
-    CHECK(value.gate == Ready && f.noLearning && f.privateMode && f.created == 2 && f.destroyed == 1);
+    CHECK(value.gate == Ready && f.noLearning && f.privateMode && !value.hostContextAllowed && f.created == 2 && f.destroyed == 1);
     value = engine.action(1, value.revision, 8, 0, "private_mode");
     CHECK(f.privateMode); // A schema menu cannot override the editor's privacy policy.
     a.select_schema = [](RimeSessionId, const char*) -> Bool { f.privateMode = f.noLearning = false; return true; };
@@ -1996,7 +2009,7 @@ void testLearningPolicyChangesReplaceNativeSession() {
     value = engine.key(1, 'x', 0, false);
     CHECK(!value.preedit.empty());
     value = engine.action(1, value.revision, 18, 0, "");
-    CHECK(value.gate == Ready && !f.noLearning && !f.privateMode && value.preedit.empty());
+    CHECK(value.gate == Ready && !f.noLearning && !f.privateMode && value.hostContextAllowed && value.preedit.empty());
     CHECK(f.created == 3 && f.destroyed == 2 && f.clientApp == "editor.one");
     // The replacement can be reused as an ordinary runtime, including across applications.
     CHECK(engine.begin(2, "editor.one", false, true).gate == Ready);

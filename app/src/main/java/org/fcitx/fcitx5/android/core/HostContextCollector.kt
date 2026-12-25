@@ -5,12 +5,21 @@
 package org.fcitx.fcitx5.android.core
 
 /** A bounded, transient context snapshot captured from the current Android editor. */
+data class HostContextPermission(
+    val inputSession: Long = 0L,
+    val policyRevision: Long = 0L,
+    val allowed: Boolean = false,
+)
+
+/** A bounded, transient context snapshot captured from the current Android editor. */
 data class HostContextSnapshot(
     val inputSession: Long,
     val editorSession: Int,
     val composition: Long,
     val cursor: Int,
     val text: String,
+    val permissionRevision: Long = 0L,
+    val clearing: Boolean = false,
 )
 
 /**
@@ -25,6 +34,7 @@ internal class HostContextCollector {
         val connection: Any,
         val cursor: Int,
         val selectionEnd: Int,
+        val permissionRevision: Long,
     ) {
         fun matches(
             inputSession: Long,
@@ -32,11 +42,13 @@ internal class HostContextCollector {
             connection: Any,
             cursor: Int,
             selectionEnd: Int,
+            permissionRevision: Long,
         ): Boolean = this.inputSession == inputSession &&
             this.editorSession == editorSession &&
             this.connection === connection &&
             this.cursor == cursor &&
-            this.selectionEnd == selectionEnd
+            this.selectionEnd == selectionEnd &&
+            this.permissionRevision == permissionRevision
     }
 
     private var captureKey: CaptureKey? = null
@@ -50,9 +62,15 @@ internal class HostContextCollector {
 
     /** Composing text may move the cursor, but cannot change the captured editor binding. */
     @Synchronized
-    fun matchesEditor(inputSession: Long, editorSession: Int, connection: Any): Boolean =
+    fun matchesEditor(
+        inputSession: Long,
+        editorSession: Int,
+        connection: Any,
+        permissionRevision: Long,
+    ): Boolean =
         !compositionExcluded && captureKey?.let {
-            it.inputSession == inputSession && it.editorSession == editorSession && it.connection === connection
+            it.inputSession == inputSession && it.editorSession == editorSession &&
+                it.connection === connection && it.permissionRevision == permissionRevision
         } == true
 
     /** Feed the combined client/panel preedit state. */
@@ -102,12 +120,14 @@ internal class HostContextCollector {
         cursorEnd: Int,
         protectedEditor: Boolean,
         directBoot: Boolean,
+        permissionRevision: Long = 0L,
         readBeforeCursor: () -> CharSequence?,
     ): HostContextSnapshot? {
         require(cursorStart >= 0 && cursorEnd >= 0) { "cursor positions must be non-negative" }
         if (compositionExcluded) return null
-        val key = CaptureKey(inputSession, editorSession, connection, cursorStart, cursorEnd)
-        if (captureKey?.matches(inputSession, editorSession, connection, cursorStart, cursorEnd) == true) {
+        val key = CaptureKey(inputSession, editorSession, connection, cursorStart, cursorEnd, permissionRevision)
+        if (captureKey?.matches(inputSession, editorSession, connection, cursorStart, cursorEnd,
+                permissionRevision) == true) {
             return null
         }
         captureKey = key
@@ -119,7 +139,8 @@ internal class HostContextCollector {
                 ?.let(::trailingHanContext)
                 .orEmpty()
         }
-        return HostContextSnapshot(inputSession, editorSession, composition, cursorStart, text).also {
+        return HostContextSnapshot(inputSession, editorSession, composition, cursorStart, text,
+            permissionRevision).also {
             snapshot = it
         }
     }
@@ -170,7 +191,7 @@ internal class HostContextCollector {
     private fun invalidateComposition(): HostContextSnapshot? {
         val invalidated = snapshot?.let {
             composition++
-            it.copy(composition = composition, text = "")
+            it.copy(composition = composition, text = "", clearing = true)
         }
         captureKey = null
         snapshot = null

@@ -13,6 +13,7 @@ data class FrontendPublicationFrame(
     val clientPreedit: FormattedText,
     val inputPanel: FcitxEvent.InputPanelEvent.Data,
     val candidateEvent: FcitxEvent<*>? = null,
+    val hostContextPermission: HostContextPermission = HostContextPermission(),
 )
 
 /**
@@ -58,6 +59,7 @@ internal class DirectRimePublicationState(
     val statusAreaActionsCached get() = frontendFrame.statusAreaActions
     val clientPreeditCached get() = frontendFrame.clientPreedit
     val inputPanelCached get() = frontendFrame.inputPanel
+    val hostContextPermissionCached get() = frontendFrame.hostContextPermission
 
     fun publicationFrame() = frontendFrame
 
@@ -115,7 +117,10 @@ internal class DirectRimePublicationState(
             FcitxEvent.StatusAreaEvent.Data(actions, ime, nextSettingsDisplayRevision()))
         batch.forEach { it.inputSession = value.generation }
         publishedGeneration = value.generation
-        frontendFrame = FrontendPublicationFrame(ime, actions, client, panel, candidateEvent)
+        frontendFrame = FrontendPublicationFrame(
+            ime, actions, client, panel, candidateEvent,
+            HostContextPermission(value.generation, value.hostContextPolicyRevision, value.hostContextAllowed),
+        )
         batch
     }
 
@@ -126,6 +131,7 @@ internal class DirectRimePublicationState(
                 clientPreedit = FormattedText.Empty,
                 inputPanel = FcitxEvent.InputPanelEvent.Data(),
                 candidateEvent = null,
+                hostContextPermission = HostContextPermission(generation),
             )
             candidateVersion++
             publishedGeneration = Long.MIN_VALUE
@@ -142,6 +148,13 @@ internal class DirectRimePublicationState(
     fun clearStatusActions() {
         synchronized(frameLock) {
             frontendFrame = frontendFrame.copy(statusAreaActions = emptyArray())
+        }
+    }
+
+    /** Invalidate the permission synchronously when the editor epoch changes. */
+    fun invalidateHostContext(generation: Long) {
+        synchronized(frameLock) {
+            frontendFrame = frontendFrame.copy(hostContextPermission = HostContextPermission(generation))
         }
     }
 
@@ -179,9 +192,14 @@ internal class DirectRimePublicationState(
         synchronized(frameLock) {
             // On restart the hint is live even if the last composition belongs to a stopped engine.
             frontendFrame = if (isNewSession(generation)) {
-                frontendFrame.copy(clientPreedit = FormattedText.Empty, inputPanel = panel, candidateEvent = null)
+                frontendFrame.copy(
+                    clientPreedit = FormattedText.Empty,
+                    inputPanel = panel,
+                    candidateEvent = null,
+                    hostContextPermission = HostContextPermission(generation),
+                )
             } else {
-                frontendFrame.copy(inputPanel = panel)
+                frontendFrame.copy(inputPanel = panel, hostContextPermission = HostContextPermission(generation))
             }
         }
         // Startup/lifecycle panels retain their existing unbound event semantics.

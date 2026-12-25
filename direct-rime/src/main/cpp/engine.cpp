@@ -576,6 +576,8 @@ bool Snapshot::canReusePresentation(const Snapshot& previous) const {
         tabsRevision == previous.tabsRevision &&
         strokeSequence == previous.strokeSequence && strokeAvailable == previous.strokeAvailable &&
         strokeTruncated == previous.strokeTruncated && strokeEpoch == previous.strokeEpoch &&
+        hostContextAllowed == previous.hostContextAllowed &&
+        hostContextPolicyRevision == previous.hostContextPolicyRevision &&
         ascii == previous.ascii && page == previous.page && lastPage == previous.lastPage &&
         cursor == previous.cursor && highlighted == previous.highlighted &&
         preedit == previous.preedit && schema == previous.schema && schemaName == previous.schemaName &&
@@ -741,6 +743,9 @@ void Engine::stop() {
     inputTypePreferences_.clear();
     clearSaveOptionTracking();
     invalidateStatusCache();
+    hostContextAllowed_ = false;
+    ++hostContextPolicyRevision_;
+    hostContextOptionsRevision_ = -1;
     if (!started_) return;
     api_->join_maintenance_thread();
     if (session_) api_->destroy_session(session_);
@@ -823,6 +828,7 @@ Snapshot Engine::begin(int64_t generation, const std::string& program, bool noLe
     clearStroke();
     strokeSuppressedReleases_.clear();
     invalidateStatusCache();
+    hostContextOptionsRevision_ = -1;
     ++optionsRevision_;
     generation_ = generation; active_ = false;
     { CoreTrace core("rime.direct.bind_core", timing_);
@@ -857,6 +863,7 @@ Snapshot Engine::beginSettings() {
         Snapshot result; result.generation = generation_; result.gate = NoSession; return result;
     }
     settingsSession_ = true;
+    hostContextOptionsRevision_ = -1;
     try {
         sessionProgram_.clear();
         invalidateStatusCache();
@@ -868,6 +875,7 @@ void Engine::endSettings() {
     owner();
     if (!settingsSession_) return;
     settingsSession_ = false;
+    hostContextOptionsRevision_ = -1;
     if (session_) {
         clearSession();
         api_->destroy_session(session_);
@@ -1028,6 +1036,7 @@ Snapshot Engine::action(int64_t generation, int64_t revision, int action, int in
     case 8:
         if (value != "_no_learning" && (value != "private_mode" || !sessionNoLearning_)) {
             setOption(value, index != 0);
+            if (value == "private_mode" || value == "_no_learning") hostContextOptionsRevision_ = -1;
         }
         break;
     case 9: if (index >= 0 && RIME_API_AVAILABLE(api_, set_caret_pos)) api_->set_caret_pos(session_, index); break;
@@ -1217,7 +1226,7 @@ std::vector<std::string> Engine::candidateUsageKey(int64_t generation, int64_t r
     return candidateUsage(generation, revision, index, true);
 }
 void Engine::invalidateStatusCache() { statusCache_.reset(); }
-void Engine::readStatus(Snapshot& result) {
+bool Engine::readStatus(Snapshot& result) {
     struct StatusFields { std::string schema, schemaName; bool ascii = false; };
     auto apply = [&](const auto& value) {
         result.schema = value.schema;
@@ -1234,7 +1243,7 @@ void Engine::readStatus(Snapshot& result) {
     if (statusCache_ && statusCache_->generation == result.generation &&
         statusCache_->session == session_ && statusCache_->optionsRevision == observed) {
         apply(*statusCache_);
-        if (optionsRevision_.load() == observed) return;
+        if (optionsRevision_.load() == observed) return true;
     }
 
     // Never let a failed or unstable refresh fall back to fields from an older
@@ -1246,7 +1255,7 @@ void Engine::readStatus(Snapshot& result) {
         RimeStatus status{}; RIME_STRUCT_INIT(RimeStatus, status);
         bool read;
         { Trace trace("rime.direct.get_status"); read = api_->get_status(session_, &status); }
-        if (!read) return;
+        if (!read) return false;
         StatusFields fresh;
         {
             ScopeExit cleanup([&] { api_->free_status(&status); });
@@ -1262,7 +1271,7 @@ void Engine::readStatus(Snapshot& result) {
                 statusCache_ = StatusCache{result.generation, session_, after,
                     std::move(fresh.schema), std::move(fresh.schemaName), fresh.ascii};
             }
-            return;
+            return true;
         }
         if (attempt == 1) {
             // Continuous notifications cannot be made atomic here. Return the
@@ -1270,6 +1279,7 @@ void Engine::readStatus(Snapshot& result) {
             apply(fresh);
         }
     }
+    return false;
 }
 Snapshot Engine::snapshot(int64_t generation, bool handled, int64_t inputStatistics) {
     Trace trace("rime.direct.snapshot");
@@ -1277,6 +1287,12 @@ Snapshot Engine::snapshot(int64_t generation, bool handled, int64_t inputStatist
     if (s.gate == Stale) return s;
     s.revision = ++revision_;
     if (s.gate != Ready) {
+        if (hostContextAllowed_) {
+            hostContextAllowed_ = false;
+            ++hostContextPolicyRevision_;
+        }
+        s.hostContextAllowed = false;
+        s.hostContextPolicyRevision = hostContextPolicyRevision_;
         clearCorrection();
         invalidateStatusCache();
         if (strokeRoot_ || !strokeSequence_.empty() || strokeAvailable_) clearStroke();
@@ -1336,7 +1352,39 @@ Snapshot Engine::snapshot(int64_t generation, bool handled, int64_t inputStatist
               }
             }
       } }
-    { TimedTrace statusTrace("rime.direct.read_status", timing_[3]); readStatus(s); }
+    bool statusStable;
+    { TimedTrace statusTrace("rime.direct.read_status", timing_[3]); statusStable = readStatus(s); }
+    const auto statusOptionsRevision = optionsRevision_.load();
+    // The permission is decided by the actual live Rime session. A schema's
+    // private_mode and _no_learning are both respected, including switches that
+    // are not exposed in the Android UI. A forced no-learning binding and the
+    // settings session are always denied as well.
+    const auto policyOptionsBefore = optionsRevision_.load();
+    if (!statusStable || settingsSession_ || sessionNoLearning_.load() || s.schema.empty()) {
+        if (hostContextAllowed_) {
+            hostContextAllowed_ = false;
+            ++hostContextPolicyRevision_;
+        }
+        hostContextOptionsRevision_ = statusStable ? policyOptionsBefore : -1;
+    } else if (statusOptionsRevision == policyOptionsBefore &&
+               policyOptionsBefore == hostContextOptionsRevision_) {
+        // No Rime option/schema notification occurred since the last owner check.
+        // Keep the already checked native decision without two extra get_option calls
+        // on every ordinary key.
+    } else {
+        const bool privateMode = api_->get_option(session_, "private_mode");
+        const bool noLearning = api_->get_option(session_, "_no_learning");
+        const auto policyOptionsAfter = optionsRevision_.load();
+        const bool hostContextAllowed = statusStable && policyOptionsBefore == policyOptionsAfter &&
+            !s.schema.empty() && !settingsSession_ && !sessionNoLearning_.load() && !privateMode && !noLearning;
+        if (hostContextAllowed != hostContextAllowed_ || policyOptionsAfter != hostContextOptionsRevision_) {
+            hostContextAllowed_ = hostContextAllowed;
+            ++hostContextPolicyRevision_;
+            hostContextOptionsRevision_ = policyOptionsBefore == policyOptionsAfter ? policyOptionsAfter : -1;
+        }
+    }
+    s.hostContextAllowed = hostContextAllowed_;
+    s.hostContextPolicyRevision = hostContextPolicyRevision_;
     // SDK spelling/code tabs are an upstream frontend extension. Lince presents
     // spelling in preedit and reverse lookup through real candidates, without
     // a second selectable ni'hao sidebar. Keep the extension for imported schemas.

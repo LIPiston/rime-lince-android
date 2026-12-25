@@ -100,6 +100,39 @@ class ReadOnlyPresentationTest {
         assertEquals(reads, PresentationNativeShadow.rawReads)
         assertTrue(PresentationNativeShadow.caretWrites.isEmpty())
     }
+
+    @Test fun hostContextPermissionChangesClearOwnerStateAndRejectLateSnapshots() = runBlocking {
+        PresentationNativeShadow.hostContextAllowed = true
+        PresentationNativeShadow.hostContextPolicyRevision = 7
+        backend.sendKey('y', 0u, 0, false, 0)
+        val allowed = backend.snapshotForTest()
+        assertTrue(allowed.hostContextAllowed)
+        backend.setHostContext(HostContextSnapshot(generation, 1, 1, 0, "前文", 7))
+        assertEquals("前文", backend.hostContextForTest()?.text)
+        backend.setHostContext(HostContextSnapshot(generation, 1, 3, 0, "新前文", 7))
+        backend.setHostContext(HostContextSnapshot(generation, 1, 2, 0, "", 7, clearing = true))
+        assertEquals("新前文", backend.hostContextForTest()?.text)
+        backend.setHostContext(HostContextSnapshot(generation, 1, 4, 0, "", 7, clearing = true))
+        assertNull(backend.hostContextForTest())
+
+        PresentationNativeShadow.hostContextAllowed = false
+        PresentationNativeShadow.hostContextPolicyRevision = 8
+        backend.sendKey('z', 0u, 0, false, 0)
+        assertNull(backend.hostContextForTest())
+        backend.setHostContext(HostContextSnapshot(generation, 1, 1, 0, "迟到前文", 7))
+        assertNull(backend.hostContextForTest())
+
+        val oldGeneration = generation
+        backend.invalidateInputSession()
+        backend.setHostContext(HostContextSnapshot(oldGeneration, 1, 2, 0, "旧编辑器", 8))
+        assertNull(backend.hostContextForTest())
+    }
+
+    private fun DirectRimeBackend.snapshotForTest(): Snapshot =
+        ReflectionHelpers.getField(this, "snapshot")
+
+    private fun DirectRimeBackend.hostContextForTest(): HostContextSnapshot? =
+        ReflectionHelpers.getField(this, "hostContext")
 }
 
 internal class PresentationNativeShadow : NativeTestDelegate {
@@ -110,15 +143,19 @@ internal class PresentationNativeShadow : NativeTestDelegate {
         var cursorBytes = 4
         var rawCaret = 3
         var rawReads = 0
+        var hostContextAllowed = false
+        var hostContextPolicyRevision = 0L
         val actions = mutableListOf<Int>()
         val caretWrites = mutableListOf<Int>()
         fun reset(value: Long) {
             generation = value; revision = 0; preedit = "ni hao"; cursorBytes = 4
             rawCaret = 3; rawReads = 0; actions.clear(); caretWrites.clear()
+            hostContextAllowed = false; hostContextPolicyRevision = 0L
         }
         private fun snapshot(handled: Boolean) = Snapshot(generation, ++revision, 0, handled, 0, "", preedit,
             "fixture", false, 0, true, cursorBytes, arrayOf("你好"), emptyArray(), emptyArray(),
-            "Fixture", 0, "你好", arrayOf("1"))
+            "Fixture", 0, "你好", arrayOf("1"), hostContextAllowed = hostContextAllowed,
+            hostContextPolicyRevision = hostContextPolicyRevision)
     }
     override fun options(): Array<String> = emptyArray()
     override fun key(value: Long, sym: Int, mask: Int, release: Boolean): Snapshot = snapshot(true)

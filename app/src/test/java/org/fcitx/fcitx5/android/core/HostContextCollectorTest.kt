@@ -2,6 +2,7 @@
 package org.fcitx.fcitx5.android.core
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -116,5 +117,15 @@ class HostContextCollectorTest {
             "不应读取"
         })
         assertEquals(0, reads)
+    }
+
+    @Test fun `privacy permission revision invalidates an active composition`() {
+        val collector = HostContextCollector()
+        val first = collector.capture(7, 3, connection, 8, 8, false, false, 10) { "前文" }
+        assertEquals("前文", first?.text)
+        assertFalse(collector.matchesEditor(7, 3, connection, 11))
+        val changed = collector.excludeCurrentComposition()
+        assertEquals("", changed?.text)
+        assertNull(collector.capture(7, 3, connection, 8, 8, false, false, 11) { "不应读取" })
     }
 }

@@ -390,8 +390,8 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     private fun feedBackspaceGuardComposingState() {
         val nonEmpty = backspaceGuardClientPreeditNotEmpty || backspaceGuardPanelPreeditNotEmpty
         backspaceBoundaryGuard.onComposingStateChanged(nonEmpty)
-        if (hostContextCollector.onComposingStateChanged(nonEmpty) != null) {
-            postFcitxJob { setHostContext(null) }
+        hostContextCollector.onComposingStateChanged(nonEmpty)?.let { invalidated ->
+            postFcitxJob { setHostContext(invalidated) }
         }
     }
 
@@ -646,6 +646,13 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     /** Read the current editor once at the beginning of a text composition. */
     private fun captureHostContextForInputKey(): HostContextSnapshot? {
         if (!hostContextCollectionForTesting) return null
+        val permission = runCatching { fcitx.runImmediately { hostContextPermission } }.getOrNull()
+        if (permission == null || !permission.allowed ||
+            permission.inputSession != FcitxDaemon.currentInputSession
+        ) {
+            excludeHostContextForCurrentComposition()
+            return null
+        }
         val connection = applicationInputConnection ?: run {
             excludeHostContextForCurrentComposition()
             return null
@@ -661,7 +668,9 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
             // Subsequent keys use the original snapshot. Only an unbound or changed
             // editor is excluded; never read composing text back as fresh context.
             if (!hostContextCollector.matchesEditor(
-                    FcitxDaemon.currentInputSession, inputSessionGeneration, connection)) {
+                    FcitxDaemon.currentInputSession, inputSessionGeneration, connection,
+                    permission.policyRevision,
+                )) {
                 excludeHostContextForCurrentComposition()
             }
             return null
@@ -675,17 +684,19 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
             cursorEnd = cursor.end,
             protectedEditor = capabilityFlags.flags and CapabilityFlag.PasswordOrSensitive.flag != 0UL,
             directBoot = FcitxApplication.getInstance().isDirectBootMode,
+            permissionRevision = permission.policyRevision,
         ) { connection.getTextBeforeCursor(HostContextCollector.MAX_READ_UNITS, 0) }
     }
 
     private fun clearHostContextAfterComposition() {
-        hostContextCollector.resetComposition()
-        postFcitxJob { setHostContext(null) }
+        hostContextCollector.resetComposition()?.let { invalidated ->
+            postFcitxJob { setHostContext(invalidated) }
+        }
     }
 
     private fun excludeHostContextForCurrentComposition() {
-        if (hostContextCollector.excludeCurrentComposition() != null) {
-            postFcitxJob { setHostContext(null) }
+        hostContextCollector.excludeCurrentComposition()?.let { invalidated ->
+            postFcitxJob { setHostContext(invalidated) }
         }
     }
 

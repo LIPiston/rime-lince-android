@@ -27,6 +27,10 @@ struct Snapshot {
     std::string strokeSequence;
     bool strokeAvailable = false, strokeTruncated = false;
     int64_t strokeEpoch = 0;
+    // Permission for the Android host-context scorer. This is derived from the live
+    // native session, never from an Android editor flag alone.
+    bool hostContextAllowed = false;
+    int64_t hostContextPolicyRevision = 0;
     bool canReusePresentation(const Snapshot& previous) const;
     bool canCachePresentation() const;
 };
@@ -139,7 +143,7 @@ private:
     bool correctionKey(int sym, int mask);
     bool selectCorrection(int index, bool pageLocal, bool forget = false);
     void invalidateStatusCache();
-    void readStatus(Snapshot& snapshot);
+    bool readStatus(Snapshot& snapshot);
     int64_t captureInputStatistics(bool requested) const;
     void clearSession();
     void bindSession(bool noLearning, bool reuse, bool resetAscii = false);
@@ -175,6 +179,9 @@ private:
     bool started_ = false, setup_ = false, active_ = false, settingsSession_ = false;
     // Current input-type learning policy; it may change within one editor generation.
     std::atomic<bool> sessionNoLearning_{false}; // Also read on librime log callback threads.
+    bool hostContextAllowed_ = false;
+    int64_t hostContextPolicyRevision_ = 0;
+    int64_t hostContextOptionsRevision_ = -1;
     enum class SyncResult { Idle, Waiting, Succeeded, Failed };
     std::atomic<SyncResult> syncResult_{SyncResult::Idle};
     std::atomic<bool> deployFailed_{false};

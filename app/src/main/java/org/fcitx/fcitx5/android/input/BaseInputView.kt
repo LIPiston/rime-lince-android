@@ -71,6 +71,7 @@ abstract class BaseInputView(
                 if (current) clientPreeditCached else FormattedText.Empty,
                 if (current) inputPanelCached else FcitxEvent.InputPanelEvent.Data(),
                 if (current) event else null,
+                hostContextPermission,
             )
         }
         invalidateCandidateActionMenu()
