@@ -960,6 +960,51 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
             }
         }.toTypedArray()
     }
+
+    /**
+     * Read-only, on-demand A2 shadow evaluation on the single owner.
+     * Never alters candidate order, never persists input, and stays default-deny
+     * whenever privacy permission, snapshot, or hostContext is missing or stale.
+     */
+    internal suspend fun evaluateConservativePairShadow(
+        pairTable: Map<String, Map<String, Int>>,
+        minCount: Int = ConservativePairReranker.DEFAULT_MIN_COUNT,
+        topK: Int = ConservativePairReranker.DEFAULT_TOP_K,
+    ): ConservativePairReranker.Proposal? = onOwner {
+        val current = snapshot ?: return@onOwner null
+        val expectedVersion = publicationState.candidateVersion
+        if (!current.ready || !started || maintenance || current.generation != inputSession) return@onOwner null
+        val ctx = hostContext
+        val allowed = current.hostContextAllowed &&
+            ctx != null &&
+            !ctx.clearing &&
+            ctx.inputSession == current.generation &&
+            ctx.permissionRevision == current.hostContextPolicyRevision
+        val clampedK = topK.coerceIn(1, 32)
+        val raw = if (allowed) {
+            if (!interactionTargets.candidatePageStillCurrent(current, expectedVersion)) return@onOwner null
+            Native.candidates(current.generation, 0, clampedK).toList().chunked(2)
+        } else {
+            emptyList()
+        }
+        val items = raw.mapIndexedNotNull { index, pair ->
+            pair.firstOrNull()?.let { text ->
+                ConservativePairReranker.CandidateItem(text = text, nativeIndex = index)
+            }
+        }
+        val rerankSnapshot = ConservativePairReranker.Snapshot(
+            generation = current.generation,
+            revision = current.revision,
+            candidateVersion = expectedVersion,
+            schema = current.schema,
+            permissionAllowed = allowed,
+            permissionRevision = current.hostContextPolicyRevision,
+            context = if (allowed) ctx.text else null,
+            candidates = items,
+        )
+        ConservativePairReranker.shadowRerank(rerankSnapshot, pairTable, minCount = minCount, topK = clampedK)
+    }
+
     override suspend fun getCandidateActions(idx: Int): Array<CandidateAction> {
         val sequence = if (idx < 0) emptyList<CandidateAction>() else onOwner {
             DirectRimeCandidateSequence.actions(sequenceKeys(), configuredEvoFamily)
