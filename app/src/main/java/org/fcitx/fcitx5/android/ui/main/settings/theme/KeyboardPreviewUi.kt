@@ -694,7 +694,7 @@ class KeyboardPreviewUi(override val ctx: Context, val theme: Theme) : Ui {
             buttonsUi.root,
             ConstraintLayout.LayoutParams(0, 0).apply {
                 startToEnd = menuButton.id
-                endToStart = hideButton.id
+                endToEnd = ConstraintLayout.LayoutParams.PARENT_ID
                 topToTop = ConstraintLayout.LayoutParams.PARENT_ID
                 bottomToBottom = ConstraintLayout.LayoutParams.PARENT_ID
             }

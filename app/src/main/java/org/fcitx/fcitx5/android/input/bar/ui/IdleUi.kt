@@ -37,6 +37,7 @@ import splitties.dimensions.dp
 import splitties.views.dsl.constraintlayout.after
 import splitties.views.dsl.constraintlayout.centerVertically
 import splitties.views.dsl.constraintlayout.constraintLayout
+import splitties.views.dsl.constraintlayout.endOfParent
 import splitties.views.dsl.constraintlayout.lParams
 import splitties.views.dsl.constraintlayout.matchConstraints
 import splitties.views.dsl.constraintlayout.startOfParent
@@ -201,10 +202,12 @@ class IdleUi(
         })
         add(animator, lParams(matchConstraints, matchParent) {
             after(menuButton)
+            endOfParent()
             centerVertically()
         })
         add(voiceStatusBar, lParams(matchConstraints, matchParent) {
             after(menuButton)
+            endOfParent()
             centerVertically()
         })
     }

@@ -126,7 +126,9 @@ class VoiceToolbarButtonsTest {
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(
                 AppPrefs.getInstance().keyboard.longPressDelay.getValue().toLong() + 50))
             touch(MotionEvent.ACTION_UP)
-            assertEquals(1, menus)
+            // The first count is the status-area button click; the second is this
+            // configurable voice button's long-press callback.
+            assertEquals(2, menus)
             assertEquals(0, started)
             ui.buttonsUi.updateConfig(emptyList())
             layout()
