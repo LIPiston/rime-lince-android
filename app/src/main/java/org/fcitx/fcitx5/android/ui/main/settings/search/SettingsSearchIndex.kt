@@ -188,6 +188,7 @@ object SettingsSearchIndex {
         /* 键盘 · 工具栏 */
         R.string.toolbar_height_percent to "toolbar_height_percent",
         R.string.toolbar_candidate_animation to "toolbar_candidate_animation",
+        R.string.toolbar_swipe_down_hide_keyboard to "toolbar_swipe_down_hide_keyboard",
         R.string.inline_suggestions to "inline_suggestions",
         R.string.toolbar_num_row_on_password to "toolbar_num_row_on_password",
 
@@ -867,6 +868,14 @@ object SettingsSearchIndex {
         SettingsSearchEntry(
             R.string.toolbar_candidate_animation, P_KEYBOARD + R.string.keyboard_category_toolbar,
             listOf("工具栏动画", "候选栏动画", "滑动切换", "toolbar animation"),
+            route = keyboard(TOOLBAR),
+        ),
+        SettingsSearchEntry(
+            R.string.toolbar_swipe_down_hide_keyboard, P_KEYBOARD + R.string.keyboard_category_toolbar,
+            listOf(
+                "swipe down", "hide keyboard", "下滑", "向下滑", "隐藏键盘", "收起输入法",
+                "工具栏", "toolbar", "手势"
+            ),
             route = keyboard(TOOLBAR),
         ),
         // 候选栏样式已从「工具栏」拆出，2026-09-29 起只从「输入与候选」进入
