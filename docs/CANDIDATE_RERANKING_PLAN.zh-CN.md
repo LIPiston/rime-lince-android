@@ -179,6 +179,36 @@
      2. **A3（真机配对与 C1-C 放行评估）**：与“无 `.gram`”和“`.gram` + `contextual_suggestions: true`”两档基线在同一设备配对比较质量、映射零错误、时延、CPU、内存与能耗；未达标或缺少独立语料／直接能耗证据前，保持关闭并维持 `canAdvanceToC1C=false`。
    - **约束不变**：不将网页版合成句（M1）、网页版教师评分（M2）或个人短时记录（S1）当作独立验收真值；不向任何网页版模型发送个人输入或用户日志；不在手机后台运行重型 LLM 或魔改锁定 `librime` 内核。
 
+### AISHELL-1 独立 300 组真实基线与重排验收（2026-12-26）
+
+已完成 `AISHELL-1`（OpenSLR SLR33，`Apache-2.0`，仅提取 `aishell_transcript_v0.8.txt`，SHA-256 `b5f33b9e...15b5c4`）的 `corpus_intake.py` 准入校验：合格唯一句 **`133,863`** 条（拒收 `8` 条非中文，零重复、零跨切分泄漏），`400` 位说话人严格切分为 `development`（`311` 位、`103,905` 句）与 `acceptance`（`89` 位、`29,958` 句），与 Tatoeba 仅重合 `4` 句、与 M1 合成句重合 `0` 句，`acceptanceSourceGroupsMet=true`。
+
+从 `acceptance` 切分冻结 **`300` 组**真实同音上下文竞争请求（`88` 位未见说话人、`290` 个唯一上下文，`syntheticOnly=false`，SHA-256 `ef3cb284...27b`），经 `rime-lince` 隔离 `librime 1.19.0`（`enable_user_dict=false`）实测，并对照仅由 `development`（`311` 位说话人，零 `acceptance` 泄漏）统计的保守 Top-5 精确词对重排（并列保留原 Rime 顺序）：
+
+| 方案 | Top-1（300 组） | 救回 / 回退 | 说话人 95% CI（88 簇） | 上下文 95% CI（290 簇） | 统计显著 |
+| --- | --- | --- | --- | --- | --- |
+| 默认 `lince`（无 `.gram`） | `244/300`（`81.33%`） | 基线 | — | — | — |
+| Qwen `.gram`（`contextual_suggestions: false`） | `244/300`（`81.33%`） | `+0 / 0` | — | — | 否 |
+| Qwen `.gram`（`contextual_suggestions: true`） | `246/300`（`82.00%`） | `+7 / -5`（净 `+2`） | `[-1.05, +2.61]` pp | `[-1.66, +3.00]` pp | **否（跨 0）** |
+| 保守 Top-5 词对重排（`min_dev_count=2`） | `249/300`（`83.00%`） | `+5 / 0`（净 `+5`） | `[+0.28, +2.84]` pp | `[+0.34, +3.45]` pp | **是（> 0）** |
+| 保守 Top-5 词对重排（`min_dev_count=1`） | **`255/300`（`85.00%`）** | **`+11 / 0`**（净 `+11`） | **`[+1.80, +7.67]` pp** | **`[+1.72, +6.21]` pp** | **是（> 0）** |
+
+关键结论与边界：
+- **修正了合成小样本乐观偏差**：Qwen `.gram` + `contextual_suggestions: true` 在 40 组合成 M2 上呈 `+7.5pp`（0 回退），但在 300 组真实未见说话人上实为 `+7 / -5`（净 `+0.67pp`，95% 区间跨 0，未达统计显著），出现了 `记者|常识`、`负责人|之初`、`一女|一生`、`电子商务|事儿`、`在此次|试验的` 等误改。
+- **保守精确词对 Top-5 重排优势明确**：只在 `(前文, 候选词)` 具备明确正证据且严格高于原首选时重排，在 `300` 组上取得 **`0` 回退、两类 95% 区间下界均大于 0** 的显著提升（如 `不动产|等级→登记`、`二十一|实际→世纪`、`中原地产|熟悉→首席`、`截至|而令→二零`、`一位|认识→人士`、`小货车|装上→撞上`）。
+- **未放行项（保持产品关闭，`canAdvanceToC1CProductEnable=false`）**：（1）`development` 与 `acceptance` 说话人不重叠但同属 AISHELL-1 新闻朗读域，仍需跨领域/口语验证（如 Common Voice `zh-CN` 或脱敏个人开发切片）；（2）本次为离线真实 Rime Top-5 排序结果，Android 真机完整选择映射、时延、CPU、内存、唤醒与直接能耗尚未验收。
+- **报告位置（被忽略）**：`build/candidate-rerank/aishell-1/intake-manifest.json`、`c1c-acceptance-requests-300.json`、`dev-bigram-counts-for-300.json`、`rime-lince-aishell-300-baseline.json`、`c1c-dev-bigram-rerank-report.json`。
+
+#### A2 保守词对表导出与 `UD_Chinese-CFL` 跨领域体检
+
+- 新增离线原型 [conservative_pair_rerank.py](../tools/candidate-rerank-eval/conservative_pair_rerank.py) 与单测 `test_conservative_pair_rerank.py`（全套 `tools/candidate-rerank-eval` **76/76 通过**），导出仅来自 AISHELL-1 `development`（311 位说话人、零 `acceptance` 泄漏）的紧凑表：
+  - `conservative-dev-table-min2.json`：**`387 KB`**（`9,652` 前文 / `22,758` 词对）；端到端复验 AISHELL-1 300 组 **`+5 / 0`**；
+  - `conservative-dev-table-min1.json`（每前文限 16 项）：**`2.86 MB`**（`56,120` 前文 / `179,298` 词对）；端到端复验 AISHELL-1 300 组 **`+9 / 0`**。
+- 使用 `UD_Chinese-CFL`（`CC-BY-SA-4.0`，`1,026` 组日常学习者作文、`22` 篇、SHA-256 `67cb79c5...aae`，词典词频 Top-5 代理基线）做跨域体检：
+  - `min_count=2`：仅触碰 `1/1,026` 次，救回 **`+1`**（`难忘的|会议→回忆`），**`0` 回退**；
+  - `min_count=1`：触碰 `4/1,026` 次，救回 `+3`（`一个好|主意`、`难忘的|回忆`、`摆出|一副`），出现 **`1` 次回退**（`冠军|的他→的她`）。
+- 结论：选 **`min_count=2`（`387 KB`）** 作为 A2 后续 Android 影子接入的默认保守门槛；`min_count=1` 暂不作为默认值。
+
 当前 C1-A 已完成未提交的审计实现和本轮隔离验证：修正了将 preedit 字节跨度误当 raw input 跨度的拒绝条件，保留失败诊断；补齐 UTF-16 增补字符计数、默认禁用诊断门控、按原生序号对齐的菜单关联、独立 oracle 的清理重放与候选预览跨度校验，并保持 24 字节生产输入预算。本轮在 GM1901、Android 16/API36、arm64-v8a 的 Debug 构建上运行 42 个公开开发样本与 14 个合成场景及 1 个不支持方案拒绝例；审计结果中完整覆盖行均由独立 oracle 提交验证，前缀行由剩余输入／跨度验证，截断与未知保持未知，原会话前后状态未变。C1-A 结果已作为冻结基线保留，但不能替代独立验收集、选择映射验收、性能或直接能耗结论。
 
 C1-A 仅扩展测试／诊断与必要的有界纯匹配逻辑，不在正常输入路径新增探测或改变排序。沿用现有唯一 owner 和临时私密探测模式，不建立第二套实时引擎状态。原有以词定字和“词汇联想”属于其他功能，不在此次改动范围。实际命令、原始报告和设备记录放入被忽略的 `build/candidate-rerank/` 与 `docs/testing/`，通用协议和复现入口维护在本计划及[评测说明](tools/CANDIDATE_RERANKING_EVALUATION.zh-CN.md)。
