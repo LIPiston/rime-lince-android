@@ -84,4 +84,40 @@ python3 tools/candidate-rerank-eval/capture_android.py \
 python3 -m unittest discover -s tools/candidate-rerank-eval -p 'test_*.py' -v
 ```
 
+## 只读上下文计数审计
+
+`tools/candidate-rerank-eval/context_scores.py` 是离线的分数来源审计和合成开发输入评分器。它不接入 Android，不产生重排后的捕获文件，也不验证 Rime 候选的输入覆盖。源码为本项目独立实现，不依赖 CfIME／CyIME。使用仓库已有、带逐句署名的公开语料资源，不增加模型、运行库或 APK 资产：
+
+```sh
+python3 tools/candidate-rerank-eval/context_scores.py \
+  --bundle rime/android/prediction \
+  --output build/candidate-rerank/context-count-audit.json
+```
+
+输出目录须已存在，输出文件须不存在；工具拒绝覆盖旧实验。它检查 manifest 对 `entries.json`、`sources.json`、`attribution.tsv.bz2` 和来源声明登记的字节数／SHA-256，并检查语料来源和构建契约。校验以仓库固定 manifest 为信任起点，不代表任意外来 manifest 自带可信来源。报告另记工具、manifest、词对表及署名表摘要。
+
+只接受整个上下文组均来自 `tatoeba-cmn-20261219` 的原始统计值，排除人工接续、混合来源和 `$` 通用兜底。当前固定资源有 7,881 个纯语料上下文、11,669 个词对，1,999 个上下文有至少两个候选。人工／混合／通用组分别为 264／17／1 个。计数表示规范化去重训练句中出现该词对的句数，构建时上限裁到 100,000；**不是普通 Rime 权重或校准概率**，不可与其他量纲相加，也不跨上下文、输入覆盖范围比较。Top4 裁剪意味着词对缺失是未知，不能当作零概率或负证据。
+
+可用 `--requests <JSON文件>` 附加合成开发输入：
+
+```json
+{
+  "purpose": "synthetic-development",
+  "requests": [{
+    "id": "example-1",
+    "allowed": true,
+    "context": "来接",
+    "candidates": [
+      {"text": "我们", "nativeIndex": 2},
+      {"text": "我", "nativeIndex": 8},
+      {"text": "未知", "nativeIndex": 9}
+    ]
+  }]
+}
+```
+
+示例序号和菜单为合成输入；实际使用须保存请求来源及摘要。不要输入产品会话、私人日志或个人学习数据。每组至多 32 个候选，每文件至多 1,000 组；仅查询至多16个连续汉字的**完整精确上下文**，不自行取词尾或跨标点匹配。`allowed` 缺省为拒绝；它只是离线夹具字段，不能取代 Android 的原生许可。没有许可、上下文不匹配、来源被排除或缺少词对时，`clippedSentenceCount` 为 `null`。同文字候选仍分别保留原始序号，不据此证明选择映射或覆盖正确。
+
+输出保留请求中的候选顺序和 `nativeIndex`，不生成显示顺序、质量指标或映射通过记录；`candidateOrderChanged`、`nativeCoverageVerified`、`qualityEvaluated` 均为 false。此格式会被真实候选比较器拒绝，不能冒充已运行的重排版本。当前先完成输入覆盖和自然上下文覆盖率核对，再决定是否进入产品影子评分。
+
 完成一项重排后，先在开发集冻结候选身份、参数和模型，再以独立验证集分别采集基线和阶段版本。只有目标切片的配对区间下界高于零、整体质量和保护切片过门槛，并且同一 Android 设备上的延迟、CPU、内存、唤醒和直接能耗证据均通过，才把该项作为下一阶段基线。设备没有直接能耗测量能力时，能耗状态必须保持“未测”，阶段不能标为低功耗已验收。当前 GM1901 捕获只用于校验真实候选链路和采集格式；将其与自身比较所得零差值不是重排质量结果。
