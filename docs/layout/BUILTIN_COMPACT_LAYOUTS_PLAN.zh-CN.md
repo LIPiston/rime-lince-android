@@ -20,7 +20,7 @@
 
 CyIME 的 14 键基础编码由 Rime 拼写代数处理：点击双字母组发送大写代表码，左右滑分别发送两个小写精确字母；Android 负责布局、手势和事件传递。CyIME 完整九键另有 `librime-t9` 插件和 JNI 状态机。本项目使用锁定 SDK 的标准 `speller`、拼写代数与现有 `get_input_tabs/select_tab`，没有移植其独立状态机或更换 SDK。
 
-[compact_schemas.py](../../tools/lince/compact_schemas.py) 从固定资源的全拼、自然码、小鹤规则生成四个 Android schema；[bundle.py](../../tools/lince/bundle.py) 将七个可选方案纳入现有清单、联想覆盖、隐私保护及依赖审计。当前资源基线为 `733ca2323f47c96142a3514964d903c61fb9c8f2`，基线 `resourceEpoch` 为 21，覆盖版本为 10。生成器只写构建目录，不修改资源子模块，不执行 CyIME 打包脚本。
+[compact_schemas.py](../../tools/lince/compact_schemas.py) 从固定资源的全拼、自然码、小鹤规则生成四个 Android schema；[bundle.py](../../tools/lince/bundle.py) 将七个可选方案纳入现有清单、联想覆盖、隐私保护及依赖审计。当前资源基线为 `ea66db38b8fb1e78cafc8ccb80380d0c886adbf7`，基线 `resourceEpoch` 为 22，覆盖版本为 10。生成器只写构建目录，不修改资源子模块，不执行 CyIME 打包脚本。
 
 | schema | 名称与布局 | “你好”点按码 |
 | --- | --- | --- |
