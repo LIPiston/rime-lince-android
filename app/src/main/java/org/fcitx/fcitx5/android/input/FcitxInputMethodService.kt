@@ -357,6 +357,13 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     private val selection = CursorTracker()
     private val hostContextCollector = HostContextCollector()
 
+    /** Collection stays off until a scorer and native privacy permission are available. */
+    internal var hostContextCollectionForTesting = false
+        set(value) {
+            field = value && org.fcitx.fcitx5.android.BuildConfig.DEBUG
+            if (!field) clearHostContextAfterComposition()
+        }
+
     /**
      * 万象退格保护的 Android 应用层实现（持按住序列，直到手指抬起）。
      *
@@ -638,6 +645,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
 
     /** Read the current editor once at the beginning of a text composition. */
     private fun captureHostContextForInputKey(): HostContextSnapshot? {
+        if (!hostContextCollectionForTesting) return null
         val connection = applicationInputConnection ?: run {
             excludeHostContextForCurrentComposition()
             return null
@@ -650,7 +658,12 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
             return null
         }
         if (backspaceGuardClientPreeditNotEmpty || backspaceGuardPanelPreeditNotEmpty || composing.isNotEmpty()) {
-            excludeHostContextForCurrentComposition()
+            // Subsequent keys use the original snapshot. Only an unbound or changed
+            // editor is excluded; never read composing text back as fresh context.
+            if (!hostContextCollector.matchesEditor(
+                    FcitxDaemon.currentInputSession, inputSessionGeneration, connection)) {
+                excludeHostContextForCurrentComposition()
+            }
             return null
         }
         val cursor = currentInputSelection

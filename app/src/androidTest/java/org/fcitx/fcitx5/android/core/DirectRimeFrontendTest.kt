@@ -523,6 +523,19 @@ class DirectRimeFrontendTest {
 
     /** Captures only the checked-in synthetic corpus through the real built-in Rime owner. */
     @Test fun captureCandidateRerankCorpus(): Unit = runBlocking {
+        val mode = InstrumentationRegistry.getArguments().getString("candidateRerankCorrection") ?: "off"
+        require(mode == "off" || mode == "on") { "candidateRerankCorrection must be off or on" }
+        val preference = AppPrefs.getInstance().keyboard.autoCorrection
+        val saved = preference.getValue()
+        try {
+            preference.setValue(mode == "on")
+            captureCandidateRerankReport(mode == "on")
+        } finally {
+            preference.setValue(saved)
+        }
+    }
+
+    private suspend fun captureCandidateRerankReport(correctionEnabled: Boolean) {
         val datasetBytes = instrumentation.context.assets.open("candidate-rerank/seed-v1.json").use { it.readBytes() }
         val dataset = org.json.JSONObject(String(datasetBytes, Charsets.UTF_8))
         val datasetCases = dataset.getJSONArray("cases")
@@ -676,6 +689,7 @@ class DirectRimeFrontendTest {
         val report = org.json.JSONObject()
             .put("manifest", org.json.JSONObject()
                 .put("formatVersion", 1)
+                .put("configuration", org.json.JSONObject().put("autoCorrection", correctionEnabled))
                 .put("datasetId", dataset.getString("datasetId"))
                 .put("datasetSha256", digest)
                 .put("device", org.json.JSONObject()
@@ -1627,6 +1641,10 @@ end
 
     @Test fun originalKeyboardCanTypeUsingTouch(): Unit = runBlocking { keyboardTouchScenario(false) }
 
+    @Test fun hostContextSurvivesTouchCompositionAndClearsAfterCommit(): Unit = runBlocking {
+        keyboardTouchScenario(false, hostContextProbe = true)
+    }
+
     @Test fun compactKeyboardsTypeUsingFullBundledResources(): Unit = runBlocking {
         keyboardTouchScenario(false, compact = true)
     }
@@ -2134,6 +2152,7 @@ end
         macroLetters: Boolean = false,
         pickers: Boolean = false,
         compact: Boolean = false,
+        hostContextProbe: Boolean = false,
     ) {
         val component = "${context.packageName}/org.fcitx.fcitx5.android.input.FcitxInputMethodService"
         val previous = shell("settings get secure default_input_method")
@@ -2338,6 +2357,62 @@ end
                 for (name in listOf(TextKeyboard.Name, NumberKeyboard.Name)) {
                     val keyboard = keyboards[name] as? ViewGroup
                     assertTrue("$name must already have its key views when the IME appears", keyboard != null && keyboard.childCount > 0)
+                }
+            }
+            if (hostContextProbe) {
+                val service = requireNotNull(androidBinding(editor)).service
+                instrumentation.runOnMainSync { service.hostContextCollectionForTesting = true }
+                try {
+                    val collectorField = service.javaClass.getDeclaredField("hostContextCollector").apply { isAccessible = true }
+                    fun contextSnapshot(): HostContextSnapshot? {
+                        var result: HostContextSnapshot? = null
+                        instrumentation.runOnMainSync {
+                            val collector = collectorField.get(service)
+                            result = collector.javaClass.getDeclaredField("snapshot").apply { isAccessible = true }
+                                .get(collector) as HostContextSnapshot?
+                        }
+                        return result
+                    }
+                    connection.runOnReady {
+                        reset()
+                        selectTestSchema("direct_smoke")
+                        setRimeOption("ascii_mode", false)
+                    }
+                    instrumentation.runOnMainSync {
+                        editor.setText("测试前文")
+                        editor.setSelection(editor.length())
+                    }
+                    await("The real editor cursor must reach the context suffix") {
+                        var ready = false
+                        instrumentation.runOnMainSync { ready = service.currentInputSelection.start == 4 &&
+                            service.currentInputSelection.end == 4 }
+                        ready
+                    }
+                    tap("n"); expectPreedit("n")
+                    await("The first touch must capture the real editor's Han suffix") {
+                        contextSnapshot()?.text == "测试前文"
+                    }
+                    val first = requireNotNull(contextSnapshot())
+                    tap("i"); expectPreedit("ni")
+                    assertEquals("Further touches must retain the initial snapshot", first, contextSnapshot())
+                    await("The candidate must be visible") { key("你") != null }
+                    tap("你")
+                    await("The touch candidate must commit into the same editor") {
+                        var actual = ""
+                        instrumentation.runOnMainSync { actual = editor.text.toString() }
+                        actual == "测试前文你"
+                    }
+                    assertEquals("你", withTimeout(10_000) { commits.receive() })
+                    await("Commit must clear the transient host context") { contextSnapshot() == null }
+                    tap("n"); expectPreedit("n")
+                    await("The next composition must read the updated editor") {
+                        contextSnapshot()?.text == "测试前文你"
+                    }
+                    connection.runOnReady { reset() }
+                    await("Cancel must clear the transient host context") { contextSnapshot() == null }
+                    return
+                } finally {
+                    instrumentation.runOnMainSync { service.hostContextCollectionForTesting = false }
                 }
             }
             if (compact) {

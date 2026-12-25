@@ -2,6 +2,11 @@
 package org.fcitx.fcitx5.android.input
 
 import android.view.View
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import org.fcitx.fcitx5.android.core.FcitxAPI
+import org.fcitx.fcitx5.android.core.FcitxImmediateState
+import org.fcitx.fcitx5.android.daemon.FcitxConnection
 import android.view.inputmethod.BaseInputConnection
 import org.fcitx.fcitx5.android.FcitxApplication
 import org.fcitx.fcitx5.android.core.CapabilityFlag
@@ -33,8 +38,20 @@ class HostContextInputServiceTest {
         }
     }
 
-    private fun service(flags: CapabilityFlags = CapabilityFlags.DefaultFlags): FcitxInputMethodService =
+    private fun service(
+        flags: CapabilityFlags = CapabilityFlags.DefaultFlags,
+        contextCollectionEnabled: Boolean = true,
+    ): FcitxInputMethodService =
         Robolectric.buildService(FcitxInputMethodService::class.java).get().also { service ->
+            // No native engine is needed. Invalidation still queues against a cancelled
+            // connection, just as it does after an editor connection has gone away.
+            service.fcitx = object : FcitxConnection {
+                override val lifecycleScope = CoroutineScope(Job().apply { cancel() })
+                override fun <T> runImmediately(block: FcitxImmediateState.() -> T): T = error("No engine")
+                override suspend fun <T> runOnReady(block: suspend FcitxAPI.() -> T): T = error("No engine")
+                override fun runIfReady(block: suspend FcitxAPI.() -> Unit) = error("No engine")
+            }
+            service.hostContextCollectionForTesting = contextCollectionEnabled
             ReflectionHelpers.setField(service, "capabilityFlags", flags.flags.toLong())
             ReflectionHelpers.getField<CursorTracker>(service, "selection").resetTo(12)
         }
@@ -48,6 +65,15 @@ class HostContextInputServiceTest {
             .apply { isAccessible = true }
             .invoke(service) as HostContextSnapshot?
 
+    @Test fun ordinaryInputDoesNotReadContextBeforeScoringAndPrivacyGatesExist() {
+        val started = service(contextCollectionEnabled = false)
+        val connection = ReadingConnection(started)
+        attach(started, connection)
+
+        assertNull(capture(started))
+        assertEquals(0, connection.reads)
+    }
+
     @Test fun ordinaryEditorContextIsReadOncePerComposition() {
         val started = service()
         val connection = ReadingConnection(started)
@@ -57,6 +83,53 @@ class HostContextInputServiceTest {
         assertEquals("编辑器前文", capture(started)?.text)
         assertNull(capture(started))
         assertEquals(1, connection.reads)
+    }
+
+    @Test fun activeCompositionKeepsItsInitialContextWithoutReadingAgain() {
+        val started = service()
+        val connection = ReadingConnection(started)
+        attach(started, connection)
+        val first = checkNotNull(capture(started))
+        val collector = ReflectionHelpers.getField<org.fcitx.fcitx5.android.core.HostContextCollector>(
+            started, "hostContextCollector")
+        collector.onComposingStateChanged(true)
+        ReflectionHelpers.setField(started, "backspaceGuardClientPreeditNotEmpty", true)
+
+        assertNull(capture(started))
+        assertEquals(1, connection.reads)
+        assertEquals("Ending the composition must invalidate the original context",
+            first.copy(composition = first.composition + 1, text = ""),
+            collector.onComposingStateChanged(false))
+    }
+
+    @Test fun changedConnectionDuringCompositionIsExcludedWithoutReadingIt() {
+        val started = service()
+        val original = ReadingConnection(started)
+        attach(started, original)
+        checkNotNull(capture(started))
+        val collector = ReflectionHelpers.getField<org.fcitx.fcitx5.android.core.HostContextCollector>(
+            started, "hostContextCollector")
+        collector.onComposingStateChanged(true)
+        ReflectionHelpers.setField(started, "backspaceGuardClientPreeditNotEmpty", true)
+        val replacement = ReadingConnection(started)
+        attach(started, replacement)
+
+        assertNull(capture(started))
+        assertEquals(1, original.reads)
+        assertEquals(0, replacement.reads)
+        assertNull(collector.onComposingStateChanged(false))
+    }
+
+    @Test fun alreadyActiveCompositionWithoutAnInitialCaptureIsExcluded() {
+        val started = service()
+        val connection = ReadingConnection(started)
+        attach(started, connection)
+        ReflectionHelpers.setField(started, "backspaceGuardClientPreeditNotEmpty", true)
+
+        assertNull(capture(started))
+        assertEquals(0, connection.reads)
+        assertTrue(ReflectionHelpers.getField<org.fcitx.fcitx5.android.core.HostContextCollector>(
+            started, "hostContextCollector").captured)
     }
 
     @Test fun protectedEditorAndInternalPanelNeverReadEditorContext() {

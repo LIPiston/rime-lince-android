@@ -87,6 +87,8 @@ native 在共享的 24ms 软预算内先读取原拼写前 32 项的评分，再
 
 Android 生成方案的顶层 `__patch` 显式追加联想补丁及对应的可选 `<schema>.custom:/patch?`，保持用户设置最后生效。Rime 遇到显式顶层补丁会跳过自动 custom 补丁；漏掉 custom 项会使长句模型、模糊音等用户设置无法进入部署结果。包内不附带用户 custom 或模型文件。
 
+候选上下文重排尚未启用：`HostContextCollector` 的短前文采集只允许 Debug 测试主动开启，正常输入默认不读取。测试快照暂存在现有 Kotlin owner 的内存中，未传给 native 评分器，也不改变候选顺序；普通候选的可比较分数来源和 Rime 隐私模式采集许可仍待完成。阶段与验收门槛见[候选重排计划](../CANDIDATE_RERANKING_PLAN.zh-CN.md)。
+
 ## 离线联想资源
 
 SDK 已含 predictor，Android 生成覆盖为七方案追加 `lince_prediction:/patch` 并默认打开联想。覆盖将英文输入和联想加入 `switcher/save_options`，移除联想与 Emoji 的强制 `reset`；native 在创建会话前只为没有保存值的 `switcher/initial_options` 补写默认值到 librime 的 user config，已有关闭选择优先，外部未声明的方案不受影响。受校验的 [prediction 资产](../../rime/android/prediction/manifest.json)提供 `predict.db` 与逆查索引；索引安装为 `lince-prediction-resources/keys.bin`。来源清单、词对、逐句署名压缩表及完整声明放在 APK 的 `bundled/rime-lince/licenses/prediction/`，不复制进用户词库。

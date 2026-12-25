@@ -48,6 +48,13 @@ internal class HostContextCollector {
     /** True after this composition has been captured or explicitly excluded. */
     val captured: Boolean @Synchronized get() = captureKey != null || compositionExcluded
 
+    /** Composing text may move the cursor, but cannot change the captured editor binding. */
+    @Synchronized
+    fun matchesEditor(inputSession: Long, editorSession: Int, connection: Any): Boolean =
+        !compositionExcluded && captureKey?.let {
+            it.inputSession == inputSession && it.editorSession == editorSession && it.connection === connection
+        } == true
+
     /** Feed the combined client/panel preedit state. */
     @Synchronized
     fun onComposingStateChanged(nonEmpty: Boolean): HostContextSnapshot? {

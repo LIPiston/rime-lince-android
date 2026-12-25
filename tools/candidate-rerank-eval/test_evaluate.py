@@ -129,6 +129,35 @@ class CandidateRerankEvaluationTest(unittest.TestCase):
         with self.assertRaisesRegex(MODULE.CaptureError, "duplicate nativeIndex"):
             MODULE.load_capture_object(value)
 
+    def test_capture_configuration_requires_a_boolean_correction_control(self):
+        for configuration in (None, [], {}, {"autoCorrection": 1}, {"autoCorrection": "off"}):
+            with self.subTest(configuration=configuration):
+                value = capture([case("one", "target", [candidate("甲", 1)], "甲")])
+                value["manifest"]["configuration"] = configuration
+                with self.assertRaisesRegex(MODULE.CaptureError, "autoCorrection must be a boolean"):
+                    MODULE.load_capture_object(value)
+
+    def test_comparison_rejects_mismatched_or_missing_configuration(self):
+        for configuration in (None, {"autoCorrection": True}):
+            with self.subTest(configuration=configuration):
+                left = capture([case("one", "target", [candidate("甲", 1)], "甲")])
+                right = capture([case("one", "target", [candidate("甲", 1)], "甲")])
+                left["manifest"]["configuration"] = {"autoCorrection": False}
+                if configuration is not None:
+                    right["manifest"]["configuration"] = configuration
+                with self.assertRaisesRegex(MODULE.CaptureError, "configuration"):
+                    MODULE.compare(MODULE.load_capture_object(left), MODULE.load_capture_object(right), 0, 1)
+
+    def test_matching_configuration_is_reported_without_inventing_legacy_controls(self):
+        for known in (False, True):
+            with self.subTest(known=known):
+                value = capture([case("one", "target", [candidate("甲", 1)], "甲")])
+                if known:
+                    value["manifest"]["configuration"] = {"autoCorrection": False}
+                parsed = MODULE.load_capture_object(value)
+                report = MODULE.compare(parsed, parsed, 0, 1)
+                self.assertEqual(known, report["configurationComparable"])
+
     def test_different_dataset_is_rejected(self):
         left = capture([case("one", "target", [candidate("甲", 1)], "甲")])
         right = capture([case("one", "target", [candidate("甲", 1)], "甲")])

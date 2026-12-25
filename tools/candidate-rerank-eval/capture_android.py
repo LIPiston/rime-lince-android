@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -74,6 +75,8 @@ def main() -> int:
                         help="host path for the captured JSON report")
     parser.add_argument("--timeout", type=float, default=600,
                         help="maximum seconds to wait for Gradle and the report (default: 600)")
+    parser.add_argument("--correction", choices=("off", "on"), default="off",
+                        help="freeze automatic correction (default: off for ordinary Rime menus)")
     args = parser.parse_args()
     if not args.device_tag or len(args.device_tag) > 64 or any(
         not (char.isascii() and (char.isalnum() or char in "_.-")) for char in args.device_tag
@@ -85,16 +88,25 @@ def main() -> int:
         print("Cannot clear the previous instrumentation report.", file=sys.stderr)
         return 1
 
+    environment = os.environ.copy()
+    if args.serial:
+        environment["ANDROID_SERIAL"] = args.serial
+    if not environment.get("BUILD_TIMESTAMP"):
+        timestamp = subprocess.run(["git", "show", "-s", "--format=%ct", "HEAD"],
+                                   cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()
+        environment["BUILD_TIMESTAMP"] = str(int(timestamp) * 1000)
+
     command = [
         str(ROOT / "gradlew"),
         "-PbuildABI=arm64-v8a",
         f"-Pandroid.testInstrumentationRunnerArguments.class={TEST_METHOD}",
         f"-Pandroid.testInstrumentationRunnerArguments.candidateRerankDeviceTag={args.device_tag}",
+        f"-Pandroid.testInstrumentationRunnerArguments.candidateRerankCorrection={args.correction}",
         ":app:connectedDebugAndroidTest",
     ]
     print("Running the Android candidate capture; the report will be copied before Gradle cleanup.", flush=True)
     try:
-        process = subprocess.Popen(command, cwd=ROOT)
+        process = subprocess.Popen(command, cwd=ROOT, env=environment)
     except OSError as error:
         print(f"Cannot start Gradle: {error}", file=sys.stderr)
         return 1
@@ -102,9 +114,8 @@ def main() -> int:
     deadline = time.monotonic() + args.timeout
     report = None
     while time.monotonic() < deadline:
-        report = _read_report(args.serial, args.device_tag)
-        if report is not None:
-            break
+        if report is None:
+            report = _read_report(args.serial, args.device_tag)
         if process.poll() is not None:
             break
         time.sleep(0.2)

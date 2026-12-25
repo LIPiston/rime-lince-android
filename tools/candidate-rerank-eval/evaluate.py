@@ -176,6 +176,11 @@ def load_capture_object(value: Any, name: str = "<object>") -> dict[str, Any]:
     if len(dataset_hash) != 64 or any(char not in "0123456789abcdef" for char in dataset_hash):
         raise CaptureError(f"{name}: manifest.datasetSha256 must be a lowercase SHA-256")
     _non_empty_string(manifest.get("source"), f"{name}: manifest.source")
+    configuration = manifest.get("configuration")
+    if "configuration" in manifest and (
+        not isinstance(configuration, dict) or type(configuration.get("autoCorrection")) is not bool
+    ):
+        raise CaptureError(f"{name}: manifest.configuration.autoCorrection must be a boolean")
     if not isinstance(cases, list) or not cases:
         raise CaptureError(f"{name}: cases must be a non-empty array")
     parsed = [_validate_case(case, index) for index, case in enumerate(cases)]
@@ -347,6 +352,10 @@ def compare(baseline: dict[str, Any], variant: dict[str, Any], bootstrap_rounds:
     for key in ("datasetId", "datasetSha256"):
         if left_manifest[key] != right_manifest[key]:
             raise CaptureError(f"captures use different {key}")
+    left_configuration = left_manifest.get("configuration")
+    right_configuration = right_manifest.get("configuration")
+    if left_configuration != right_configuration:
+        raise CaptureError("captures use different configuration or one capture lacks configuration")
     left_device = left_manifest.get("device")
     right_device = right_manifest.get("device")
     if (left_device is None) != (right_device is None):
@@ -423,6 +432,7 @@ def compare(baseline: dict[str, Any], variant: dict[str, Any], bootstrap_rounds:
         "formatVersion": 1,
         "datasetId": left_manifest["datasetId"],
         "deviceComparable": device_comparable,
+        "configurationComparable": left_configuration is not None,
         "cases": len(pairs),
         "metrics": _group_report(quality_pairs, all_rows, bootstrap_rounds, seed),
         "groups": groups,

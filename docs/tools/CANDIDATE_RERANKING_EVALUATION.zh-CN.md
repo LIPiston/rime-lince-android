@@ -2,7 +2,7 @@
 
 导航：[文档索引](../DOCUMENTATION.zh-CN.md) · [候选重排实施计划](../CANDIDATE_RERANKING_PLAN.zh-CN.md) · [整段拼音纠错评测](CORRECTION_EVALUATION.zh-CN.md)
 
-`tools/candidate-rerank-eval/evaluate.py` 只比较从真实 Android／native 链路捕获的候选顺序，不实现排序模型，也不接入产品代码。Android 测试 `DirectRimeFrontendTest.captureCandidateRerankCorpus` 可用内置合成开发集生成捕获文件；它通过真实 owner 读取候选，并对唯一目标候选做提交映射探测。2026-12-24 在 OnePlus 7 GM1901、Android 16/API 36、arm64-v8a 上捕获 42 个开发样本，候选均可用且 42/42 个映射探测匹配。2026-12-24 对上下文采集改动再次运行时，设备在测试完成前断开，未收到有效报告；该次失败不覆盖此前成功捕获。采集器每例只检查一个候选，未覆盖所有显示位置、分页或删除；该公开开发集不能作为独立验收集，本次没有重排器，因此没有质量提升结论，也没有时延、性能或能耗结论。
+`tools/candidate-rerank-eval/evaluate.py` 只比较从真实 Android／native 链路捕获的候选顺序，不实现排序模型，也不接入产品代码。Android 测试 `DirectRimeFrontendTest.captureCandidateRerankCorpus` 可用内置合成开发集生成捕获文件；它通过真实 owner 读取候选，并对唯一目标候选做提交映射探测。2026-12-24 在 OnePlus 7 GM1901、Android 16/API 36、arm64-v8a 上捕获 42 个开发样本，候选均可用且 42/42 个映射探测匹配。2026-12-24 对上下文采集改动再次运行时，设备在测试完成前断开，未收到有效报告；该次失败不覆盖此前成功捕获。2026-12-25 关闭自动纠错并固定构建时间后，同一对 app／AndroidTest APK 两次捕获的 42 个样本与映射结果完全一致。此前未固定纠错配置的重复捕获曾出现 2/42 个候选集合差异；旧报告不带配置身份，不能与新报告混配，也不能把其差异直接归因于上下文。采集器每例只检查一个候选，未覆盖所有显示位置、分页或删除；该公开开发集不能作为独立验收集，最终默认关闭宿主采集的版本另行捕获后，42 个样本候选与前述受控捕获一致，42/42 映射探测匹配。采集器直接走 owner API，不读取宿主前文；宿主采集的正确性须另用触摸／编辑器测试验证。当前没有重排器，因此没有质量提升结论；已有独立的按键 API 冒烟耗时诊断，尚无配对性能或直接能耗验收结论。
 
 ## 捕获格式
 
@@ -15,6 +15,7 @@
     "datasetId": "candidate-rerank-validation-v1",
     "datasetSha256": "<冻结语料的 SHA-256>",
     "device": {"tag": "device-a", "api": 35, "model": "example", "abi": "arm64-v8a"},
+    "configuration": {"autoCorrection": false},
     "source": "<APK、源码、资源、模型和采集工具摘要>"
   },
   "cases": [
@@ -50,6 +51,8 @@
 
 捕获中的 `input` 必须与冻结数据集的输入逐项一致；这条校验防止测试参数与报告标签错位。捕获 manifest 可带 `device` 对象，至少固定 API、型号、ABI 和由测试运行者提供的稳定 `tag`。两份捕获都带设备身份时，比较器要求完全一致；只有单元测试夹具可以省略该字段，真实验收报告应带上它。
 
+`manifest.configuration` 记录本次运行明确冻结的行为配置；当前要求 `autoCorrection` 为布尔值。比较器拒绝两边配置不同或只有一边带配置；两边都是历史无配置捕获时仍可比较，但报告 `configurationComparable=false`，不能据此证明配置已受控。不得给旧报告事后补配置以伪装可比。
+
 每个候选的原生序号必须唯一且非负。每项映射检查的 `displayIndex` 是捕获顺序中的显示位置；`expectedNativeIndex` 必须与该位置候选的 `nativeIndex` 相同。采集器在重新读取的候选仍处于原显示位置、文字和序号均一致时，才调用受版本保护的选择 API。`requestedNativeIndex` 记录传给 API 的序号；`committedText` 记录实际收到的提交。`matched` 表示提交文字与该位置唯一候选相同，`mismatch` 表示实际提交文字不同，`unobservable` 表示候选变化、选择被拒或提交超时等情况使检查无法得出结论。重复文字候选也标为不可观测，因为提交文字无法区分同文候选。比较器分开报告已匹配、明确不符和不可观测数；不可观测不冒充映射错误，但只要存在不可观测项，就不能宣称完整映射验收通过。该探测验证真实选择调用路径与提交文字的一致性，不提供独立 native 序号读数。当前采集器对每个样本最多探测一个可区分候选；目标未出现在候选中时只由候选可用率体现，不构成映射通过。它不覆盖重排后每个显示位置、分页、删除或候选操作，因此不能单独作为完整交互映射验收。候选捕获发生在所有选择探测之前，探测造成的学习不会改变同一份捕获中的质量顺序。捕获文件只能使用冻结测试集，不得来自用户日志或个人输入记录。`manifest.source` 应写明源码、APK、资源、模型（如有）和采集器的固定身份与摘要，不写宿主机私人路径。
 
 ## 对照命令
@@ -67,10 +70,11 @@ python3 tools/candidate-rerank-eval/evaluate.py \
 ```sh
 python3 tools/candidate-rerank-eval/capture_android.py \
   --device-tag gm1901-api36 \
+  --correction off \
   --output build/candidate-rerank/baseline.json
 ```
 
-脚本运行实机 AndroidTest 并在 Gradle 清理应用前取回报告；多设备时用 `--serial` 指定 adb 序列号。测试记录应用 APK 与 AndroidTest APK 的 SHA-256。`--device-tag` 是不包含序列号等设备隐私的稳定手工标签；之后所有配对捕获须使用同一设备和标签。本次捕获标签为 `gm1901-api36`。
+脚本运行实机 AndroidTest 并在 Gradle 清理应用前取回报告；取回文件后仍等待 Gradle 正常完成，超时或非零退出不接受报告。`--serial` 同时约束 adb 和 Gradle 的 `ANDROID_SERIAL`。`--correction off|on` 默认 `off`，测试在 `finally` 中恢复原自动纠错设置；普通 Rime 菜单比较先使用 `off`，另行比较开启纠错时的结果。脚本在未提供 `BUILD_TIMESTAMP` 时使用 HEAD 提交时间，避免重复构建仅因当前时间产生不同 APK；源码、参数或其他输入变化仍会改变 APK，须核对实际摘要。测试记录应用 APK 与 AndroidTest APK 的 SHA-256。`--device-tag` 是不包含序列号等设备隐私的稳定手工标签；之后所有配对捕获须使用同一设备和标签。本次捕获标签为 `gm1901-api36`。BuildConfig 的提交号不表示未提交工作区内容已提交；存在修改时另存本轮 diff 摘要及 SHA-256，与 APK 和资源身份一起登记。同一版本互比只验证重复性；真实前后比较须在基线和阶段代码上使用相同采集工具与配置重新捕获。
 
 报告包含目标标注样本数、候选可用率、Top-1、Top-3、MRR、配对 Top-1 差值及 95% bootstrap 区间、独立 `unitId` 数、候选集合变化率、正常和保护样本首选变化率、已观测回退率，以及映射检查、匹配、不符和不可观测数。少于 30 个独立统计单元时工具不输出区间；这只是防止极少样本制造虚假精度的最低限制，不表示 30 个样本足以支持阶段结论。没有目标标注的分组会输出空质量值，不会伪造为零分。区间只表示这组冻结样本上的配对不确定性；样本量和分层仍须在解码前登记。它也不能替代设备时延、CPU、内存、唤醒和直接能耗测量。明确映射不符或隐私隔离错误为零是保留阶段的硬条件；不可观测项必须单独解释，且不能被当成已通过。
 
