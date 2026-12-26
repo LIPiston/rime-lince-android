@@ -3,6 +3,7 @@ package org.fcitx.fcitx5.android.ui.main.settings.preview
 
 import androidx.core.view.allViews
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import org.fcitx.fcitx5.android.FcitxApplication
 import org.fcitx.fcitx5.android.core.InputMethodEntry
@@ -87,6 +88,20 @@ class ThemePreviewLayoutTest {
                 val keys = keyboard.allViews.filterIsInstance<TextKeyView>().toList()
                 assertEquals(listOf("a", "b"), keys.map { it.mainText.text.toString() })
                 assertEquals(-65536, keys.first().def.backgroundColor)
+            } finally {
+                keyboard.onDetach()
+            }
+        }
+
+    @Test fun schemaPreviewUsesSelectedNativeSchemaInTheRealKeyboardView() =
+        TextKeyboard.withPreviewLayout(JsonObject(emptyMap())) {
+            val previewIme = PreviewInputMethodEntry.createSchemaPreview(rimeIme(), "lince_14")
+            assertEquals("rime", previewIme.uniqueName)
+            assertEquals("fcitx-rime:lince_14", previewIme.subMode.icon)
+            val keyboard = keyboardOf(previewIme)
+            try {
+                val labels = keyboard.allViews.filterIsInstance<TextKeyView>().map { it.mainText.text.toString() }
+                assertTrue("The selected 14-key schema must render its real compact key rows", labels.contains("qw"))
             } finally {
                 keyboard.onDetach()
             }

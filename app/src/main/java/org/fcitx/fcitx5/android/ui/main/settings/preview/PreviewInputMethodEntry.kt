@@ -78,4 +78,10 @@ object PreviewInputMethodEntry {
             name = layoutName.replaceFirstChar { it.uppercaseChar() }
         )
     }
+
+    /** Apply a native Rime schema to the isolated keyboard-layout preview. */
+    fun createSchemaPreview(realIme: InputMethodEntry?, schema: String): InputMethodEntry =
+        createRealLayoutPreview(realIme).copy(
+            subMode = InputMethodSubMode(schema, schema, "fcitx-rime:$schema")
+        )
 }
