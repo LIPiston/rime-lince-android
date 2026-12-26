@@ -38,7 +38,13 @@ class SettingsSearchIndexCoverageTest {
      * 目前为空：所有带 UI 的偏好项都应当可被搜到。加项时必须写清「用户不该搜到它」的
      * 理由——「忘了登记」不是理由。
      */
-    private val INTENTIONALLY_UNSEARCHABLE: Set<String> = emptySet()
+    private val INTENTIONALLY_UNSEARCHABLE: Set<String> = setOf(
+        // ThemeSettingsFragment deliberately omits these legacy key-label controls from its
+        // curated page; the values remain readable for old themes and are not editable here.
+        "alt_label_on_side",
+        "alt_label_side",
+        "punctuation_position"
+    )
 
     /** 条目数下限，用于发现「正则失效 → 解析出 0 条 → 断言恒真」。 */
     private val MIN_EXPECTED_ENTRIES = 80

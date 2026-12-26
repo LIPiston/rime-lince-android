@@ -40,7 +40,6 @@ import org.fcitx.fcitx5.android.ui.main.settings.im.PreeditModeFragment
 import org.fcitx.fcitx5.android.ui.main.settings.theme.ThemeSettingsFragment
 import org.fcitx.fcitx5.android.ui.main.settings.theme.ThemeFragment
 import org.fcitx.fcitx5.android.ui.main.settings.theme.SettingsUiAppearanceFragment
-import org.fcitx.fcitx5.android.ui.main.settings.theme.SettingsUiMotionFragment
 import org.fcitx.fcitx5.android.utils.AppUtil
 import org.fcitx.fcitx5.android.utils.config.ConfigDescriptor
 import org.fcitx.fcitx5.android.utils.parcelable
@@ -91,10 +90,6 @@ sealed class SettingsRoute : Parcelable {
 
     @Serializable
     data object SettingsUiAppearance : SettingsRoute()
-
-    @Serializable
-    data object SettingsUiMotion : SettingsRoute()
-
 
     @Serializable
     data object VirtualKeyboard : SettingsRoute()
@@ -232,11 +227,8 @@ sealed class SettingsRoute : Parcelable {
             fragment<SettingsUiAppearanceFragment, SettingsUiAppearance> {
                 label = ctx.getString(R.string.settings_ui_appearance)
             }
-            fragment<SettingsUiMotionFragment, SettingsUiMotion> {
-                label = ctx.getString(R.string.settings_ui_motion_title)
-            }
             fragment<KeyboardSettingsFragment, VirtualKeyboard> {
-                label = ctx.getString(R.string.virtual_keyboard)
+                label = ctx.getString(R.string.settings_group_keyboard)
             }
             fragment<KeyboardGroupFragment, KeyboardGroup>()
             fragment<LinceInputSettingsFragment, LinceInputSettings>()
@@ -261,7 +253,7 @@ sealed class SettingsRoute : Parcelable {
                 label = ctx.getString(R.string.text_editing)
             }
             fragment<AdvancedSettingsFragment, Advanced> {
-                label = ctx.getString(R.string.advanced)
+                label = ctx.getString(R.string.settings_group_advanced)
             }
             // 数据与备份从「高级」拆出，见 DataBackupFragment 的说明。
             fragment<DataBackupFragment, DataBackup> {

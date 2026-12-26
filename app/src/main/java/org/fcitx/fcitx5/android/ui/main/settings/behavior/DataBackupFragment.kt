@@ -23,7 +23,6 @@ import org.fcitx.fcitx5.android.data.sync.RimeUserSyncWorker
 import org.fcitx.fcitx5.android.ui.main.settings.search.scrollToPendingPreference
 import androidx.preference.PreferenceCategory
 import androidx.work.WorkInfo
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
@@ -55,7 +54,7 @@ import java.io.File
 import java.util.UUID
 
 /**
- * 「数据与备份」页。
+ * 「备份与同步」页。
  *
  * 内容原属「高级」页。拆出的理由：导入/导出是用户主动执行的一次性任务，
  * 而「高级」剩下的都是开关（兼容性变通、引擎配置入口）；两类操作的心智模型
@@ -73,10 +72,11 @@ class DataBackupFragment : PaddingPreferenceFragment() {
     private var importInProgress = false
     private var exportInProgress = false
     private var pendingExportArchive: File? = null
-    private var operationPreference: Preference? = null
+    private var operationPreference: BackupActionsPreference? = null
     private var operationMessage: String? = null
     private var operationDetails: String? = null
     private var operationBusy = false
+    private var webDavOperationBusy = false
     private var webDavOperationMessage: String? = null
     private var webDavOperationDetails: String? = null
 
@@ -168,6 +168,7 @@ class DataBackupFragment : PaddingPreferenceFragment() {
     private fun beginExport() {
         if (importInProgress || exportInProgress || pendingExportArchive != null) return
         exportInProgress = true
+        renderOperation()
         val ctx = requireContext()
         lifecycleScope.launch {
             var archive: File? = null
@@ -357,47 +358,17 @@ class DataBackupFragment : PaddingPreferenceFragment() {
         val ctx = requireContext()
 
         preferenceScreen = preferenceManager.createPreferenceScreen(ctx).apply {
-            addPreference(PreferenceCategory(ctx).apply {
-                setTitle(R.string.ui_operation_status)
-                isIconSpaceReserved = false
-            })
-            operationPreference = Preference(ctx).apply {
-                isPersistent = false
-                isIconSpaceReserved = false
-                isSingleLineTitle = false
-                setTitle(R.string.ui_backup_ready)
-                isSelectable = false
-            }.also { addPreference(it) }
-            addPreference(PreferenceCategory(ctx).apply {
-                setTitle(R.string.data_backup_user_data_category)
-                isIconSpaceReserved = false
-            })
-            addPreference(
-                R.string.browse_user_data_dir,
-                onClick = {
-                    try {
-                        ctx.startActivity(buildDocumentsProviderIntent())
-                    } catch (e: Exception) {
-                        ctx.toast(e)
+            operationPreference = BackupActionsPreference(ctx,
+                onExport = ::beginExport,
+                onImport = {
+                    if (!importInProgress && !exportInProgress && pendingExportArchive == null) {
+                        importLauncher.launch("*/*")
                     }
-                },
-                onLongClick = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ({
-                    try {
-                        ctx.startActivity(buildPrimaryStorageIntent())
-                    } catch (e: Exception) {
-                        ctx.toast(e)
-                    }
-                }) else null
-            )
-            addPreference(R.string.export_user_data) {
-                beginExport()
-            }
-            addPreference(R.string.import_user_data) {
-                if (!importInProgress && !exportInProgress && pendingExportArchive == null) importLauncher.launch("*/*")
-            }
+                }
+            ).also { addPreference(it) }
             val webDavCategory = PreferenceCategory(ctx).apply {
                 key = "webdav_sync_category"
-                setTitle(R.string.webdav_sync_category)
+                setTitle(R.string.backup_section_sync)
                 isIconSpaceReserved = false
             }
             addPreference(webDavCategory)
@@ -437,18 +408,6 @@ class DataBackupFragment : PaddingPreferenceFragment() {
                 }
             })
             webDavCategory.addPreference(Preference(ctx).apply {
-                key = "userdb_import"
-                setTitle(R.string.userdb_import_title)
-                setSummary(R.string.userdb_import_summary)
-                isIconSpaceReserved = false
-                isSingleLineTitle = false
-                widgetLayoutResource = R.layout.preference_settings_navigation
-                setOnPreferenceClickListener {
-                    startActivity(android.content.Intent(ctx, UserDictionaryImportActivity::class.java))
-                    true
-                }
-            })
-            webDavCategory.addPreference(Preference(ctx).apply {
                 key = "webdav_sync"
                 setTitle(R.string.webdav_sync_title)
                 setSummary(R.string.webdav_sync_summary)
@@ -460,6 +419,42 @@ class DataBackupFragment : PaddingPreferenceFragment() {
                     true
                 }
             })
+            val filesCategory = PreferenceCategory(ctx).apply {
+                key = "backup_files_category"
+                setTitle(R.string.backup_section_files)
+                isIconSpaceReserved = false
+            }
+            addPreference(filesCategory)
+            filesCategory.addPreference(Preference(ctx).apply {
+                key = "userdb_import"
+                setTitle(R.string.userdb_import_title)
+                setSummary(R.string.userdb_import_summary)
+                isIconSpaceReserved = false
+                isSingleLineTitle = false
+                widgetLayoutResource = R.layout.preference_settings_navigation
+                setOnPreferenceClickListener {
+                    startActivity(android.content.Intent(ctx, UserDictionaryImportActivity::class.java))
+                    true
+                }
+            })
+            filesCategory.addPreference(
+                R.string.browse_user_data_dir,
+                R.string.backup_browse_summary,
+                onClick = {
+                    try {
+                        ctx.startActivity(buildDocumentsProviderIntent())
+                    } catch (e: Exception) {
+                        ctx.toast(e)
+                    }
+                },
+                onLongClick = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ({
+                    try {
+                        ctx.startActivity(buildPrimaryStorageIntent())
+                    } catch (e: Exception) {
+                        ctx.toast(e)
+                    }
+                }) else null
+            )
         }
         renderOperation()
     }
@@ -477,21 +472,18 @@ class DataBackupFragment : PaddingPreferenceFragment() {
             val webDavOwnsStatus = !backupOwnsStatus && webDavOperationMessage != null
             val message = if (webDavOwnsStatus) webDavOperationMessage else operationMessage
             val details = if (webDavOwnsStatus) webDavOperationDetails else operationDetails
-            title = message ?: context.getString(R.string.ui_backup_ready)
-            summary = details?.let { context.getString(R.string.ui_operation_details) }
-            isSelectable = details != null
-            setOnPreferenceClickListener {
-                details?.let { details ->
-                    MaterialAlertDialogBuilder(context).setTitle(title).setMessage(details)
-                        .setPositiveButton(android.R.string.ok, null).show()
-                }
-                true
-            }
+            render(
+                message ?: context.getString(R.string.backup_status_ready),
+                details,
+                busy = operationBusy || (webDavOwnsStatus && webDavOperationBusy),
+                actionsEnabled = !backupOwnsStatus
+            )
         }
     }
 
     private fun renderWebDavOperation(info: WorkInfo?, manual: Boolean) {
         val context = context ?: return
+        webDavOperationBusy = info?.state in listOf(WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED, WorkInfo.State.RUNNING)
         if (info == null || (!manual && info.state != WorkInfo.State.RUNNING)) {
             webDavOperationMessage = null
             webDavOperationDetails = null

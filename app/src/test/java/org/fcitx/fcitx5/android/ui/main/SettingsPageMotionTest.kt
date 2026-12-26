@@ -122,6 +122,17 @@ class SettingsPageMotionTest {
     }
 
     @Test
+    @Config(sdk = [23, 33, 34, 35])
+    fun predictiveBackFollowsSystemCapabilityEvenWithALegacyPreference() {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(context)
+        val supported = android.os.Build.VERSION.SDK_INT >= 34
+        for (legacy in listOf(false, true)) {
+            prefs.edit().putBoolean(SettingsUiMotionPreferences.KEY_PREDICTIVE, legacy).commit()
+            assertEquals(supported, SettingsUiMotionPreferences.read(context).predictiveBack)
+        }
+    }
+
+    @Test
     fun freshProfilesUseSharedAxisAndExistingStylesAndSpeedTiersArePreserved() {
         val prefs = PreferenceManager.getDefaultSharedPreferences(context)
         val enter = SettingsUiMotionPreferences.KEY_ENTER

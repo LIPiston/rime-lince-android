@@ -37,7 +37,6 @@ import org.fcitx.fcitx5.android.ui.main.settings.behavior.TextEditingSettingsFra
 import org.fcitx.fcitx5.android.ui.main.settings.group.SettingsGroupFragment
 import org.fcitx.fcitx5.android.ui.main.settings.group.SettingsGroupSpecs
 import org.fcitx.fcitx5.android.ui.main.settings.theme.SettingsUiAppearanceFragment
-import org.fcitx.fcitx5.android.ui.main.settings.theme.SettingsUiMotionFragment
 import org.fcitx.fcitx5.android.ui.main.settings.theme.ThemeSettingsFragment
 import org.fcitx.fcitx5.android.ui.main.settings.theme.ThemeFragment
 import org.fcitx.fcitx5.android.utils.AppUtil
@@ -128,8 +127,7 @@ private fun Fragment.settingsPageTitle(): String {
         is ThemeSettingsFragment -> R.string.keyboard_style
         is ThemeFragment -> R.string.theme
         is SettingsUiAppearanceFragment -> R.string.settings_ui_appearance
-        is SettingsUiMotionFragment -> R.string.settings_ui_motion_title
-        is KeyboardSettingsFragment -> R.string.virtual_keyboard
+        is KeyboardSettingsFragment -> R.string.settings_group_keyboard
         is CandidatesSettingsFragment -> R.string.candidates_window
         is ClipboardSettingsFragment -> R.string.clipboard
         is SymbolSettingsFragment -> R.string.emoji_and_symbols
@@ -138,7 +136,7 @@ private fun Fragment.settingsPageTitle(): String {
         is DataBackupFragment -> R.string.settings_group_data
         is RimeSchemeUpdatesFragment -> R.string.wanxiang_group
         is NeuralRerankSettingsFragment -> R.string.neural_rerank_page_title
-        is AdvancedSettingsFragment -> R.string.advanced
+        is AdvancedSettingsFragment -> R.string.settings_group_advanced
         is DeveloperFragment -> R.string.developer
         is LicensesFragment -> R.string.license
         is AboutFragment -> R.string.about

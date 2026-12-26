@@ -5,8 +5,8 @@
     <string name="save">保存</string>
     <string name="input_methods">输入法</string>
     <string name="rime_settings">中州韵引擎设置</string>
-    <string name="rime_settings_group">中州韵设置</string>
-    <string name="rime_settings_compatibility">如果你希望自己导入方案的话请慎重，该 App 是配合猞猁拼音制作的，不保证兼容，出现 bug 的话不好意思。</string>
+    <string name="rime_settings_group">中州韵引擎</string>
+    <string name="rime_settings_compatibility">自定义或自行导入方案请慎重；本应用针对猞猁拼音内置资源调优，不保证兼容任意第三方方案。</string>
     <string name="addons">附加组件</string>
     <string name="conf">配置</string>
     <string name="global_options">全局选项</string>
@@ -1173,14 +1173,14 @@
     <string name="settings_group_keyboard">键盘</string>
     <string name="settings_group_keyboard_summary">尺寸、形态、按键反馈与布局编辑</string>
     <string name="settings_group_appearance">外观</string>
-    <string name="settings_group_appearance_summary">主题和字体</string>
+    <string name="settings_group_appearance_summary">键盘主题、样式与设置界面配色</string>
     <string name="settings_group_convenience">效率工具</string>
     <string name="settings_group_convenience_summary">剪贴板、文本编辑、表情与符号</string>
     <string name="settings_group_data">备份与同步</string>
     <string name="settings_group_data_summary">导出导入、词库合并、WebDAV</string>
     <string name="data_backup_user_data_category">应用数据管理</string>
     <string name="settings_group_advanced">引擎与高级</string>
-    <string name="settings_group_advanced_summary">Rime 引擎、方案更新、兼容与开发者</string>
+    <string name="settings_group_advanced_summary">中州韵引擎与方案更新、兼容性开关和开发者工具</string>
 
     <!-- 键盘形态：分体、浮动与单手 -->
     <string name="keyboard_modes_title">分体、浮动与单手键盘</string>
@@ -1229,7 +1229,7 @@
     <string name="text_keyboard_layout_move_row_up">上移该行</string>
     <string name="text_keyboard_layout_move_row_down">下移该行</string>
     <string name="text_keyboard_layout_customized_key">%1$s（已定制属性）</string>
-    <string name="settings_ui_appearance">设置界面外观</string>
+    <string name="settings_ui_appearance">配色与明暗</string>
     <string name="settings_ui_appearance_summary">明暗模式、动态取色、手动配色和对比度</string>
     <string name="settings_section_settings_ui">设置界面</string>
     <string name="settings_section_keyboard_appearance">键盘外观</string>

@@ -106,6 +106,15 @@ class SettingsUiAppearanceImmediateTest {
         throw AssertionError("restore default row is missing")
     }
 
+    @Test fun appearanceHasNoRetiredMotionConfigurationEntry() {
+        val screen = fragment.preferenceScreen
+        assertFalse((0 until screen.preferenceCount).map { screen.getPreference(it).title }
+            .contains(context.getString(R.string.settings_ui_motion_title)))
+        assertFalse(org.fcitx.fcitx5.android.ui.main.settings.search.SettingsSearchIndex.entries(context)
+            .any { it.titleRes == R.string.settings_ui_motion_title ||
+                it.preferenceKey?.startsWith("settings_ui_motion_") == true })
+    }
+
     @Test fun modeChangeIsStoredWithoutConfirmation() {
         val target = flippedMode()
         assertTrue(find<ListPreference>("settings_ui_mode").callChangeListener(target))

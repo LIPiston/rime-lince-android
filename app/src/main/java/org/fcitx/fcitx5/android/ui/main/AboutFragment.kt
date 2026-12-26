@@ -9,12 +9,14 @@ import android.net.Uri
 import android.os.Bundle
 import androidx.lifecycle.lifecycleScope
 import androidx.preference.Preference
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.fcitx.fcitx5.android.BuildConfig
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.ui.common.PaddingPreferenceFragment
 import org.fcitx.fcitx5.android.ui.main.settings.SettingsRoute
+import org.fcitx.fcitx5.android.ui.main.settings.im.BundledRimeSdkMetadata
 import org.fcitx.fcitx5.android.ui.main.update.UpdateCheckActivity
 import org.fcitx.fcitx5.android.ui.main.update.UpdateRepository
 import org.fcitx.fcitx5.android.utils.Const
@@ -33,9 +35,9 @@ class AboutFragment : PaddingPreferenceFragment() {
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         preferenceScreen = preferenceManager.createPreferenceScreen(requireContext()).apply {
             addPreference(Preference(context).apply {
-                setup(getString(R.string.direct_rime_app_name), getString(R.string.direct_rime_about_description))
+                setup(requireContext().applicationInfo.loadLabel(requireContext().packageManager).toString(),
+                    getString(R.string.direct_rime_about_description))
                 layoutResource = R.layout.preference_about_header
-                setIcon(R.mipmap.ic_launcher_round)
                 isSelectable = false
             })
             addPreference(R.string.direct_rime_about_engine, R.string.direct_rime_about_engine_summary) {
@@ -44,10 +46,16 @@ class AboutFragment : PaddingPreferenceFragment() {
             addPreference("作者", "LIPiston · 点击前往 GitHub 主页") {
                 open("https://github.com/LIPiston")
             }
-            if (Const.appUpdatesEnabled) addPreference(R.string.direct_rime_about_builds, R.string.direct_rime_about_builds_summary) {
-                openUpdater()
-            }
             addCategory(R.string.version) {
+                addPreference(R.string.about_check_updates, R.string.about_check_updates_placeholder,
+                    R.drawable.ic_settings_download) {
+                    if (Const.appUpdatesEnabled) openUpdater() else {
+                        MaterialAlertDialogBuilder(context)
+                            .setTitle(R.string.about_check_updates)
+                            .setMessage(R.string.about_check_updates_unavailable)
+                            .setPositiveButton(android.R.string.ok, null).show()
+                    }
+                }
                 addPreference(Preference(context).apply {
                     key = "current_version"
                     setup(getString(R.string.current_version), Const.versionName) {}
@@ -57,6 +65,14 @@ class AboutFragment : PaddingPreferenceFragment() {
                     LicenseNoticeViewer(requireContext()).showAsset(LicenseNoticeViewer.SOURCE_DELIVERY)
                 }
                 addPreference(R.string.build_time, formatDateTime(BuildConfig.BUILD_TIME))
+                val sdk = runCatching {
+                    context.assets.open("bundled/rime-sdk-manifest.json").bufferedReader().use {
+                        BundledRimeSdkMetadata.parse(it.readText())
+                    }
+                }.getOrDefault(BundledRimeSdkMetadata())
+                addPreference(R.string.about_sdk, sdk.description(context)) {
+                    LicenseNoticeViewer(context).showAsset("bundled/rime-sdk-manifest.json")
+                }
             }
             addCategory(R.string.source_code) {
                 addPreference("猞猁拼音 Android", "LIPiston/rime-lince-android · Android 源码与发行说明") { open(Const.githubRepo) }
@@ -86,6 +102,41 @@ class AboutFragment : PaddingPreferenceFragment() {
                 addPreference(R.string.license, Const.licenseSpdxId) { open(Const.licenseUrl) }
                 addPreference(R.string.open_source_licenses, R.string.licenses_of_third_party_libraries) {
                     navigateWithAnim(SettingsRoute.License)
+                }
+            }
+            addCategory(R.string.about_open_source_foundations) {
+                addPreference("Fcitx5 for Android / 中州鹅", "Android 框架、输入界面、主题与工具结构；LGPL-2.1-or-later") {
+                    LicenseNoticeViewer(context).showAsset("bundled/project-licenses/CREDITS.zh-CN.md")
+                }
+                addPreference("librime", "Rime 输入引擎；librime-lua、octagram 与 predict 扩展；BSD-3-Clause") {
+                    open("https://github.com/rime/librime")
+                }
+                addPreference("OpenCC", "繁简转换与词汇映射；Apache-2.0") {
+                    open("https://github.com/BYVoid/OpenCC")
+                }
+                addPreference("rime-prelude", "共享标点、按键绑定与符号预设；LGPL-3.0") {
+                    LicenseNoticeViewer(context).showAsset("bundled/project-licenses/rime-prelude-LICENSE")
+                }
+                addPreference("rime-lince / 雾凇拼音", "内置全拼、双拼方案及词库来源；GPL-3.0-only 与逐项数据许可") {
+                    LicenseNoticeViewer(context).showAsset("bundled/rime-lince/licenses/Credits.md")
+                }
+                addPreference("melt_eng / radical_pinyin", "英语混输与部件拆字反查依赖；保留原作者、衍生来源与各自许可") {
+                    LicenseNoticeViewer(context).showAsset("bundled/rime-lince/licenses/Credits.md")
+                }
+                addPreference("SCOWL / Unicode / pinyin-data / THUOCL", "英语主词库、汉字读音与 Emoji 数据；完整来源及许可范围见资源声明") {
+                    LicenseNoticeViewer(context).showAsset("bundled/rime-lince/licenses/Credits.md")
+                }
+                addPreference("Material Icons / Material Symbols", "Google 图形；中英地球图标 Apache-2.0，旧电话图形 CC BY 4.0") {
+                    LicenseNoticeViewer(context).showAsset("bundled/project-licenses/branding-NOTICE.md")
+                }
+                addPreference("Kotlin / AndroidX / Material Components", "Room、WorkManager、协程及其他 Maven 组件；AboutLibraries 登记实际依赖与逐项许可") {
+                    navigateWithAnim(SettingsRoute.License)
+                }
+                addPreference("应用图标 / Gemini", "维护者使用 Gemini 生成；Android 适配与来源说明") {
+                    LicenseNoticeViewer(context).showAsset("bundled/project-licenses/branding-NOTICE.md")
+                }
+                addPreference(R.string.about_offline_spdx, R.string.about_offline_spdx_summary) {
+                    LicenseNoticeViewer(context).showAsset("bundled/spdx-licenses")
                 }
             }
             addCategory(R.string.direct_rime_about_credits) {

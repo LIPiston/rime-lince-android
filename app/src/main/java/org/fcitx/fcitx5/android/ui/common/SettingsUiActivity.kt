@@ -93,7 +93,7 @@ abstract class SettingsUiActivity : AppCompatActivity() {
     @OptIn(PredictiveBackControl::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         // FragmentManager requires this switch before any transactions, including restoration.
-        // The motion settings screen recreates its activity when this preference changes.
+        // Predictive back follows platform support; no separate settings switch is needed.
         FragmentManager.enablePredictiveBack(
             android.os.Build.VERSION.SDK_INT >= 34 &&
                 SettingsUiMotionPreferences.read(this).predictiveBack

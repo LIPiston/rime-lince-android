@@ -14,6 +14,7 @@ import org.fcitx.fcitx5.android.ui.main.MainViewModel
 import org.fcitx.fcitx5.android.ui.main.settings.SettingsRoute
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.webeditor.ImeWebEditorBridgeServer
 import org.fcitx.fcitx5.android.ui.main.settings.search.scrollToPendingPreference
+import org.fcitx.fcitx5.android.utils.addCategory
 import org.fcitx.fcitx5.android.utils.addNavigationPreference
 import org.fcitx.fcitx5.android.utils.navigateWithAnim
 
@@ -25,40 +26,44 @@ class KeyboardSettingsFragment : PaddingPreferenceFragment() {
 
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         preferenceScreen = preferenceManager.createPreferenceScreen(requireContext()).apply {
-            addNavigationPreference(R.string.keyboard_category_layout) {
-                navigateWithAnim(SettingsRoute.KeyboardGroup(KeyboardGroupFragment.GROUP_LAYOUT))
-            }
-            // 「分体、浮动与单手键盘」紧跟「键盘尺寸」：两者都是键盘整体尺寸/形态的调整，
-            // 放一起比夹在工具栏之后更符合用户查找直觉。分体/浮动/单手原先要么散落在
-            // 「键盘尺寸」里（分体），要么完全没有设置入口（浮动/单手，只能靠工具栏图标发现）。
-            addNavigationPreference(R.string.keyboard_modes_title, R.string.keyboard_modes_summary) {
-                navigateWithAnim(SettingsRoute.KeyboardModes)
-            }
-            addNavigationPreference(R.string.keyboard_category_behavior) {
-                navigateWithAnim(SettingsRoute.KeyboardGroup(KeyboardGroupFragment.GROUP_BEHAVIOR))
-            }
-            addNavigationPreference(R.string.keyboard_category_feedback) {
-                navigateWithAnim(SettingsRoute.KeyboardGroup(KeyboardGroupFragment.GROUP_FEEDBACK))
-            }
-            // 2026-09-29：候选栏样式不再从本页挂出——它已归「输入与纠错」，
-            // 同一目标挂两条路径会让用户怀疑哪个才是真的。本页的「工具栏」组
-            // 现在只剩工具栏自身两项（见 KEYS_BY_GROUP），标题也据此改了名。
-            addNavigationPreference(R.string.keyboard_category_toolbar) {
-                navigateWithAnim(SettingsRoute.KeyboardGroup(KeyboardGroupFragment.GROUP_TOOLBAR))
-            }
-            val p = Preference(context).apply {
-                key = "editors_category"
-                isSingleLineTitle = false
-                isIconSpaceReserved = false
-                widgetLayoutResource = R.layout.preference_settings_navigation
-                setTitle(R.string.keyboard_category_editors)
-                setOnPreferenceClickListener {
-                    navigateWithAnim(SettingsRoute.KeyboardGroup(KeyboardGroupFragment.GROUP_EDITORS))
-                    true
+            addCategory(R.string.keyboard_section_layout) {
+                addNavigationPreference(R.string.keyboard_category_layout,
+                    R.string.keyboard_layout_entry_summary, R.drawable.ic_baseline_keyboard_24) {
+                    navigateWithAnim(SettingsRoute.KeyboardGroup(KeyboardGroupFragment.GROUP_LAYOUT))
+                }
+                addNavigationPreference(R.string.keyboard_modes_title, R.string.keyboard_modes_summary,
+                    R.drawable.ic_baseline_keyboard_24) {
+                    navigateWithAnim(SettingsRoute.KeyboardModes)
                 }
             }
-            editorsPref = p
-            addPreference(p)
+            addCategory(R.string.keyboard_section_interaction) {
+                addNavigationPreference(R.string.keyboard_category_behavior,
+                    R.string.keyboard_behavior_entry_summary, R.drawable.ic_baseline_arrow_upward_24) {
+                    navigateWithAnim(SettingsRoute.KeyboardGroup(KeyboardGroupFragment.GROUP_BEHAVIOR))
+                }
+                addNavigationPreference(R.string.keyboard_category_feedback,
+                    R.string.keyboard_feedback_entry_summary, R.drawable.ic_baseline_settings_24) {
+                    navigateWithAnim(SettingsRoute.KeyboardGroup(KeyboardGroupFragment.GROUP_FEEDBACK))
+                }
+                addNavigationPreference(R.string.keyboard_category_toolbar,
+                    R.string.keyboard_toolbar_entry_summary, R.drawable.ic_baseline_tune_24) {
+                    navigateWithAnim(SettingsRoute.KeyboardGroup(KeyboardGroupFragment.GROUP_TOOLBAR))
+                }
+            }
+            addCategory(R.string.keyboard_section_customization) {
+                editorsPref = Preference(context).apply {
+                    key = "editors_category"
+                    isSingleLineTitle = false
+                    isIconSpaceReserved = false
+                    widgetLayoutResource = R.layout.preference_settings_navigation
+                    setTitle(R.string.keyboard_category_editors)
+                    setSummary(R.string.keyboard_editors_entry_summary)
+                    setOnPreferenceClickListener {
+                        navigateWithAnim(SettingsRoute.KeyboardGroup(KeyboardGroupFragment.GROUP_EDITORS))
+                        true
+                    }
+                }.also { addPreference(it) }
+            }
         }
     }
 
@@ -80,6 +85,6 @@ class KeyboardSettingsFragment : PaddingPreferenceFragment() {
         val pref = editorsPref ?: findPreference<Preference>("editors_category")
         pref?.summary = if (session != null) {
             getString(R.string.web_editor_bridge_running_indicator)
-        } else null
+        } else getString(R.string.keyboard_editors_entry_summary)
     }
 }

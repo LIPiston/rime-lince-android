@@ -12,6 +12,8 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.preference.PreferenceViewHolder
 import com.google.android.material.button.MaterialButton
 import org.fcitx.fcitx5.android.FcitxApplication
 import org.fcitx.fcitx5.android.R
@@ -21,6 +23,7 @@ import org.fcitx.fcitx5.android.data.theme.ThemeMonet
 import org.fcitx.fcitx5.android.data.theme.ThemePreset
 import org.fcitx.fcitx5.android.input.clipboard.ClipboardEntryUi
 import org.fcitx.fcitx5.android.ui.common.OperationStatusView
+import org.fcitx.fcitx5.android.ui.main.settings.behavior.BackupActionsPreference
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.editor.EditorApplicationShadow
 import org.fcitx.fcitx5.android.ui.main.settings.theme.ResponsiveThemeListView
 import org.fcitx.fcitx5.android.ui.main.settings.theme.SimpleThemeListAdapter
@@ -204,5 +207,58 @@ class SettingsUiPolishTest {
         capture(activity, status, "import-progress")
         status.show("导入完成", "可以在下方输入框试用。", OperationStatusView.State.SUCCESS)
         capture(activity, status, "import-success")
+    }
+
+    @Test fun backupActionsWrapAndRebindWithoutKeepingOldBusyStateOrDetails() {
+        RuntimeEnvironment.setFontScale(1.5f)
+        for (dark in listOf(false, true)) {
+            for (rtl in listOf(false, true)) {
+                val (activity, context) = host(dark)
+                var exported = 0
+                var imported = 0
+                val preference = BackupActionsPreference(context, { exported++ }, { imported++ })
+                val root = LayoutInflater.from(context).inflate(preference.layoutResource, null)
+                root.layoutDirection = if (rtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+                val holder = PreferenceViewHolder.createInstanceForTests(root)
+                preference.render("正在准备备份", "当前备份任务", busy = true, actionsEnabled = false)
+                preference.onBindViewHolder(holder)
+                assertFalse(root.findViewById<MaterialButton>(R.id.backup_export).isEnabled)
+                assertFalse(root.findViewById<MaterialButton>(R.id.backup_import).isEnabled)
+                assertEquals(View.VISIBLE, root.findViewById<View>(R.id.backup_operation_progress).visibility)
+
+                preference.render("备份就绪", null, busy = false, actionsEnabled = true)
+                preference.onBindViewHolder(holder)
+                assertEquals(View.GONE, root.findViewById<View>(R.id.backup_operation_progress).visibility)
+                assertEquals(View.GONE, root.findViewById<View>(R.id.backup_operation_details).visibility)
+                assertTrue(root.findViewById<TextView>(R.id.backup_operation_details).text.isEmpty())
+                capture(activity, root, "backup-${if (dark) "dark" else "light"}-${if (rtl) "rtl" else "ltr"}", width = 280)
+                for (id in listOf(R.id.backup_export, R.id.backup_import)) {
+                    val button = root.findViewById<MaterialButton>(id)
+                    val bounds = Rect(0, 0, button.width, button.height)
+                    (root as ViewGroup).offsetDescendantRectToMyCoords(button, bounds)
+                    assertTrue(bounds.left >= 0 && bounds.right <= root.width && bounds.bottom <= root.height)
+                    assertTrue(button.height >= 48)
+                    button.performClick()
+                }
+                assertEquals(1, exported)
+                assertEquals(1, imported)
+            }
+        }
+    }
+
+    @Test fun aboutHeaderUsesSoftBurstAndWrapsTheVariantName() {
+        RuntimeEnvironment.setFontScale(1.5f)
+        for (dark in listOf(false, true)) {
+            val (activity, context) = host(dark)
+            val root = LayoutInflater.from(context).inflate(R.layout.preference_about_header, null)
+            root.findViewById<TextView>(android.R.id.title).setText(R.string.app_name)
+            root.findViewById<TextView>(android.R.id.summary).apply {
+                setText(R.string.direct_rime_about_description)
+                visibility = View.VISIBLE
+            }
+            capture(activity, root, "about-${if (dark) "dark" else "light"}", width = 280)
+            assertTrue(root.findViewById<TextView>(android.R.id.title).height > 0)
+            assertTrue(root.height > 88)
+        }
     }
 }

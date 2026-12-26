@@ -214,7 +214,8 @@ object SettingsGroupSpecs {
                     SettingsGroupEntry.route(
                         R.string.keyboard_style,
                         R.drawable.ic_baseline_tune_24,
-                        SettingsRoute.KeyboardStyle
+                        SettingsRoute.KeyboardStyle,
+                        summary = R.string.keyboard_style_entry_summary
                     ),
                     SettingsGroupEntry.route(
                         R.string.settings_ui_appearance,
@@ -241,22 +242,21 @@ object SettingsGroupSpecs {
                     SettingsGroupEntry.route(
                         R.string.clipboard,
                         R.drawable.ic_clipboard,
-                        SettingsRoute.Clipboard
+                        SettingsRoute.Clipboard,
+                        summary = R.string.tools_clipboard_summary,
+                        sectionTitle = R.string.tools_section_panels
                     ),
                     SettingsGroupEntry.route(
                         R.string.text_editing,
                         R.drawable.ic_cursor_move,
-                        SettingsRoute.TextEditing
+                        SettingsRoute.TextEditing,
+                        summary = R.string.tools_text_editing_summary
                     ),
                     SettingsGroupEntry.route(
                         R.string.emoji_and_symbols,
                         R.drawable.ic_baseline_emoji_symbols_24,
-                        SettingsRoute.Symbol
-                    ),
-                    SettingsGroupEntry.activity(
-                        R.string.stats_title,
-                        R.drawable.ic_baseline_list_alt_24,
-                        org.fcitx.fcitx5.android.ui.main.stats.InputStatsActivity::class.java
+                        SettingsRoute.Symbol,
+                        summary = R.string.tools_symbols_summary
                     )
                 )
             }

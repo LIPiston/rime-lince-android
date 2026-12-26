@@ -433,12 +433,12 @@ class SettingsEntryNavigationTest {
         }
     }
 
-    @Test fun textEditingEntryTargetsCompletePanelAndStatisticsIsInConvenience() = page { activity, current ->
+    @Test fun toolsKeepThreePanelsAndTextEditingTargetsCompletePanel() = page { activity, current ->
         current().preferenceScreen.find(activity.getString(R.string.settings_group_convenience)).performClick()
-        val stats = current().preferenceScreen.find(activity.getString(R.string.stats_title))
-        stats.performClick()
-        assertEquals(org.fcitx.fcitx5.android.ui.main.stats.InputStatsActivity::class.java.name,
-            shadowOf(activity).nextStartedActivity.component?.className)
+        val entries = current().preferenceScreen.entries()
+        assertEquals(activity.getString(R.string.tools_section_panels), entries.first().title)
+        assertEquals(listOf(R.string.clipboard, R.string.text_editing, R.string.emoji_and_symbols)
+            .map(activity::getString), entries.drop(1).map { it.title })
         current().preferenceScreen.find(activity.getString(R.string.text_editing)).performClick()
         current().preferenceScreen.find(activity.getString(R.string.text_editing_edit_layout)).performClick()
         val intent = shadowOf(activity).nextStartedActivity
@@ -846,7 +846,7 @@ class SettingsEntryNavigationTest {
         val basic = home.preferenceScreen.find(activity.getString(R.string.settings_home_category_daily)) as PreferenceGroup
         assertEquals("日常输入", basic.title)
         assertEquals(listOf(R.string.settings_group_scheme, R.string.settings_group_input,
-            R.string.settings_group_intelligence, R.string.keyboard_category_voice).map(activity::getString),
+            R.string.settings_group_ai, R.string.keyboard_category_voice).map(activity::getString),
             basic.entries().map { it.title })
         val keyboardAppearance = home.preferenceScreen.find(activity.getString(
             R.string.settings_home_category_keyboard_appearance)) as PreferenceGroup
@@ -866,7 +866,7 @@ class SettingsEntryNavigationTest {
 
     @Test fun homeEnhancementAndVoiceReuseExistingDestinations() = page { activity, current ->
         val home = current() as MainFragment
-        home.preferenceScreen.find(activity.getString(R.string.settings_group_intelligence)).performClick()
+        home.preferenceScreen.find(activity.getString(R.string.settings_group_ai)).performClick()
         val enhancement = current() as SettingsGroupFragment
         enhancement.preferenceScreen.find(activity.getString(R.string.lince_model_title)).performClick()
         assertTrue(current() is org.fcitx.fcitx5.android.ui.main.settings.behavior.LinceInputSettingsFragment)
@@ -875,7 +875,7 @@ class SettingsEntryNavigationTest {
         current().preferenceScreen.find(activity.getString(R.string.keyboard_category_voice)).performClick()
         assertTrue(current() is KeyboardGroupFragment)
         assertTrue(SettingsSearchIndex.filter(activity, SettingsSearchIndex.entries(activity), "智能增强")
-            .any { it.route == SettingsRoute.SettingsGroup(SettingsGroupSpecs.ID_INTELLIGENCE) })
+            .any { it.route == SettingsRoute.SettingsGroup(SettingsGroupSpecs.ID_AI) })
         host.navController.popBackStack(SettingsRoute.Index, false)
         current().preferenceScreen.find(activity.getString(R.string.stats_title)).performClick()
         assertEquals(org.fcitx.fcitx5.android.ui.main.stats.InputStatsActivity::class.java.name,
@@ -997,9 +997,33 @@ class SettingsEntryNavigationTest {
         }
     }
 
+    @Test fun keyboardEntriesHaveThreeSectionsAndKeepEditorStatusSummary() = page { activity, current ->
+        current().preferenceScreen.find(activity.getString(R.string.settings_group_keyboard)).performClick()
+        val groups = current().preferenceScreen.entries().filterIsInstance<PreferenceGroup>()
+        assertEquals(listOf(R.string.keyboard_section_layout, R.string.keyboard_section_interaction,
+            R.string.keyboard_section_customization).map(activity::getString), groups.map { it.title })
+        assertEquals(listOf(2, 3, 1), groups.map { it.preferenceCount })
+        assertEquals("键盘", current().requireView().findViewById<MaterialToolbar>(R.id.toolbar).title)
+        assertEquals(activity.getString(R.string.keyboard_editors_entry_summary),
+            current().findPreference<Preference>("editors_category")!!.summary)
+        groups.first().entries().first().performClick()
+        assertTrue(current() is KeyboardGroupFragment)
+    }
+
     @Test fun aboutExplainsDestinationsAndSeparatesSourcesWithoutRetiredHelpEntries() = page { activity, current ->
         current().preferenceScreen.find(activity.getString(R.string.about)).performClick()
         val about = current() as AboutFragment
+        about.preferenceScreen.find(activity.getString(R.string.about_check_updates)).performClick()
+        assertNull(shadowOf(activity).nextStartedActivity)
+        requireNotNull(ShadowDialog.getLatestDialog()).dismiss()
+        val foundations = about.preferenceScreen.find(activity.getString(R.string.about_open_source_foundations)) as PreferenceGroup
+        assertTrue(foundations.entries().map { it.title }.containsAll(listOf("librime", "OpenCC", "rime-prelude",
+            "rime-lince / 雾凇拼音", "melt_eng / radical_pinyin", "Material Icons / Material Symbols")))
+        foundations.find(activity.getString(R.string.about_offline_spdx)).performClick()
+        val spdx = requireNotNull(ShadowDialog.getLatestDialog()) as AlertDialog
+        assertTrue((0 until spdx.listView.adapter.count).map { spdx.listView.adapter.getItem(it).toString() }
+            .any { it == "Apache-2.0.txt" })
+        spdx.dismiss()
         val entries = about.preferenceScreen.entries()
         assertFalse(entries.any { it.title == activity.getString(R.string.direct_rime_about_guide) ||
             it.title == activity.getString(R.string.faq) })
@@ -1081,14 +1105,19 @@ class SettingsEntryNavigationTest {
         exportWarning.getButton(AlertDialog.BUTTON_NEGATIVE).performClick()
     }
 
-    @Test fun rimeGroupIsLastAndShowsTheCompatibilityNoteBelowItsTitle() = page { activity, current ->
+    @Test fun engineCompatibilityAndDiagnosticsAreGroupedAndKeepTheRiskNote() = page { activity, current ->
         current().preferenceScreen.find(activity.getString(R.string.settings_group_advanced)).performClick()
         val screen = current().preferenceScreen
-        val category = screen.entries().last() as PreferenceCategory
-        assertEquals(activity.getString(R.string.rime_settings_group), category.title)
+        val groups = screen.entries().filterIsInstance<PreferenceCategory>()
+        assertEquals(listOf(R.string.rime_settings_group, R.string.engine_section_compatibility,
+            R.string.engine_section_diagnostics).map(activity::getString), groups.map { it.title })
+        val category = groups.first()
         assertEquals(listOf(activity.getString(R.string.rime_settings), activity.getString(R.string.wanxiang_group)),
             category.entries().map { it.title })
-        assertEquals(activity.getString(R.string.developer), screen.entries().dropLast(1).last().title)
+        assertEquals(activity.getString(R.string.developer), groups.last().entries().single().title)
+        assertEquals(AppPrefs.getInstance().advanced.managedPreferencesUi.map { it.key },
+            groups[1].entries().map { it.key })
+        assertEquals("引擎与高级", current().requireView().findViewById<MaterialToolbar>(R.id.toolbar).title)
         val adapter = PreferenceGroupAdapter(screen)
         val position = adapter.getPreferenceAdapterPosition(category)
         val holder = adapter.onCreateViewHolder(FrameLayout(current().requireContext()), adapter.getItemViewType(position))
@@ -1205,13 +1234,48 @@ class SettingsEntryNavigationTest {
         }
     }
 
+    @Test fun backupCardActionsOpenTheExistingPickersAndRecoverAfterCancel() = page { activity, current ->
+        current().preferenceScreen.find(activity.getString(R.string.settings_group_data)).performClick()
+        val backup = current() as DataBackupFragment
+        val card = backup.findPreference<Preference>("backup_actions")!!
+        val adapter = PreferenceGroupAdapter(backup.preferenceScreen)
+        val position = adapter.getPreferenceAdapterPosition(card)
+        val holder = adapter.onCreateViewHolder(FrameLayout(activity), adapter.getItemViewType(position))
+        adapter.onBindViewHolder(holder, position)
+        val export = holder.itemView.findViewById<com.google.android.material.button.MaterialButton>(R.id.backup_export)
+        val restore = holder.itemView.findViewById<com.google.android.material.button.MaterialButton>(R.id.backup_import)
+        export.performClick()
+        shadowOf(Looper.getMainLooper()).idle()
+        val protection = requireNotNull(ShadowDialog.getLatestDialog()) as AlertDialog
+        assertEquals(activity.getString(R.string.backup_protected_export),
+            protection.findViewById<TextView>(com.google.android.material.R.id.alertTitle)!!.text)
+        adapter.onBindViewHolder(holder, position)
+        assertFalse(export.isEnabled)
+        assertFalse(restore.isEnabled)
+        protection.getButton(AlertDialog.BUTTON_NEGATIVE).performClick()
+    }
+
+    @Test fun backupImportActionOpensTheExistingFilePicker() = page { activity, current ->
+        current().preferenceScreen.find(activity.getString(R.string.settings_group_data)).performClick()
+        val backup = current() as DataBackupFragment
+        val adapter = PreferenceGroupAdapter(backup.preferenceScreen)
+        val position = adapter.getPreferenceAdapterPosition(backup.findPreference<Preference>("backup_actions")!!)
+        val holder = adapter.onCreateViewHolder(FrameLayout(activity), adapter.getItemViewType(position))
+        adapter.onBindViewHolder(holder, position)
+        holder.itemView.findViewById<com.google.android.material.button.MaterialButton>(R.id.backup_import).performClick()
+        assertEquals(Intent.ACTION_GET_CONTENT, shadowOf(activity).nextStartedActivity.action)
+    }
+
     @Test fun userDictionarySyncEntriesLiveUnderDataBackupAndSearchUsesThatPath() = page { activity, current ->
         current().preferenceScreen.find(activity.getString(R.string.settings_group_data)).performClick()
         val backup = current() as DataBackupFragment
         val categories = backup.preferenceScreen.entries().filterIsInstance<PreferenceGroup>()
-        assertEquals(activity.getString(R.string.webdav_sync_category), categories.last().title)
-        assertEquals(listOf("rime_sync_manual", "rime_sync_interval", "userdb_import", "webdav_sync"),
-            categories.last().entries().map { it.key })
+        assertEquals(listOf(R.string.backup_section_sync, R.string.backup_section_files)
+            .map(activity::getString), categories.map { it.title })
+        assertEquals(listOf("rime_sync_manual", "rime_sync_interval", "webdav_sync"),
+            categories.first().entries().map { it.key })
+        assertEquals("userdb_import", categories.last().entries().first().key)
+        assertEquals("备份与同步", backup.requireView().findViewById<MaterialToolbar>(R.id.toolbar).title)
         val interval = backup.findPreference<androidx.preference.EditTextPreference>("rime_sync_interval")!!
         assertEquals("6", interval.text)
         assertTrue(interval.summary.toString().contains("5 分钟"))
@@ -1226,7 +1290,7 @@ class SettingsEntryNavigationTest {
         val importIndex = SettingsSearchIndex.entries(activity).single { it.titleRes == R.string.userdb_import_title }
         assertEquals(UserDictionaryImportActivity::class.java, importIndex.activityClass)
         assertEquals(listOf(R.string.settings_search_group_android, R.string.settings_group_data,
-            R.string.webdav_sync_category), importIndex.pathRes)
+            R.string.backup_section_files), importIndex.pathRes)
         val webdav = backup.preferenceScreen.findPreference<Preference>("webdav_sync")!!
         assertEquals(activity.getString(R.string.webdav_sync_title), webdav.title)
         webdav.performClick()
@@ -1236,7 +1300,7 @@ class SettingsEntryNavigationTest {
         val indexed = SettingsSearchIndex.entries(activity).single { it.titleRes == R.string.webdav_sync_title }
         assertEquals(WebDavSyncActivity::class.java, indexed.activityClass)
         assertEquals(
-            listOf(R.string.settings_search_group_android, R.string.settings_group_data, R.string.webdav_sync_category),
+            listOf(R.string.settings_search_group_android, R.string.settings_group_data, R.string.backup_section_sync),
             indexed.pathRes
         )
     }
@@ -1245,7 +1309,7 @@ class SettingsEntryNavigationTest {
         val entries = SettingsSearchIndex.entries(activity)
         val variants = entries.single { it.titleRes == R.string.rime_engine_variants_title }
         val breadcrumb = listOf(R.string.settings_search_group_android,
-            R.string.advanced, R.string.rime_settings_group, R.string.rime_settings)
+            R.string.settings_group_advanced, R.string.rime_settings_group, R.string.rime_settings)
         assertEquals(breadcrumb, variants.pathRes)
         assertEquals(RimeEngineManagerActivity::class.java, variants.activityClass)
         assertNull(variants.route)
