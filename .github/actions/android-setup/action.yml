@@ -33,6 +33,11 @@ runs:
       with:
         packages: platform-tools
     - uses: gradle/actions/setup-gradle@v6
+    - name: Configure Gradle Maven Central mirror
+      shell: bash
+      run: |
+        mkdir -p ~/.gradle/init.d
+        cp .github/gradle/ci-maven-central-mirror.init.gradle ~/.gradle/init.d/
     - name: Install host Lua and pinned NDK
       shell: bash
       run: |

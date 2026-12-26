@@ -1,0 +1,112 @@
+import org.gradle.api.artifacts.repositories.MavenArtifactRepository
+
+final String GOOGLE_MIRROR_URL = "https://maven-central.storage-download.googleapis.com/maven2/"
+final String MAVEN_CENTRAL_URL = "https://repo.maven.apache.org/maven2/"
+final String MIRROR_NAME = "GoogleMavenCentralMirror"
+final String FALLBACK_NAME = "MavenCentralFallback"
+
+def isCentralUrl = { String url ->
+    url != null && (url.contains("repo.maven.apache.org/maven2") || url.contains("repo1.maven.org/maven2"))
+}
+
+def isMirrorUrl = { String url ->
+    url != null && url.startsWith(GOOGLE_MIRROR_URL)
+}
+
+def isGoogleUrl = { String url ->
+    url != null && url.contains("dl.google.com")
+}
+
+def isPortalUrl = { String url ->
+    url != null && url.contains("plugins.gradle.org")
+}
+
+def addFallback = { repos ->
+    if (repos.any { it.name == FALLBACK_NAME }) return
+    repos.maven { MavenArtifactRepository r ->
+        r.name = FALLBACK_NAME
+        r.url = URI.create(MAVEN_CENTRAL_URL)
+        if (r.metaClass.respondsTo(r, "setAllowInsecureContinueWhenDisabled", boolean)) {
+            r.allowInsecureContinueWhenDisabled = true
+        }
+    }
+}
+
+def rewriteRepoList = { repos, boolean isPluginRepos ->
+    if (repos == null) return
+    boolean modified = false
+
+    // 1. In-place replace existing Maven Central entries (preserving google() priority).
+    repos.findAll {
+        it instanceof MavenArtifactRepository &&
+            it.name != FALLBACK_NAME &&
+            isCentralUrl(it.url?.toString())
+    }.each { MavenArtifactRepository r ->
+        r.url = URI.create(GOOGLE_MIRROR_URL)
+        r.mavenContent { releasesOnly() }
+        modified = true
+    }
+
+    // 2. Plugin repositories: ensure the Google mirror precedes gradlePluginPortal()
+    //    so Plugin Portal 303 redirects do not hit Maven Central directly.
+    if (isPluginRepos) {
+        int portalIdx = repos.findIndexOf {
+            it instanceof MavenArtifactRepository && isPortalUrl(it.url?.toString())
+        }
+        int mirrorIdx = repos.findIndexOf {
+            it instanceof MavenArtifactRepository && isMirrorUrl(it.url?.toString())
+        }
+        boolean wasEmpty = repos.isEmpty()
+
+        if (wasEmpty) {
+            repos.maven { MavenArtifactRepository r ->
+                r.name = MIRROR_NAME
+                r.url = URI.create(GOOGLE_MIRROR_URL)
+                r.mavenContent { releasesOnly() }
+            }
+            repos.gradlePluginPortal()
+            modified = true
+        } else if (portalIdx >= 0) {
+            int insertIdx = 0
+            for (int i = 0; i < portalIdx; i++) {
+                def existing = repos[i]
+                if (existing instanceof MavenArtifactRepository && isGoogleUrl(existing.url?.toString())) {
+                    insertIdx = i + 1
+                }
+            }
+            if (mirrorIdx < 0) {
+                def mirror = repos.maven { MavenArtifactRepository r ->
+                    r.name = MIRROR_NAME
+                    r.url = URI.create(GOOGLE_MIRROR_URL)
+                    r.mavenContent { releasesOnly() }
+                }
+                repos.remove(mirror)
+                repos.add(insertIdx, mirror)
+                modified = true
+            } else if (mirrorIdx > portalIdx) {
+                def mirror = repos.remove(mirrorIdx)
+                repos.add(insertIdx, mirror)
+                modified = true
+            }
+        }
+    }
+
+    // 3. Append original Maven Central at the end as a fallback for newly published artifacts.
+    if (modified) {
+        addFallback(repos)
+    }
+}
+
+gradle.settingsEvaluated { settings ->
+    rewriteRepoList(settings.buildscript.repositories, false)
+    rewriteRepoList(settings.pluginManagement.repositories, true)
+    rewriteRepoList(settings.dependencyResolutionManagement.repositories, false)
+}
+
+gradle.afterProject { project ->
+    rewriteRepoList(project.buildscript.repositories, false)
+    // Skip empty project.repositories so FAIL_ON_PROJECT_REPOS builds are not disturbed.
+    if (!project.repositories.isEmpty()) {
+        rewriteRepoList(project.repositories, false)
+    }
+}
