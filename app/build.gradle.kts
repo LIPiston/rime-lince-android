@@ -587,6 +587,8 @@ dependencies {
     implementation("org.apache.commons:commons-compress:1.27.1")
     implementation("org.yaml:snakeyaml:2.7")
     implementation(libs.androidsvg)
+    // Optional on-device neural reranker runtime (MIT, zero transitive deps, 16 KiB aligned on arm64-v8a/x86_64).
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.22.0")
     testImplementation(libs.junit)
     testImplementation("org.robolectric:robolectric:4.17")
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")

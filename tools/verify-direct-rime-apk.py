@@ -130,7 +130,8 @@ def dependencies(data):
 
 def verify(path):
     # （liblog/libm/libdl/libc），不含 Fcitx 组件。
-    allowed = {"libdirect-rime.so", "libc++_shared.so"}
+    # libonnxruntime*.so 来自 com.microsoft.onnxruntime:onnxruntime-android:1.22.0（MIT）。
+    allowed = {"libdirect-rime.so", "libc++_shared.so", "libonnxruntime.so", "libonnxruntime4j_jni.so"}
     system = {"libc.so", "libm.so", "libdl.so", "liblog.so", "libandroid.so"}
     with zipfile.ZipFile(path) as apk:
         # aapt2 writes UTF-8 names without consistently setting ZIP's UTF-8 flag.

@@ -207,8 +207,13 @@ class SettingsEntryNavigationTest {
     }
 
     @Test fun contextPreferencesKeepSavedChoicesWhenOpeningAndRebuildingInputPage() {
-        val options = listOf(AppPrefs.getInstance().internal.contextPairRerankEnabled,
-            AppPrefs.getInstance().internal.personalContextPreferenceEnabled)
+        val options = buildList {
+            add(AppPrefs.getInstance().internal.contextPairRerankEnabled)
+            add(AppPrefs.getInstance().internal.personalContextPreferenceEnabled)
+            if (org.fcitx.fcitx5.android.core.NeuralContextReranker.isRuntimeSupported()) {
+                add(AppPrefs.getInstance().internal.neuralRerankEnabled)
+            }
+        }
         options.forEach { it.setValue(!it.defaultValue) }
         // A new Activity must also read the saved choices, without writing defaults back.
         repeat(2) {
@@ -232,8 +237,13 @@ class SettingsEntryNavigationTest {
     }
 
     @Test fun contextPreferenceClicksAndResetsPersistAcrossChildAndGroupNavigation() = page { activity, current ->
-        val options = listOf(AppPrefs.getInstance().internal.contextPairRerankEnabled,
-            AppPrefs.getInstance().internal.personalContextPreferenceEnabled)
+        val options = buildList {
+            add(AppPrefs.getInstance().internal.contextPairRerankEnabled)
+            add(AppPrefs.getInstance().internal.personalContextPreferenceEnabled)
+            if (org.fcitx.fcitx5.android.core.NeuralContextReranker.isRuntimeSupported()) {
+                add(AppPrefs.getInstance().internal.neuralRerankEnabled)
+            }
+        }
         assertTrue(navigationStorage.edit().apply { options.forEach { remove(it.key) } }.commit())
         val host = activity.supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as NavHostFragment
         fun openInputPage(): PreferenceFragmentCompat {

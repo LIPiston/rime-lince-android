@@ -1022,6 +1022,12 @@ object SettingsSearchIndex {
             preferenceKey = "context_pair_rerank_enabled"
         ),
         SettingsSearchEntry(
+            R.string.neural_rerank_enabled, P_INPUT + listOf(R.string.lince_long_sentence_section),
+            listOf("神经", "重排", "onnx", "模型", "bge", "minirbt", "neural", "rerank"),
+            route = groupRoute(SettingsGroupSpecs.ID_INPUT),
+            preferenceKey = "neural_rerank_enabled"
+        ),
+        SettingsSearchEntry(
             R.string.lince_fuzzy_initials, P_INPUT,
             listOf("模糊音", "声母", "平翘舌", "zh", "ch", "sh", "fuzzy"),
             route = SettingsRoute.LinceInputSettings("initials")

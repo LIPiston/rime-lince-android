@@ -48,6 +48,9 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
         val contextPairRerankEnabled = bool("context_pair_rerank_enabled", true)
         // Stage 3 personal `(context, candidate)` selection bias (default OFF, noBackupFilesDir only).
         val personalContextPreferenceEnabled = bool("personal_context_preference_enabled", false)
+        // Optional on-device tiny Transformer neural reranker (default OFF, hybrid fallback after LCP1).
+        val neuralRerankEnabled = bool("neural_rerank_enabled", false)
+        val neuralRerankModel = string("neural_rerank_model", org.fcitx.fcitx5.android.core.NeuralRerankModelCatalog.DEFAULT_MODEL_ID)
         // librime reads its min_log_level once per process; see DirectRimeEngineLog.
         val rimeEngineLog = bool("rime_engine_log", false)
         val pid = int("pid", 0)

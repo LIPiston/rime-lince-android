@@ -58,6 +58,8 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
     private val correctionUsage by lazy { CorrectionUsageRecorder.get(this.context) }
     private val shortSessionCapture by lazy { ShortSessionCaptureRecorder.get(this.context) }
     private val personalContextPrefs by lazy { PersonalContextPreferenceStore.get(this.context) }
+    private val neuralRerankStore by lazy { NeuralRerankModelStore.get(this.context) }
+    private val neuralReranker by lazy { NeuralContextReranker.get(this.context) }
     @Volatile private var internalPanelActive = false
     private val registry = FcitxLifecycleRegistry()
     override val lifecycle: FcitxLifecycle get() = registry
@@ -82,6 +84,7 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
         assetPrewarmer.invalidate()
         hostContext = null
         activeRerankMap = null
+        neuralReranker.cancelPending()
         publicationState.invalidateHostContext(generation)
         return generation
     }
@@ -212,6 +215,87 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
     private fun personalContextPreferenceEnabled(): Boolean =
         !directBootMode && AppPrefs.isInitialized() &&
             AppPrefs.getInstance().internal.personalContextPreferenceEnabled.getValue()
+    private fun neuralRerankEnabled(): Boolean =
+        NeuralContextReranker.isRuntimeSupported() &&
+            !directBootMode && AppPrefs.isInitialized() &&
+            AppPrefs.getInstance().internal.neuralRerankEnabled.getValue()
+    private fun currentNeuralModelId(): String =
+        if (AppPrefs.isInitialized()) AppPrefs.getInstance().internal.neuralRerankModel.getValue()
+        else NeuralRerankModelCatalog.DEFAULT_MODEL_ID
+    private fun canRunNeuralRerank(value: Snapshot, candidates: Array<String>): Boolean =
+        neuralRerankEnabled() &&
+            neuralRerankStore.isInstalled(currentNeuralModelId()) &&
+            value.ready && !value.ascii && value.page == 0 &&
+            value.schema == "lince" && value.preedit.isNotEmpty() && candidates.size >= 2 &&
+            value.strokeSequence.isEmpty() && !forwardsKeysDirectly() &&
+            appliedNoLearning != true &&
+            flags.flags and CapabilityFlag.PasswordOrSensitive.flag == 0UL &&
+            value.comments.none { it.startsWith("纠错 · ") }
+    private fun maybeSubmitNeuralRerank(value: Snapshot, candidateVersion: Long) {
+        if (!canRunNeuralRerank(value, value.candidates)) {
+            neuralReranker.cancelPending()
+            return
+        }
+        val ctx = activeHostContextFor(value) ?: run {
+            neuralReranker.cancelPending()
+            return
+        }
+        val modelId = currentNeuralModelId()
+        val snapshotCandidates = value.candidates.copyOf()
+        neuralReranker.submit(
+            modelId = modelId,
+            generation = value.generation,
+            candidateVersion = candidateVersion,
+            page = value.page,
+            schema = value.schema,
+            permissionRevision = ctx.permissionRevision,
+            context = ctx.text,
+            candidates = snapshotCandidates,
+        ) { result ->
+            engineScope.launch {
+                onOwner { applyNeuralRerankResult(result) }
+            }
+        }
+    }
+    private fun applyNeuralRerankResult(result: NeuralContextReranker.Result) {
+        val perm = result.permutation ?: return
+        val req = result.request
+        val current = snapshot ?: return
+        if (!started || maintenance || current.generation != inputSession ||
+            current.generation != req.generation ||
+            publicationState.candidateVersion != req.candidateVersion ||
+            current.page != req.page || current.schema != req.schema ||
+            current.ascii || forwardsKeysDirectly() ||
+            !neuralRerankEnabled() || currentNeuralModelId() != req.modelId ||
+            !canRunNeuralRerank(current, current.candidates)
+        ) return
+        val ctx = activeHostContextFor(current) ?: return
+        if (ctx.permissionRevision != req.permissionRevision || ctx.text != req.context) return
+        if (activeRerankMap != null) return
+        if (!current.candidates.contentEquals(req.candidates)) return
+
+        val client = DirectRimePresentation.clientPreedit(current, config.preeditMode)
+        val panel = DirectRimePresentation.inputPanel(
+            current,
+            config.preeditMode,
+            false,
+            bindingUsable(current),
+            statusHints.text,
+            startupError,
+            statusHints.id,
+            wanxiangSymbolMode = t9SymbolMode(current),
+            correctionRawInput = null,
+        )
+        val batch = publicationState.buildBatch(
+            current, current, client, panel, entry(current), pagingMode,
+            optionsChanged = false, forceCandidates = true, includeCommit = false,
+            candidatePermutation = perm,
+        )
+        activeRerankMap = ActiveRerankMap(
+            current.generation, publicationState.candidateVersion, current.page, current.schema, perm,
+        )
+        if (batch.isNotEmpty()) events.offer(batch)
+    }
     private fun activeHostContextFor(value: Snapshot): HostContextSnapshot? {
         val ctx = hostContext ?: return null
         if (!value.hostContextAllowed || ctx.clearing ||
@@ -561,12 +645,12 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
             HostContextPermission(it.generation, it.hostContextPolicyRevision, it.hostContextAllowed)
         }
         when {
-            snapshot == null -> { hostContext = null; activeRerankMap = null }
+            snapshot == null -> { hostContext = null; activeRerankMap = null; neuralReranker.cancelPending() }
             snapshot.clearing -> {
                 val existing = hostContext
                 if (existing != null && existing.inputSession == snapshot.inputSession &&
                     existing.composition <= snapshot.composition
-                ) { hostContext = null; activeRerankMap = null }
+                ) { hostContext = null; activeRerankMap = null; neuralReranker.cancelPending() }
             }
             else -> {
                 hostContext = snapshot.takeIf {
@@ -575,7 +659,7 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
                         it.inputSession == inputSession &&
                         it.permissionRevision == permission.policyRevision
                 }
-                if (hostContext == null) activeRerankMap = null
+                if (hostContext == null) { activeRerankMap = null; neuralReranker.cancelPending() }
             }
         }
     }
@@ -585,6 +669,7 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
         assetPrewarmer.invalidate()
         hostContext = null
         activeRerankMap = null
+        neuralReranker.cancelPending()
         snapshot?.let { if (started) Native.end(it.generation) }
         snapshot = null
         appliedNoLearning = null
@@ -627,8 +712,8 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
         val currentPermission = HostContextPermission(
             value.generation, value.hostContextPolicyRevision, value.hostContextAllowed,
         )
-        if (previousPermission != currentPermission) { hostContext = null; activeRerankMap = null }
-        if (!value.hostContextAllowed) { hostContext = null; activeRerankMap = null }
+        if (previousPermission != currentPermission) { hostContext = null; activeRerankMap = null; neuralReranker.cancelPending() }
+        if (!value.hostContextAllowed) { hostContext = null; activeRerankMap = null; neuralReranker.cancelPending() }
         // Deliberately not bypassesRime(): an editor with no schema types through the editor but
         // still needs the panel to explain why Chinese and candidates are missing.
         val directInput = forwardsKeysDirectly()
@@ -678,6 +763,12 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
             ActiveRerankMap(value.generation, publicationState.candidateVersion, value.page, value.schema, it)
         }
         if (batch.isNotEmpty()) events.offer(batch)
+        // Hybrid fallback: only invoke optional on-device neural reranker when LCP1 did not match.
+        if (!directInput && rerankPermutation == null) {
+            maybeSubmitNeuralRerank(value, publicationState.candidateVersion)
+        } else {
+            neuralReranker.cancelPending()
+        }
         if (previous == null || previous.ready != value.ready || previous.schema != value.schema || previous.ascii != value.ascii) {
             assetPrewarmer.invalidate()
             requestAssetPrewarm()

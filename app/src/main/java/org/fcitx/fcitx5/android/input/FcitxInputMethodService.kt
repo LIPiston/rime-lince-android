@@ -648,7 +648,8 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     private fun captureHostContextForInputKey(): HostContextSnapshot? {
         val experimentalEnabled = AppPrefs.isInitialized() && (
             AppPrefs.getInstance().internal.contextPairRerankEnabled.getValue() ||
-                AppPrefs.getInstance().internal.personalContextPreferenceEnabled.getValue()
+                AppPrefs.getInstance().internal.personalContextPreferenceEnabled.getValue() ||
+                AppPrefs.getInstance().internal.neuralRerankEnabled.getValue()
             )
         if (!hostContextCollectionForTesting && !experimentalEnabled) return null
         val permission = runCatching { fcitx.runImmediately { hostContextPermission } }.getOrNull()

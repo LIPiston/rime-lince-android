@@ -11,7 +11,7 @@
 | 1 | 宿主上下文与隐私许可管道 | **已完成**。`DirectRimeBackend` 唯一 owner 校验 `generation` / `candidateVersion` / 原生 `hostContextAllowed`；密码、敏感框、禁止学习、方案隐私模式和 Direct Boot 默认拒绝。 |
 | 2 | A2 保守 Top-5 上下文词对重排（`LCP1`） | **已落地，默认开启**（`AppPrefs.Internal.contextPairRerankEnabled = true`）。位于「输入与候选 → 长句相关 → 上下文候选重排」，可随时关闭。 |
 | 3 | 个人上下文偏好 | **已落地，默认关闭**（`AppPrefs.Internal.personalContextPreferenceEnabled = false`）。同组提供开关与「清空个人上下文偏好」。 |
-| 4 | 神经重排 | **已挂起为待办 TODO**。暂不上端侧推理框架；重启时优先评估电脑离线小模型蒸馏扩充 `LCP1` 静态表。 |
+| 4 | 神经重排（离线教师蒸馏） | **离线蒸馏已落地**（零运行库、零端侧功耗，复用 `LCP1` v1）；端侧实时模型仍挂起，已测出混合上界供后续评估。 |
 | 5 | 整句重排 | **待评估**。取决于锁定 `librime` SDK 是否具备足够的完整句候选与稳定全局身份。 |
 
 ## 核心设计约束
@@ -69,9 +69,49 @@
 - **设置持久化**：个人偏好与静态重排开关均使用应用偏好存储；进入或重建设置页读取已保存的选择，页面初始化不以默认值覆盖它。长按重置分别恢复个人偏好默认关闭、静态重排默认开启；清空个人词对记录不改变开关。
 - **验证**：`PersonalContextPreferenceStoreTest` 与 `SettingsEntryNavigationTest` 等 58/58 JVM 用例通过；长期真实用户回放验收前保持默认关闭。
 
-## 阶段 4 待办与后续方向
+## 阶段 4：离线神经教师蒸馏扩充 `LCP1`（零运行库）
 
-- **阶段 4（神经重排）**：暂不引入端侧 ONNX/四 ABI `.so`。重启前提：先评估**电脑离线小模型蒸馏／挖掘词对扩充 `LCP1` 静态表**（零运行库、零端侧功耗）；若确需端侧模型，须先完成模型/教师/语料许可与四 ABI 审计、冷加载与直接功耗对比，证明相对 `A2 + 阶段 3` 有显著额外收益。
+在桌面 RTX 5060 GPU 上使用 Apache-2.0 离线教师模型，严格只从训练／开发切分（`AISHELL-1 dev`、`KdConv train`、`CrossWOZ train`，剔除内部 5% `train-tune` 及全部验收／测试／验证切分，零泄漏）挖掘 `500,391` 条中文分句：
+
+- **教师选择（内部 `train-tune` 3,000 组，词典 Top-1 基线 `78.63%`）**：
+  - `Qwen/Qwen2.5-0.5B-Instruct`（`period` 前缀）：Top-1 `88.90%`，`tau=3.0` 精确率 `95.0%`；
+  - `Qwen/Qwen2.5-0.5B` 基座：Top-1 `89.07%`，`tau=4.0` 精确率 `96.7%`；
+  - **`Qwen/Qwen2.5-1.5B` 基座**（rev `8faed761d45a263340a0528343f099c05c9a4323`）：Top-1 **`89.53%`**，`tau=3.0` 精确率 **`96.0%`**、`tau=4.0` **`97.9%`**。
+- **全量打分**：
+  1. `184,527` 个观测同音竞争组（`668,806` 条唯一序列，含 `151,015` 组 `count=1` 稀疏组）：`6m56s`（`1,908 strs/s`）。
+  2. `1,200 × 600` 高频上下文 × 易混同音网格（`713,293` 组，KV 缓存 + 边界合并精确回退）：`5m34s`（`3.9 ctx/s`）。
+- **蒸馏与精确竞争闭包裁剪**（`distill_to_lcp1.py --mode rival_pruned`）：
+  1. 保留全部 `emp >= 2`（含 4 字词，`63,443` 条），**绝不让教师覆盖实证词对**（避免把 `CrossWOZ` 领域词 `什么 景点` 改成 `什么 经典`）；
+  2. 用 `Qwen2.5-1.5B` 验证并保留 `emp == 1` 词对（`gap <= 2.0`，`144,692` 条），过滤错字噪声；
+  3. 仅对无实证观测的 `(ctx, pinyin, len)` 合入 `5,037` 条超高置信非默认同音优胜项（`margin >= 4.5`、`condLL >= -9.0`）；
+  4. **精确竞争闭包裁剪**：移除同一上下文下无任何同音竞争对手的冗余词典 Top-1 项（`213,172 → 40,751` 条，剔除 `172,421` 条 / `80.9%`，行为零损失）。
+- **现行资产**：[lince-context-pairs.bin](../app/src/main/assets/candidate-rerank/lince-context-pairs.bin)（**`768,717` B**，APK 内 deflate 压缩后 **`330,805` B**，`19,630` 前文 / `40,751` 词对；SHA-256 `83efc1efca0008dffddc22bf93ebc8e267a9b44853d6a57b5a85cf49e51b7148`），相比旧 A2 `LCP1`（`786,913` B / APK deflate `384,170` B）**体积更小（APK deflate `-53,365` B / `-13.9%`）**、零 Kotlin/JNI 改动。
+- **GM1901 真机实测（`ConservativePairShadowDeviceTest`，锁定 `librime` SDK，APK SHA-256 `7c3e277c…32f3`）**：
+  - `AISHELL-1`：`244 → 254/300`（`+10 / -0`，`+3.33 pp`），说话人 95% CI `[+1.42, +5.30]` pp / 上下文 `[+1.38, +5.52]` pp，`action=11` 映射 `60 + 10` 项 `0` mismatch / `0` unobservable，隐私与回退 `5/5` 通过。
+  - `KdConv + CrossWOZ test`：`233 → 275/300`（`+42 / -0`，`+14.00 pp`），对话 95% CI `[+10.33, +18.00]` pp / 上下文 `[+9.44, +17.22]` pp，映射 `224 + 10` 项 `0` mismatch / `0` unobservable，隐私与回退 `5/5` 通过。
+  - `KdConv-dev + CrossWOZ-val`：`227 → 273/300`（`+46 / -0`，`+15.33 pp`），对话 95% CI `[+11.33, +19.67]` pp / 上下文 `[+8.81, +16.80]` pp，映射 `239 + 10` 项 `0` mismatch / `0` unobservable，隐私与回退 `5/5` 通过。
+  - 未测范围：`ContextPairRerankDeviceTest` 因测试机处于锁屏熄屏（`mDreamingLockscreen=true`）未完成；新版资产未重跑 root BMS 直接功耗对比（沿用既有 `LCP1` 零运行库、堆外直接缓冲实现，体积更小）。
+
+### 900 组真机 Top-5 基准对照（离线模拟 `ConservativePairReranker`）
+
+| 方案 | 体积（raw / gz） | TOTAL（900 组） | vs 基线 | vs 旧 A2 | `AISHELL` | `KdConv+CrossWOZ test` | `val` |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Rime 基线 | — | `704/900` (`78.22%`) | — | — | `244` | `233` | `227` |
+| 旧 A2 `LCP1` | `768 KB / 341 KB` | `779/900` (`86.56%`) | `+75 / -0` | — | `249` | `262` | `268` |
+| 仅 `emp>=2` 竞争裁剪 | `155 KB / 67 KB` | `792/900` (`88.00%`) | `+88 / -0` | `+13 / -0` | `249` | `272` | `271` |
+| **新版蒸馏 `LCP1`（现行）** | **`751 KB / 303 KB`** | **`802/900` (`89.11%`)** | **`+98 / -0`** | **`+23 / -0`** | **`254`** | **`275`** | **`273`** |
+| 独立实时 `Qwen2.5-0.5B`（上界，`m>=2.0`） | ~300–500 MB + 4 ABI `.so` | `787/900` (`87.44%`) | `+90 / -7` | `+8`（含 7 回退） | `269` | `261` | `257` |
+| 混合上界：新版 `LCP1` + 实时 `0.5B` 回退（`m>=2.0`） | `751 KB` + 端侧大模型 | `834/900` (`92.67%`) | — | `+39 / -7` vs 新 `LCP1` | — | — | — |
+
+- **内部 `train-tune`（3,000 组）**：新版蒸馏 `LCP1` 为 `+244 / -4`（`98.4%` 精确率），比仅 `emp>=2`（`+198 / -4`，`98.0%`）多救回 `46` 例且零新增错误；比无 `exp` 的 `rp_g1`（`+240 / -4`）多救回 `4` 例且零新增错误。
+- **关键结论**：单独端侧运行 `0.5B`/`1.5B` 在保守阈值（`m>=2.0`）下**不如**零运行库的蒸馏 `LCP1`（`787` vs `802`）；但 **混合模式**（`LCP1` 未命中时回退端侧 `0.5B`）在未覆盖的跨领域上下文上仍有 **`+39 / -7`（`+3.56 pp`，`92.67%`）** 的额外上界（尤其 `AISHELL` 新闻实体）。是否引入可选下载的端侧神经推理插件，需先决定包体／功耗／许可预算并完成四 ABI 审计。
+
+## 后续方向
+
+- **端侧可选神经重排（已接入，默认关闭）**：已接入 `com.microsoft.onnxruntime:onnxruntime-android:1.22.0`（MIT，`arm64-v8a` / `x86_64` 全 16 KiB 对齐，`minSdk 23` 保留并按运行时 `API 24+` 保护），支持两种显式许可的可选 `.zip` 模型包（不随 APK 打包、不改 `rime-lince` 子模块，保存在 `noBackupFilesDir/neural-rerank/`，SHA-256 严格校验）：
+  - `BAAI/bge-small-zh-v1.5`（MIT，裁剪词表 `INT8-full`，`12.93 MB` zip，GM1901 `9.8 ms` 2T / `6.4 ms` 4T，叠加 `LCP1` `m>=2.0` `838/900` `+37/-1`）
+  - `hfl/minirbt-h256`（Apache-2.0，裁剪词表 `INT8`，`9.67 MB` zip，GM1901 `8.6 ms` 1T / `8.5 ms` CPU，叠加 `LCP1` `m>=2.0` `829/900` `+30/-3`）
+  - 混合异步路径：仅在 `LCP1` 未命中且非隐私 `lince` 会话时异步推理，回填严格校验 `generation` / `candidateVersion` / `permissionRevision` / `context` / 候选集；`NeuralRerankDeviceTest` 在 GM1901 通过（`1.869s`）。远程一键下载已指向固定不可变发行 [`chinese-ime-tiny-rerank` `v1.0.0`](https://github.com/LIPiston/chinese-ime-tiny-rerank/releases/tag/v1.0.0)（两个资产直链均实测 `HTTP/2 200` 且字节数与 SHA-256 严格一致）。
 - **A1 / SDK 升级**：补 `clear_commit_history(RimeSessionId)` C API 后再评估默认开启 Rime 原生 `contextual_suggestions: true`。
 - **现有方案“联想”功能**：中文上屏后的接续词预测属于独立 Rime 资源功能，见 [PREDICTION.zh-CN.md](development/PREDICTION.zh-CN.md)。
 - **短时确认上屏日志（S1）**：位于开发者“帮帮猞猁”组，默认关闭、手动持续开关、独立 `noBackupFilesDir/short-session-capture/sessions.db`，见 [CORRECTION_RESEARCH.zh-CN.md](CORRECTION_RESEARCH.zh-CN.md#可选使用样本)。
@@ -79,5 +119,5 @@
 ## 评测与工具入口
 
 - 离线评估与语料审计命令：[CANDIDATE_RERANKING_EVALUATION.zh-CN.md](tools/CANDIDATE_RERANKING_EVALUATION.zh-CN.md)
-- `LCP1` 导出：[export_lcp1.py](../tools/candidate-rerank-eval/export_lcp1.py)
+- 离线神经蒸馏与 `LCP1` 导出：[mine_distill_candidates.py](../tools/candidate-rerank-eval/mine_distill_candidates.py)、[neural_teacher_score.py](../tools/candidate-rerank-eval/neural_teacher_score.py)、[neural_teacher_grid.py](../tools/candidate-rerank-eval/neural_teacher_grid.py)、[distill_to_lcp1.py](../tools/candidate-rerank-eval/distill_to_lcp1.py)、[export_lcp1.py](../tools/candidate-rerank-eval/export_lcp1.py)
 - 真机影子与功耗脚本：[run_a2_device.py](../tools/candidate-rerank-eval/run_a2_device.py)、[run_root_power_perf.py](../tools/candidate-rerank-eval/run_root_power_perf.py)

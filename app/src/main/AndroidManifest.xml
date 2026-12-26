@@ -2,6 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!-- Optional on-device neural reranker is strictly gated to API 24+ at runtime; keep minSdk 23. -->
+    <uses-sdk tools:overrideLibrary="ai.onnxruntime" />
+
     <!-- AndroidX uses this signature permission for RECEIVER_NOT_EXPORTED on API 23–32.
          Application startup (including automatic user sync) registers these receivers. -->
     <permission

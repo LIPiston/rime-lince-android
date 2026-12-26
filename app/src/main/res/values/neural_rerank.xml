@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="neural_rerank_enabled">神经上下文重排（实验）</string>
+    <string name="neural_rerank_summary">默认关闭。需先下载或导入可选模型包；仅在静态词对表未命中、非隐私会话时于本机异步运行小模型重排 Top-5 同字长候选，不上传任何前文。</string>
+    <string name="neural_rerank_model">重排模型</string>
+    <string name="neural_rerank_model_installed">已安装</string>
+    <string name="neural_rerank_model_missing">未安装</string>
+    <string name="neural_rerank_download">下载所选模型</string>
+    <string name="neural_rerank_download_summary">从 chinese-ime-tiny-rerank 官方 Release 下载并校验 SHA-256</string>
+    <string name="neural_rerank_download_installed_summary">当前所选模型已安装，无需重复下载</string>
+    <string name="neural_rerank_downloading">正在下载并校验模型…</string>
+    <string name="neural_rerank_download_ok">模型已下载并校验：%1$s</string>
+    <string name="neural_rerank_download_fail">模型下载失败：%1$s</string>
+    <string name="neural_rerank_import">导入本地模型包（.zip）</string>
+    <string name="neural_rerank_import_summary">选择已校验的官方模型压缩包，导入至本机私有不备份目录</string>
+    <string name="neural_rerank_importing">正在校验并导入模型…</string>
+    <string name="neural_rerank_import_ok">模型已导入：%1$s</string>
+    <string name="neural_rerank_import_fail">模型导入失败：%1$s</string>
+    <string name="neural_rerank_delete">删除已导入模型</string>
+    <string name="neural_rerank_delete_summary">释放本机模型文件并卸载推理会话</string>
+    <string name="neural_rerank_deleted">已删除神经重排模型</string>
+</resources>
