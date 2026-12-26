@@ -87,13 +87,15 @@ internal class PersonalContextPreferenceStore(
         if (!isValidKey(context, candidate)) return
         ensureLoaded()
         synchronized(lock) {
-            val bucket = data.getOrPut(context) { HashMap() }
-            val existing = bucket[candidate]
+            val existing = data[context]?.get(candidate)
             if (existing == null) {
                 if (totalEntries >= MAX_ENTRIES) evictOneLocked(nowMs)
+                // Acquire bucket AFTER eviction so it can never be detached from `data`.
+                val bucket = data.getOrPut(context) { HashMap() }
                 bucket[candidate] = Entry(count = 1, score = 1.0, lastUpdatedMs = nowMs)
                 totalEntries++
             } else {
+                val bucket = data.getOrPut(context) { HashMap() }
                 val decayed = decay(existing.score, existing.lastUpdatedMs, nowMs)
                 val nextCount = (existing.count + 1).coerceAtMost(MAX_COUNT)
                 val nextScore = min(decayed + 1.0, MAX_ITEM_SCORE)
@@ -232,8 +234,8 @@ internal class PersonalContextPreferenceStore(
             }
         }
         if (!tmp.renameTo(storageFile)) {
-            storageFile.delete()
-            tmp.renameTo(storageFile)
+            Timber.w("Failed to atomically replace personal context prefs file")
+            runCatching { tmp.delete() }
         }
     }
 

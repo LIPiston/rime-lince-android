@@ -76,5 +76,20 @@ class PersonalContextPreferenceStoreTest {
             store.recordSelection("测试", "词$i")
         }
         assertEquals(PersonalContextPreferenceStore.MAX_ENTRIES, store.entryCount())
+
+        // P2 regression: evicting the sole oldest entry of the same context bucket
+        // must not detach the newly inserted entry from `data`.
+        val now2 = longArrayOf(10_000_000L)
+        val (store2, _) = newStore(now2)
+        for (i in 0 until PersonalContextPreferenceStore.MAX_ENTRIES) {
+            val ctx = if (i == 0) "唯一" else "其他"
+            store2.recordSelection(ctx, "词$i", nowMs = now2[0] + i)
+        }
+        store2.recordSelection("唯一", "新词", nowMs = now2[0] + 10_000L)
+        store2.recordSelection("唯一", "新词", nowMs = now2[0] + 10_001L)
+        assertArrayEquals(
+            intArrayOf(1, 0),
+            store2.computeTopKPermutation("唯一", arrayOf("旧词", "新词"), nowMs = now2[0] + 10_002L),
+        )
     }
 }

@@ -68,7 +68,7 @@ def aliases(root, files):
             result[file.relative_to(root).as_posix()] = 'bundled/rime-lince/licenses/' + file.name
     for file in (root / 'docs/notices/spdx').glob('*.txt'):
         result[file.relative_to(root).as_posix()] = 'bundled/spdx-licenses/' + file.name
-    for prefix in ('clearurls', 'bundled/symbols'):
+    for prefix in ('clearurls', 'bundled/symbols', 'candidate-rerank'):
         for file in (root / 'app/src/main/assets' / prefix).iterdir():
             if file.is_file():
                 result[file.relative_to(root).as_posix()] = prefix + '/' + file.name

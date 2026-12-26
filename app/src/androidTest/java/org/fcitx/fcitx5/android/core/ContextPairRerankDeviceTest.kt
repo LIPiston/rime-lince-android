@@ -275,6 +275,22 @@ class ContextPairRerankDeviceTest {
         connection.runOnReady { sendKey(32, KeyState.Virtual.state); sendKey(32, KeyState.Virtual.state, up = true) }
         assertEquals("Space must commit reranked #0", "登记", awaitCommit())
 
+        // 3c2. Down arrow highlights displayed #1 ("等级"); Space must commit "等级", NOT "登记" (P1 #1 regression)
+        step("3c2-down-space-highlighted")
+        val (_, hlCands) = beginAndType("dengji", "不动产", expectedAnyCandidate = "登记")
+        assertEquals("登记", hlCands[0].text)
+        assertEquals("等级", hlCands[1].text)
+        connection.runOnReady { sendKey(0xff54, 0U); sendKey(0xff54, 0U, up = true) } // Down
+        connection.runOnReady { sendKey(32, 0U); sendKey(32, 0U, up = true) } // Space
+        assertEquals("Down+Space must commit highlighted displayed #1", "等级", awaitCommit())
+
+        // 3c3. NumLock (0x10) Space must still map through activeRerankMap to displayed #0 ("登记") (P1 #2 regression)
+        step("3c3-numlock-space")
+        val (_, numCands) = beginAndType("dengji", "不动产", expectedAnyCandidate = "登记")
+        assertEquals("登记", numCands[0].text)
+        connection.runOnReady { sendKey(32, 0x10U); sendKey(32, 0x10U, up = true) }
+        assertEquals("NumLock+Space must commit reranked #0", "登记", awaitCommit())
+
         // 3d. Digit key '1' (virtual) commits "登记", digit key '2' (hardware 0U) commits "等级"
         step("3d-digits")
         val (_, d1Cands) = beginAndType("dengji", "不动产", expectedAnyCandidate = "登记")

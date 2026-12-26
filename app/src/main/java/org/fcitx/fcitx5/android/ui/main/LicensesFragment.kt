@@ -64,7 +64,7 @@ class LicensesFragment : PaddingPreferenceFragment() {
         }
         val paths = (listOf(
             "bundled/project-licenses", "bundled/rime-lince/licenses",
-            "bundled/rime-sdk-licenses", "clearurls"
+            "bundled/rime-sdk-licenses", "clearurls", "candidate-rerank"
         ).flatMap { files(it) }.filter { !it.endsWith(".json") } +
             "bundled/symbols/emoji-search-LICENSE.txt").sorted()
         MaterialAlertDialogBuilder(requireContext())

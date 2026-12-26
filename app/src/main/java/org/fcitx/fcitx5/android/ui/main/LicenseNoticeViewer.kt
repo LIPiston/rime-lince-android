@@ -115,7 +115,9 @@ internal class LicenseNoticeViewer(private val context: Context) {
                 else -> parts.add(part)
             }
         }
-        return parts.joinToString("/").takeIf { it.startsWith("bundled/") || it.startsWith("clearurls/") }
+        return parts.joinToString("/").takeIf {
+            it.startsWith("bundled/") || it.startsWith("clearurls/") || it.startsWith("candidate-rerank/")
+        }
     }
 
     companion object {

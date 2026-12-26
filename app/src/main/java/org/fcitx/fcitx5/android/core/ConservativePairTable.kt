@@ -173,12 +173,7 @@ internal class ConservativePairTable private constructor(
                     if (n < 0) break
                     if (n == 0) continue
                     if (total + n > hint) {
-                        val rest = input.readBytes()
-                        val merged = ByteArray(total + n + rest.size)
-                        direct.flip()
-                        direct.get(merged, 0, total)
-                        System.arraycopy(chunk, 0, merged, total, n)
-                        System.arraycopy(rest, 0, merged, total + n, rest.size)
+                        val merged = readBoundedFallback(direct, total, chunk, n, input) ?: return null
                         return parse(merged)
                     }
                     direct.put(chunk, 0, n)
@@ -187,7 +182,48 @@ internal class ConservativePairTable private constructor(
                 direct.flip()
                 return parse(direct)
             }
-            return parse(input.readBytes())
+            val bytes = readBoundedStream(input) ?: return null
+            return parse(bytes)
+        }
+
+        private fun readBoundedFallback(
+            direct: ByteBuffer,
+            directBytes: Int,
+            chunk: ByteArray,
+            chunkBytes: Int,
+            input: InputStream,
+        ): ByteArray? {
+            val out = java.io.ByteArrayOutputStream(minOf(MAX_DIRECT_ALLOC_BYTES, directBytes + chunkBytes + STREAM_CHUNK_BYTES))
+            val tmp = ByteArray(minOf(directBytes, STREAM_CHUNK_BYTES))
+            direct.flip()
+            var copied = 0
+            while (copied < directBytes) {
+                val len = minOf(tmp.size, directBytes - copied)
+                direct.get(tmp, 0, len)
+                out.write(tmp, 0, len)
+                copied += len
+            }
+            out.write(chunk, 0, chunkBytes)
+            val buf = ByteArray(STREAM_CHUNK_BYTES)
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                if (out.size() + n > MAX_DIRECT_ALLOC_BYTES) return null
+                out.write(buf, 0, n)
+            }
+            return out.toByteArray()
+        }
+
+        private fun readBoundedStream(input: InputStream): ByteArray? {
+            val out = java.io.ByteArrayOutputStream()
+            val buf = ByteArray(STREAM_CHUNK_BYTES)
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                if (out.size() + n > MAX_DIRECT_ALLOC_BYTES) return null
+                out.write(buf, 0, n)
+            }
+            return out.toByteArray()
         }
 
         fun parse(bytes: ByteArray): ConservativePairTable? = parse(ByteBuffer.wrap(bytes))

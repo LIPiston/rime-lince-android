@@ -201,6 +201,9 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
         } catch (e: Exception) {
             Timber.w("Context pair table unavailable: %s", e.javaClass.simpleName)
             null
+        } catch (e: OutOfMemoryError) {
+            Timber.w("Context pair table out of memory: %s", e.javaClass.simpleName)
+            null
         }
     }
     private fun contextPairRerankEnabled(): Boolean =
@@ -735,7 +738,9 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
             if (!up) publicationState.clearCorrectionTransition()
             val enter = sym == 0xff0d || sym == 0xff8d || sym == 0xff0a
             val selectionKey = sym == 32 || sym == 0xff80 || sym in 48..57 || sym in 0xffb0..0xffb9
-            val noModifierStates = (states and KeyState.Virtual.state.inv()) == 0U
+            // Match engine.cpp rimeMask bits (Shift|CapsLock|Ctrl|Alt|Super); ignore NumLock/Virtual.
+            val rimeSignificantModifiers = (1U shl 0) or (1U shl 1) or (1U shl 2) or (1U shl 3) or (1U shl 6)
+            val noModifierStates = (states and rimeSignificantModifiers) == 0U
             val rerankTargetNative = if (!up && !bypass && noModifierStates && previous != null) {
                 val map = activeRerankMap
                 if (map != null && expected == map.generation &&
@@ -743,7 +748,7 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
                     previous.page == map.page && !previous.ascii && previous.schema == map.schema
                 ) {
                     val displayIdx = when (sym) {
-                        32, 0xff80 -> if (previous.highlighted <= 0) 0 else -1
+                        32, 0xff80 -> previous.highlighted.coerceAtLeast(0)
                         in '1'.code..'5'.code -> sym - '1'.code
                         in 0xffb1..0xffb5 -> sym - 0xffb1
                         else -> -1

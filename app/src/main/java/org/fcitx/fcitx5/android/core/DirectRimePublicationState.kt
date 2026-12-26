@@ -106,8 +106,16 @@ internal class DirectRimePublicationState(
         }
         val orderedCandidates = if (validPermutation != null) {
             Array(candidates.size) { displayIdx ->
-                if (displayIdx < validPermutation.size) candidates[validPermutation[displayIdx]]
-                else candidates[displayIdx]
+                if (displayIdx < validPermutation.size) {
+                    val moved = candidates[validPermutation[displayIdx]]
+                    val slotLabel = candidates[displayIdx].label
+                    if (moved.label == slotLabel) moved else CandidateWord(
+                        slotLabel,
+                        moved.text,
+                        moved.comment,
+                        moved.hideComment,
+                    )
+                } else candidates[displayIdx]
             }
         } else candidates
         val candidateEvent = DirectRimePresentation.candidateEvent(value, pagingMode, orderedCandidates)
