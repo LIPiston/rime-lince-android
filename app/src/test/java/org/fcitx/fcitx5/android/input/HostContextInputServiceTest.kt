@@ -14,6 +14,7 @@ import org.fcitx.fcitx5.android.core.CapabilityFlags
 import org.fcitx.fcitx5.android.core.HostContextSnapshot
 import org.fcitx.fcitx5.android.core.HostContextPermission
 import org.fcitx.fcitx5.android.daemon.FcitxDaemon
+import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.input.cursor.CursorTracker
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.editor.EditorApplicationShadow
 import org.junit.Assert.assertEquals
@@ -79,13 +80,47 @@ class HostContextInputServiceTest {
             .apply { isAccessible = true }
             .invoke(service) as HostContextSnapshot?
 
-    @Test fun ordinaryInputDoesNotReadContextBeforeScoringAndPrivacyGatesExist() {
-        val started = service(contextCollectionEnabled = false)
-        val connection = ReadingConnection(started)
-        attach(started, connection)
+    @Test fun disabledContextPreferencesDoNotReadEditorText() {
+        val prefs = AppPrefs.getInstance().internal
+        val options = listOf(prefs.contextPairRerankEnabled, prefs.personalContextPreferenceEnabled)
+        val saved = options.map { it.getValue() }
+        try {
+            options.forEach { it.setValue(false) }
+            val started = service(contextCollectionEnabled = false)
+            val connection = ReadingConnection(started)
+            attach(started, connection)
 
-        assertNull(capture(started))
-        assertEquals(0, connection.reads)
+            assertNull(capture(started))
+            assertEquals(0, connection.reads)
+        } finally {
+            options.zip(saved).forEach { (option, value) -> option.setValue(value) }
+        }
+    }
+
+    @Test fun eitherContextPreferenceIndependentlyEnablesCollectionAndDisablingStopsIt() {
+        val prefs = AppPrefs.getInstance().internal
+        val options = listOf(prefs.contextPairRerankEnabled, prefs.personalContextPreferenceEnabled)
+        val saved = options.map { it.getValue() }
+        try {
+            options.forEach { it.setValue(false) }
+            options.forEach { option ->
+                option.setValue(true)
+                val started = service(contextCollectionEnabled = false)
+                val connection = ReadingConnection(started)
+                attach(started, connection)
+                assertEquals(option.key, "编辑器前文", capture(started)?.text)
+                assertEquals(1, connection.reads)
+
+                option.setValue(false)
+                val stopped = service(contextCollectionEnabled = false)
+                val stoppedConnection = ReadingConnection(stopped)
+                attach(stopped, stoppedConnection)
+                assertNull(capture(stopped))
+                assertEquals(0, stoppedConnection.reads)
+            }
+        } finally {
+            options.zip(saved).forEach { (option, value) -> option.setValue(value) }
+        }
     }
 
     @Test fun ordinaryEditorContextIsReadOncePerComposition() {

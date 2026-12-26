@@ -17,9 +17,9 @@ import androidx.preference.PreferenceCategory
 import androidx.preference.PreferenceViewHolder
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
+import org.fcitx.fcitx5.android.data.prefs.ManagedPreferenceUi
 import org.fcitx.fcitx5.android.ui.common.PaddingPreferenceFragment
 import org.fcitx.fcitx5.android.ui.main.MainViewModel
-import org.fcitx.fcitx5.android.ui.main.modified.MySwitchPreference
 import org.fcitx.fcitx5.android.ui.main.settings.SettingsRoute
 import org.fcitx.fcitx5.android.ui.main.settings.search.scrollToPendingPreference
 import org.fcitx.fcitx5.android.utils.lazyRoute
@@ -88,36 +88,19 @@ class SettingsGroupFragment : PaddingPreferenceFragment() {
                     widgetLayoutResource = R.layout.preference_settings_navigation
                 })
                 if (spec.id == SettingsGroupSpecs.ID_INPUT && entry.title == R.string.lince_model_title) {
-                    addPreference(MySwitchPreference(context).apply {
-                        key = "context_pair_rerank_enabled"
-                        isPersistent = false
-                        setDefaultValue(true)
-                        isIconSpaceReserved = false
-                        isSingleLineTitle = false
-                        setTitle(R.string.context_pair_rerank_enabled)
-                        setSummary(R.string.context_pair_rerank_summary)
-                        val pref = AppPrefs.getInstance().internal.contextPairRerankEnabled
-                        isChecked = pref.getValue()
-                        setOnPreferenceChangeListener { _, value ->
-                            pref.setValue(value == true)
-                            true
-                        }
-                    })
-                    addPreference(MySwitchPreference(context).apply {
-                        key = "personal_context_preference_enabled"
-                        isPersistent = false
-                        setDefaultValue(false)
-                        isIconSpaceReserved = false
-                        isSingleLineTitle = false
-                        setTitle(R.string.personal_context_preference_enabled)
-                        setSummary(R.string.personal_context_preference_summary)
-                        val pref = AppPrefs.getInstance().internal.personalContextPreferenceEnabled
-                        isChecked = pref.getValue()
-                        setOnPreferenceChangeListener { _, value ->
-                            pref.setValue(value == true)
-                            true
-                        }
-                    })
+                    val internal = AppPrefs.getInstance().internal
+                    // Let attachment read the persisted value; a non-persistent switch would
+                    // replace a manually assigned isChecked with its default on every visit.
+                    listOf(
+                        Triple(internal.contextPairRerankEnabled,
+                            R.string.context_pair_rerank_enabled, R.string.context_pair_rerank_summary),
+                        Triple(internal.personalContextPreferenceEnabled,
+                            R.string.personal_context_preference_enabled, R.string.personal_context_preference_summary),
+                    ).forEach { (pref, title, summary) ->
+                        addPreference(ManagedPreferenceUi.Switch(
+                            title, pref.key, pref.defaultValue, summary
+                        ).createUi(context))
+                    }
                     addPreference(Preference(context).apply {
                         key = "personal_context_preference_clear"
                         isPersistent = false

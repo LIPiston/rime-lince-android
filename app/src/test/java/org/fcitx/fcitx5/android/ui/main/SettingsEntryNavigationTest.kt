@@ -206,6 +206,71 @@ class SettingsEntryNavigationTest {
         assertNull(appearance.preferenceKey)
     }
 
+    @Test fun contextPreferencesKeepSavedChoicesWhenOpeningAndRebuildingInputPage() {
+        val options = listOf(AppPrefs.getInstance().internal.contextPairRerankEnabled,
+            AppPrefs.getInstance().internal.personalContextPreferenceEnabled)
+        options.forEach { it.setValue(!it.defaultValue) }
+        // A new Activity must also read the saved choices, without writing defaults back.
+        repeat(2) {
+            page { activity, current ->
+                val host = activity.supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as NavHostFragment
+                repeat(2) {
+                    host.navController.navigate(SettingsRoute.SettingsGroup(SettingsGroupSpecs.ID_INPUT))
+                    val fragment = current()
+                    options.forEach { option ->
+                        val switch = checkNotNull(fragment.findPreference<SwitchPreferenceCompat>(option.key))
+                        assertEquals(option.key, !option.defaultValue, switch.isChecked)
+                        assertEquals(option.key, !option.defaultValue, option.getValue())
+                        assertEquals(option.key, !option.defaultValue,
+                            navigationStorage.getBoolean(option.key, option.defaultValue))
+                    }
+                    assertTrue(host.navController.popBackStack())
+                    current()
+                }
+            }
+        }
+    }
+
+    @Test fun contextPreferenceClicksAndResetsPersistAcrossChildAndGroupNavigation() = page { activity, current ->
+        val options = listOf(AppPrefs.getInstance().internal.contextPairRerankEnabled,
+            AppPrefs.getInstance().internal.personalContextPreferenceEnabled)
+        assertTrue(navigationStorage.edit().apply { options.forEach { remove(it.key) } }.commit())
+        val host = activity.supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as NavHostFragment
+        fun openInputPage(): PreferenceFragmentCompat {
+            host.navController.navigate(SettingsRoute.SettingsGroup(SettingsGroupSpecs.ID_INPUT))
+            return current()
+        }
+        fun assertChoices(fragment: PreferenceFragmentCompat, defaults: Boolean) {
+            options.forEach { option ->
+                val expected = if (defaults) option.defaultValue else !option.defaultValue
+                val switch = checkNotNull(fragment.findPreference<SwitchPreferenceCompat>(option.key))
+                assertEquals(option.key, expected, switch.isChecked)
+                assertEquals(option.key, expected, option.getValue())
+                assertEquals(option.key, expected, navigationStorage.getBoolean(option.key, !expected))
+            }
+        }
+        val fragment = openInputPage()
+        options.forEach { option ->
+            checkNotNull(fragment.findPreference<SwitchPreferenceCompat>(option.key)).performClick()
+        }
+        assertChoices(fragment, defaults = false)
+        host.navController.navigate(SettingsRoute.LinceInputSettings("grammar"))
+        current()
+        assertTrue(host.navController.popBackStack())
+        assertChoices(current(), defaults = false)
+        assertTrue(host.navController.popBackStack())
+        current()
+        val rebuilt = openInputPage()
+        assertChoices(rebuilt, defaults = false)
+        options.forEach { option ->
+            checkNotNull(rebuilt.findPreference<SwitchPreferenceCompat>(option.key)).restore()
+        }
+        assertChoices(rebuilt, defaults = true)
+        assertTrue(host.navController.popBackStack())
+        current()
+        assertChoices(openInputPage(), defaults = true)
+    }
+
     @Test fun appearanceGroupKeepsThemeCustomizationWithoutIconThemeBundles() = page { activity, _ ->
         val entries = requireNotNull(SettingsGroupSpecs.find(SettingsGroupSpecs.ID_APPEARANCE))
             .entries(activity)
@@ -229,11 +294,11 @@ class SettingsEntryNavigationTest {
         val rerankPref = preferences[longSentenceIndex + 2] as androidx.preference.SwitchPreferenceCompat
         assertEquals("context_pair_rerank_enabled", rerankPref.key)
         assertEquals(activity.getString(R.string.context_pair_rerank_enabled), rerankPref.title.toString())
-        assertFalse(rerankPref.isPersistent)
+        assertTrue(rerankPref.isPersistent)
         assertTrue("Context pair rerank must default to checked (ON)", rerankPref.isChecked)
         val personalPref = preferences[longSentenceIndex + 3] as androidx.preference.SwitchPreferenceCompat
         assertEquals("personal_context_preference_enabled", personalPref.key)
-        assertFalse(personalPref.isPersistent)
+        assertTrue(personalPref.isPersistent)
         assertFalse("Personal context preference must default to unchecked (OFF)", personalPref.isChecked)
         assertEquals("personal_context_preference_clear", preferences[longSentenceIndex + 4].key)
         val correctionIndex = categories[2].index

@@ -66,6 +66,7 @@
 - **实现**：[PersonalContextPreferenceStore.kt](../app/src/main/java/org/fcitx/fcitx5/android/core/PersonalContextPreferenceStore.kt)。
 - **存储与策略**：`noBackupFilesDir/personal-context-prefs/pairs.tsv`（排除 Android 备份、Rime userdb、WebDAV），异步单线程原子写；上限 `2,000` 条、30 天半衰期时间衰减、单项分上限 `12.0`、确认次数 ≥ 2 且衰减分 ≥ 1.5 才生效、严格同字长保护。
 - **接入**：仅在 `DirectRimeBackend` 确认整段上屏（`result.ready && result.generation == inputSession && result.commit == pending.chosen && result.preedit.isEmpty()`）且非隐私会话时记录；与静态 `LCP1` 开关独立，个人严格证据优先，未命中回退 `LCP1`。
+- **设置持久化**：个人偏好与静态重排开关均使用应用偏好存储；进入或重建设置页读取已保存的选择，页面初始化不以默认值覆盖它。长按重置分别恢复个人偏好默认关闭、静态重排默认开启；清空个人词对记录不改变开关。
 - **验证**：`PersonalContextPreferenceStoreTest` 与 `SettingsEntryNavigationTest` 等 58/58 JVM 用例通过；长期真实用户回放验收前保持默认关闭。
 
 ## 阶段 4 待办与后续方向
