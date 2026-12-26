@@ -8,9 +8,11 @@ package org.fcitx.fcitx5.android.input.candidates.expanded.window
 import android.graphics.drawable.ShapeDrawable
 import android.graphics.drawable.shapes.RectShape
 import android.view.View
+import android.view.ViewTreeObserver
 import androidx.lifecycle.lifecycleScope
 import androidx.paging.Pager
 import androidx.paging.PagingConfig
+import androidx.paging.LoadState
 import androidx.recyclerview.widget.RecyclerView
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collectLatest
@@ -72,6 +74,28 @@ abstract class BaseExpandedCandidateWindow<T : BaseExpandedCandidateWindow<T>>(t
     private val preeditState: PreeditEmptyStateComponent by manager.must()
     // Stroke listeners and deferred paging callbacks must stop as soon as this window detaches.
     private var attached = false
+    private var animateExit = false
+    private var entrancePending = false
+    private var entranceReady = false
+    private var displayedRequest: ExpandedCandidateRefreshRequest? = null
+    private val pagesUpdated: () -> Unit = {
+        horizontalCandidate.cancelCandidateAnimation()
+        entranceReady = entrancePending
+    }
+    private val entrancePreDraw = ViewTreeObserver.OnPreDrawListener {
+        val request = displayedRequest
+        val first = if (adapter.itemCount > 0) adapter.peek(0) else null
+        if (attached && entrancePending && entranceReady && request != null && first != null &&
+            candidateLayout.recyclerView.findViewHolderForAdapterPosition(0) != null &&
+            adapter.loadStateFlow.value.refresh is LoadState.NotLoading &&
+            horizontalCandidate.isCurrentExpandedRequest(request) &&
+            horizontalCandidate.matchesExpandedCandidate(request, first)
+        ) {
+            entrancePending = false
+            horizontalCandidate.animateCandidateRows(candidateLayout.recyclerView, expanding = true)
+        }
+        true
+    }
     private var panel = FcitxEvent.InputPanelEvent.Data()
     private val sourceChanged: () -> Unit = { if (attached) updateTabs(panel.tabs) }
     private fun keepsStrokePanel(): Boolean =
@@ -82,7 +106,10 @@ abstract class BaseExpandedCandidateWindow<T : BaseExpandedCandidateWindow<T>>(t
 
 
     override fun enterAnimation(lastWindow: org.fcitx.fcitx5.android.input.wm.InputWindow): androidx.transition.Transition? = null
-    override fun exitAnimation(nextWindow: org.fcitx.fcitx5.android.input.wm.InputWindow): androidx.transition.Transition? = null
+    override fun exitAnimation(nextWindow: org.fcitx.fcitx5.android.input.wm.InputWindow): androidx.transition.Transition? {
+        animateExit = nextWindow is KeyboardWindow
+        return null
+    }
 
     protected val dividerDrawable by lazy {
         ShapeDrawable(RectShape()).apply {
@@ -97,6 +124,9 @@ abstract class BaseExpandedCandidateWindow<T : BaseExpandedCandidateWindow<T>>(t
 
     final override fun onCreateView(): View {
         candidateLayout = onCreateCandidateLayout().apply {
+            recyclerView.addOnLayoutChangeListener { _, l, t, r, b, oldL, oldT, oldR, oldB ->
+                if (l != oldL || t != oldT || r != oldR || b != oldB) horizontalCandidate.cancelCandidateAnimation()
+            }
             scrollableTabs.apply {
                 adapter = tabsAdapter
                 layoutManager = verticalLayoutManager()
@@ -202,6 +232,12 @@ abstract class BaseExpandedCandidateWindow<T : BaseExpandedCandidateWindow<T>>(t
         if (attached) return
         attached = true
         bar.expandButtonStateMachine.push(ExpandedCandidatesAttached)
+        horizontalCandidate.setExpanded(true)
+        entrancePending = true
+        entranceReady = false
+        adapter.addOnPagesUpdatedListener(pagesUpdated)
+        candidateLayout.recyclerView.viewTreeObserver.addOnPreDrawListener(entrancePreDraw)
+        candidateLayout.recyclerView.addOnScrollListener(animationScrollListener)
         candidateLayout.embeddedKeyboard.also {
             it.onReturnDrawableUpdate(returnKeyDrawable.resourceId)
             it.onReturnDrawableOverride(returnKeyDrawable.iconThemeDrawable)
@@ -241,9 +277,15 @@ abstract class BaseExpandedCandidateWindow<T : BaseExpandedCandidateWindow<T>>(t
         // A zero offset is valid while the horizontal row has not laid out yet.
         // It must not immediately close the window that was just expanded.
         if (!horizontalCandidate.isCurrentExpandedRequest(request)) return
-        if (horizontalCandidate.adapter.candidates.isEmpty() && !keepsStrokePanel()) {
+        if (!horizontalCandidate.hasCandidates && !keepsStrokePanel()) {
             windowManager.attachWindow(KeyboardWindow)
         } else {
+            if (displayedRequest != request) {
+                horizontalCandidate.cancelCandidateAnimation()
+                if (displayedRequest?.generation?.let { it != request.generation } == true) entrancePending = false
+                entranceReady = false
+                displayedRequest = request
+            }
             runOffsetRefresh(request)
         }
     }
@@ -295,6 +337,7 @@ abstract class BaseExpandedCandidateWindow<T : BaseExpandedCandidateWindow<T>>(t
     }
 
     fun bindCandidateUiViewHolder(holder: CandidateViewHolder) {
+        horizontalCandidate.cancelCandidateAnimation()
         holder.itemView.setOnClickListener {
             val position = holder.bindingAdapterPosition
             val candidate = if (position in 0 until adapter.itemCount) adapter.peek(position) else null
@@ -317,6 +360,7 @@ abstract class BaseExpandedCandidateWindow<T : BaseExpandedCandidateWindow<T>>(t
     }
 
     fun recycleCandidateViewHolder(holder: CandidateViewHolder) {
+        horizontalCandidate.cancelCandidateAnimation()
         holder.itemView.setOnClickListener(null)
         holder.itemView.setOnLongClickListener(null)
         inputView.unbindCandidateGesture(holder.ui.root)
@@ -325,6 +369,17 @@ abstract class BaseExpandedCandidateWindow<T : BaseExpandedCandidateWindow<T>>(t
     override fun onDetached() {
         if (!attached) return
         attached = false
+        entrancePending = false
+        adapter.removeOnPagesUpdatedListener(pagesUpdated)
+        candidateLayout.recyclerView.viewTreeObserver.removeOnPreDrawListener(entrancePreDraw)
+        candidateLayout.recyclerView.removeOnScrollListener(animationScrollListener)
+        horizontalCandidate.cancelCandidateAnimation()
+        val collapseRequest = displayedRequest?.takeIf(horizontalCandidate::isCurrentExpandedRequest)
+        horizontalCandidate.setExpanded(false)
+        if (animateExit && collapseRequest != null && !preeditState.isEmpty) {
+            horizontalCandidate.animateCandidateRows(candidateLayout.recyclerView, expanding = false)
+        }
+        displayedRequest = null
         sourceKeyboard.removeCandidateFilterSourceListener(sourceChanged)
         candidateLayout.strokeActionListener = null
         bar.expandButtonStateMachine.push(
@@ -348,6 +403,15 @@ abstract class BaseExpandedCandidateWindow<T : BaseExpandedCandidateWindow<T>>(t
         }
     }
 
+    private val animationScrollListener = object : RecyclerView.OnScrollListener() {
+        override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
+            if (newState != RecyclerView.SCROLL_STATE_IDLE) {
+                entrancePending = false
+                horizontalCandidate.cancelCandidateAnimation()
+            }
+        }
+    }
+
     override fun onReturnKeyDrawableUpdate(resourceId: Int) {
         candidateLayout.embeddedKeyboard.onReturnDrawableUpdate(resourceId)
         candidateLayout.embeddedKeyboard.onReturnDrawableOverride(returnKeyDrawable.iconThemeDrawable)
@@ -357,6 +421,7 @@ abstract class BaseExpandedCandidateWindow<T : BaseExpandedCandidateWindow<T>>(t
         val hadStroke = keepsStrokePanel()
         panel = data
         if (!attached) return
+        horizontalCandidate.cancelCandidateAnimation()
         updateTabs(data.tabs)
         if (hadStroke && !keepsStrokePanel() && preeditState.isEmpty) {
             windowManager.attachWindow(KeyboardWindow)

@@ -6,23 +6,23 @@
 package org.fcitx.fcitx5.android.input.candidates.expanded
 
 import androidx.recyclerview.widget.GridLayoutManager
-import kotlin.math.ceil
-import kotlin.math.max
 import kotlin.math.min
 
 class SpanHelper(
     private val adapter: GridPagingCandidateViewAdapter,
-    private val manager: GridLayoutManager
+    private val manager: GridLayoutManager,
+    private val dividerWidth: Int = 0,
 ) : GridLayoutManager.SpanSizeLookup() {
 
     data class ItemLayout(val spanIndex: Int, val spanSize: Int, val groupIndex: Int)
 
     private val layout = ArrayList<ItemLayout>()
+    private var viewportWidth = -1
+    private var measurementVersion = -1L
 
-    private fun getMinSpanSize(position: Int) = min(
-        // approximately three characters or one Chinese characters per span
-        // at least one span for each word, in case measureWidth got zero due to whatever font issues
-        max(1, ceil(adapter.measureWidth(position) / 1.5).toInt()), manager.spanCount
+    private fun getMinSpanSize(position: Int) = candidateSpanSize(
+        adapter.measureWidth(position), manager.width - manager.paddingLeft - manager.paddingRight,
+        manager.spanCount, dividerWidth,
     )
 
     /**
@@ -41,6 +41,13 @@ class SpanHelper(
      * Ensure layout of item at [position] in [adapter] have been calculated and return its layout
      */
     private fun layoutItem(position: Int): ItemLayout {
+        val width = manager.width - manager.paddingLeft - manager.paddingRight
+        val version = adapter.measurementVersion
+        if (viewportWidth != width || measurementVersion != version) {
+            invalidate()
+            viewportWidth = width
+            measurementVersion = version
+        }
         // skip calculation if we already have the result
         if (layout.size > position) return layout[position]
         val spanCount = manager.spanCount

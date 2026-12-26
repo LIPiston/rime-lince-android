@@ -8,6 +8,16 @@ package org.fcitx.fcitx5.android.input.candidates.expanded
 import org.fcitx.fcitx5.android.core.CandidateWord
 import org.fcitx.fcitx5.android.core.sameSelectionTargets
 
+/** Page fetches omit slot labels and use global targets; neither difference means new text. */
+internal fun matchesExpandedCandidateIdentity(expected: CandidateWord, actual: CandidateWord): Boolean {
+    if (expected.text != actual.text || expected.comment != actual.comment ||
+        expected.spaceBetweenComment != actual.spaceBetweenComment || expected.hideComment != actual.hideComment
+    ) return false
+    val a = expected.selectionTarget
+    val b = actual.selectionTarget
+    return if (a == null || b == null) a == b else a.context == b.context && a.index == b.index
+}
+
 /**
  * 展开候选面板的一次取数请求：从 [offset] 开始分页。
  *

@@ -13,6 +13,7 @@ import com.google.android.flexbox.AlignItems
 import com.google.android.flexbox.FlexboxLayoutManager
 import com.google.android.flexbox.JustifyContent
 import org.fcitx.fcitx5.android.input.candidates.CandidateViewHolder
+import org.fcitx.fcitx5.android.input.candidates.CandidateTextMeasurement
 import org.fcitx.fcitx5.android.input.candidates.expanded.ExpandedCandidateLayout
 import org.fcitx.fcitx5.android.input.candidates.expanded.PagingCandidateViewAdapter
 import org.fcitx.fcitx5.android.input.candidates.expanded.decoration.FlexboxHorizontalDecoration
@@ -23,21 +24,37 @@ import splitties.views.setPaddingDp
 class FlexboxExpandedCandidateWindow :
     BaseExpandedCandidateWindow<FlexboxExpandedCandidateWindow>(FlexboxExpandedCandidateWindow::class) {
 
+    private val measurement by lazy { CandidateTextMeasurement(context) }
+    private var candidateViewport: RecyclerView? = null
+
     override val adapter by lazy {
         object : PagingCandidateViewAdapter(theme) {
             override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): CandidateViewHolder {
                 return super.onCreateViewHolder(parent, viewType).apply {
+                    ui.setHorizontalOverflowEnabled(true)
                     itemView.apply {
                         minimumWidth = dp(40)
                         setPaddingDp(10, 0, 10, 0)
-                        layoutParams = FlexboxLayoutManager.LayoutParams(wrapContent, dp(40))
-                            .apply { flexGrow = 1f }
+                        layoutParams = FlexboxLayoutManager.LayoutParams(wrapContent, maxOf(dp(40), measurement.height()))
+                            .apply {
+                                flexGrow = 1f
+                                flexShrink = 0f
+                                val available = maxOf(parent.width, parent.measuredWidth) - parent.paddingLeft - parent.paddingRight
+                                if (available > 0) maxWidth = available
+                            }
                     }
                 }
             }
 
             override fun onBindViewHolder(holder: CandidateViewHolder, position: Int) {
                 super.onBindViewHolder(holder, position)
+                (holder.itemView.layoutParams as FlexboxLayoutManager.LayoutParams).apply {
+                    height = maxOf(holder.itemView.dp(40), measurement.height())
+                    candidateViewport?.let { viewport ->
+                        val available = maxOf(viewport.width, viewport.measuredWidth) - viewport.paddingLeft - viewport.paddingRight
+                        if (available > 0) maxWidth = available
+                    }
+                }
                 bindCandidateUiViewHolder(holder)
             }
 
@@ -58,9 +75,19 @@ class FlexboxExpandedCandidateWindow :
     override fun onCreateCandidateLayout(): ExpandedCandidateLayout =
         ExpandedCandidateLayout(context, theme).apply {
             recyclerView.apply {
+                candidateViewport = this
                 adapter = this@FlexboxExpandedCandidateWindow.adapter
                 layoutManager = this@FlexboxExpandedCandidateWindow.layoutManager
                 addItemDecoration(FlexboxHorizontalDecoration(dividerDrawable))
+                addOnLayoutChangeListener { _, l, _, r, _, oldL, _, oldR, _ ->
+                    if (r - l != oldR - oldL) {
+                        for (i in 0 until childCount) {
+                            (getChildAt(i).layoutParams as FlexboxLayoutManager.LayoutParams).maxWidth =
+                                (width - paddingLeft - paddingRight).coerceAtLeast(1)
+                        }
+                        requestLayout()
+                    }
+                }
                 addOnScrollListener(object : RecyclerView.OnScrollListener() {
                     override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
                         this@FlexboxExpandedCandidateWindow.layoutManager.apply {

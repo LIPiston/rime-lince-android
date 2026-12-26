@@ -35,6 +35,13 @@ open class HorizontalCandidateViewAdapter(
     private var candidateIndexBadgeEnabled = initialCandidateIndexBadgeEnabled
     private var candidateIndexBadgePosition = initialCandidateIndexBadgePosition
     private var candidateIndexBadgeContent = initialCandidateIndexBadgeContent
+    private var expandedWidths: IntArray? = null
+
+    internal fun setExpandedWidths(widths: IntArray?) {
+        if (expandedWidths.contentEquals(widths)) return
+        expandedWidths = widths
+        notifyDataSetChanged()
+    }
 
     fun setHorizontalOverflowEnabled(enabled: Boolean) {
         if (horizontalOverflowEnabled == enabled) return
@@ -204,7 +211,8 @@ open class HorizontalCandidateViewAdapter(
 
     @CallSuper
     override fun onBindViewHolder(holder: CandidateViewHolder, position: Int) {
-        holder.ui.setHorizontalOverflowEnabled(horizontalOverflowEnabled)
+        holder.itemView.layoutParams.width = expandedWidths?.getOrNull(position) ?: wrapContent
+        holder.ui.setHorizontalOverflowEnabled(expandedWidths != null || horizontalOverflowEnabled)
         holder.ui.setActive(position == activeIndex)
         val candidate = candidates[position]
         holder.ui.setIndexBadge(

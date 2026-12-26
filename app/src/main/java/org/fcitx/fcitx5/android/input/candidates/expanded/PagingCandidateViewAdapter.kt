@@ -62,7 +62,24 @@ open class PagingCandidateViewAdapter(val theme: Theme) :
     }
 
     override fun onBindViewHolder(holder: CandidateViewHolder, position: Int) {
+        holder.itemView.apply {
+            animate().cancel()
+            translationX = 0f
+            translationY = 0f
+            alpha = 1f
+        }
         val candidate = getItem(position) ?: CandidateWord.Empty
         holder.update(position + offset, candidate)
+    }
+
+    override fun onViewRecycled(holder: CandidateViewHolder) {
+        holder.itemView.apply {
+            animate().cancel()
+            translationX = 0f
+            translationY = 0f
+            alpha = 1f
+        }
+        holder.clear()
+        super.onViewRecycled(holder)
     }
 }
