@@ -86,8 +86,26 @@ object SettingsGroupSpecs {
     const val ID_INPUT = "input"
     const val ID_APPEARANCE = "appearance"
     const val ID_CONVENIENCE = "convenience"
+    const val ID_INTELLIGENCE = "intelligence"
 
     private val all: List<SettingsGroupSpec> = listOf(
+        // Minimal bridge until the input/scheme redesign owns its dedicated enhancement page.
+        // Reuse existing destinations and persisted controls; do not copy preference state here.
+        SettingsGroupSpec(ID_INTELLIGENCE, R.string.settings_group_intelligence,
+            R.string.settings_group_intelligence_summary, R.drawable.ic_baseline_auto_awesome_24, {
+                buildList {
+                    add(SettingsGroupEntry.route(R.string.lince_model_title, R.drawable.ic_settings_download,
+                        SettingsRoute.LinceInputSettings("grammar")))
+                    add(SettingsGroupEntry.route(R.string.context_pair_rerank_enabled,
+                        R.drawable.ic_baseline_list_alt_24, SettingsRoute.SettingsGroup(ID_INPUT),
+                        R.string.settings_home_context_location))
+                    if (NeuralContextReranker.isRuntimeSupported()) {
+                        add(SettingsGroupEntry.route(R.string.neural_rerank_page_title,
+                            R.drawable.ic_baseline_auto_awesome_24, SettingsRoute.NeuralRerankSettings,
+                            R.string.neural_rerank_entry_summary))
+                    }
+                }
+            }),
         SettingsGroupSpec(ID_SCHEME, R.string.settings_group_scheme,
             R.string.settings_group_scheme_summary, R.drawable.ic_status_rime, { emptyList() }),
         SettingsGroupSpec(

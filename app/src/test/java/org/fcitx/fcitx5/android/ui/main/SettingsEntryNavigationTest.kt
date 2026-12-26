@@ -779,15 +779,157 @@ class SettingsEntryNavigationTest {
         assertEquals(R.id.rime_redeploy_entry, menu.getItem(0).itemId)
         assertTrue((menu.getItem(0) as MenuItemImpl).requiresActionButton())
         val basic = home.preferenceScreen.find(activity.getString(R.string.settings_home_category_daily)) as PreferenceGroup
-        assertEquals("基础", basic.title)
+        assertEquals("日常输入", basic.title)
+        assertEquals(listOf(R.string.settings_group_scheme, R.string.settings_group_input,
+            R.string.settings_group_intelligence, R.string.keyboard_category_voice).map(activity::getString),
+            basic.entries().map { it.title })
+        val keyboardAppearance = home.preferenceScreen.find(activity.getString(
+            R.string.settings_home_category_keyboard_appearance)) as PreferenceGroup
+        assertEquals(listOf(R.string.settings_group_keyboard, R.string.settings_group_appearance,
+            R.string.settings_group_convenience).map(activity::getString), keyboardAppearance.entries().map { it.title })
         assertEquals(activity.getString(R.string.settings_group_scheme), basic.entries().first().title)
         val testInput = menu.getItem(1)
         assertEquals(R.id.keyboard_test_entry, testInput.itemId)
         assertTrue(testInput.isVisible && testInput.isEnabled)
         assertTrue((testInput as MenuItemImpl).requiresActionButton())
         val more = home.preferenceScreen.find(activity.getString(R.string.settings_home_category_more)) as PreferenceGroup
+        assertEquals(listOf(R.string.settings_group_data, R.string.stats_title,
+            R.string.settings_group_advanced, R.string.about).map(activity::getString), more.entries().map { it.title })
         assertEquals(activity.getString(R.string.about), more.entries().last().title)
         assertFalse(more.entries().any { it.title == activity.getString(R.string.faq) || it.title == activity.getString(R.string.developer) })
+    }
+
+    @Test fun homeEnhancementAndVoiceReuseExistingDestinations() = page { activity, current ->
+        val home = current() as MainFragment
+        home.preferenceScreen.find(activity.getString(R.string.settings_group_intelligence)).performClick()
+        val enhancement = current() as SettingsGroupFragment
+        enhancement.preferenceScreen.find(activity.getString(R.string.lince_model_title)).performClick()
+        assertTrue(current() is org.fcitx.fcitx5.android.ui.main.settings.behavior.LinceInputSettingsFragment)
+        val host = activity.supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as NavHostFragment
+        host.navController.popBackStack(SettingsRoute.Index, false)
+        current().preferenceScreen.find(activity.getString(R.string.keyboard_category_voice)).performClick()
+        assertTrue(current() is KeyboardGroupFragment)
+        assertTrue(SettingsSearchIndex.filter(activity, SettingsSearchIndex.entries(activity), "智能增强")
+            .any { it.route == SettingsRoute.SettingsGroup(SettingsGroupSpecs.ID_INTELLIGENCE) })
+        host.navController.popBackStack(SettingsRoute.Index, false)
+        current().preferenceScreen.find(activity.getString(R.string.stats_title)).performClick()
+        assertEquals(org.fcitx.fcitx5.android.ui.main.stats.InputStatsActivity::class.java.name,
+            shadowOf(activity).nextStartedActivity.component?.className)
+    }
+
+    @Test fun homeSearchKeepsFocusAndBackRestoresAllThreeGroups() = page(resumed = true) { activity, current ->
+        val home = current() as MainFragment
+        val search = home.findPreference<org.fcitx.fcitx5.android.ui.main.settings.search.SettingsSearchPreference>(
+            "settings_search")!!
+        val adapter = PreferenceGroupAdapter(home.preferenceScreen)
+        val holder = adapter.onCreateViewHolder(FrameLayout(home.requireContext()), adapter.getItemViewType(0))
+        adapter.onBindViewHolder(holder, 0)
+        val input = holder.itemView.findViewById<android.widget.EditText>(R.id.settings_search_input)
+        input.requestFocus()
+        input.setText("候选")
+        shadowOf(Looper.getMainLooper()).idle()
+        adapter.onBindViewHolder(holder, 0)
+        assertEquals("候选", input.text.toString())
+        assertTrue(input.hasFocus())
+        assertTrue(activity.onBackPressedDispatcher.hasEnabledCallbacks())
+        activity.onBackPressedDispatcher.onBackPressed()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertFalse(search.hasQuery)
+        assertFalse(input.hasFocus())
+        assertEquals(3, home.preferenceScreen.entries().filterIsInstance<PreferenceCategory>()
+            .count { it.isVisible && it.title != null })
+        input.setText("   ")
+        assertFalse(search.hasQuery)
+    }
+
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Config(sdk = [35], qualifiers = "zh-rCN-w360dp-h800dp-mdpi")
+    fun homeHeaderFollowsActualAppBarAndKeepsMenusReachableInBothDirections() {
+        val app = RuntimeEnvironment.getApplication()
+        val original = org.fcitx.fcitx5.android.data.prefs.SettingsUiPreferences.read(app)
+        data class Preview(val dark: Boolean, val scale: Float, val width: Int, val rtl: Boolean)
+        try {
+            for ((dark, scale, width, rtl) in listOf(
+                Preview(false, 1f, 360, false), Preview(true, 1f, 360, false),
+                Preview(false, 1.5f, 300, true))) {
+                RuntimeEnvironment.setFontScale(scale)
+                org.fcitx.fcitx5.android.data.prefs.SettingsUiPreferences.save(app, original.copy(
+                    mode = if (dark) "dark" else "light", palette = "sea_salt", followKeyboardTheme = false))
+                page { _, current ->
+                    val home = current() as MainFragment
+                    val root = home.requireView()
+                    root.layoutDirection = if (rtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+                    fun layoutPage() {
+                        repeat(4) {
+                            root.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                                View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY))
+                            root.layout(0, 0, width, 800)
+                            shadowOf(Looper.getMainLooper()).idle()
+                        }
+                    }
+                    val bar = root.findViewById<com.google.android.material.appbar.AppBarLayout>(R.id.app_bar)
+                    val header = root.findViewById<SettingsHomeHeader>(R.id.settings_home_header)
+                    val icon = root.findViewById<View>(R.id.settings_home_icon)
+                    val burst = root.findViewById<View>(R.id.settings_home_burst)
+                    val subtitle = root.findViewById<View>(R.id.settings_home_subtitle)
+                    val toolbar = root.findViewById<MaterialToolbar>(R.id.toolbar)
+                    fun capture(state: String) {
+                        System.getenv("UI_POLISH_PREVIEW_DIR")?.let { directory ->
+                            val bitmap = android.graphics.Bitmap.createBitmap(root.width, root.height,
+                                android.graphics.Bitmap.Config.ARGB_8888)
+                            root.draw(android.graphics.Canvas(bitmap))
+                            File(directory, "home-$dark-$scale-$rtl-$state.png").apply { parentFile.mkdirs() }
+                                .outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+                            bitmap.recycle()
+                        }
+                    }
+                    layoutPage()
+                    assertTrue(bar.totalScrollRange > 0)
+                    assertEquals(1f, icon.scaleX, 0.01f)
+                    assertEquals(1f, subtitle.alpha, 0.01f)
+                    assertNull(toolbar.navigationIcon)
+                    capture("expanded")
+                    header.onOffsetChanged(bar, -bar.totalScrollRange / 2)
+                    assertTrue(icon.scaleX > 36f / 104f && icon.scaleX < 1f)
+                    assertTrue(burst.rotation > 0f && burst.rotation < 32f)
+                    bar.setExpanded(false, false)
+                    layoutPage()
+                    assertEquals(36f / 104f, icon.scaleX, 0.01f)
+                    assertEquals(32f, burst.rotation, 0.01f)
+                    assertEquals(0f, subtitle.alpha, 0.01f)
+                    val title = root.findViewById<TextView>(R.id.settings_home_title)
+                    assertTrue(title.translationY >= 0f)
+                    assertTrue(title.translationY + title.height * title.scaleY <= toolbar.height)
+                    assertEquals(2, toolbar.menu.size())
+                    assertTrue(toolbar.menu.getItem(0).isVisible && toolbar.menu.getItem(1).isVisible)
+                    capture("collapsed")
+                    bar.setExpanded(true, false)
+                    layoutPage()
+                    assertEquals(1f, icon.scaleX, 0.01f)
+                    assertEquals(1f, subtitle.alpha, 0.01f)
+                }
+            }
+        } finally {
+            RuntimeEnvironment.setFontScale(1f)
+            org.fcitx.fcitx5.android.data.prefs.SettingsUiPreferences.save(app, original)
+        }
+    }
+
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Config(sdk = [35], qualifiers = "mdpi")
+    fun softBurstUsesBothLauncherBackgroundsAndLeavesCornersTransparent() = page { activity, _ ->
+        for ((resource, color) in listOf(R.drawable.ic_launcher_background to 0xff76b897.toInt(),
+            R.drawable.ic_launcher_background_debug to 0xffe89d71.toInt())) {
+            val bitmap = android.graphics.Bitmap.createBitmap(120, 120, android.graphics.Bitmap.Config.ARGB_8888)
+            val drawable = SoftBurstDrawable(requireNotNull(activity.getDrawable(resource)))
+            drawable.setBounds(0, 0, 120, 120)
+            drawable.draw(android.graphics.Canvas(bitmap))
+            assertEquals(color, bitmap.getPixel(60, 60))
+            assertEquals(android.graphics.Color.TRANSPARENT, bitmap.getPixel(0, 0))
+            bitmap.recycle()
+        }
     }
 
     @Test fun aboutExplainsDestinationsAndSeparatesSourcesWithoutRetiredHelpEntries() = page { activity, current ->

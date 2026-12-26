@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <dimen name="settings_card_outer_radius">22dp</dimen>
+    <dimen name="settings_card_inner_radius">6dp</dimen>
+    <style name="Widget.FcitxSettings.PreferenceRow" parent="">
+        <item name="android:minHeight">72dp</item>
+    </style>
     <style name="ThemeOverlay.FcitxSettings.Floating" parent="">
         <item name="android:windowIsFloating">true</item>
         <item name="android:windowNoTitle">true</item>

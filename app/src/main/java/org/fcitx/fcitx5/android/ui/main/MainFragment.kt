@@ -7,9 +7,7 @@ package org.fcitx.fcitx5.android.ui.main
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
-import android.text.TextUtils
 import android.view.View
-import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
@@ -21,10 +19,13 @@ import androidx.annotation.Keep
 import androidx.preference.Preference
 import androidx.preference.PreferenceCategory
 import androidx.preference.PreferenceGroup
-import androidx.preference.PreferenceViewHolder
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.ui.common.PaddingPreferenceFragment
 import org.fcitx.fcitx5.android.ui.main.settings.SettingsRoute
+import org.fcitx.fcitx5.android.ui.main.settings.behavior.KeyboardGroupFragment
+import org.fcitx.fcitx5.android.ui.main.stats.InputStatsActivity
+import org.fcitx.fcitx5.android.data.prefs.AppPrefs
+import org.fcitx.fcitx5.android.input.config.UserConfigFiles
 import org.fcitx.fcitx5.android.ui.main.settings.group.SettingsGroupSpecs
 import org.fcitx.fcitx5.android.ui.main.settings.search.SettingsSearchEntry
 import org.fcitx.fcitx5.android.ui.main.settings.search.SettingsSearchIndex
@@ -37,7 +38,7 @@ import org.fcitx.fcitx5.android.utils.setup
 /**
  * 设置首页。
  *
- * 结构：顶部常驻搜索框与基础、进阶两个分类。
+ * 结构：柔边炸开图标头部、搜索框与日常输入／键盘与外观／系统与数据三组。
  * 分组理由见 [SettingsGroupSpecs]。
  */
 class MainFragment : PaddingPreferenceFragment() {
@@ -47,6 +48,19 @@ class MainFragment : PaddingPreferenceFragment() {
     @Keep
     private val themeListener = ThemeManager.OnThemeChangeListener { refreshAppearanceSummary() }
 
+    private var schemeLabel: CharSequence = ""
+
+    private fun refreshHomeSubtitle() {
+        val header = view?.findViewById<SettingsHomeHeader>(R.id.settings_home_header) ?: return
+        val profile = UserConfigFiles.normalizeTextKeyboardLayoutProfile(
+            AppPrefs.getInstance().keyboard.textKeyboardLayoutProfile.getValue())
+            ?: UserConfigFiles.DEFAULT_TEXT_KEYBOARD_LAYOUT_PROFILE
+        val layoutLabel = getString(R.string.ui_current_layout,
+            if (profile == UserConfigFiles.DEFAULT_TEXT_KEYBOARD_LAYOUT_PROFILE) getString(R.string.default_) else profile)
+        header.setSubtitle(listOf(schemeLabel, layoutLabel, ThemeManager.activeThemeFamily().displayName)
+            .filter { it.isNotBlank() }.joinToString(" · "))
+    }
+
     private fun refreshAppearanceSummary() {
         val ctx = context ?: return
         val prefs = ThemeManager.prefs
@@ -54,6 +68,7 @@ class MainFragment : PaddingPreferenceFragment() {
             else if (prefs.fixedDarkMode.getValue()) R.string.theme_fixed_dark else R.string.theme_fixed_light
         findPreference<Preference>("home_appearance")?.summary = ctx.getString(R.string.ui_appearance_summary,
             ThemeManager.activeThemeFamily().displayName, ctx.getString(mode))
+        refreshHomeSubtitle()
     }
 
     /** 常驻列表首项的搜索输入框。 */
@@ -94,11 +109,15 @@ class MainFragment : PaddingPreferenceFragment() {
             viewModel.rimeSettings.state.collect { state ->
                 val schema = state.settings?.actions?.firstOrNull { it.name == "rime" }?.menu
                     ?.firstOrNull { it.isCheckable && it.isChecked && it.name != "ascii_mode" }
-                findPreference<Preference>("home_scheme")?.summary = when {
+                schemeLabel = when {
                     !state.available -> getString(if (state.loading) R.string.loading else R.string.rime_switch_unavailable)
                     schema != null -> schema.shortText
                     else -> getString(R.string.rime_switch_unavailable)
                 }
+                // TODO(md3e-input-scheme): the scheme page will own switches after that branch merges.
+                findPreference<Preference>("home_scheme")?.summary = getString(
+                    R.string.settings_home_scheme_switches_location, schemeLabel)
+                refreshHomeSubtitle()
             }
         }
     }
@@ -156,31 +175,27 @@ class MainFragment : PaddingPreferenceFragment() {
     private fun PreferenceCategory.addDestinationPreference(
         @StringRes title: Int,
         @DrawableRes icon: Int,
-        route: SettingsRoute,
-        @StringRes summary: Int? = null
+        route: SettingsRoute? = null,
+        @StringRes summary: Int? = null,
+        activityClass: Class<*>? = null
     ) {
-        addPreference(object : Preference(requireContext()) {
-            override fun onBindViewHolder(holder: PreferenceViewHolder) {
-                super.onBindViewHolder(holder)
-                (holder.findViewById(android.R.id.summary) as? TextView)?.apply {
-                    maxLines = 1
-                    ellipsize = TextUtils.TruncateAt.END
-                }
-            }
-        }.apply {
+        addPreference(Preference(requireContext()).apply {
             key = when (title) {
                 R.string.settings_group_scheme -> "home_scheme"
                 R.string.settings_group_appearance -> "home_appearance"
                 else -> "home_$title"
             }
             setup(getString(title), summary?.let { getString(it) }, icon) {
-                navigateWithAnim(route)
+                if (activityClass != null) startActivity(Intent(requireContext(), activityClass))
+                else route?.let { navigateWithAnim(it) }
             }
             widgetLayoutResource = R.layout.preference_settings_navigation
         })
     }
 
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
+        normalPreferences.clear()
+        resultPreferences.clear()
         searchEntries = SettingsSearchIndex.entries(requireContext())
 
         preferenceScreen = preferenceManager.createPreferenceScreen(requireContext()).apply {
@@ -198,23 +213,38 @@ class MainFragment : PaddingPreferenceFragment() {
                 )
                 addDestinationPreference(
                     R.string.settings_group_input,
-                    R.drawable.ic_status_rime,
+                    R.drawable.ic_baseline_list_alt_24,
                     SettingsRoute.SettingsGroup(SettingsGroupSpecs.ID_INPUT),
                     R.string.settings_group_input_summary
                 )
+                addDestinationPreference(
+                    R.string.settings_group_intelligence,
+                    R.drawable.ic_baseline_auto_awesome_24,
+                    SettingsRoute.SettingsGroup(SettingsGroupSpecs.ID_INTELLIGENCE),
+                    R.string.settings_group_intelligence_summary
+                )
+                addDestinationPreference(
+                    R.string.keyboard_category_voice,
+                    R.drawable.ic_baseline_keyboard_voice_24,
+                    SettingsRoute.KeyboardGroup(KeyboardGroupFragment.GROUP_VOICE),
+                    R.string.settings_home_voice_summary
+                )
+            }
+
+            addCategory(getString(R.string.settings_home_category_keyboard_appearance)) {
                 // 键盘直接复用既有的「虚拟键盘」页——那边已是五个子分组的列表，
                 // 再套一层分组页只会多一次点击、多一个重复入口。
-                addDestinationPreference(
-                    R.string.settings_group_appearance,
-                    R.drawable.ic_baseline_palette_24,
-                    SettingsRoute.SettingsGroup(SettingsGroupSpecs.ID_APPEARANCE),
-                    R.string.settings_group_appearance_summary
-                )
                 addDestinationPreference(
                     R.string.settings_group_keyboard,
                     R.drawable.ic_baseline_keyboard_24,
                     SettingsRoute.VirtualKeyboard,
                     R.string.settings_group_keyboard_summary
+                )
+                addDestinationPreference(
+                    R.string.settings_group_appearance,
+                    R.drawable.ic_baseline_palette_24,
+                    SettingsRoute.SettingsGroup(SettingsGroupSpecs.ID_APPEARANCE),
+                    R.string.settings_group_appearance_summary
                 )
                 addDestinationPreference(
                     R.string.settings_group_convenience,
@@ -234,8 +264,14 @@ class MainFragment : PaddingPreferenceFragment() {
                     R.string.settings_group_data_summary
                 )
                 addDestinationPreference(
+                    R.string.stats_title,
+                    R.drawable.ic_baseline_bar_chart_24,
+                    summary = R.string.settings_home_stats_summary,
+                    activityClass = InputStatsActivity::class.java
+                )
+                addDestinationPreference(
                     R.string.settings_group_advanced,
-                    R.drawable.ic_baseline_more_horiz_24,
+                    R.drawable.ic_baseline_settings_24,
                     SettingsRoute.Advanced,
                     R.string.settings_group_advanced_summary
                 )
