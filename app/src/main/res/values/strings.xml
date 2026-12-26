@@ -1159,8 +1159,8 @@
     <string name="settings_home_rime_scheme_updates_summary">自定义方案更新</string>
     <string name="settings_home_category_daily">基础</string>
     <string name="settings_home_category_more">进阶</string>
-    <string name="settings_group_input">输入与候选</string>
-    <string name="settings_group_input_summary">样式、纠错与长句模型</string>
+    <string name="settings_group_input">输入与纠错</string>
+    <string name="settings_group_input_summary">候选样式、预编辑、纠错与模糊音</string>
     <string name="pinyin_auto_correction">自动纠错</string>
     <string name="pinyin_auto_correction_summary">默认开启，随输入纠错。结合 QWERTY 邻键位置修正漏打、多打和颠倒字母，全拼支持多处误触；最多显示 3 个纠错词，最佳结果在第 2 位，其余从第 7 位开始。纠错词用虚线下划线标记，预输入栏中涉及纠正的字母显示为斜体；选中后才替换。</string>
     <string name="settings_group_keyboard">键盘</string>
@@ -1420,8 +1420,8 @@
     <string name="theme_color_backspace_icon">退格键图标</string>
     <string name="floating_keyboard_drag">移动浮动键盘；双击或无障碍长按可停靠</string>
     <string name="floating_keyboard_reset_size">重置当前方向的浮动键盘大小</string>
-    <string name="settings_group_scheme">方案选择</string>
-    <string name="settings_group_scheme_summary">选择当前使用的输入方案</string>
+    <string name="settings_group_scheme">方案与开关</string>
+    <string name="settings_group_scheme_summary">选择输入方案，调整当前方案开关</string>
     <string name="rime_redeploy">重新部署</string>
     <string name="rime_redeploying">正在重新部署…</string>
     <string name="deployment_prepare">正在校验方案资源…</string>

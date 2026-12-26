@@ -16,7 +16,7 @@
     <string name="ui_current_layout">键盘布局：%1$s</string>
     <string name="ui_scheme_switching">正在切换方案…</string>
     <string name="ui_scheme_explanation">选择拼音编码方式。键盘排列可在「键盘 → 键盘布局自定义」中调整。</string>
-    <string name="ui_preedit_location">已移至「输入与候选 → 样式 → 编辑器内预编辑」</string>
+    <string name="ui_preedit_location">已移至「输入与纠错 → 样式 → 编辑器内预编辑」</string>
     <string name="ui_preedit_summary">选择在编辑器中显示编码或候选预览</string>
     <string name="ui_appearance_summary">%1$s · %2$s</string>
     <string name="ui_other_schemes">其他已启用方案</string>

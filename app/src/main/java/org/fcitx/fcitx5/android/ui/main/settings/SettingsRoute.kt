@@ -74,6 +74,8 @@ sealed class SettingsRoute : Parcelable {
     /**
      * 首页一级入口下的分组页，由 [SettingsGroupSpecs] 驱动。
      * 用 id 标识分组，避免为每个分组各建一个路由类与 Fragment。
+     * 智能增强及输入页内的模糊音汇总也复用此路由；四个 YAML 编辑页仍走
+     * [LinceInputSettings]，语音入口仍走 [KeyboardGroup]。
      */
     @Serializable
     data class SettingsGroup(val id: String) : SettingsRoute()

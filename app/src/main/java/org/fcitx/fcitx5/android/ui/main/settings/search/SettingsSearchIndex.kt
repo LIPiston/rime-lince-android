@@ -106,16 +106,20 @@ object SettingsSearchIndex {
         listOf(R.string.settings_search_group_android, R.string.settings_group_appearance)
     private val P_CONVENIENCE =
         listOf(R.string.settings_search_group_android, R.string.settings_group_convenience)
-    /** 「输入与候选」：候选栏、候选窗口与语音输入。 */
+    /** 「输入与纠错」：候选样式、预编辑、纠错与模糊音。 */
     private val P_INPUT =
         listOf(R.string.settings_search_group_android, R.string.settings_group_input)
+    private val P_AI = P_ANDROID + R.string.settings_group_ai
+    private val P_FUZZY = P_INPUT + R.string.lince_fuzzy_settings
+    private val P_SWITCHES = P_ANDROID + R.string.settings_group_scheme
+    private val P_VOICE = P_ANDROID + R.string.keyboard_category_voice
     /** 高级设置底部「中州韵设置」中的引擎设置与方案更新入口。 */
     private val P_RIME =
         P_ADVANCED + R.string.rime_settings_group
     private val P_ENGINE = P_RIME + R.string.rime_settings
     private val P_SCHEME = P_RIME + R.string.wanxiang_group
     private val P_CANDIDATES =
-        listOf(R.string.settings_search_group_android, R.string.candidates_window)
+        P_INPUT + R.string.candidates_window
 
     /** 首页一级分组的入口本身也可被搜到。 */
     private fun groupRoute(id: String) = SettingsRoute.SettingsGroup(id)
@@ -269,6 +273,9 @@ object SettingsSearchIndex {
         R.string.move_main_text_for_alt_label to "move_main_text_for_alt_label",
         R.string.double_pinyin_hints to "double_pinyin_hints",
         R.string.show_key_alt_labels to "show_key_alt_labels",
+        R.string.alt_label_on_side to "alt_label_on_side",
+        R.string.alt_label_side to "alt_label_side",
+        R.string.punctuation_position to "punctuation_position",
         R.string.special_key_oval_shape to "special_key_oval_shape",
         R.string.text_editing_button_radius to "text_editing_button_radius",
         R.string.clipboard_entry_radius to "clipboard_entry_radius",
@@ -285,11 +292,7 @@ object SettingsSearchIndex {
      * 没有声明的按标题查表。这样新增条目时不必记得手工传 `preferenceKey`。
      */
     fun entries(context: Context): List<SettingsSearchEntry> =
-        buildEntries(context).map { original ->
-            val entry = if (original.route == keyboard(VOICE)) {
-                original.copy(pathRes = if (original.titleRes == R.string.keyboard_category_voice) P_INPUT
-                    else P_INPUT + R.string.keyboard_category_voice)
-            } else original
+        buildEntries(context).map { entry ->
             entry.preferenceKey?.let { entry }
                 ?: entry.copy(preferenceKey = PREFERENCE_KEYS[entry.titleRes])
         }
@@ -351,12 +354,17 @@ object SettingsSearchIndex {
 
         /* ===== 首页一级分组本身 ===== */
         SettingsSearchEntry(R.string.settings_group_scheme, P_ANDROID,
-            listOf("方案选择", "schema", "输入方案"),
+            listOf("方案选择", "方案与开关", "schema", "输入方案", "switches"),
             route = groupRoute(SettingsGroupSpecs.ID_SCHEME)),
         SettingsSearchEntry(
             R.string.settings_group_input, P_ANDROID,
-            listOf("input", "输入", "候选"),
+            listOf("input", "输入", "候选", "输入与纠错", "输入与候选", "纠错", "模糊音"),
             route = groupRoute(SettingsGroupSpecs.ID_INPUT)
+        ),
+        SettingsSearchEntry(
+            R.string.settings_group_ai, P_ANDROID,
+            listOf("ai", "智能增强", "长句相关", "模型", "上下文", "重排", "个人偏好"),
+            route = groupRoute(SettingsGroupSpecs.ID_AI)
         ),
         SettingsSearchEntry(
             R.string.settings_group_appearance, P_ANDROID,
@@ -650,6 +658,21 @@ object SettingsSearchIndex {
             route = SettingsRoute.KeyboardStyle
         ),
         SettingsSearchEntry(
+            R.string.alt_label_on_side, P_STYLE,
+            listOf("alt label", "副标签", "侧边", "侧面显示", "按键标签位置"),
+            route = SettingsRoute.KeyboardStyle
+        ),
+        SettingsSearchEntry(
+            R.string.alt_label_side, P_STYLE,
+            listOf("alt label side", "副标签侧边", "左侧", "右侧"),
+            route = SettingsRoute.KeyboardStyle
+        ),
+        SettingsSearchEntry(
+            R.string.punctuation_position, P_STYLE,
+            listOf("punctuation", "标点", "标点位置", "键盘标点"),
+            route = SettingsRoute.KeyboardStyle
+        ),
+        SettingsSearchEntry(
             R.string.double_pinyin_hints, P_STYLE, listOf("双拼", "自然码", "小鹤", "声母", "韵母"),
             route = SettingsRoute.KeyboardStyle
         ),
@@ -887,7 +910,7 @@ object SettingsSearchIndex {
             ),
             route = keyboard(TOOLBAR),
         ),
-        // 候选栏样式已从「工具栏」拆出，2026-09-29 起只从「输入与候选」进入
+        // 候选栏样式已从「工具栏」拆出，2026-09-29 起只从「输入与纠错」进入
         // （键盘页不再挂它，避免同一目标两条路径）。
         SettingsSearchEntry(
             R.string.keyboard_category_candidate, P_INPUT,
@@ -936,13 +959,13 @@ object SettingsSearchIndex {
         ),
         // 语音是一种输入方式，已从工具栏组拆出。
         SettingsSearchEntry(
-            R.string.keyboard_category_voice, P_KEYBOARD,
+            R.string.keyboard_category_voice, P_ANDROID,
             listOf("voice", "语音", "yuyin", "话筒"),
             route = keyboard(VOICE)
         ),
         SettingsSearchEntry(
-            R.string.preferred_voice_input, P_KEYBOARD,
-            listOf("voice input", "首选语音", "语音服务"),
+            R.string.preferred_voice_input, P_VOICE,
+            listOf("voice input", "首选语音", "语音服务", "外部语音", "aidl", "麦克风"),
             route = keyboard(VOICE)
         ),
 
@@ -985,78 +1008,92 @@ object SettingsSearchIndex {
             listOf("纠错", "自动纠错", "邻键", "漏字母", "双拼", "全拼", "autocorrect", "typo"),
             route = groupRoute(SettingsGroupSpecs.ID_INPUT)
         ),
-        SettingsSearchEntry(R.string.rime_switches_title, P_INPUT,
+        SettingsSearchEntry(R.string.rime_switches_title, P_SWITCHES,
             listOf("方案选单", "方案开关", "工具栏", "显示", "隐藏", "switches"),
-            route = groupRoute(SettingsGroupSpecs.ID_INPUT), preferenceKey = "rime_switches"),
-        SettingsSearchEntry(R.string.rime_switch_ascii_mode, P_INPUT,
-            listOf("中英文", "ascii", "方案开关"), route = groupRoute(SettingsGroupSpecs.ID_INPUT),
+            route = groupRoute(SettingsGroupSpecs.ID_SCHEME), preferenceKey = "rime_switches"),
+        SettingsSearchEntry(R.string.rime_switch_ascii_punct, P_SWITCHES,
+            listOf("标点", "punctuation", "方案开关"), route = groupRoute(SettingsGroupSpecs.ID_SCHEME),
             preferenceKey = "rime_switches"),
-        SettingsSearchEntry(R.string.rime_switch_ascii_punct, P_INPUT,
-            listOf("标点", "punctuation", "方案开关"), route = groupRoute(SettingsGroupSpecs.ID_INPUT),
+        SettingsSearchEntry(R.string.rime_switch_traditionalization, P_SWITCHES,
+            listOf("简繁", "简体", "繁体", "traditional", "方案开关"), route = groupRoute(SettingsGroupSpecs.ID_SCHEME),
             preferenceKey = "rime_switches"),
-        SettingsSearchEntry(R.string.rime_switch_traditionalization, P_INPUT,
-            listOf("简繁", "简体", "繁体", "traditional", "方案开关"), route = groupRoute(SettingsGroupSpecs.ID_INPUT),
+        SettingsSearchEntry(R.string.rime_switch_emoji, P_SWITCHES,
+            listOf("emoji", "表情", "方案开关"), route = groupRoute(SettingsGroupSpecs.ID_SCHEME),
             preferenceKey = "rime_switches"),
-        SettingsSearchEntry(R.string.rime_switch_emoji, P_INPUT,
-            listOf("emoji", "表情", "方案开关"), route = groupRoute(SettingsGroupSpecs.ID_INPUT),
+        SettingsSearchEntry(R.string.rime_switch_full_shape, P_SWITCHES,
+            listOf("全半角", "fullwidth", "方案开关"), route = groupRoute(SettingsGroupSpecs.ID_SCHEME),
             preferenceKey = "rime_switches"),
-        SettingsSearchEntry(R.string.rime_switch_full_shape, P_INPUT,
-            listOf("全半角", "fullwidth", "方案开关"), route = groupRoute(SettingsGroupSpecs.ID_INPUT),
+        SettingsSearchEntry(R.string.rime_switch_single_char, P_SWITCHES,
+            listOf("单字", "辅码", "方案开关"), route = groupRoute(SettingsGroupSpecs.ID_SCHEME),
             preferenceKey = "rime_switches"),
-        SettingsSearchEntry(R.string.rime_switch_single_char, P_INPUT,
-            listOf("单字", "辅码", "方案开关"), route = groupRoute(SettingsGroupSpecs.ID_INPUT),
-            preferenceKey = "rime_switches"),
-        SettingsSearchEntry(R.string.rime_switch_prediction, P_INPUT,
-            listOf("联想", "预测", "prediction", "方案开关"), route = groupRoute(SettingsGroupSpecs.ID_INPUT),
+        SettingsSearchEntry(R.string.rime_switch_prediction, P_SWITCHES,
+            listOf("联想", "预测", "prediction", "方案开关"), route = groupRoute(SettingsGroupSpecs.ID_SCHEME),
             preferenceKey = "rime_switches"),
 
         SettingsSearchEntry(
-            R.string.lince_model_title, P_INPUT + listOf(R.string.lince_long_sentence_section),
+            R.string.lince_model_title, P_AI,
             listOf("长句", "模型", "qwen", "千问", "蒸馏", "grammar", "ngram", "下载"),
             route = SettingsRoute.LinceInputSettings("grammar")
         ),
         SettingsSearchEntry(
-            R.string.context_pair_rerank_enabled, P_INPUT + listOf(R.string.lince_long_sentence_section),
-            listOf("上下文", "重排", "长句", "候选", "context", "rerank"),
-            route = groupRoute(SettingsGroupSpecs.ID_INPUT),
+            R.string.context_pair_rerank_enabled, P_AI,
+            listOf("上下文", "重排", "长句", "候选", "context", "rerank", "contextPairRerankEnabled"),
+            route = groupRoute(SettingsGroupSpecs.ID_AI),
             preferenceKey = "context_pair_rerank_enabled"
         ),
         SettingsSearchEntry(
-            R.string.neural_rerank_page_title, P_INPUT + listOf(R.string.lince_long_sentence_section),
+            R.string.personal_context_preference_enabled, P_AI,
+            listOf("个人偏好", "上下文", "本地", "搭配", "personal context", "学习"),
+            route = groupRoute(SettingsGroupSpecs.ID_AI),
+            preferenceKey = "personal_context_preference_enabled"
+        ),
+        SettingsSearchEntry(
+            R.string.personal_context_preference_clear, P_AI,
+            listOf("清空偏好", "删除偏好", "个人上下文", "本地记录", "clear personal context"),
+            route = groupRoute(SettingsGroupSpecs.ID_AI),
+            preferenceKey = "personal_context_preference_clear"
+        ),
+        SettingsSearchEntry(
+            R.string.neural_rerank_page_title, P_AI,
             listOf("神经", "重排", "onnx", "模型", "bge", "minirbt", "neural", "rerank", "下载"),
             route = SettingsRoute.NeuralRerankSettings
         ),
         SettingsSearchEntry(
-            R.string.neural_rerank_enabled, P_INPUT + listOf(R.string.lince_long_sentence_section, R.string.neural_rerank_page_title),
+            R.string.neural_rerank_enabled, P_AI + R.string.neural_rerank_page_title,
             listOf("神经", "重排", "onnx", "模型", "bge", "minirbt", "neural", "rerank"),
             route = SettingsRoute.NeuralRerankSettings,
             preferenceKey = "neural_rerank_enabled"
         ),
         SettingsSearchEntry(
-            R.string.lince_fuzzy_initials, P_INPUT,
+            R.string.lince_fuzzy_settings, P_INPUT + R.string.lince_input_correction,
+            listOf("模糊音", "旧时拼写", "旧拼写", "声母", "韵母", "音节", "fuzzy", "legacy"),
+            route = groupRoute(SettingsGroupSpecs.ID_FUZZY)
+        ),
+        SettingsSearchEntry(
+            R.string.lince_fuzzy_initials, P_FUZZY,
             listOf("模糊音", "声母", "平翘舌", "zh", "ch", "sh", "fuzzy"),
             route = SettingsRoute.LinceInputSettings("initials")
         ),
         SettingsSearchEntry(
-            R.string.lince_fuzzy_finals, P_INPUT,
+            R.string.lince_fuzzy_finals, P_FUZZY,
             listOf("模糊音", "韵母", "前后鼻音", "ang", "eng", "ing"),
             route = SettingsRoute.LinceInputSettings("finals")
         ),
         SettingsSearchEntry(
-            R.string.lince_fuzzy_syllables, P_INPUT,
+            R.string.lince_fuzzy_syllables, P_FUZZY,
             listOf("模糊音", "音节", "fei", "hui", "wang", "huang"),
             route = SettingsRoute.LinceInputSettings("syllables")
         ),
         SettingsSearchEntry(
-            R.string.lince_fuzzy_legacy, P_INPUT,
+            R.string.lince_fuzzy_legacy, P_FUZZY,
             listOf("旧拼写", "uen", "uei", "iou"),
             route = SettingsRoute.LinceInputSettings("legacy")
         ),
 
         /* ===== Android：候选窗口 ===== */
         SettingsSearchEntry(
-            R.string.candidates_window, P_ANDROID,
-            listOf("candidates", "候选", "houxuan", "候选窗口"),
+            R.string.candidates_window, P_INPUT,
+            listOf("candidates", "候选", "houxuan", "候选窗口", "物理键盘", "physical keyboard"),
             route = SettingsRoute.CandidatesWindow
         ),
         // 纯动作项（一次性写入一组数值），没有偏好键可定位，位置固定在页面首位。
@@ -1066,32 +1103,32 @@ object SettingsSearchIndex {
             route = SettingsRoute.CandidatesWindow
         ),
         SettingsSearchEntry(
-            R.string.show_candidates_window, P_ANDROID,
+            R.string.show_candidates_window, P_CANDIDATES,
             listOf("candidates mode", "显示候选窗口", "悬浮候选"),
             route = SettingsRoute.CandidatesWindow
         ),
         SettingsSearchEntry(
-            R.string.candidates_font_size, P_ANDROID,
+            R.string.candidates_font_size, P_CANDIDATES,
             listOf("font size", "候选字体", "字号"),
             route = SettingsRoute.CandidatesWindow
         ),
         SettingsSearchEntry(
-            R.string.candidates_window_radius, P_ANDROID,
+            R.string.candidates_window_radius, P_CANDIDATES,
             listOf("radius", "候选圆角", "圆角"),
             route = SettingsRoute.CandidatesWindow
         ),
         SettingsSearchEntry(
-            R.string.candidates_position, P_ANDROID,
+            R.string.candidates_position, P_CANDIDATES,
             listOf("position", "候选位置", "位置"),
             route = SettingsRoute.CandidatesWindow
         ),
         SettingsSearchEntry(
-            R.string.physical_keyboard_candidates_position, P_ANDROID,
+            R.string.physical_keyboard_candidates_position, P_CANDIDATES,
             listOf("position", "physical keyboard", "候选位置", "实体键盘", "跟随光标"),
             route = SettingsRoute.CandidatesWindow
         ),
         SettingsSearchEntry(
-            R.string.candidates_window_padding, P_ANDROID,
+            R.string.candidates_window_padding, P_CANDIDATES,
             listOf("padding", "候选边距", "内边距"),
             route = SettingsRoute.CandidatesWindow
         ),
@@ -1102,17 +1139,17 @@ object SettingsSearchIndex {
             route = SettingsRoute.CandidatesWindow
         ),
         SettingsSearchEntry(
-            R.string.candidates_orientation, P_ANDROID,
+            R.string.candidates_orientation, P_CANDIDATES,
             listOf("orientation", "方向", "fangxiang", "横排", "竖排", "候选排列"),
             route = SettingsRoute.CandidatesWindow
         ),
         SettingsSearchEntry(
-            R.string.candidates_window_min_width, P_ANDROID,
+            R.string.candidates_window_min_width, P_CANDIDATES,
             listOf("min width", "最小宽度", "宽度", "kuandu"),
             route = SettingsRoute.CandidatesWindow
         ),
         SettingsSearchEntry(
-            R.string.candidate_highlight_radius, P_ANDROID,
+            R.string.candidate_highlight_radius, P_CANDIDATES,
             listOf("highlight", "高亮圆角", "选中圆角", "gaoliang"),
             route = SettingsRoute.CandidatesWindow
         ),
@@ -1133,7 +1170,7 @@ object SettingsSearchIndex {
             route = SettingsRoute.CandidatesWindow, preferenceKey = "candidate_jelly_duration",
         ),
         SettingsSearchEntry(
-            R.string.physical_keyboard_horizontal_candidate_bar, P_ANDROID,
+            R.string.physical_keyboard_horizontal_candidate_bar, P_CANDIDATES,
             listOf("physical keyboard", "物理键盘", "外接键盘", "水平候选栏"),
             route = SettingsRoute.CandidatesWindow
         ),

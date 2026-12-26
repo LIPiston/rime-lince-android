@@ -54,7 +54,8 @@ internal class SchemeSelectionPreferences(
     }
 
     init {
-        category.removeAll()
+        // Own only the preview and scheme cards. The same screen also contains the
+        // current schema's switch category, populated from the shared owner readback.
         category.addPreference(header)
         category.addPreference(cards)
     }

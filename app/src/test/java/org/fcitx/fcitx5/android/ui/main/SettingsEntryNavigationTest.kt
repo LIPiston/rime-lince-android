@@ -10,6 +10,7 @@ import android.os.UserManager
 import android.widget.TextView
 import android.widget.FrameLayout
 import android.view.View
+import androidx.core.view.allViews
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.view.menu.MenuItemImpl
 import androidx.lifecycle.ViewModelProvider
@@ -206,7 +207,7 @@ class SettingsEntryNavigationTest {
         assertNull(appearance.preferenceKey)
     }
 
-    @Test fun contextPreferencesKeepSavedChoicesWhenOpeningAndRebuildingInputPage() {
+    @Test fun contextPreferencesKeepSavedChoicesWhenOpeningAndRebuildingAiPage() {
         val options = listOf(
             AppPrefs.getInstance().internal.contextPairRerankEnabled,
             AppPrefs.getInstance().internal.personalContextPreferenceEnabled,
@@ -217,7 +218,7 @@ class SettingsEntryNavigationTest {
             page { activity, current ->
                 val host = activity.supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as NavHostFragment
                 repeat(2) {
-                    host.navController.navigate(SettingsRoute.SettingsGroup(SettingsGroupSpecs.ID_INPUT))
+                    host.navController.navigate(SettingsRoute.SettingsGroup(SettingsGroupSpecs.ID_AI))
                     val fragment = current()
                     options.forEach { option ->
                         val switch = checkNotNull(fragment.findPreference<SwitchPreferenceCompat>(option.key))
@@ -240,8 +241,8 @@ class SettingsEntryNavigationTest {
         )
         assertTrue(navigationStorage.edit().apply { options.forEach { remove(it.key) } }.commit())
         val host = activity.supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as NavHostFragment
-        fun openInputPage(): PreferenceFragmentCompat {
-            host.navController.navigate(SettingsRoute.SettingsGroup(SettingsGroupSpecs.ID_INPUT))
+        fun openAiPage(): PreferenceFragmentCompat {
+            host.navController.navigate(SettingsRoute.SettingsGroup(SettingsGroupSpecs.ID_AI))
             return current()
         }
         fun assertChoices(fragment: PreferenceFragmentCompat, defaults: Boolean) {
@@ -253,7 +254,7 @@ class SettingsEntryNavigationTest {
                 assertEquals(option.key, expected, navigationStorage.getBoolean(option.key, !expected))
             }
         }
-        val fragment = openInputPage()
+        val fragment = openAiPage()
         options.forEach { option ->
             checkNotNull(fragment.findPreference<SwitchPreferenceCompat>(option.key)).performClick()
         }
@@ -264,7 +265,7 @@ class SettingsEntryNavigationTest {
         assertChoices(current(), defaults = false)
         assertTrue(host.navController.popBackStack())
         current()
-        val rebuilt = openInputPage()
+        val rebuilt = openAiPage()
         assertChoices(rebuilt, defaults = false)
         options.forEach { option ->
             checkNotNull(rebuilt.findPreference<SwitchPreferenceCompat>(option.key)).restore()
@@ -272,7 +273,7 @@ class SettingsEntryNavigationTest {
         assertChoices(rebuilt, defaults = true)
         assertTrue(host.navController.popBackStack())
         current()
-        assertChoices(openInputPage(), defaults = true)
+        assertChoices(openAiPage(), defaults = true)
     }
 
     @Test fun appearanceGroupKeepsThemeCustomizationWithoutIconThemeBundles() = page { activity, _ ->
@@ -283,51 +284,92 @@ class SettingsEntryNavigationTest {
         assertFalse(entries.any { it.title == R.string.icon_theme })
     }
 
-    @Test fun inputAndCandidatesShowsStyleCorrectionAndModelGroupsWithSearchableSubpages() = page { activity, current ->
-        val host = activity.supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as NavHostFragment
-        host.navController.navigate(SettingsRoute.SettingsGroup(SettingsGroupSpecs.ID_INPUT))
+    @Test fun inputPageKeepsOnlyStyleCorrectionAndMergedFuzzyEntry() = page { activity, current ->
+        current().preferenceScreen.find(activity.getString(R.string.settings_group_input)).performClick()
         val fragment = current()
         val preferences = fragment.preferenceScreen.entries()
-        val categories = preferences.withIndex().filter { it.value is PreferenceCategory }
-        assertEquals(listOf(R.string.lince_input_style, R.string.rime_switches_title,
-            R.string.lince_input_correction, R.string.lince_long_sentence_section)
-            .map(activity::getString), categories.map { it.value.title.toString() })
-        assertEquals("rime_switches", categories[1].value.key)
-        val longSentenceIndex = categories[3].index
-        assertEquals(activity.getString(R.string.lince_model_title), preferences[longSentenceIndex + 1].title.toString())
-        val rerankPref = preferences[longSentenceIndex + 2] as androidx.preference.SwitchPreferenceCompat
-        assertEquals("context_pair_rerank_enabled", rerankPref.key)
-        assertEquals(activity.getString(R.string.context_pair_rerank_enabled), rerankPref.title.toString())
-        assertTrue(rerankPref.isPersistent)
-        assertTrue("Context pair rerank must default to checked (ON)", rerankPref.isChecked)
-        val personalPref = preferences[longSentenceIndex + 3] as androidx.preference.SwitchPreferenceCompat
-        assertEquals("personal_context_preference_enabled", personalPref.key)
-        assertTrue(personalPref.isPersistent)
-        assertFalse("Personal context preference must default to unchecked (OFF)", personalPref.isChecked)
-        assertEquals("personal_context_preference_clear", preferences[longSentenceIndex + 4].key)
-        val correctionIndex = categories[2].index
-        assertEquals(R.string.pinyin_auto_correction,
-            preferences[correctionIndex + 1].title.let { title ->
-                if (title == activity.getString(R.string.pinyin_auto_correction)) R.string.pinyin_auto_correction else 0
-            })
-        assertTrue(preferences[correctionIndex + 2].title.toString().contains("声母模糊音"))
+        assertEquals(listOf(R.string.lince_input_style, R.string.lince_input_correction)
+            .map(activity::getString), preferences.filterIsInstance<PreferenceCategory>().map { it.title })
+        assertEquals(listOf(R.string.keyboard_category_candidate, R.string.direct_rime_preedit_mode,
+            R.string.candidates_window, R.string.pinyin_auto_correction, R.string.lince_fuzzy_settings)
+            .map(activity::getString), preferences.filterNot { it is PreferenceCategory }.map { it.title })
+        assertNull(fragment.findPreference<Preference>("rime_switches"))
+        assertNull(fragment.findPreference<Preference>("context_pair_rerank_enabled"))
+        assertNull(fragment.findPreference<Preference>("personal_context_preference_enabled"))
+        assertEquals(activity.getString(R.string.candidates_window_summary),
+            fragment.preferenceScreen.find(activity.getString(R.string.candidates_window)).summary)
 
-        val routes = SettingsSearchIndex.entries(activity).mapNotNull { it.route }
-            .filterIsInstance<SettingsRoute.LinceInputSettings>().map { it.section }.toSet()
-        assertEquals(setOf("grammar", "initials", "finals", "syllables", "legacy"), routes)
-        for (query in listOf("Qwen", "千问")) {
-            val results = SettingsSearchIndex.entries(activity).filter { it.matches(activity, query) }
-            assertTrue(results.any { it.route == SettingsRoute.LinceInputSettings("grammar") })
+        fragment.preferenceScreen.find(activity.getString(R.string.lince_fuzzy_settings)).performClick()
+        val fuzzy = current()
+        assertEquals(activity.getString(R.string.lince_fuzzy_settings), fuzzy.settingsPageToolbar().title)
+        val titles = listOf(R.string.lince_fuzzy_initials, R.string.lince_fuzzy_finals,
+            R.string.lince_fuzzy_syllables, R.string.lince_fuzzy_legacy)
+        assertEquals(titles.map(activity::getString), fuzzy.preferenceScreen.entries()
+            .filterNot { it is PreferenceCategory }.map { it.title })
+        val host = activity.supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as NavHostFragment
+        val index = SettingsSearchIndex.entries(activity)
+        val sections = listOf("initials", "finals", "syllables", "legacy")
+        titles.zip(sections).forEach { (title, section) ->
+            val entry = index.single { it.titleRes == title }
+            assertEquals(SettingsRoute.LinceInputSettings(section), entry.route)
+            assertEquals(listOf(R.string.settings_search_group_android, R.string.settings_group_input,
+                R.string.lince_fuzzy_settings), entry.pathRes)
+            current().preferenceScreen.find(activity.getString(title)).performClick()
+            assertTrue(current() is org.fcitx.fcitx5.android.ui.main.settings.behavior.LinceInputSettingsFragment)
+            assertEquals(section, current().requireArguments().getString("section"))
+            assertTrue(host.navController.popBackStack())
+            current()
         }
     }
 
-    @Test fun neuralRerankDedicatedPagePersistsSwitchAndIsLinkedFromInputGroup() {
+    @Test fun aiAndVoiceHaveIndependentHomeEntriesAndSearchScrollTargets() = page { activity, current ->
+        val host = activity.supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as NavHostFragment
+        current().preferenceScreen.find(activity.getString(R.string.settings_group_ai)).performClick()
+        val ai = current()
+        assertEquals(activity.getString(R.string.settings_group_ai), ai.settingsPageToolbar().title)
+        val options = listOf(AppPrefs.getInstance().internal.contextPairRerankEnabled,
+            AppPrefs.getInstance().internal.personalContextPreferenceEnabled)
+        options.forEach { option ->
+            val switch = checkNotNull(ai.findPreference<SwitchPreferenceCompat>(option.key))
+            assertTrue(switch.isPersistent)
+            assertEquals(option.defaultValue, switch.isChecked)
+        }
+        assertNotNull(ai.findPreference<Preference>("personal_context_preference_clear"))
+        assertNull(ai.findPreference<Preference>("pinyin_auto_correction"))
+        val index = SettingsSearchIndex.entries(activity)
+        for ((title, key) in listOf(
+            R.string.context_pair_rerank_enabled to "context_pair_rerank_enabled",
+            R.string.personal_context_preference_enabled to "personal_context_preference_enabled",
+            R.string.personal_context_preference_clear to "personal_context_preference_clear")) {
+            val entry = index.single { it.titleRes == title }
+            assertEquals(SettingsRoute.SettingsGroup(SettingsGroupSpecs.ID_AI), entry.route)
+            assertEquals(listOf(R.string.settings_search_group_android, R.string.settings_group_ai), entry.pathRes)
+            assertEquals(key, entry.preferenceKey)
+            assertNotNull(ai.findPreference<Preference>(key))
+        }
+        for (query in listOf("Qwen", "千问")) {
+            assertTrue(index.filter { it.matches(activity, query) }.any {
+                it.route == SettingsRoute.LinceInputSettings("grammar") })
+        }
+        assertTrue(host.navController.popBackStack())
+        current().preferenceScreen.find(activity.getString(R.string.keyboard_category_voice)).performClick()
+        val voice = current()
+        assertTrue(voice is KeyboardGroupFragment)
+        val preferred = checkNotNull(voice.findPreference<ListPreference>("preferred_voice_input"))
+        assertEquals(listOf(preferred), voice.preferenceScreen.entries().filterNot { it is PreferenceCategory })
+        val voiceEntry = index.single { it.titleRes == R.string.preferred_voice_input }
+        assertEquals(SettingsRoute.KeyboardGroup(KeyboardGroupFragment.GROUP_VOICE), voiceEntry.route)
+        assertEquals("preferred_voice_input", voiceEntry.preferenceKey)
+        assertEquals(listOf(R.string.settings_search_group_android, R.string.keyboard_category_voice), voiceEntry.pathRes)
+    }
+
+    @Test fun neuralRerankDedicatedPagePersistsSwitchAndIsLinkedFromAiGroup() {
         val option = AppPrefs.getInstance().internal.neuralRerankEnabled
         val supported = org.fcitx.fcitx5.android.core.NeuralContextReranker.isRuntimeSupported()
         assertTrue(navigationStorage.edit().remove(option.key).commit())
         page { activity, current ->
             val host = activity.supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as NavHostFragment
-            host.navController.navigate(SettingsRoute.SettingsGroup(SettingsGroupSpecs.ID_INPUT))
+            host.navController.navigate(SettingsRoute.SettingsGroup(SettingsGroupSpecs.ID_AI))
             val inputFragment = current()
             // Inline neural prefs must no longer live on SettingsGroupFragment.
             assertNull(inputFragment.findPreference<Preference>(option.key))
@@ -414,7 +456,11 @@ class SettingsEntryNavigationTest {
         fun actions() = DirectRimeStatusMenu.build(DirectRimeStatusMenu.State("lince", "猞猁拼音", false),
             listOf("lince" to "猞猁拼音"), listOf(
                 listOf("prediction", if (enabled) "联想开 → 联想关" else "联想关 → 联想开", if (enabled) "1" else "0", ""),
-                listOf("full_shape", "半角 → 全角", "0", "")),
+                listOf("full_shape", "半角 → 全角", "0", ""),
+                listOf("ascii_mode", "中 → 英", "0", ""),
+                listOf("ascii_punct", "中文标点 → 英文标点", "0", ""),
+                listOf("traditionalization", "简 → 繁", "0", ""),
+                listOf("emoji", "表情开 → 表情关", "1", "")),
             DirectRimeStatusMenu.Labels("英文", "中文", "猞猁拼音"))
         val api = Proxy.newProxyInstance(FcitxAPI::class.java.classLoader, arrayOf(FcitxAPI::class.java)) { _, method, args ->
             when (method.name) {
@@ -441,7 +487,7 @@ class SettingsEntryNavigationTest {
                     }
                 }
             }, false)
-            host.navController.navigate(SettingsRoute.SettingsGroup(SettingsGroupSpecs.ID_INPUT))
+            host.navController.navigate(SettingsRoute.SettingsGroup(SettingsGroupSpecs.ID_SCHEME))
             val fragment = current()
             assertTrue("Prepared switches must exist before the list view is created",
                 keysBeforeView?.contains("rime_switch_option:prediction") == true)
@@ -461,6 +507,11 @@ class SettingsEntryNavigationTest {
             assertEquals(1, reads)
             val category = fragment.findPreference<PreferenceCategory>("rime_switches")!!
             assertTrue(category.entries().contains(prediction()))
+            assertNull(fragment.findPreference<Preference>("rime_switch_option:ascii_mode"))
+            val switches = category.entries().filterIsInstance<SwitchPreferenceCompat>()
+            assertEquals(setOf("rime_switch_option:prediction", "rime_switch_option:full_shape",
+                "rime_switch_option:ascii_punct", "rime_switch_option:traditionalization",
+                "rime_switch_option:emoji"), switches.map { it.key }.toSet())
             assertTrue(prediction().isChecked)
             assertTrue(prediction().callChangeListener(false).not())
             awaitUi { !prediction().isChecked }
@@ -474,20 +525,29 @@ class SettingsEntryNavigationTest {
             assertTrue(prediction().isChecked)
             assertSame(original, prediction())
             assertEquals(1, reads)
+            assertTrue(flow.tryEmit(FcitxEvent.RimeSettingsEvent(false)))
+            awaitUi { !prediction().isEnabled }
+            assertTrue(prediction().isChecked)
+            assertTrue(switches.all { !it.isEnabled })
+            assertTrue(flow.tryEmit(FcitxEvent.RimeSettingsEvent(true)))
+            awaitUi { prediction().isEnabled }
+            assertEquals(2, reads)
             assertNull(fragment.findPreference<Preference>("rime_switch_visible_option:prediction"))
             assertTrue(RimeSwitches.toolbarActions(actions(), 8).isEmpty())
             assertEquals(1, calls.size)
             assertTrue(SettingsSearchIndex.entries(activity).any {
-                it.titleRes == R.string.rime_switch_prediction && it.preferenceKey == "rime_switches"
+                it.titleRes == R.string.rime_switch_prediction && it.preferenceKey == "rime_switches" &&
+                    it.route == SettingsRoute.SettingsGroup(SettingsGroupSpecs.ID_SCHEME)
             })
-            host.navController.navigate(SettingsRoute.SettingsGroup(SettingsGroupSpecs.ID_SCHEME))
+            assertFalse(SettingsSearchIndex.entries(activity).any { it.titleRes == R.string.rime_switch_ascii_mode })
+            host.navController.navigate(SettingsRoute.SettingsGroup(SettingsGroupSpecs.ID_INPUT))
             current()
             assertTrue(host.navController.popBackStack())
             val revisited = current()
             val restored = revisited.findPreference<PreferenceCategory>("rime_switches")!!
             assertEquals(restored.preferenceCount, restored.entries().map { it.key }.distinct().size)
             assertSame(original, revisited.findPreference<Preference>(original.key))
-            assertEquals(1, reads)
+            assertEquals(2, reads)
         }
     }
 
@@ -536,6 +596,11 @@ class SettingsEntryNavigationTest {
             awaitChoice("lince")
             assertFalse(fragment.findPreference<Preference>("rime_schema_selection") is ListPreference)
             val root = fragment.requireView()
+            val previewKeyboard = root.allViews.filterIsInstance<org.fcitx.fcitx5.android.input.keyboard.TextKeyboard>().single()
+            val previewKeys = previewKeyboard.allViews.filterIsInstance<org.fcitx.fcitx5.android.input.keyboard.KeyView>().toList()
+            assertTrue("Scheme preview must contain real keyboard keys", previewKeys.isNotEmpty())
+            assertTrue("Scheme preview must use the user's active keyboard theme", previewKeys.all {
+                it.theme == org.fcitx.fcitx5.android.data.theme.ThemeManager.activeTheme })
             assertNull(root.findViewWithTag<View>("scheme:double_pinyin_mspy"))
             assertTrue(root.findViewWithTag<View>("scheme:lince_9").performClick())
             awaitChoice("lince_9")

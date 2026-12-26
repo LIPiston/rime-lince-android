@@ -78,7 +78,10 @@ internal class RimeSwitchPreferences(
             }
             return
         }
+        // Presentation only: keep ascii_mode in native state and toolbar filtering, but do
+        // not expose a second Chinese/English toggle in the scheme settings page.
         val controls = state.settings?.let { RimeSwitches.controls(it.actions, it.inputSession) }.orEmpty()
+            .filterNot { it.action.name == "ascii_mode" }
         val keys = controls.map { "rime_switch_${it.key}" }.toSet() + "rime_switch_scope"
         val obsolete = widgets.keys.filter { it !in keys }
         obsolete.forEach { key -> widgets.remove(key)?.let(category::removePreference) }
@@ -136,7 +139,6 @@ internal class RimeSwitchPreferences(
     }
 
     private fun title(control: RimeSwitches.Control): String = when (control.action.name) {
-        "ascii_mode" -> context.getString(R.string.rime_switch_ascii_mode)
         "ascii_punct" -> context.getString(R.string.rime_switch_ascii_punct)
         "traditionalization" -> context.getString(R.string.rime_switch_traditionalization)
         "emoji" -> context.getString(R.string.rime_switch_emoji)

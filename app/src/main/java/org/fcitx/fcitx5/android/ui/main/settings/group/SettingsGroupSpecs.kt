@@ -84,6 +84,8 @@ object SettingsGroupSpecs {
 
     const val ID_SCHEME = "scheme"
     const val ID_INPUT = "input"
+    const val ID_FUZZY = "fuzzy"
+    const val ID_AI = "ai"
     const val ID_APPEARANCE = "appearance"
     const val ID_CONVENIENCE = "convenience"
 
@@ -106,48 +108,71 @@ object SettingsGroupSpecs {
                         sectionTitle = R.string.lince_input_style
                     ))
                     add(SettingsGroupEntry.route(
-                        R.string.candidates_window,
-                        R.drawable.ic_baseline_tune_24,
-                        SettingsRoute.CandidatesWindow,
-                        summary = R.string.candidates_window_summary
-                    ))
-                    add(SettingsGroupEntry.route(
                         R.string.direct_rime_preedit_mode,
                         R.drawable.ic_baseline_tune_24,
                         SettingsRoute.PreeditMode,
                         summary = R.string.ui_preedit_summary
                     ))
                     add(SettingsGroupEntry.route(
-                        R.string.keyboard_category_voice,
-                        R.drawable.ic_baseline_keyboard_voice_24,
-                        SettingsRoute.KeyboardGroup(KeyboardGroupFragment.GROUP_VOICE)
+                        R.string.candidates_window,
+                        R.drawable.ic_baseline_tune_24,
+                        SettingsRoute.CandidatesWindow,
+                        summary = R.string.candidates_window_summary
                     ))
                     add(SettingsGroupEntry.route(
+                        R.string.lince_fuzzy_settings, R.drawable.ic_baseline_tune_24,
+                        SettingsRoute.SettingsGroup(ID_FUZZY),
+                        summary = R.string.lince_fuzzy_settings_summary,
+                        sectionTitle = R.string.lince_input_correction
+                    ))
+                }
+            }
+        ),
+        SettingsGroupSpec(
+            id = ID_FUZZY,
+            title = R.string.lince_fuzzy_settings,
+            summary = R.string.lince_fuzzy_settings_summary,
+            icon = R.drawable.ic_baseline_tune_24,
+            entries = {
+                listOf(
+                    SettingsGroupEntry.route(
                         R.string.lince_fuzzy_initials, R.drawable.ic_baseline_tune_24,
-                        SettingsRoute.LinceInputSettings("initials"), sectionTitle = R.string.lince_input_correction
-                    ))
-                    add(SettingsGroupEntry.route(
+                        SettingsRoute.LinceInputSettings("initials"),
+                        sectionTitle = R.string.lince_fuzzy_rules
+                    ),
+                    SettingsGroupEntry.route(
                         R.string.lince_fuzzy_finals, R.drawable.ic_baseline_tune_24,
                         SettingsRoute.LinceInputSettings("finals")
-                    ))
-                    add(SettingsGroupEntry.route(
+                    ),
+                    SettingsGroupEntry.route(
                         R.string.lince_fuzzy_syllables, R.drawable.ic_baseline_tune_24,
                         SettingsRoute.LinceInputSettings("syllables")
-                    ))
-                    add(SettingsGroupEntry.route(
+                    ),
+                    SettingsGroupEntry.route(
                         R.string.lince_fuzzy_legacy, R.drawable.ic_baseline_tune_24,
                         SettingsRoute.LinceInputSettings("legacy")
-                    ))
+                    )
+                )
+            }
+        ),
+        SettingsGroupSpec(
+            id = ID_AI,
+            title = R.string.settings_group_ai,
+            summary = R.string.settings_group_ai_summary,
+            icon = R.drawable.ic_settings_download,
+            entries = {
+                buildList {
                     add(SettingsGroupEntry.route(
                         R.string.lince_model_title, R.drawable.ic_settings_download,
                         SettingsRoute.LinceInputSettings("grammar"),
-                        sectionTitle = R.string.lince_long_sentence_section
+                        sectionTitle = R.string.settings_section_language_model
                     ))
                     if (NeuralContextReranker.isRuntimeSupported()) {
                         add(SettingsGroupEntry.route(
                             R.string.neural_rerank_page_title, R.drawable.ic_settings_download,
                             SettingsRoute.NeuralRerankSettings,
-                            summary = R.string.neural_rerank_entry_summary
+                            summary = R.string.neural_rerank_entry_summary,
+                            sectionTitle = R.string.settings_section_experimental
                         ))
                     }
                 }

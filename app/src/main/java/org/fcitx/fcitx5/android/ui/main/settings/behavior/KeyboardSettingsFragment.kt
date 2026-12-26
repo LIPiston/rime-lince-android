@@ -40,7 +40,7 @@ class KeyboardSettingsFragment : PaddingPreferenceFragment() {
             addNavigationPreference(R.string.keyboard_category_feedback) {
                 navigateWithAnim(SettingsRoute.KeyboardGroup(KeyboardGroupFragment.GROUP_FEEDBACK))
             }
-            // 2026-09-29：候选栏样式不再从本页挂出——它已归「输入与候选」，
+            // 2026-09-29：候选栏样式不再从本页挂出——它已归「输入与纠错」，
             // 同一目标挂两条路径会让用户怀疑哪个才是真的。本页的「工具栏」组
             // 现在只剩工具栏自身两项（见 KEYS_BY_GROUP），标题也据此改了名。
             addNavigationPreference(R.string.keyboard_category_toolbar) {

@@ -62,14 +62,6 @@ class SettingsGroupFragment : PaddingPreferenceFragment() {
             var activeSection: Int? = null
             spec.entries(requireContext()).forEach { entry ->
                 if (entry.sectionTitle != null && entry.sectionTitle != activeSection) {
-                    if (spec.id == SettingsGroupSpecs.ID_INPUT && entry.sectionTitle == R.string.lince_input_correction) {
-                        val switches = PreferenceCategory(context).apply {
-                            key = "rime_switches"
-                            setTitle(R.string.rime_switches_title)
-                            isIconSpaceReserved = false
-                        }
-                        addPreference(switches)
-                    }
                     addPreference(PreferenceCategory(context).apply {
                         title = getString(entry.sectionTitle)
                         isIconSpaceReserved = false
@@ -83,12 +75,17 @@ class SettingsGroupFragment : PaddingPreferenceFragment() {
                     activeSection = entry.sectionTitle
                 }
                 addPreference(EntryPreference(context, entry.singleLineSummary).apply {
+                    if (entry.title == R.string.lince_fuzzy_settings) key = "lince_fuzzy_settings"
                     setup(getString(entry.title), entry.summary?.let(::getString), entry.icon) {
                         launch(entry.action)
                     }
                     widgetLayoutResource = R.layout.preference_settings_navigation
                 })
-                if (spec.id == SettingsGroupSpecs.ID_INPUT && entry.title == R.string.lince_model_title) {
+                if (spec.id == SettingsGroupSpecs.ID_AI && entry.title == R.string.lince_model_title) {
+                    addPreference(PreferenceCategory(context).apply {
+                        setTitle(R.string.settings_section_context_rerank)
+                        isIconSpaceReserved = false
+                    })
                     val internal = AppPrefs.getInstance().internal
                     // Let attachment read the persisted value; a non-persistent switch would
                     // replace a manually assigned isChecked with its default on every visit.
@@ -124,10 +121,13 @@ class SettingsGroupFragment : PaddingPreferenceFragment() {
         }
         if (args.id == SettingsGroupSpecs.ID_SCHEME) {
             schemeSelection = SchemeSelectionPreferences(preferenceScreen, viewModel.rimeSettings)
-        } else {
-            rimeSwitches = findPreference<PreferenceCategory>("rime_switches")?.let {
-                RimeSwitchPreferences(it, viewModel.rimeSettings)
+            val switches = PreferenceCategory(requireContext()).apply {
+                key = "rime_switches"
+                setTitle(R.string.rime_switches_title)
+                isIconSpaceReserved = false
             }
+            preferenceScreen.addPreference(switches)
+            rimeSwitches = RimeSwitchPreferences(switches, viewModel.rimeSettings)
         }
     }
 
@@ -142,7 +142,7 @@ class SettingsGroupFragment : PaddingPreferenceFragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         // The preference screen survives a child-page round trip; reuse its existing widgets.
-        if (rimeSwitches == null && args.id != SettingsGroupSpecs.ID_SCHEME) rimeSwitches = findPreference<PreferenceCategory>("rime_switches")?.let {
+        if (rimeSwitches == null && args.id == SettingsGroupSpecs.ID_SCHEME) rimeSwitches = findPreference<PreferenceCategory>("rime_switches")?.let {
             RimeSwitchPreferences(it, viewModel.rimeSettings)
         }
         schemeSelection?.bind(viewLifecycleOwner)
