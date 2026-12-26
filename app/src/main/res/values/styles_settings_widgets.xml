@@ -1,7 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <dimen name="settings_preference_horizontal_inset">16dp</dimen>
+    <dimen name="settings_preference_outer_top_spacing">8dp</dimen>
+    <dimen name="settings_preference_outer_bottom_spacing">20dp</dimen>
+    <dimen name="settings_preference_row_spacing">2dp</dimen>
+    <dimen name="settings_preference_category_top_spacing">20dp</dimen>
+    <dimen name="settings_preference_category_bottom_spacing">8dp</dimen>
     <dimen name="settings_card_outer_radius">22dp</dimen>
     <dimen name="settings_card_inner_radius">6dp</dimen>
+    <dimen name="settings_search_corner_radius">28dp</dimen>
+    <dimen name="settings_custom_card_top_margin">4dp</dimen>
+    <dimen name="settings_custom_card_bottom_margin">10dp</dimen>
     <style name="Widget.FcitxSettings.PreferenceRow" parent="">
         <item name="android:minHeight">72dp</item>
     </style>

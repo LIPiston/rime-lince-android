@@ -22,7 +22,7 @@
     android:orientation="horizontal"
     android:gravity="center_vertical"
     android:minHeight="56dp"
-    android:paddingStart="16dp"
+    android:paddingStart="@dimen/settings_preference_horizontal_inset"
     android:paddingEnd="4dp">
 
     <com.google.android.material.textfield.TextInputEditText
