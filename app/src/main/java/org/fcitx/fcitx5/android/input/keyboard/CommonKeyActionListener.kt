@@ -77,6 +77,17 @@ class CommonKeyActionListener :
     private val preferredVoiceInput by kbdPrefs.preferredVoiceInput
 
     private var backspaceSwipeState = Stopped
+    private var clearPredictionsOnLeftSwipe = false
+
+    private fun hasHorizontalCandidates(): Boolean =
+        horizontalCandidate.adapter.candidates.isNotEmpty() || horizontalCandidate.adapter.total > 0
+
+    private fun clearPredictionsIfEmpty() {
+        clearPredictionsOnLeftSwipe = false
+        service.postFcitxKeyJob {
+            if (isEmpty()) reset()
+        }
+    }
 
     private var voiceHoldActive = false
 
@@ -259,19 +270,28 @@ class CommonKeyActionListener :
                 is MoveSelectionAction -> {
                     when (backspaceSwipeState) {
                         Stopped -> {
-                            backspaceSwipeState = if (
-                                preeditState.isEmpty &&
-                                // Predictions can remain after a panel edit was committed. They
-                                // must not prevent selecting/deleting the local editor's text.
-                                (service.panelInputConnection != null || horizontalCandidate.adapter.total <= 0)
-                            ) {
+                            backspaceSwipeState = if (preeditState.isEmpty) {
+                                // Predictions can remain after a commit; clear them on leftward
+                                // swipe without blocking direct selection/deletion in the editor.
+                                // Paged candidates leave adapter.total at -1 even when candidates
+                                // are shown, so check both candidates and total. Keep panel
+                                // editing isolated from the main engine's suggestion state.
+                                clearPredictionsOnLeftSwipe =
+                                    service.panelInputConnection == null && hasHorizontalCandidates()
+                                if (clearPredictionsOnLeftSwipe && action.start < 0) {
+                                    clearPredictionsIfEmpty()
+                                }
                                 service.applySelectionOffset(action.start, action.end)
                                 Selection
                             } else {
+                                clearPredictionsOnLeftSwipe = false
                                 Reset
                             }
                         }
                         Selection -> {
+                            if (clearPredictionsOnLeftSwipe && action.start < 0) {
+                                clearPredictionsIfEmpty()
+                            }
                             service.applySelectionOffset(action.start, action.end)
                         }
                         Reset -> {}
@@ -286,6 +306,7 @@ class CommonKeyActionListener :
                         }
                     }
                     backspaceSwipeState = Stopped
+                    clearPredictionsOnLeftSwipe = false
                 }
                 is PickerSwitchAction -> {
                     // update lastSymbolType only when specified explicitly
