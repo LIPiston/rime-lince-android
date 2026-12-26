@@ -13,6 +13,13 @@ import java.util.zip.ZipOutputStream
 class UserDataBackupArchiveTest {
     @get:Rule val temp = TemporaryFolder()
 
+    @Test fun publicBackupNamesUseLinceBrandingAndKeepTheirFormatExtensions() {
+        assertEquals("rime-lince_1970-01-01T00:00:00Z.zip",
+            UserDataBackupArchive.exportFileName(0L, passwordProtected = false))
+        assertEquals("rime-lince_1970-01-01T00:00:00Z.fcbak",
+            UserDataBackupArchive.exportFileName(0L, passwordProtected = true))
+    }
+
     @Test fun archiveContainsTheFinalFlushedDataBeforeTheWriterResumes() {
         val cache = temp.newFolder("cache")
         val source = temp.newFolder("source")

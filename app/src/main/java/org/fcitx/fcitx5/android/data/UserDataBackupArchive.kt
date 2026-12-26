@@ -4,6 +4,7 @@
  */
 package org.fcitx.fcitx5.android.data
 
+import org.fcitx.fcitx5.android.utils.iso8601UTCDateTime
 import java.io.File
 import java.io.IOException
 import java.io.OutputStream
@@ -11,6 +12,12 @@ import java.io.OutputStream
 /** Return a complete private archive only after the engine has resumed successfully. */
 internal object UserDataBackupArchive {
     const val PREFIX = "user-data-export-"
+
+    /** Public filename only; archive metadata and protected-backup format remain portable. */
+    fun exportFileName(timestamp: Long, passwordProtected: Boolean): String {
+        val extension = if (passwordProtected) "fcbak" else "zip"
+        return "rime-lince_${iso8601UTCDateTime(timestamp)}.$extension"
+    }
 
     fun prepare(cacheDir: File, pause: () -> Unit, resume: () -> Unit,
                 write: (OutputStream) -> Unit): File {

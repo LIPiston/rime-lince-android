@@ -63,6 +63,28 @@ class UserDataClipboardImportTest {
         }
     }
 
+    @Test fun oldAndNewBackupNamesAndRenamedFilesImportTheSameLegacyPayload() {
+        val payload = "portable backup payload"
+        val bytes = archive(mapOf("external/config/backup-name.txt" to payload.toByteArray()))
+        val folder = File(appContext.cacheDir, "backup-names-${UUID.randomUUID()}")
+        assertTrue(folder.mkdir())
+        try {
+            for (name in listOf("Zhongzhou-Goose_1970-01-01T00:00:00Z.zip", "hamster.zip",
+                "fcitx5.zip", "中州鹅.zip", UserDataBackupArchive.exportFileName(0L, false), "renamed.data")) {
+                val file = File(folder, name).apply { writeBytes(bytes) }
+                file.inputStream().use { source ->
+                    UserDataManager.prepareImport(source).use { prepared ->
+                        assertEquals(name, "org.fcitx.fcitx5.android", prepared.metadata.packageName)
+                        assertEquals(name, payload,
+                            File(prepared.directory, "external/config/backup-name.txt").readText())
+                    }
+                }
+            }
+        } finally {
+            folder.deleteRecursively()
+        }
+    }
+
     private fun wrappedArchive(bytes: ByteArray): ByteArray {
         val output = ByteArrayOutputStream()
         java.util.zip.ZipInputStream(bytes.inputStream()).use { input ->

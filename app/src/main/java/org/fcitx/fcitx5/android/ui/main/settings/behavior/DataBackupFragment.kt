@@ -49,7 +49,6 @@ import org.fcitx.fcitx5.android.utils.addPreference
 import org.fcitx.fcitx5.android.utils.buildDocumentsProviderIntent
 import org.fcitx.fcitx5.android.utils.buildPrimaryStorageIntent
 import org.fcitx.fcitx5.android.utils.importErrorDialog
-import org.fcitx.fcitx5.android.utils.iso8601UTCDateTime
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.webdav.WebDavSyncActivity
 import org.fcitx.fcitx5.android.utils.toast
 import java.io.File
@@ -202,8 +201,7 @@ class DataBackupFragment : PaddingPreferenceFragment() {
                 coroutineContext.ensureActive()
                 pendingExportArchive = archive
                 showOperation(R.string.ui_backup_destination)
-                val extension = if (password != null) "fcbak" else "zip"
-                exportLauncher.launch("Zhongzhou-Goose_${iso8601UTCDateTime(exportTimestamp)}.$extension")
+                exportLauncher.launch(UserDataBackupArchive.exportFileName(exportTimestamp, password != null))
                 archive = null
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
