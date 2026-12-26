@@ -100,6 +100,37 @@ class ButtonsLayoutConfigTest {
         assertTrue(config.copy(kawaiiBarButtons = emptyList()).displayedKawaiiBarButtons().isEmpty())
     }
 
+    @Test fun legacyButtonsLayoutAddsAdjustSizeToTheEndOfTheStatusMenu() {
+        val legacy = UserJsonConfigStore.parser.decodeFromString<ButtonsLayoutConfig>("""
+            {
+              "kawaiiBarButtons": [{"id":"undo"}, {"id":"custom_top", "text":"顶"}],
+              "statusAreaButtons": [
+                {"id":"theme", "text":"主题"},
+                {"id":"custom_menu", "text":"自定义"},
+                {"id":"one_handed_keyboard"}
+              ]
+            }
+        """.trimIndent())
+
+        val restored = ToolbarLayout.decode(ToolbarLayout.encode(legacy), legacy)
+
+        assertFalse(legacy.statusAreaButtons.any { it.id == "adjust_size" })
+        assertEquals(legacy.kawaiiBarButtons, restored.kawaiiBarButtons)
+        assertEquals(legacy.statusAreaButtons + ConfigurableButton("adjust_size"), restored.statusAreaButtons)
+    }
+
+    @Test fun explicitAdjustSizePlacementIsRetainedDuringToolbarNormalization() {
+        val config = ButtonsLayoutConfig(
+            kawaiiBarButtons = listOf(ConfigurableButton("adjust_size"), ConfigurableButton("undo")),
+            statusAreaButtons = listOf(ConfigurableButton("custom_menu"))
+        )
+
+        val restored = ToolbarLayout.decode(ToolbarLayout.encode(config), config)
+
+        assertEquals(config.kawaiiBarButtons, restored.kawaiiBarButtons)
+        assertEquals(config.statusAreaButtons, restored.statusAreaButtons)
+    }
+
     @Test fun toolbarLayoutMovesButtonsBetweenSectionsAndExchangesWhenFull() {
         val defaults = ButtonsLayoutConfig.default()
         val movedToMenu = ToolbarLayout.move(defaults, "clipboard", false, 0)

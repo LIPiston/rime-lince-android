@@ -7,6 +7,7 @@ import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 internal object ToolbarLayout {
     const val LIMIT = 5
     private val defaults = ButtonsLayoutConfig.default()
+    private val defaultAdjustSizeButton = defaults.statusAreaButtons.first { it.id == "adjust_size" }
 
     private fun configured(): ButtonsLayoutConfig =
         ConfigProviders.readButtonsLayoutConfig<ButtonsLayoutConfig>()?.value ?: defaults
@@ -57,7 +58,9 @@ internal object ToolbarLayout {
     fun from(top: List<String>, menu: List<String>) = normalize(defaults, top, menu)
 
     private fun normalize(config: ButtonsLayoutConfig, top: List<String>, menu: List<String>): ButtonsLayoutConfig {
-        val catalog = (config.kawaiiBarButtons + config.statusAreaButtons)
+        // ButtonsLayout.json is user-owned and may predate a built-in button. Backfill only
+        // this newly added action; keep all other deliberately removed built-ins untouched.
+        val catalog = (config.kawaiiBarButtons + config.statusAreaButtons + defaultAdjustSizeButton)
             .distinctBy { it.id }
             .associateBy { it.id }
         fun resolve(ids: List<String>) = ids.mapNotNull(catalog::get).distinctBy { it.id }
