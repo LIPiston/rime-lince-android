@@ -13,12 +13,9 @@ import org.fcitx.fcitx5.android.utils.addCategory
 import org.fcitx.fcitx5.android.utils.addNavigationPreference
 import org.fcitx.fcitx5.android.utils.navigateWithAnim
 
-/** Android input/window compatibility preferences; Rime is configured from its own page. */
+/** Rime engine entry points, Android compatibility options and developer diagnostics. */
 class AdvancedSettingsFragment : ManagedPreferenceFragment(AppPrefs.getInstance().advanced) {
-    override fun onPreferenceUiCreated(screen: PreferenceScreen) {
-        screen.addNavigationPreference(R.string.developer, icon = R.drawable.ic_baseline_code_24) {
-            navigateWithAnim(SettingsRoute.Developer)
-        }
+    override fun populatePreferenceScreen(screen: PreferenceScreen) {
         screen.addCategory(R.string.rime_settings_group) {
             key = "rime_settings_group"
             isIconSpaceReserved = false
@@ -26,11 +23,31 @@ class AdvancedSettingsFragment : ManagedPreferenceFragment(AppPrefs.getInstance(
             shouldDisableView = false
             layoutResource = R.layout.preference_settings_category_summary
             setSummary(R.string.rime_settings_compatibility)
-            addNavigationPreference(R.string.rime_settings, icon = R.drawable.ic_status_rime) {
+            addNavigationPreference(R.string.rime_settings, R.string.engine_settings_entry_summary,
+                R.drawable.ic_status_rime) {
                 navigateWithAnim(SettingsRoute.InputMethodConfig(getString(R.string.rime_settings), "rime"))
             }
-            addNavigationPreference(R.string.wanxiang_group, icon = R.drawable.ic_baseline_sync_24) {
+            addNavigationPreference(R.string.wanxiang_group, R.string.engine_updates_entry_summary,
+                R.drawable.ic_baseline_sync_24) {
                 navigateWithAnim(SettingsRoute.RimeSchemeUpdates)
+            }
+        }
+        screen.addCategory(R.string.engine_section_compatibility) {
+            AppPrefs.getInstance().advanced.managedPreferencesUi.forEach { ui ->
+                addPreference(ui.createUi(context).apply {
+                    isEnabled = ui.isEnabled()
+                    when (key) {
+                        "ignore_system_cursor" -> setSummary(R.string.engine_ignore_cursor_summary)
+                        "disable_animation" -> setSummary(R.string.engine_disable_animation_summary)
+                        "ignore_system_window_insets" -> setSummary(R.string.engine_ignore_insets_summary)
+                    }
+                })
+            }
+        }
+        screen.addCategory(R.string.engine_section_diagnostics) {
+            addNavigationPreference(R.string.developer, R.string.engine_developer_entry_summary,
+                R.drawable.ic_baseline_code_24) {
+                navigateWithAnim(SettingsRoute.Developer)
             }
         }
     }

@@ -5,6 +5,7 @@
 package org.fcitx.fcitx5.android.data.prefs
 
 import android.content.Context
+import android.os.Build
 import androidx.core.content.edit
 import androidx.preference.PreferenceManager
 
@@ -32,7 +33,7 @@ object SettingsUiMotionPreferences {
         val enter: Style = Style.MD3_HORIZONTAL,
         val returning: Style = Style.FOLLOW,
         val durationMillis: Long = DURATION_STANDARD,
-        val predictiveBack: Boolean = false
+        val predictiveBack: Boolean = Build.VERSION.SDK_INT >= 34
     ) {
         val returnStyle: Style get() = if (returning == Style.FOLLOW) enter else returning
         val hasAnimation: Boolean get() = enter != Style.NONE || returnStyle != Style.NONE
@@ -51,7 +52,7 @@ object SettingsUiMotionPreferences {
                 650L, DURATION_SLOW -> DURATION_SLOW
                 else -> DURATION_STANDARD
             },
-            predictiveBack = prefs.getBoolean(KEY_PREDICTIVE, false)
+            predictiveBack = Build.VERSION.SDK_INT >= 34
         )
     }
 

@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="keyboard_section_layout">布局与形态</string>
+    <string name="keyboard_section_interaction">交互与反馈</string>
+    <string name="keyboard_section_customization">自定义</string>
+    <string name="keyboard_layout_entry_summary">高度、左右边距、底部留白与按键热区</string>
+    <string name="keyboard_behavior_entry_summary">弹窗、长按延迟、滑动副符号与空格手势</string>
+    <string name="keyboard_feedback_entry_summary">震动时长、强度与自定义按键音效</string>
+    <string name="keyboard_toolbar_entry_summary">高度、切换动画、内联建议与隐藏按钮</string>
+    <string name="keyboard_editors_entry_summary">布局文件、按键编辑、弹出字符与网页桥接</string>
+    <string name="keyboard_style_entry_summary">按键圆角、边框、副符号与水波纹</string>
+    <string name="settings_ui_defaults">默认设置</string>
+    <string name="tools_section_panels">常用面板与编辑</string>
+    <string name="tools_clipboard_summary">历史记录、数量上限、敏感内容遮罩与建议</string>
+    <string name="tools_text_editing_summary">编辑面板按键与光标移动设置</string>
+    <string name="tools_symbols_summary">隐藏不支持的表情与默认肤色</string>
+    <string name="backup_status_ready">备份就绪</string>
+    <string name="backup_export_action">导出备份</string>
+    <string name="backup_import_action">导入恢复</string>
+    <string name="backup_section_sync">词库与同步</string>
+    <string name="backup_section_files">文件与词库工具</string>
+    <string name="backup_browse_summary">查看用户文件；Android 10 及以上长按可尝试在系统文件管理器中打开</string>
+    <string name="engine_section_compatibility">兼容性开关</string>
+    <string name="engine_section_diagnostics">诊断与开发</string>
+    <string name="engine_settings_entry_summary">会话策略、默认中英、密码框行为与引擎变体</string>
+    <string name="engine_updates_entry_summary">配置与检查通用 Rime 方案更新</string>
+    <string name="engine_ignore_cursor_summary">部分编辑器光标位置异常时开启</string>
+    <string name="engine_disable_animation_summary">关闭工具栏与候选栏切换过渡</string>
+    <string name="engine_ignore_insets_summary">仅用于排查特定机型底部留白问题</string>
+    <string name="engine_developer_entry_summary">实时日志、纠错样本与详细引擎日志</string>
+    <string name="about_check_updates">检查更新</string>
+    <string name="about_check_updates_placeholder">暂未启用自动更新，预留 GitHub Releases 签名发行入口</string>
+    <string name="about_check_updates_unavailable">更新入口尚未启用，请通过项目发行说明查看可用版本。</string>
+    <string name="about_open_source_foundations">开源基础与资源</string>
+    <string name="about_sdk">原生引擎 SDK</string>
+    <string name="about_offline_spdx">离线 SPDX 许可正文</string>
+    <string name="about_offline_spdx_summary">随包保存的标准许可全文，无需联网即可阅读</string>
+</resources>

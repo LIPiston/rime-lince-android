@@ -17,7 +17,6 @@ import android.widget.ListView
 import android.widget.TextView
 import androidx.appcompat.widget.Toolbar
 import androidx.navigation.fragment.NavHostFragment
-import androidx.preference.ListPreference
 import androidx.preference.PreferenceManager
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
@@ -32,7 +31,7 @@ import org.fcitx.fcitx5.android.ui.main.settings.group.SettingsGroupFragment
 import org.fcitx.fcitx5.android.ui.main.settings.group.SettingsGroupSpecs
 import org.fcitx.fcitx5.android.ui.main.settings.theme.CustomThemeActivity
 import org.fcitx.fcitx5.android.ui.main.settings.theme.SettingsUiAppearanceFragment
-import org.fcitx.fcitx5.android.ui.main.settings.theme.SettingsUiMotionFragment
+import org.fcitx.fcitx5.android.ui.main.settings.theme.ThemeSettingsFragment
 import org.fcitx.fcitx5.android.ui.main.settings.theme.ThemeFamilyAdapter
 import org.fcitx.fcitx5.android.ui.main.settings.theme.ThemeFragment
 import org.fcitx.fcitx5.android.utils.navigateWithAnim
@@ -108,7 +107,7 @@ class SettingsNavigationGesturesTest {
         shell("pm grant ${context.packageName} android.permission.POST_NOTIFICATIONS")
         val preferences = PreferenceManager.getDefaultSharedPreferences(context)
         val notifications = preferences.all["need_notifications"] as? Boolean
-        val predictiveWasSet = preferences.contains(SettingsUiMotionPreferences.KEY_PREDICTIVE)
+        val savedPredictive = preferences.all[SettingsUiMotionPreferences.KEY_PREDICTIVE] as? Boolean
         val savedMotion = listOf(
             SettingsUiMotionPreferences.KEY_ENTER,
             SettingsUiMotionPreferences.KEY_RETURN,
@@ -124,7 +123,7 @@ class SettingsNavigationGesturesTest {
             // Keep unset choices and the original speed encoding intact on upgrades.
             val editor = preferences.edit()
             savedMotion.forEach { (key, value) -> editor.putString(key, value) }
-            if (predictiveWasSet) editor.putBoolean(SettingsUiMotionPreferences.KEY_PREDICTIVE, old.predictiveBack)
+            if (savedPredictive != null) editor.putBoolean(SettingsUiMotionPreferences.KEY_PREDICTIVE, savedPredictive)
             else editor.remove(SettingsUiMotionPreferences.KEY_PREDICTIVE)
             if (notifications == null) editor.remove("need_notifications")
             else editor.putBoolean("need_notifications", notifications)
@@ -213,8 +212,8 @@ class SettingsNavigationGesturesTest {
             awaitPage(activity, SettingsGroupFragment::class.java)
             navigate(activity, SettingsRoute.SettingsUiAppearance)
             awaitPage(activity, SettingsUiAppearanceFragment::class.java)
-            navigate(activity, SettingsRoute.SettingsUiMotion)
-            awaitPage(activity, SettingsUiMotionFragment::class.java)
+            navigate(activity, SettingsRoute.KeyboardStyle)
+            awaitPage(activity, ThemeSettingsFragment::class.java)
             swipeBack(activity, cancel = false, right = true, name = "repeated-first")
             awaitPage(activity, SettingsUiAppearanceFragment::class.java)
             swipeBack(activity, cancel = false, right = false, name = "repeated-second")
@@ -420,47 +419,26 @@ class SettingsNavigationGesturesTest {
         } finally { finish(activity) }
     }
 
-    @Test fun motionPickerPersistsParallaxAndReturnsToSharedAxis() = gestures {
-        SettingsUiMotionPreferences.save(context, SettingsUiMotionPreferences.Selection())
-        val activity = launchMain(SettingsRoute.SettingsUiMotion)
-        fun enterPreference(): ListPreference {
-            val page = host(activity).childFragmentManager.primaryNavigationFragment as SettingsUiMotionFragment
-            return checkNotNull(page.findPreference(SettingsUiMotionPreferences.KEY_ENTER))
-        }
+    @Test fun appearanceUsesSystemBackWithoutAMotionConfigurationEntry() = gestures {
+        val activity = launchMain(SettingsRoute.SettingsUiAppearance)
         try {
-            awaitPage(activity, SettingsUiMotionFragment::class.java)
-            onMain { assertEquals(Style.MD3_HORIZONTAL.value, enterPreference().value) }
-            instrumentation.uiAutomation.waitForIdle(250, 4000)
-            capture("motion-default")
-            for (style in listOf(Style.HORIZONTAL, Style.MD3_HORIZONTAL)) {
-                onMain { enterPreference().performClick() }
-                lateinit var list: ListView
-                awaitCondition("Motion choices must open") {
-                    list = WindowInspector.getGlobalWindowViews().asSequence().flatMap(::descendants)
-                        .filterIsInstance<ListView>().firstOrNull { it.hasWindowFocus() && it.childCount > 0 }
-                        ?: return@awaitCondition false
-                    true
-                }
-                instrumentation.uiAutomation.waitForIdle(250, 4000)
-                capture("motion-choices-${style.value}")
-                onMain {
-                    val index = enterPreference().findIndexOfValue(style.value)
-                    val row = checkNotNull(list.getChildAt(index - list.firstVisiblePosition))
-                    assertTrue(list.performItemClick(row, index, list.getItemIdAtPosition(index)))
-                }
-                awaitCondition("Both directions must follow the selection") {
-                    activity.hasWindowFocus() && SettingsUiMotionPreferences.read(context).returnStyle == style
-                }
-                onMain { activity.onSupportNavigateUp() }
-                awaitPage(activity, MainFragment::class.java)
-                navigate(activity, SettingsRoute.SettingsUiMotion)
-                awaitPage(activity, SettingsUiMotionFragment::class.java)
-                onMain { assertEquals(style.value, enterPreference().value) }
+            awaitPage(activity, SettingsUiAppearanceFragment::class.java)
+            onMain {
+                val page = host(activity).childFragmentManager.primaryNavigationFragment as SettingsUiAppearanceFragment
+                assertFalse((0 until page.preferenceScreen.preferenceCount)
+                    .map { page.preferenceScreen.getPreference(it).title }
+                    .contains(context.getString(R.string.settings_ui_motion_title)))
+                assertEquals(android.os.Build.VERSION.SDK_INT >= 34,
+                    SettingsUiMotionPreferences.read(context).predictiveBack)
             }
+            swipeBack(activity, cancel = true, right = false, name = "appearance-default-cancel")
+            awaitPage(activity, SettingsUiAppearanceFragment::class.java)
+            swipeBack(activity, cancel = false, right = true, name = "appearance-default-commit")
+            awaitPage(activity, MainFragment::class.java)
         } finally { finish(activity) }
     }
 
-    @Test fun rapidBackTapsFromDeepSettingsWithoutPredictiveBackSettleCleanly() = gestures { old ->
+    @Test fun rapidBackTapsFromDeepSettingsWithSystemBackSettleCleanly() = gestures { old ->
         for (style in listOf(Style.MD3_HORIZONTAL, Style.HORIZONTAL)) {
             SettingsUiMotionPreferences.save(context, old.copy(
                 enter = style,
@@ -472,8 +450,8 @@ class SettingsNavigationGesturesTest {
                 awaitPage(activity, SettingsGroupFragment::class.java)
                 navigate(activity, SettingsRoute.SettingsUiAppearance)
                 awaitPage(activity, SettingsUiAppearanceFragment::class.java)
-                navigate(activity, SettingsRoute.SettingsUiMotion)
-                awaitPage(activity, SettingsUiMotionFragment::class.java)
+                navigate(activity, SettingsRoute.KeyboardStyle)
+                awaitPage(activity, ThemeSettingsFragment::class.java)
 
                 // A second click on the departing toolbar must not pop its successor.
                 lateinit var back: View
@@ -486,8 +464,8 @@ class SettingsNavigationGesturesTest {
                 SystemClock.sleep(80)
                 onMain { back.performClick() }
                 awaitPage(activity, SettingsUiAppearanceFragment::class.java)
-                navigate(activity, SettingsRoute.SettingsUiMotion)
-                awaitPage(activity, SettingsUiMotionFragment::class.java)
+                navigate(activity, SettingsRoute.KeyboardStyle)
+                awaitPage(activity, ThemeSettingsFragment::class.java)
 
                 repeat(3) {
                     onMain { activity.onBackPressedDispatcher.onBackPressed() }

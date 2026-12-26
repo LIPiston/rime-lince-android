@@ -25,9 +25,7 @@ import org.fcitx.fcitx5.android.data.prefs.SettingsUiPreferences.Selection
 import org.fcitx.fcitx5.android.data.theme.SettingsKeyboardColors
 import org.fcitx.fcitx5.android.ui.common.PaddingPreferenceFragment
 import org.fcitx.fcitx5.android.ui.main.MainViewModel
-import org.fcitx.fcitx5.android.ui.main.settings.SettingsRoute
 import org.fcitx.fcitx5.android.ui.main.settings.search.scrollToPendingPreference
-import org.fcitx.fcitx5.android.utils.navigateWithAnim
 import org.fcitx.fcitx5.android.utils.settingsColor
 
 /**
@@ -123,14 +121,7 @@ class SettingsUiAppearanceFragment : PaddingPreferenceFragment() {
             SettingsUiPreferences.CONTRAST_HIGH to R.string.settings_ui_contrast_high
         )) { commit(selection.copy(contrast = it)) }
 
-        category(R.string.settings_ui_interaction)
-        preferenceScreen.addPreference(Preference(requireContext()).apply {
-            setTitle(R.string.settings_ui_motion_title)
-            setSummary(R.string.settings_ui_motion_summary)
-            isIconSpaceReserved = false
-            widgetLayoutResource = R.layout.preference_settings_navigation
-            setOnPreferenceClickListener { navigateWithAnim(SettingsRoute.SettingsUiMotion); true }
-        })
+        category(R.string.settings_ui_defaults)
         preferenceScreen.addPreference(Preference(requireContext()).apply {
             setTitle(R.string.settings_ui_restore_default)
             isIconSpaceReserved = false

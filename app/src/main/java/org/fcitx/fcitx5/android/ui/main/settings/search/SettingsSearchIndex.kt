@@ -100,7 +100,7 @@ object SettingsSearchIndex {
     private val P_KEYBOARD = listOf(R.string.settings_search_group_android, R.string.virtual_keyboard)
     private val P_THEME = listOf(R.string.settings_search_group_android, R.string.settings_group_appearance, R.string.theme)
     private val P_STYLE = P_THEME.dropLast(1) + R.string.keyboard_style
-    private val P_ADVANCED = listOf(R.string.settings_search_group_android, R.string.advanced)
+    private val P_ADVANCED = listOf(R.string.settings_search_group_android, R.string.settings_group_advanced)
     private val P_DATA = listOf(R.string.settings_search_group_android, R.string.settings_group_data)
     private val P_APPEARANCE =
         listOf(R.string.settings_search_group_android, R.string.settings_group_appearance)
@@ -109,7 +109,7 @@ object SettingsSearchIndex {
     /** 「输入与候选」：候选栏、候选窗口与语音输入。 */
     private val P_INPUT =
         listOf(R.string.settings_search_group_android, R.string.settings_group_input)
-    /** 高级设置底部「中州韵设置」中的引擎设置与方案更新入口。 */
+    /** 「引擎与高级」中的中州韵设置与方案更新入口。 */
     private val P_RIME =
         P_ADVANCED + R.string.rime_settings_group
     private val P_ENGINE = P_RIME + R.string.rime_settings
@@ -145,10 +145,6 @@ object SettingsSearchIndex {
         R.string.settings_ui_palette_title to "settings_ui_palette",
         R.string.settings_ui_recipe_title to "settings_ui_recipe",
         R.string.settings_ui_contrast_title to "settings_ui_contrast",
-        R.string.settings_ui_motion_enter to "settings_ui_motion_enter",
-        R.string.settings_ui_motion_return to "settings_ui_motion_return",
-        R.string.settings_ui_motion_duration to "settings_ui_motion_duration",
-        R.string.settings_ui_motion_predictive to "settings_ui_motion_predictive",
         /* 键盘 · 布局与尺寸 */
         R.string.keyboard_height to "keyboard_height_percent",
         R.string.keyboard_side_padding to "keyboard_side_padding",
@@ -374,7 +370,7 @@ object SettingsSearchIndex {
             route = SettingsRoute.TextEditing
         ),
         SettingsSearchEntry(
-            R.string.stats_title, P_CONVENIENCE,
+            R.string.stats_title, P_ANDROID,
             listOf("uvv", "输入统计", "字数", "输入速度", "统计"),
             activityClass = org.fcitx.fcitx5.android.ui.main.stats.InputStatsActivity::class.java
         ),
@@ -457,36 +453,6 @@ object SettingsSearchIndex {
             listOf("contrast", "可读性"),
             route = SettingsRoute.SettingsUiAppearance
         ),
-        SettingsSearchEntry(
-            R.string.settings_ui_motion_title, P_APPEARANCE + R.string.settings_ui_appearance,
-            listOf("animation", "motion", "gesture", "predictive back", "动画", "手势", "预测性返回"),
-            route = SettingsRoute.SettingsUiMotion
-        ),
-        SettingsSearchEntry(
-            R.string.settings_ui_motion_enter,
-            P_APPEARANCE + listOf(R.string.settings_ui_appearance, R.string.settings_ui_motion_title),
-            listOf("enter animation", "页面切换", "滑入", "MD3", "共享轴", "视差", "推拉"),
-            route = SettingsRoute.SettingsUiMotion
-        ),
-        SettingsSearchEntry(
-            R.string.settings_ui_motion_return,
-            P_APPEARANCE + listOf(R.string.settings_ui_appearance, R.string.settings_ui_motion_title),
-            listOf("return animation", "back animation", "滑出", "共享轴", "视差", "推拉"),
-            route = SettingsRoute.SettingsUiMotion
-        ),
-        SettingsSearchEntry(
-            R.string.settings_ui_motion_duration,
-            P_APPEARANCE + listOf(R.string.settings_ui_appearance, R.string.settings_ui_motion_title),
-            listOf("animation duration", "动画时长", "快慢"),
-            route = SettingsRoute.SettingsUiMotion
-        ),
-        SettingsSearchEntry(
-            R.string.settings_ui_motion_predictive,
-            P_APPEARANCE + listOf(R.string.settings_ui_appearance, R.string.settings_ui_motion_title),
-            listOf("predictive back", "gesture", "返回手势"),
-            route = SettingsRoute.SettingsUiMotion
-        ),
-
         SettingsSearchEntry(R.string.keyboard_style, P_THEME.dropLast(1), listOf("键盘样式", "style"), route = SettingsRoute.KeyboardStyle),
         SettingsSearchEntry(R.string.direct_rime_preedit_mode, P_INPUT + R.string.lince_input_style,
             listOf("preedit", "预编辑", "编码", "候选预览"), route = SettingsRoute.PreeditMode,
@@ -1245,33 +1211,33 @@ object SettingsSearchIndex {
             route = SettingsRoute.DataBackup
         ),
         SettingsSearchEntry(
-            R.string.export_user_data, P_DATA,
+            R.string.backup_export_action, P_DATA,
             listOf("export", "导出", "daochu", "备份"),
             route = SettingsRoute.DataBackup
         ),
         SettingsSearchEntry(
-            R.string.import_user_data, P_DATA,
+            R.string.backup_import_action, P_DATA,
             listOf("import", "导入", "daoru", "恢复"),
             route = SettingsRoute.DataBackup
         ),
         SettingsSearchEntry(
-            R.string.browse_user_data_dir, P_DATA,
+            R.string.browse_user_data_dir, P_DATA + R.string.backup_section_files,
             listOf("data dir", "用户数据目录", "文件", "目录"),
             route = SettingsRoute.DataBackup
         ),
-        SettingsSearchEntry(R.string.rime_sync_manual, P_DATA + R.string.webdav_sync_category,
+        SettingsSearchEntry(R.string.rime_sync_manual, P_DATA + R.string.backup_section_sync,
             listOf("sync", "同步用户数据", "用户词库"), route = SettingsRoute.DataBackup,
             preferenceKey = "rime_sync_manual"),
-        SettingsSearchEntry(R.string.rime_sync_interval, P_DATA + R.string.webdav_sync_category,
+        SettingsSearchEntry(R.string.rime_sync_interval, P_DATA + R.string.backup_section_sync,
             listOf("自动同步", "间隔", "6 小时", "熄屏", "5 分钟"), route = SettingsRoute.DataBackup,
             preferenceKey = "rime_sync_interval"),
         SettingsSearchEntry(
-            R.string.webdav_sync_title, P_DATA + R.string.webdav_sync_category,
+            R.string.webdav_sync_title, P_DATA + R.string.backup_section_sync,
             listOf("webdav", "用户词库", "同步", "sync", "坚果云", "nutstore", "nextcloud", "备份", "backup"),
             activityClass = org.fcitx.fcitx5.android.ui.main.settings.behavior.webdav.WebDavSyncActivity::class.java
         ),
         SettingsSearchEntry(
-            R.string.userdb_import_title, P_DATA + R.string.webdav_sync_category,
+            R.string.userdb_import_title, P_DATA + R.string.backup_section_files,
             listOf("userdb", "userdb.txt", "用户词库", "导入", "词库导入", "import"),
             activityClass = org.fcitx.fcitx5.android.ui.main.settings.behavior.UserDictionaryImportActivity::class.java
         ),
