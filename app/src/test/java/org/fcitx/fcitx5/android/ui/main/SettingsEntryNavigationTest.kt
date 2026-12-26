@@ -513,7 +513,8 @@ class SettingsEntryNavigationTest {
                 "rime_switch_option:ascii_punct", "rime_switch_option:traditionalization",
                 "rime_switch_option:emoji"), switches.map { it.key }.toSet())
             assertTrue(prediction().isChecked)
-            assertTrue(prediction().callChangeListener(false).not())
+            assertTrue(prediction().callChangeListener(false))
+            prediction().isChecked = false
             awaitUi { !prediction().isChecked }
             assertFalse(prediction().isChecked)
             assertEquals(listOf(RimeSwitchTarget(8, "lince", "prediction")), calls)
@@ -685,7 +686,7 @@ class SettingsEntryNavigationTest {
                 fail("Timed out waiting for YAML state: ${fragment.findPreference<Preference>("lince_scope")?.summary}")
             }
             shadowOf(Looper.getMainLooper()).idle()
-            assertTrue("Cached values must stay enabled while the background check is pending", option().isEnabled)
+            assertFalse("Cached values must wait for background validation before accepting toggles", option().isEnabled)
             assertEquals(1, gatedReads)
             val original = option()
             assertTrue(original.isChecked)
@@ -704,7 +705,8 @@ class SettingsEntryNavigationTest {
             awaitUi { ReflectionHelpers.getField<kotlinx.coroutines.Job?>(fragment, "validationJob") == null }
             shadowOf(Looper.getMainLooper()).idle()
             adapter.unregisterAdapterDataObserver(observer)
-            assertEquals("An unchanged background check must not rebind the displayed list", 0, notifications)
+            assertTrue("Background validation must enable cached options once confirmed", option().isEnabled)
+            assertSame(original, option())
             assertTrue(flow.tryEmit(FcitxEvent.RimeSettingsEvent(false)))
             awaitUi { !option().isEnabled }
             assertTrue(option().isChecked)

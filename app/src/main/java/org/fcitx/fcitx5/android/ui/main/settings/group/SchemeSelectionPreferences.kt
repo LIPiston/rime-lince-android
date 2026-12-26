@@ -466,18 +466,18 @@ internal class SchemeSelectionPreferences(
 
         override fun onBindViewHolder(holder: ModeHolder, position: Int) {
             val mode = modes[position]
-            val isSelected = mode.schema == selected
+            val checked = mode.schema == selected
             holder.card.apply {
                 tag = "scheme-mode:${mode.schema}"
-                isSelected = isSelected
+                isSelected = checked
                 isEnabled = modeInputEnabled()
-                strokeColor = context.settingsColor(if (isSelected) android.R.attr.colorAccent
+                strokeColor = context.settingsColor(if (checked) android.R.attr.colorAccent
                     else com.google.android.material.R.attr.colorOutlineVariant)
-                setCardBackgroundColor(context.settingsColor(if (isSelected)
+                setCardBackgroundColor(context.settingsColor(if (checked)
                     com.google.android.material.R.attr.colorSecondaryContainer
                     else com.google.android.material.R.attr.colorSurfaceContainerHigh))
                 contentDescription = "${context.getString(mode.encoding)}, ${context.getString(mode.title)}"
-                ViewCompat.setStateDescription(this, if (isSelected) context.getString(R.string.ui_selected) else null)
+                ViewCompat.setStateDescription(this, if (checked) context.getString(R.string.ui_selected) else null)
                 setOnClickListener {
                     if (!modeInputEnabled()) return@setOnClickListener
                     val index = holder.bindingAdapterPosition

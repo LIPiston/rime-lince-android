@@ -77,7 +77,11 @@ abstract class BaseExpandedCandidateWindow<T : BaseExpandedCandidateWindow<T>>(t
     private var animateExit = false
     private var entrancePending = false
     private var entranceReady = false
+    private var refreshNotLoading = true
     private var displayedRequest: ExpandedCandidateRefreshRequest? = null
+    private val loadStateListener: (androidx.paging.CombinedLoadStates) -> Unit = {
+        refreshNotLoading = it.refresh is LoadState.NotLoading
+    }
     private val pagesUpdated: () -> Unit = {
         horizontalCandidate.cancelCandidateAnimation()
         entranceReady = entrancePending
@@ -87,7 +91,7 @@ abstract class BaseExpandedCandidateWindow<T : BaseExpandedCandidateWindow<T>>(t
         val first = if (adapter.itemCount > 0) adapter.peek(0) else null
         if (attached && entrancePending && entranceReady && request != null && first != null &&
             candidateLayout.recyclerView.findViewHolderForAdapterPosition(0) != null &&
-            adapter.loadStateFlow.value.refresh is LoadState.NotLoading &&
+            refreshNotLoading &&
             horizontalCandidate.isCurrentExpandedRequest(request) &&
             horizontalCandidate.matchesExpandedCandidate(request, first)
         ) {
@@ -237,6 +241,7 @@ abstract class BaseExpandedCandidateWindow<T : BaseExpandedCandidateWindow<T>>(t
         entranceReady = false
         adapter.addOnPagesUpdatedListener(pagesUpdated)
         candidateLayout.recyclerView.viewTreeObserver.addOnPreDrawListener(entrancePreDraw)
+        adapter.addLoadStateListener(loadStateListener)
         candidateLayout.recyclerView.addOnScrollListener(animationScrollListener)
         candidateLayout.embeddedKeyboard.also {
             it.onReturnDrawableUpdate(returnKeyDrawable.resourceId)
@@ -372,6 +377,7 @@ abstract class BaseExpandedCandidateWindow<T : BaseExpandedCandidateWindow<T>>(t
         entrancePending = false
         adapter.removeOnPagesUpdatedListener(pagesUpdated)
         candidateLayout.recyclerView.viewTreeObserver.removeOnPreDrawListener(entrancePreDraw)
+        adapter.removeLoadStateListener(loadStateListener)
         candidateLayout.recyclerView.removeOnScrollListener(animationScrollListener)
         horizontalCandidate.cancelCandidateAnimation()
         val collapseRequest = displayedRequest?.takeIf(horizontalCandidate::isCurrentExpandedRequest)

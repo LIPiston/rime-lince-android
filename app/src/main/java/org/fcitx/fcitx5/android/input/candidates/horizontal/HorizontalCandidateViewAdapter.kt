@@ -211,7 +211,7 @@ open class HorizontalCandidateViewAdapter(
 
     @CallSuper
     override fun onBindViewHolder(holder: CandidateViewHolder, position: Int) {
-        holder.itemView.layoutParams.width = expandedWidths?.getOrNull(position) ?: wrapContent
+        holder.itemView.layoutParams.width = expandedWidths?.getOrNull(position) ?: ViewGroup.LayoutParams.WRAP_CONTENT
         holder.ui.setHorizontalOverflowEnabled(expandedWidths != null || horizontalOverflowEnabled)
         holder.ui.setActive(position == activeIndex)
         val candidate = candidates[position]
