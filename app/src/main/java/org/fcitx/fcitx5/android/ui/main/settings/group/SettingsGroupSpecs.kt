@@ -10,6 +10,7 @@ import android.content.Context
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import org.fcitx.fcitx5.android.R
+import org.fcitx.fcitx5.android.core.NeuralContextReranker
 import org.fcitx.fcitx5.android.ui.main.settings.SettingsRoute
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.KeyboardGroupFragment
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.TextKeyboardLayoutProfileManagerActivity
@@ -95,54 +96,61 @@ object SettingsGroupSpecs {
             summary = R.string.settings_group_input_summary,
             icon = R.drawable.ic_status_rime,
             entries = {
-                listOf(
+                buildList {
                     // 候选栏样式与候选窗口同属「候选」族，两处都留在本组；
                     // 键盘页不再重复挂这一项（同一目标两条路径会让用户怀疑哪个是真的）。
-                    SettingsGroupEntry.route(
+                    add(SettingsGroupEntry.route(
                         R.string.keyboard_category_candidate,
                         R.drawable.ic_baseline_list_alt_24,
                         SettingsRoute.KeyboardGroup(KeyboardGroupFragment.GROUP_CANDIDATE),
                         sectionTitle = R.string.lince_input_style
-                    ),
-                    SettingsGroupEntry.route(
+                    ))
+                    add(SettingsGroupEntry.route(
                         R.string.candidates_window,
                         R.drawable.ic_baseline_tune_24,
                         SettingsRoute.CandidatesWindow,
                         summary = R.string.candidates_window_summary
-                    ),
-                    SettingsGroupEntry.route(
+                    ))
+                    add(SettingsGroupEntry.route(
                         R.string.direct_rime_preedit_mode,
                         R.drawable.ic_baseline_tune_24,
                         SettingsRoute.PreeditMode,
                         summary = R.string.ui_preedit_summary
-                    ),
-                    SettingsGroupEntry.route(
+                    ))
+                    add(SettingsGroupEntry.route(
                         R.string.keyboard_category_voice,
                         R.drawable.ic_baseline_keyboard_voice_24,
                         SettingsRoute.KeyboardGroup(KeyboardGroupFragment.GROUP_VOICE)
-                    ),
-                    SettingsGroupEntry.route(
+                    ))
+                    add(SettingsGroupEntry.route(
                         R.string.lince_fuzzy_initials, R.drawable.ic_baseline_tune_24,
                         SettingsRoute.LinceInputSettings("initials"), sectionTitle = R.string.lince_input_correction
-                    ),
-                    SettingsGroupEntry.route(
+                    ))
+                    add(SettingsGroupEntry.route(
                         R.string.lince_fuzzy_finals, R.drawable.ic_baseline_tune_24,
                         SettingsRoute.LinceInputSettings("finals")
-                    ),
-                    SettingsGroupEntry.route(
+                    ))
+                    add(SettingsGroupEntry.route(
                         R.string.lince_fuzzy_syllables, R.drawable.ic_baseline_tune_24,
                         SettingsRoute.LinceInputSettings("syllables")
-                    ),
-                    SettingsGroupEntry.route(
+                    ))
+                    add(SettingsGroupEntry.route(
                         R.string.lince_fuzzy_legacy, R.drawable.ic_baseline_tune_24,
                         SettingsRoute.LinceInputSettings("legacy")
-                    ),
-                    SettingsGroupEntry.route(
+                    ))
+                    add(SettingsGroupEntry.route(
                         R.string.lince_model_title, R.drawable.ic_settings_download,
                         SettingsRoute.LinceInputSettings("grammar"),
                         sectionTitle = R.string.lince_long_sentence_section
-                    )
-                )
+                    ))
+                    if (NeuralContextReranker.isRuntimeSupported()) {
+                        add(SettingsGroupEntry.route(
+                            R.string.neural_rerank_page_title, R.drawable.ic_settings_download,
+                            SettingsRoute.NeuralRerankSettings,
+                            summary = R.string.neural_rerank_entry_summary
+                        ))
+                    }
+                }
             }
         ),
 

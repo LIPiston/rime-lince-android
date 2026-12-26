@@ -26,6 +26,7 @@ import org.fcitx.fcitx5.android.ui.main.settings.behavior.CandidatesSettingsFrag
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.ClipboardSettingsFragment
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.DataBackupFragment
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.LinceInputSettingsFragment
+import org.fcitx.fcitx5.android.ui.main.settings.behavior.NeuralRerankSettingsFragment
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.KeyboardGroupFragment
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.KeyboardModesFragment
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.KeyboardSettingsFragment
@@ -101,6 +102,9 @@ sealed class SettingsRoute : Parcelable {
 
     @Serializable
     data class LinceInputSettings(val section: String) : SettingsRoute()
+
+    @Serializable
+    data object NeuralRerankSettings : SettingsRoute()
 
     @Serializable
     data object CandidatesWindow : SettingsRoute()
@@ -234,6 +238,9 @@ sealed class SettingsRoute : Parcelable {
             }
             fragment<KeyboardGroupFragment, KeyboardGroup>()
             fragment<LinceInputSettingsFragment, LinceInputSettings>()
+            fragment<NeuralRerankSettingsFragment, NeuralRerankSettings> {
+                label = ctx.getString(R.string.neural_rerank_page_title)
+            }
             fragment<KeyboardModesFragment, KeyboardModes> {
                 label = ctx.getString(R.string.keyboard_modes_title)
             }

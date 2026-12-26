@@ -1022,9 +1022,14 @@ object SettingsSearchIndex {
             preferenceKey = "context_pair_rerank_enabled"
         ),
         SettingsSearchEntry(
-            R.string.neural_rerank_enabled, P_INPUT + listOf(R.string.lince_long_sentence_section),
+            R.string.neural_rerank_page_title, P_INPUT + listOf(R.string.lince_long_sentence_section),
+            listOf("神经", "重排", "onnx", "模型", "bge", "minirbt", "neural", "rerank", "下载"),
+            route = SettingsRoute.NeuralRerankSettings
+        ),
+        SettingsSearchEntry(
+            R.string.neural_rerank_enabled, P_INPUT + listOf(R.string.lince_long_sentence_section, R.string.neural_rerank_page_title),
             listOf("神经", "重排", "onnx", "模型", "bge", "minirbt", "neural", "rerank"),
-            route = groupRoute(SettingsGroupSpecs.ID_INPUT),
+            route = SettingsRoute.NeuralRerankSettings,
             preferenceKey = "neural_rerank_enabled"
         ),
         SettingsSearchEntry(

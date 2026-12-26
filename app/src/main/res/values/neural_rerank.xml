@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="neural_rerank_enabled">神经上下文重排（实验）</string>
+    <string name="neural_rerank_page_title">神经上下文重排（实验）</string>
+    <string name="neural_rerank_entry_summary">可选下载本机小模型，辅助重排 Top-5 同字长候选</string>
+    <string name="neural_rerank_enabled">启用神经上下文重排</string>
     <string name="neural_rerank_summary">默认关闭。需先下载或导入可选模型包；仅在静态词对表未命中、非隐私会话时于本机异步运行小模型重排 Top-5 同字长候选，不上传任何前文。</string>
+    <string name="neural_rerank_model_category">模型管理</string>
+    <string name="neural_rerank_info_category">模型与许可</string>
     <string name="neural_rerank_model">重排模型</string>
     <string name="neural_rerank_model_installed">已安装</string>
     <string name="neural_rerank_model_missing">未安装</string>
@@ -19,4 +23,7 @@
     <string name="neural_rerank_delete">删除已导入模型</string>
     <string name="neural_rerank_delete_summary">释放本机模型文件并卸载推理会话</string>
     <string name="neural_rerank_deleted">已删除神经重排模型</string>
+    <string name="neural_rerank_source">模型来源与开源许可</string>
+    <string name="neural_rerank_source_summary">LIPiston/chinese-ime-tiny-rerank %1$s · 当前所选：%2$s</string>
+    <string name="neural_rerank_unsupported">当前系统版本不支持端侧 ONNX Runtime（需要 Android 7.0 及以上）。</string>
 </resources>

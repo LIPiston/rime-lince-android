@@ -12,20 +12,11 @@ import android.text.TextUtils
 import android.view.View
 import android.widget.TextView
 import android.widget.Toast
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.fragment.app.activityViewModels
-import androidx.lifecycle.lifecycleScope
 import androidx.preference.Preference
 import androidx.preference.PreferenceCategory
 import androidx.preference.PreferenceViewHolder
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import org.fcitx.fcitx5.android.R
-import org.fcitx.fcitx5.android.core.NeuralContextReranker
-import org.fcitx.fcitx5.android.core.NeuralRerankModelCatalog
-import org.fcitx.fcitx5.android.core.NeuralRerankModelStore
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.prefs.ManagedPreferenceUi
 import org.fcitx.fcitx5.android.ui.common.PaddingPreferenceFragment
@@ -64,103 +55,6 @@ class SettingsGroupFragment : PaddingPreferenceFragment() {
     private val spec: SettingsGroupSpec? get() = SettingsGroupSpecs.find(args.id)
     private var schemeSelection: SchemeSelectionPreferences? = null
     private var rimeSwitches: RimeSwitchPreferences? = null
-    private var neuralModelPref: Preference? = null
-    private var neuralDownloadPref: Preference? = null
-    private var neuralDeletePref: Preference? = null
-    private var neuralDownloading = false
-
-    private val importNeuralModelLauncher = registerForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        val ctx = context ?: return@registerForActivityResult
-        if (uri == null) return@registerForActivityResult
-        Toast.makeText(ctx, R.string.neural_rerank_importing, Toast.LENGTH_SHORT).show()
-        viewLifecycleOwner.lifecycleScope.launch {
-            val result = withContext(Dispatchers.IO) {
-                val expectedId = AppPrefs.getInstance().internal.neuralRerankModel.getValue()
-                ctx.contentResolver.openInputStream(uri)?.use { stream ->
-                    NeuralRerankModelStore.get(ctx).importBundleZip(stream, expectedModelId = expectedId)
-                } ?: NeuralRerankModelStore.InstallResult.Failure("无法读取所选文件")
-            }
-            when (result) {
-                is NeuralRerankModelStore.InstallResult.Success -> {
-                    val spec = result.installed.spec
-                    AppPrefs.getInstance().internal.neuralRerankModel.setValue(spec.id)
-                    NeuralContextReranker.get(ctx).unload()
-                    refreshNeuralRerankSummaries(ctx)
-                    Toast.makeText(
-                        ctx,
-                        ctx.getString(R.string.neural_rerank_import_ok, spec.displayName),
-                        Toast.LENGTH_LONG,
-                    ).show()
-                }
-                is NeuralRerankModelStore.InstallResult.Failure -> {
-                    Toast.makeText(
-                        ctx,
-                        ctx.getString(R.string.neural_rerank_import_fail, result.reason),
-                        Toast.LENGTH_LONG,
-                    ).show()
-                }
-            }
-        }
-    }
-
-    private fun refreshNeuralRerankSummaries(ctx: Context) {
-        val store = NeuralRerankModelStore.get(ctx)
-        val current = NeuralRerankModelCatalog.byId(AppPrefs.getInstance().internal.neuralRerankModel.getValue())
-        val installed = store.isInstalled(current.id)
-        val status = if (installed) {
-            ctx.getString(R.string.neural_rerank_model_installed)
-        } else {
-            ctx.getString(R.string.neural_rerank_model_missing)
-        }
-        neuralModelPref?.summary = "${current.displayName} · $status"
-        neuralDownloadPref?.apply {
-            isEnabled = !neuralDownloading && !installed && current.downloadUrl.isNotBlank()
-            summary = when {
-                neuralDownloading -> ctx.getString(R.string.neural_rerank_downloading)
-                installed -> ctx.getString(R.string.neural_rerank_download_installed_summary)
-                else -> ctx.getString(R.string.neural_rerank_download_summary)
-            }
-        }
-        val anyInstalled = NeuralRerankModelCatalog.ALL.any { store.isInstalled(it.id) }
-        neuralDeletePref?.isEnabled = !neuralDownloading && anyInstalled
-    }
-
-    private fun startNeuralModelDownload(ctx: Context) {
-        if (neuralDownloading) return
-        val spec = NeuralRerankModelCatalog.byId(AppPrefs.getInstance().internal.neuralRerankModel.getValue())
-        neuralDownloading = true
-        refreshNeuralRerankSummaries(ctx)
-        Toast.makeText(ctx, R.string.neural_rerank_downloading, Toast.LENGTH_SHORT).show()
-        val appCtx = ctx.applicationContext
-        viewLifecycleOwner.lifecycleScope.launch {
-            val result = withContext(Dispatchers.IO) {
-                NeuralRerankModelStore.get(appCtx).downloadModel(spec)
-            }
-            neuralDownloading = false
-            val uiCtx = context ?: appCtx
-            when (result) {
-                is NeuralRerankModelStore.InstallResult.Success -> {
-                    NeuralContextReranker.get(appCtx).unload()
-                    refreshNeuralRerankSummaries(uiCtx)
-                    Toast.makeText(
-                        uiCtx,
-                        uiCtx.getString(R.string.neural_rerank_download_ok, result.installed.spec.displayName),
-                        Toast.LENGTH_LONG,
-                    ).show()
-                }
-                is NeuralRerankModelStore.InstallResult.Failure -> {
-                    refreshNeuralRerankSummaries(uiCtx)
-                    Toast.makeText(
-                        uiCtx,
-                        uiCtx.getString(R.string.neural_rerank_download_fail, result.reason),
-                        Toast.LENGTH_LONG,
-                    ).show()
-                }
-            }
-        }
-    }
 
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         preferenceScreen = preferenceManager.createPreferenceScreen(requireContext()).apply {
@@ -225,85 +119,6 @@ class SettingsGroupFragment : PaddingPreferenceFragment() {
                             true
                         }
                     })
-                    if (NeuralContextReranker.isRuntimeSupported()) {
-                    addPreference(ManagedPreferenceUi.Switch(
-                        R.string.neural_rerank_enabled,
-                        internal.neuralRerankEnabled.key,
-                        internal.neuralRerankEnabled.defaultValue,
-                        R.string.neural_rerank_summary,
-                    ).createUi(context))
-                    neuralModelPref = Preference(context).apply {
-                        key = "neural_rerank_model_selector"
-                        isPersistent = false
-                        isIconSpaceReserved = false
-                        isSingleLineTitle = false
-                        setTitle(R.string.neural_rerank_model)
-                        setOnPreferenceClickListener {
-                            val store = NeuralRerankModelStore.get(context)
-                            val models = NeuralRerankModelCatalog.ALL
-                            val labels = models.map { spec ->
-                                val st = if (store.isInstalled(spec.id)) {
-                                    getString(R.string.neural_rerank_model_installed)
-                                } else {
-                                    getString(R.string.neural_rerank_model_missing)
-                                }
-                                "${spec.displayName} · $st"
-                            }.toTypedArray()
-                            val checked = models.indexOfFirst { it.id == internal.neuralRerankModel.getValue() }.coerceAtLeast(0)
-                            MaterialAlertDialogBuilder(context)
-                                .setTitle(R.string.neural_rerank_model)
-                                .setSingleChoiceItems(labels, checked) { dialog, which ->
-                                    val chosen = models[which]
-                                    internal.neuralRerankModel.setValue(chosen.id)
-                                    NeuralContextReranker.get(context).unload()
-                                    refreshNeuralRerankSummaries(context)
-                                    dialog.dismiss()
-                                }
-                                .setNegativeButton(android.R.string.cancel, null)
-                                .show()
-                            true
-                        }
-                    }.also { addPreference(it) }
-                    neuralDownloadPref = Preference(context).apply {
-                        key = "neural_rerank_download"
-                        isPersistent = false
-                        isIconSpaceReserved = false
-                        isSingleLineTitle = false
-                        setTitle(R.string.neural_rerank_download)
-                        setOnPreferenceClickListener {
-                            startNeuralModelDownload(context)
-                            true
-                        }
-                    }.also { addPreference(it) }
-                    addPreference(Preference(context).apply {
-                        key = "neural_rerank_import"
-                        isPersistent = false
-                        isIconSpaceReserved = false
-                        isSingleLineTitle = false
-                        setTitle(R.string.neural_rerank_import)
-                        setSummary(R.string.neural_rerank_import_summary)
-                        setOnPreferenceClickListener {
-                            importNeuralModelLauncher.launch(arrayOf("application/zip", "application/octet-stream"))
-                            true
-                        }
-                    })
-                    neuralDeletePref = Preference(context).apply {
-                        key = "neural_rerank_delete"
-                        isPersistent = false
-                        isIconSpaceReserved = false
-                        isSingleLineTitle = false
-                        setTitle(R.string.neural_rerank_delete)
-                        setSummary(R.string.neural_rerank_delete_summary)
-                        setOnPreferenceClickListener {
-                            NeuralRerankModelStore.get(context).deleteAll()
-                            NeuralContextReranker.get(context).unload()
-                            refreshNeuralRerankSummaries(context)
-                            Toast.makeText(context, R.string.neural_rerank_deleted, Toast.LENGTH_SHORT).show()
-                            true
-                        }
-                    }.also { addPreference(it) }
-                    refreshNeuralRerankSummaries(context)
-                    }
                 }
             }
         }
@@ -338,9 +153,6 @@ class SettingsGroupFragment : PaddingPreferenceFragment() {
     override fun onDestroyView() {
         schemeSelection?.dispose()
         rimeSwitches = null
-        neuralModelPref = null
-        neuralDownloadPref = null
-        neuralDeletePref = null
         super.onDestroyView()
     }
 

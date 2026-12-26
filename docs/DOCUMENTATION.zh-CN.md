@@ -49,7 +49,7 @@
 | [SOURCE_DELIVERY.md](notices/SOURCE_DELIVERY.md) | 本次 Android 修改及组件对应源码的交付状态、获取与核对说明 |
 | [CORRECTION_RESEARCH.zh-CN.md](CORRECTION_RESEARCH.zh-CN.md) | 当前纠错方案、候选竞争与模型取舍、质量结果、可选使用样本及研究来源 |
 | [tools/CORRECTION_EVALUATION.zh-CN.md](tools/CORRECTION_EVALUATION.zh-CN.md) | 纠错评测的语料、冻结门槛、隔离 profile、模型加载核验、只读使用样本诊断与宿主竞争重放入口 |
-| [CANDIDATE_RERANKING_PLAN.zh-CN.md](CANDIDATE_RERANKING_PLAN.zh-CN.md) | 候选重排现行状态：阶段 1–3 及阶段 4 离线 `Qwen2.5-1.5B` 教师蒸馏 `LCP1`（含竞争闭包裁剪与端侧混合上界实测） |
+| [CANDIDATE_RERANKING_PLAN.zh-CN.md](CANDIDATE_RERANKING_PLAN.zh-CN.md) | 候选重排完成记录：阶段 1–4（含离线 `Qwen2.5-1.5B` 蒸馏 `LCP1`、可选端侧 ONNX 神经重排与独立设置页）及真机验收边界 |
 | [tools/CANDIDATE_RERANKING_EVALUATION.zh-CN.md](tools/CANDIDATE_RERANKING_EVALUATION.zh-CN.md) | 候选重排配对捕获格式、质量指标、映射检查、本地比较器及公开语料只读计数审计入口 |
 | [development/PREDICTION.zh-CN.md](development/PREDICTION.zh-CN.md) | 方案“联想”开关的 Android 资源归属、行为验证和性能验收边界 |
 | [clearurls/NOTICE.md](notices/clearurls/NOTICE.md) | ClearURLs 随包数据来源与许可 |

@@ -27,6 +27,7 @@ import org.fcitx.fcitx5.android.ui.main.settings.behavior.CandidatesSettingsFrag
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.ClipboardSettingsFragment
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.DataBackupFragment
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.LinceInputSettingsFragment
+import org.fcitx.fcitx5.android.ui.main.settings.behavior.NeuralRerankSettingsFragment
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.KeyboardGroupFragment
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.KeyboardModesFragment
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.KeyboardSettingsFragment
@@ -132,6 +133,7 @@ private fun Fragment.settingsPageTitle(): String {
         is KeyboardModesFragment -> R.string.keyboard_modes_title
         is DataBackupFragment -> R.string.settings_group_data
         is RimeSchemeUpdatesFragment -> R.string.wanxiang_group
+        is NeuralRerankSettingsFragment -> R.string.neural_rerank_page_title
         is AdvancedSettingsFragment -> R.string.advanced
         is DeveloperFragment -> R.string.developer
         is LicensesFragment -> R.string.license

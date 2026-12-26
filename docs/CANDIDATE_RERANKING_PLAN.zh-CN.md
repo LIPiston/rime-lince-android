@@ -9,10 +9,10 @@
 | 阶段 | 功能 | 状态与开关 |
 | --- | --- | --- |
 | 1 | 宿主上下文与隐私许可管道 | **已完成**。`DirectRimeBackend` 唯一 owner 校验 `generation` / `candidateVersion` / 原生 `hostContextAllowed`；密码、敏感框、禁止学习、方案隐私模式和 Direct Boot 默认拒绝。 |
-| 2 | A2 保守 Top-5 上下文词对重排（`LCP1`） | **已落地，默认开启**（`AppPrefs.Internal.contextPairRerankEnabled = true`）。位于「输入与候选 → 长句相关 → 上下文候选重排」，可随时关闭。 |
-| 3 | 个人上下文偏好 | **已落地，默认关闭**（`AppPrefs.Internal.personalContextPreferenceEnabled = false`）。同组提供开关与「清空个人上下文偏好」。 |
-| 4 | 神经重排（离线教师蒸馏） | **离线蒸馏已落地**（零运行库、零端侧功耗，复用 `LCP1` v1）；端侧实时模型仍挂起，已测出混合上界供后续评估。 |
-| 5 | 整句重排 | **待评估**。取决于锁定 `librime` SDK 是否具备足够的完整句候选与稳定全局身份。 |
+| 2 | A2 保守 Top-5 上下文词对重排（`LCP1`） | **已完成，默认开启**（`AppPrefs.Internal.contextPairRerankEnabled = true`）。位于「输入与候选 → 长句相关 → 上下文候选重排」，可随时关闭。 |
+| 3 | 个人上下文偏好 | **已完成，默认关闭**（`AppPrefs.Internal.personalContextPreferenceEnabled = false`）。同组提供开关与「清空个人上下文偏好」。 |
+| 4 | 神经重排（离线教师蒸馏 + 可选端侧 ONNX 模型） | **已完成**。离线 `Qwen2.5-1.5B` 教师蒸馏已扩充默认 `LCP1`（零运行库、零端侧功耗）；可选端侧 ONNX 神经重排（`NeuralRerankSettingsFragment` 独立设置页，`chinese-ime-tiny-rerank` `v1.0.0`）已接入并完成真机验证，默认关闭。 |
+| 5 | 整句重排 | **后续独立评估**（超出本轮范围）。取决于锁定 `librime` SDK 是否具备足够的完整句候选与稳定全局身份。 |
 
 ## 核心设计约束
 
@@ -27,7 +27,7 @@
 
 ### 资产与实现
 
-- **表文件**：[lince-context-pairs.bin](../app/src/main/assets/candidate-rerank/lince-context-pairs.bin)（`786,913` B，APK 内 deflate 压缩后 **`384,170` B**；`17,380` 前文 / `48,118` 词对 / `min_count=2`）。仅含 `AISHELL-1 dev`、`KdConv train`、`CrossWOZ train`（均为 `Apache-2.0`）的相邻词整数共现计数，零测试集、零原文；声明见 [NOTICE.md](../app/src/main/assets/candidate-rerank/NOTICE.md)。
+- **表文件**：[lince-context-pairs.bin](../app/src/main/assets/candidate-rerank/lince-context-pairs.bin)（旧 A2 基线为 `786,913` B / APK deflate `384,170` B，`17,380` 前文 / `48,118` 词对；现行版本已由阶段 4 离线蒸馏扩充并裁剪为 `768,717` B / APK deflate `330,805` B，`19,630` 前文 / `40,751` 词对，详见下方阶段 4）。仅含 `AISHELL-1 dev`、`KdConv train`、`CrossWOZ train`（均为 `Apache-2.0`）的相邻词整数共现计数与离线蒸馏权重，零测试集、零原文；声明见 [NOTICE.md](../app/src/main/assets/candidate-rerank/NOTICE.md)。
 - **加载与热路径**：[ConservativePairTable.kt](../app/src/main/java/org/fcitx/fcitx5/android/core/ConservativePairTable.kt) 通过 `loadFromStream` 用 16 KB 临时缓冲直接读入堆外 `ByteBuffer.allocateDirect`（保持 APK 压缩、消除 `input.readBytes()` 扩容及 Java 堆驻留）；查找为无分配 UTF-8 直接比对，Top-5 为无装箱插入排序。
 - **同字长保护**：只比较与 Top-1 字长相同的候选，防止短前缀候选（如 `在哪`）越级抢过更长完整词（如 `在哪里`）。
 
@@ -90,7 +90,11 @@
   - `AISHELL-1`：`244 → 254/300`（`+10 / -0`，`+3.33 pp`），说话人 95% CI `[+1.42, +5.30]` pp / 上下文 `[+1.38, +5.52]` pp，`action=11` 映射 `60 + 10` 项 `0` mismatch / `0` unobservable，隐私与回退 `5/5` 通过。
   - `KdConv + CrossWOZ test`：`233 → 275/300`（`+42 / -0`，`+14.00 pp`），对话 95% CI `[+10.33, +18.00]` pp / 上下文 `[+9.44, +17.22]` pp，映射 `224 + 10` 项 `0` mismatch / `0` unobservable，隐私与回退 `5/5` 通过。
   - `KdConv-dev + CrossWOZ-val`：`227 → 273/300`（`+46 / -0`，`+15.33 pp`），对话 95% CI `[+11.33, +19.67]` pp / 上下文 `[+8.81, +16.80]` pp，映射 `239 + 10` 项 `0` mismatch / `0` unobservable，隐私与回退 `5/5` 通过。
-  - 未测范围：`ContextPairRerankDeviceTest` 因测试机处于锁屏熄屏（`mDreamingLockscreen=true`）未完成；新版资产未重跑 root BMS 直接功耗对比（沿用既有 `LCP1` 零运行库、堆外直接缓冲实现，体积更小）。
+- **全交互回归与实机验收（2026-12-26，OnePlus 7 `GM1901`）**：
+  - 独立设置页 `NeuralRerankSettingsFragment`（`SettingsRoute.NeuralRerankSettings`）与 `SettingsEntryNavigationTest` / `NeuralRerankTest` 共 `57/57` 通过。
+  - 用户侧应用内下载官方 `v1.0.0` `bge-small-zh-v15` 模型后，ADB 核验 `no_backup/neural-rerank/bge-small-zh-v15/{model.onnx,vocab-pruned.txt}` SHA-256 与目录完全一致，`libonnxruntime4j_jni.so` 加载正常，`personal-context-prefs/pairs.tsv` 正常写入，日志无神经重排 / ONNX 错误、OOM 或崩溃。
+  - `ContextPairRerankDeviceTest#verifyLcp1LoadAndAllInteractivePaths` 在补齐对 `personalContextPreferenceEnabled` / `neuralRerankEnabled` 的隔离保存与恢复后通过（`OK (1 test)`，`66.581s`）；未隔离前一次运行在关闭 `LCP1` 后由实时 `bge-small-zh-v15` 接管 `不动产|dengji → 登记`，且隐私用例（`noLearning=true`）严格拦截并返回 `等级`。
+  - 未测范围：新版蒸馏 `LCP1` 与启用端侧神经重排时的 root BMS 直接功耗对比尚未重跑（静态 `LCP1` 体积更小且沿用零运行库堆外缓冲实现）。
 
 ### 900 组真机 Top-5 基准对照（离线模拟 `ConservativePairReranker`）
 
@@ -104,14 +108,18 @@
 | 混合上界：新版 `LCP1` + 实时 `0.5B` 回退（`m>=2.0`） | `751 KB` + 端侧大模型 | `834/900` (`92.67%`) | — | `+39 / -7` vs 新 `LCP1` | — | — | — |
 
 - **内部 `train-tune`（3,000 组）**：新版蒸馏 `LCP1` 为 `+244 / -4`（`98.4%` 精确率），比仅 `emp>=2`（`+198 / -4`，`98.0%`）多救回 `46` 例且零新增错误；比无 `exp` 的 `rp_g1`（`+240 / -4`）多救回 `4` 例且零新增错误。
-- **关键结论**：单独端侧运行 `0.5B`/`1.5B` 在保守阈值（`m>=2.0`）下**不如**零运行库的蒸馏 `LCP1`（`787` vs `802`）；但 **混合模式**（`LCP1` 未命中时回退端侧 `0.5B`）在未覆盖的跨领域上下文上仍有 **`+39 / -7`（`+3.56 pp`，`92.67%`）** 的额外上界（尤其 `AISHELL` 新闻实体）。是否引入可选下载的端侧神经推理插件，需先决定包体／功耗／许可预算并完成四 ABI 审计。
+- **关键结论**：单独端侧运行 `0.5B`/`1.5B` LLM 在保守阈值（`m>=2.0`）下**不如**零运行库的蒸馏 `LCP1`（`787` vs `802`）；但 **混合模式**（`LCP1` 未命中时回退轻量模型）在未覆盖的跨领域上下文上仍有显著收益。本项目不引入端侧 LLM，改为接入两个显式许可的微型 Cross-Encoder Transformer（`bge-small-zh-v1.5` MIT / `minirbt-h256` Apache-2.0，见下）。
 
-## 后续方向
+## 阶段 4B：可选端侧 ONNX 神经重排（已完成，默认关闭）
 
-- **端侧可选神经重排（已接入，默认关闭）**：已接入 `com.microsoft.onnxruntime:onnxruntime-android:1.22.0`（MIT，`arm64-v8a` / `x86_64` 全 16 KiB 对齐，`minSdk 23` 保留并按运行时 `API 24+` 保护），支持两种显式许可的可选 `.zip` 模型包（不随 APK 打包、不改 `rime-lince` 子模块，保存在 `noBackupFilesDir/neural-rerank/`，SHA-256 严格校验）：
+- **运行库与设置页**：接入 `com.microsoft.onnxruntime:onnxruntime-android:1.22.0`（MIT，`arm64-v8a` / `x86_64` 全 16 KiB 对齐，`minSdk 23` 保留并按运行时 `API 24+` 保护）。参照 `Qwen 长句模型` 提供独立设置页 [NeuralRerankSettingsFragment.kt](../app/src/main/java/org/fcitx/fcitx5/android/ui/main/settings/behavior/NeuralRerankSettingsFragment.kt)（`SettingsRoute.NeuralRerankSettings`，入口位于「输入与候选 → 长句相关 → 神经上下文重排（实验）」），支持开关持久化、模型选择、远程下载、本地 `.zip` 导入、删除与来源/许可跳转。
+- **可选模型包**（不随 APK 打包、不改 `rime-lince` 子模块，保存在 `noBackupFilesDir/neural-rerank/`，固定发行 [`chinese-ime-tiny-rerank` `v1.0.0`](https://github.com/LIPiston/chinese-ime-tiny-rerank/releases/tag/v1.0.0)，严格字节数与 SHA-256 校验）：
   - `BAAI/bge-small-zh-v1.5`（MIT，裁剪词表 `INT8-full`，`12.93 MB` zip，GM1901 `9.8 ms` 2T / `6.4 ms` 4T，叠加 `LCP1` `m>=2.0` `838/900` `+37/-1`）
   - `hfl/minirbt-h256`（Apache-2.0，裁剪词表 `INT8`，`9.67 MB` zip，GM1901 `8.6 ms` 1T / `8.5 ms` CPU，叠加 `LCP1` `m>=2.0` `829/900` `+30/-3`）
-  - 混合异步路径：仅在 `LCP1` 未命中且非隐私 `lince` 会话时异步推理，回填严格校验 `generation` / `candidateVersion` / `permissionRevision` / `context` / 候选集；`NeuralRerankDeviceTest` 在 GM1901 通过（`1.869s`）。远程一键下载已指向固定不可变发行 [`chinese-ime-tiny-rerank` `v1.0.0`](https://github.com/LIPiston/chinese-ime-tiny-rerank/releases/tag/v1.0.0)（两个资产直链均实测 `HTTP/2 200` 且字节数与 SHA-256 严格一致）。
+- **混合异步路径**：仅在 `LCP1` 未命中且非隐私 `lince` 会话时异步推理，回填严格校验 `generation` / `candidateVersion` / `permissionRevision` / `context` / 候选集；`NeuralRerankDeviceTest` 在 GM1901 通过（`1.869s`）。
+
+## 后续方向（本计划外）
+
 - **A1 / SDK 升级**：补 `clear_commit_history(RimeSessionId)` C API 后再评估默认开启 Rime 原生 `contextual_suggestions: true`。
 - **现有方案“联想”功能**：中文上屏后的接续词预测属于独立 Rime 资源功能，见 [PREDICTION.zh-CN.md](development/PREDICTION.zh-CN.md)。
 - **短时确认上屏日志（S1）**：位于开发者“帮帮猞猁”组，默认关闭、手动持续开关、独立 `noBackupFilesDir/short-session-capture/sessions.db`，见 [CORRECTION_RESEARCH.zh-CN.md](CORRECTION_RESEARCH.zh-CN.md#可选使用样本)。
