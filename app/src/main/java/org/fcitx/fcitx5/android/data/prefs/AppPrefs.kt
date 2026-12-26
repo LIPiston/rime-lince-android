@@ -409,7 +409,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
         )
 
         // 非编辑模式下，在工具栏空白处或工具栏按钮上向下滑动是否收起输入法。
-        // 编辑工具栏时手势始终停用；隐藏键盘按钮的点击不受此开关影响。
+        // 编辑工具栏时手势始终停用；可使用系统收起键盘按键或悬浮键盘隐藏按钮收起输入法。
         val toolbarSwipeDownToHideKeyboard = switch(
             R.string.toolbar_swipe_down_hide_keyboard,
             "toolbar_swipe_down_hide_keyboard",

@@ -379,6 +379,7 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
     // - If vertical is dominant and down, hide keyboard.
     private val swipeHideKeyboardCallback = CustomGestureView.OnGestureListener { v, e ->
         require(v is ToolButton)
+        val allowSwipeDownClose = shouldCloseKeyboardOnToolbarSwipe(toolbarEditing, toolbarSwipeDownToHideKeyboard)
         val numberRowAvailable = isPasswordField && toolbarNumRowOnPassword && !isKeyboardLayoutNumber
         if (numberRowAvailable) {
             val dir = if (context.resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_LTR) 1 else -1
@@ -392,15 +393,15 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
 
             when (e.type) {
                 CustomGestureView.GestureType.Move -> {
-                    angle = if (angle in -45f..45f) {
-                        angle.coerceIn(-10f, 10f)
-                    } else abs(angle).coerceIn(90f - 10f, 90f + 10f) * dir
+                    angle = when {
+                        angle in -45f..45f -> if (allowSwipeDownClose) angle.coerceIn(-10f, 10f) else 0f
+                        else -> abs(angle).coerceIn(90f - 10f, 90f + 10f) * dir
+                    }
                     v.iconRotation = angle
                 }
                 CustomGestureView.GestureType.Up -> {
                     val handled = when (angle) {
-                        in -45f..45f if distance > v.swipeThresholdY &&
-                            shouldCloseKeyboardOnToolbarSwipe(toolbarEditing, toolbarSwipeDownToHideKeyboard) -> {
+                        in -45f..45f if distance > v.swipeThresholdY && allowSwipeDownClose -> {
                             hideKeyboardAndExitAdjustingMode()
                             true
                         }
@@ -419,7 +420,7 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
             }
         }
 
-        if (shouldCloseKeyboardOnToolbarSwipe(toolbarEditing, toolbarSwipeDownToHideKeyboard) &&
+        if (allowSwipeDownClose &&
             e.type == CustomGestureView.GestureType.Up && abs(e.totalY) > abs(e.totalX) && e.totalY > 0
         ) {
             hideKeyboardAndExitAdjustingMode()

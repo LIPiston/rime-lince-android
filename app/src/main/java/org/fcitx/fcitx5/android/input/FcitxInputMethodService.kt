@@ -1542,7 +1542,9 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
 
     private fun showHideKeyboardGuideIfNeeded(shownInputView: InputView?) {
         if (shownInputView == null || inputView !== shownInputView || !isInputViewShown ||
-            !shownInputView.isAttachedToWindow || !shownInputView.isShown || shownInputView.isPhysicalCandidateBarMode
+            !shownInputView.isAttachedToWindow || !shownInputView.isShown ||
+            shownInputView.isPhysicalCandidateBarMode ||
+            !prefs.keyboard.toolbarSwipeDownToHideKeyboard.getValue()
         ) return
         val guideVersion = BuildConfig.VERSION_CODE
         if (FirstKeyboardGuide.shouldShow(prefs.internal.hideKeyboardGuideAcknowledgedVersion.getValue(), guideVersion)
