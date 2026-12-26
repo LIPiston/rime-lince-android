@@ -21,7 +21,6 @@ import androidx.preference.PreferenceCategory
 import androidx.preference.PreferenceGroup
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.ui.common.PaddingPreferenceFragment
-import org.fcitx.fcitx5.android.ui.main.settings.behavior.KeyboardGroupFragment
 import org.fcitx.fcitx5.android.ui.main.settings.SettingsRoute
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.KeyboardGroupFragment
 import org.fcitx.fcitx5.android.ui.main.stats.InputStatsActivity
@@ -216,7 +215,6 @@ class MainFragment : PaddingPreferenceFragment() {
                     SettingsRoute.SettingsGroup(SettingsGroupSpecs.ID_INPUT),
                     R.string.settings_group_input_summary
                 )
-                addDestinationPreference(
                 addDestinationPreference(
                     R.string.settings_group_ai,
                     R.drawable.ic_baseline_auto_awesome_24,
