@@ -10,7 +10,9 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.FilterInputStream
 
 class ConservativePairTableTest {
     private fun loadBundledTable(): ConservativePairTable {
@@ -90,5 +92,28 @@ class ConservativePairTableTest {
         val badVersion = bytes.copyOf()
         badVersion[4] = 99
         assertNull(ConservativePairTable.parse(badVersion))
+    }
+
+    @Test
+    fun loadFromStreamWorksWithDirectBufferAndFallback() {
+        val file = listOf(
+            File("src/main/assets/${ConservativePairTable.ASSET_PATH}"),
+            File("app/src/main/assets/${ConservativePairTable.ASSET_PATH}"),
+        ).first { it.isFile }
+        val bytes = file.readBytes()
+
+        // Exact available() -> off-heap direct ByteBuffer fast path.
+        val directTable = requireNotNull(ConservativePairTable.loadFromStream(ByteArrayInputStream(bytes)))
+        assertTrue(directTable.lookup("不动产", "登记") >= 2)
+        assertTrue(directTable.lookup("老字号", "餐馆") >= 2)
+        assertEquals(0, directTable.lookup("绝不存在的前文", "登记"))
+
+        // Under-reported available() -> clean merge fallback.
+        val lyingStream = object : FilterInputStream(ByteArrayInputStream(bytes)) {
+            override fun available(): Int = 32
+        }
+        val fallbackTable = requireNotNull(ConservativePairTable.loadFromStream(lyingStream))
+        assertEquals(directTable.contextCount, fallbackTable.contextCount)
+        assertTrue(fallbackTable.lookup("二十一", "世纪") >= 2)
     }
 }

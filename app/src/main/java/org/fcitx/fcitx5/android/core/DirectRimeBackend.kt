@@ -193,7 +193,7 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
     private val contextPairTable: ConservativePairTable? by lazy {
         try {
             this.context.assets.open(ConservativePairTable.ASSET_PATH).use { input ->
-                ConservativePairTable.parse(input.readBytes())
+                ConservativePairTable.loadFromStream(input)
             }.also {
                 if (it == null) Timber.w("Context pair table invalid: %s", ConservativePairTable.ASSET_PATH)
             }

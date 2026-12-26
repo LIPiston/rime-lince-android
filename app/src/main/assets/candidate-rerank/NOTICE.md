@@ -1,6 +1,6 @@
 # Experimental Context Pair Table (`lince-context-pairs.bin`)
 
-`lince-context-pairs.bin` is an opt-in (default OFF) compact binary (`LCP1`) exact adjacent word-pair count table containing only integer co-occurrence counts derived from the development/training splits of the following Apache-2.0 datasets (zero acceptance/test sentences included):
+`lince-context-pairs.bin` is a default-enabled (can be turned off in Settings → Input & Candidates → Long Sentence → Context Candidate Reranking) compact binary (`LCP1`) exact adjacent word-pair count table containing only integer co-occurrence counts derived from the development/training splits of the following Apache-2.0 datasets (zero acceptance/test sentences included):
 
 - **AISHELL-1** (OpenSLR SLR33, development split only, 311 speakers) — Apache-2.0
   - Source: https://www.openslr.org/33/

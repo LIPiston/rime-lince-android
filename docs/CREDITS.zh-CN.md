@@ -2,7 +2,7 @@
 
 导航：[文档索引](DOCUMENTATION.zh-CN.md) · [许可审计](LICENSE_AUDIT.zh-CN.md) · [发行规则](RULES.zh-CN.md#许可签名与发行)
 
-更新日期：2026-12-22。本文列出作者、许可、来源及包内声明；资源明细见固定子模块的 [Credits.md](../rime/rime-lince/others/docs/Credits.md)。
+更新日期：2026-12-26。本文列出作者、许可、来源及包内声明；资源明细见固定子模块的 [Credits.md](../rime/rime-lince/others/docs/Credits.md)。
 
 ## 贡献者说明
 
@@ -38,6 +38,7 @@ Android 前端及其修改沿用 [LGPL-2.1-or-later](../LICENSE)。Android 侧�
 | 猞猁方案、词库、Lua、OpenCC 映射 | [资源 Credits](../rime/rime-lince/others/docs/Credits.md)、[英语主词库说明](../rime/rime-lince/others/docs/English-Dictionary.md)、[GPLv3](../rime/rime-lince/LICENSE)、[补充条款正文](../rime/rime-lince/others/docs/licenses)；作者包括 LIPiston、Dvel 及其上游贡献者 | `bundled/rime-lince/licenses/`，清单为 `bundled/rime-lince/manifest.json` |
 | 拼音搭配纠错搜索表 | 由[生成器](../tools/lince/correction_prior.py)从基础词典的拼音与词频派生，沿用 GPL-3.0-only 及可识别第三方条款；来源、派生说明和基础词库的历史来源缺口在资源 Credits 保留 | `bundled/rime-lince/data/lince-correction-prior.bin`；来源及摘要在资源清单，声明在同包 `licenses/Credits.md` |
 | 离线联想统计库 | Tatoeba 贡献者（CC BY 2.0 France）、LufsX 及贡献者和猞猁原创兜底（GPL-3.0-only）；[固定来源与修改清单](../rime/android/prediction/manifest.json) | `bundled/rime-lince/licenses/prediction/`，含逐句署名、来源、词对及原始声明；运行数据在资源清单内 |
+| 上下文候选重排词对表（`LCP1`） | AISHELL-1（OpenSLR SLR33 `dev`）、KdConv（`train`）、CrossWOZ（`train`），均为 Apache-2.0；仅含相邻词整数共现计数，不含原文或测试集句子；[资产说明](../app/src/main/assets/candidate-rerank/NOTICE.md) | `candidate-rerank/lince-context-pairs.bin`、`candidate-rerank/NOTICE.md`（宿主资产，不安装到 Rime 目录） |
 | Qwen 长句模型（按需下载） | LufsX 及其贡献者，[固定来源与许可范围](notices/long-sentence-model/NOTICE.md)；仓库声明 GPLv3，教师与语料保留各自条款 | `bundled/project-licenses/long-sentence-model/`，模型二进制不随 APK 打包 |
 | 共享标点、按键及符号预设 | [rime/rime-prelude](https://github.com/rime/rime-prelude)，[LGPL-3.0](../native/rime-prelude/LICENSE)，与 GPLv3 正文一并阅读 | `bundled/project-licenses/rime-prelude-LICENSE`；GPLv3 在 `bundled/rime-lince/licenses/COPYING.lince` |
 | librime、原生扩展和依赖 | [固定 SDK 锁](../native/rime-sdk.lock.json)、[原生说明](native/README.md)；实际版本、补丁和来源以 SDK 的 source-manifest 为准 | `bundled/rime-sdk-licenses/`、`bundled/rime-sdk-manifest.json`、`bundled/rime-sdk-sources/<ABI>/source-manifest.json` |

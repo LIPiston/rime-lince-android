@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: LGPL-2.1-or-later */
 package org.fcitx.fcitx5.android.core
 
+import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -17,7 +18,7 @@ import java.nio.ByteOrder
  * - String pool (stringPoolBytes): deduplicated UTF-8 slices.
  */
 internal class ConservativePairTable private constructor(
-    private val data: ByteArray,
+    private val buf: ByteBuffer,
     val minCount: Int,
     val contextCount: Int,
     val pairCount: Int,
@@ -26,7 +27,6 @@ internal class ConservativePairTable private constructor(
     private val poolOffset: Int,
     private val poolBytes: Int,
 ) {
-    private val buf: ByteBuffer = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN)
 
     fun containsContext(context: String): Boolean = findContextIndex(context) >= 0
 
@@ -92,17 +92,17 @@ internal class ConservativePairTable private constructor(
             when {
                 c < 0x80 -> {
                     if (pos >= end) return -1
-                    val a = data[pos++].toInt() and 0xff
+                    val a = buf.get(pos++).toInt() and 0xff
                     if (a != c) return a - c
                 }
                 c < 0x800 -> {
                     if (pos >= end) return -1
                     val b0 = 0xc0 or (c ushr 6)
-                    val a0 = data[pos++].toInt() and 0xff
+                    val a0 = buf.get(pos++).toInt() and 0xff
                     if (a0 != b0) return a0 - b0
                     if (pos >= end) return -1
                     val b1 = 0x80 or (c and 0x3f)
-                    val a1 = data[pos++].toInt() and 0xff
+                    val a1 = buf.get(pos++).toInt() and 0xff
                     if (a1 != b1) return a1 - b1
                 }
                 c in 0xd800..0xdbff && i < strLen && target[i].code in 0xdc00..0xdfff -> {
@@ -113,16 +113,16 @@ internal class ConservativePairTable private constructor(
                     val b2 = 0x80 or ((cp ushr 6) and 0x3f)
                     val b3 = 0x80 or (cp and 0x3f)
                     if (pos >= end) return -1
-                    val a0 = data[pos++].toInt() and 0xff
+                    val a0 = buf.get(pos++).toInt() and 0xff
                     if (a0 != b0) return a0 - b0
                     if (pos >= end) return -1
-                    val a1 = data[pos++].toInt() and 0xff
+                    val a1 = buf.get(pos++).toInt() and 0xff
                     if (a1 != b1) return a1 - b1
                     if (pos >= end) return -1
-                    val a2 = data[pos++].toInt() and 0xff
+                    val a2 = buf.get(pos++).toInt() and 0xff
                     if (a2 != b2) return a2 - b2
                     if (pos >= end) return -1
-                    val a3 = data[pos++].toInt() and 0xff
+                    val a3 = buf.get(pos++).toInt() and 0xff
                     if (a3 != b3) return a3 - b3
                 }
                 else -> {
@@ -131,13 +131,13 @@ internal class ConservativePairTable private constructor(
                     val b1 = 0x80 or ((c ushr 6) and 0x3f)
                     val b2 = 0x80 or (c and 0x3f)
                     if (pos >= end) return -1
-                    val a0 = data[pos++].toInt() and 0xff
+                    val a0 = buf.get(pos++).toInt() and 0xff
                     if (a0 != b0) return a0 - b0
                     if (pos >= end) return -1
-                    val a1 = data[pos++].toInt() and 0xff
+                    val a1 = buf.get(pos++).toInt() and 0xff
                     if (a1 != b1) return a1 - b1
                     if (pos >= end) return -1
-                    val a2 = data[pos++].toInt() and 0xff
+                    val a2 = buf.get(pos++).toInt() and 0xff
                     if (a2 != b2) return a2 - b2
                 }
             }
@@ -151,16 +151,57 @@ internal class ConservativePairTable private constructor(
         private const val CONTEXT_RECORD_BYTES = 12
         private const val PAIR_RECORD_BYTES = 8
         private const val SUPPORTED_VERSION = 1
+        private const val MAX_DIRECT_ALLOC_BYTES = 16 * 1024 * 1024
+        private const val STREAM_CHUNK_BYTES = 16 * 1024
 
-        fun parse(bytes: ByteArray): ConservativePairTable? {
-            if (bytes.size < HEADER_BYTES) return null
-            if (bytes[0] != 'L'.code.toByte() ||
-                bytes[1] != 'C'.code.toByte() ||
-                bytes[2] != 'P'.code.toByte() ||
-                bytes[3] != '1'.code.toByte()
+        /**
+         * Loads an `LCP1` table directly into an off-heap direct ByteBuffer when the stream
+         * reports a trustworthy size (such as Android `AssetInputStream.available()`), avoiding
+         * `readBytes()` buffer doubling and keeping the table off the ART Java heap to prevent
+         * triggering a GC on first use.
+         */
+        fun loadFromStream(input: InputStream): ConservativePairTable? {
+            val hint = runCatching { input.available() }.getOrDefault(0)
+            if (hint in HEADER_BYTES..MAX_DIRECT_ALLOC_BYTES) {
+                val direct = ByteBuffer.allocateDirect(hint)
+                val chunk = ByteArray(STREAM_CHUNK_BYTES)
+                var total = 0
+                while (true) {
+                    val remaining = hint - total
+                    val want = if (remaining > 0) minOf(chunk.size, remaining) else chunk.size
+                    val n = input.read(chunk, 0, want)
+                    if (n < 0) break
+                    if (n == 0) continue
+                    if (total + n > hint) {
+                        val rest = input.readBytes()
+                        val merged = ByteArray(total + n + rest.size)
+                        direct.flip()
+                        direct.get(merged, 0, total)
+                        System.arraycopy(chunk, 0, merged, total, n)
+                        System.arraycopy(rest, 0, merged, total + n, rest.size)
+                        return parse(merged)
+                    }
+                    direct.put(chunk, 0, n)
+                    total += n
+                }
+                direct.flip()
+                return parse(direct)
+            }
+            return parse(input.readBytes())
+        }
+
+        fun parse(bytes: ByteArray): ConservativePairTable? = parse(ByteBuffer.wrap(bytes))
+
+        fun parse(rawBuffer: ByteBuffer): ConservativePairTable? {
+            val size = rawBuffer.remaining()
+            if (size < HEADER_BYTES) return null
+            val buf = rawBuffer.slice().order(ByteOrder.LITTLE_ENDIAN)
+            if (buf.get(0) != 'L'.code.toByte() ||
+                buf.get(1) != 'C'.code.toByte() ||
+                buf.get(2) != 'P'.code.toByte() ||
+                buf.get(3) != '1'.code.toByte()
             ) return null
 
-            val buf = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
             val version = buf.getShort(4).toInt() and 0xffff
             val minCount = buf.getShort(6).toInt() and 0xffff
             val ctxCountLong = buf.getInt(8).toLong() and 0xffffffffL
@@ -172,7 +213,7 @@ internal class ConservativePairTable private constructor(
             val pairTableOffset = ctxTableOffset + ctxCountLong * CONTEXT_RECORD_BYTES
             val poolOffset = pairTableOffset + pairCountLong * PAIR_RECORD_BYTES
             val totalExpected = poolOffset + poolBytesLong
-            if (totalExpected != bytes.size.toLong()) return null
+            if (totalExpected != size.toLong()) return null
 
             val ctxCount = ctxCountLong.toInt()
             val pairCount = pairCountLong.toInt()
@@ -199,7 +240,7 @@ internal class ConservativePairTable private constructor(
             }
 
             return ConservativePairTable(
-                data = bytes,
+                buf = buf,
                 minCount = minCount,
                 contextCount = ctxCount,
                 pairCount = pairCount,
