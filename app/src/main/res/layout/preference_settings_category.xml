@@ -6,7 +6,7 @@
     android:accessibilityHeading="true"
     android:minHeight="24dp"
     android:gravity="center_vertical"
-    android:paddingStart="16dp"
-    android:paddingEnd="16dp"
+    android:paddingStart="@dimen/settings_preference_horizontal_inset"
+    android:paddingEnd="@dimen/settings_preference_horizontal_inset"
     android:textAppearance="?attr/textAppearanceTitleSmall"
     android:textColor="?attr/colorPrimary" />

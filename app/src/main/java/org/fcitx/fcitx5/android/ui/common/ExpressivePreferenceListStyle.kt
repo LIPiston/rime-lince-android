@@ -34,6 +34,24 @@ class ExpressivePreferenceListStyle(
 ) : RecyclerView.ItemDecoration(), RecyclerView.OnChildAttachStateChangeListener {
 
     private val context = recyclerView.context
+    private val horizontalInset = context.resources.getDimensionPixelSize(
+        R.dimen.settings_preference_horizontal_inset
+    )
+    private val outerTopSpacing = context.resources.getDimensionPixelSize(
+        R.dimen.settings_preference_outer_top_spacing
+    )
+    private val outerBottomSpacing = context.resources.getDimensionPixelSize(
+        R.dimen.settings_preference_outer_bottom_spacing
+    )
+    private val rowSpacing = context.resources.getDimensionPixelSize(
+        R.dimen.settings_preference_row_spacing
+    )
+    private val categoryTopSpacing = context.resources.getDimensionPixelSize(
+        R.dimen.settings_preference_category_top_spacing
+    )
+    private val categoryBottomSpacing = context.resources.getDimensionPixelSize(
+        R.dimen.settings_preference_category_bottom_spacing
+    )
     private var observedAdapter: RecyclerView.Adapter<*>? = null
     private var positionsDirty = true
     private val preferencesByPosition = mutableMapOf<Int, Preference>()
@@ -130,15 +148,19 @@ class ExpressivePreferenceListStyle(
         val position = parent.getChildAdapterPosition(view)
         if (position == RecyclerView.NO_POSITION || position >= adapter.itemCount) return
 
-        outRect.left = dp(16f)
-        outRect.right = dp(16f)
+        outRect.left = horizontalInset
+        outRect.right = horizontalInset
         if (preferenceAt(position) is PreferenceCategory) {
-            outRect.top = dp(if (position == 0) 8f else 20f)
-            outRect.bottom = dp(8f)
+            outRect.top = if (position == 0) outerTopSpacing else categoryTopSpacing
+            outRect.bottom = categoryBottomSpacing
         } else {
             val search = preferenceAt(position)?.key == SettingsSearchPreference.KEY
-            outRect.top = dp(if (position == 0 || search) 8f else 2f)
-            outRect.bottom = dp(if (position == adapter.itemCount - 1) 20f else if (search) 0f else 2f)
+            outRect.top = if (position == 0 || search) outerTopSpacing else rowSpacing
+            outRect.bottom = when {
+                position == adapter.itemCount - 1 -> outerBottomSpacing
+                search -> 0
+                else -> rowSpacing
+            }
         }
     }
 
@@ -224,8 +246,11 @@ class ExpressivePreferenceListStyle(
 
     private fun rowShape(isSearch: Boolean, isFirst: Boolean, isLast: Boolean): ShapeAppearanceModel {
         val small = context.resources.getDimension(R.dimen.settings_card_inner_radius)
-        val outer = if (isSearch) dp(28f).toFloat()
-            else context.resources.getDimension(R.dimen.settings_card_outer_radius)
+        val outer = if (isSearch) {
+            context.resources.getDimension(R.dimen.settings_search_corner_radius)
+        } else {
+            context.resources.getDimension(R.dimen.settings_card_outer_radius)
+        }
         return ShapeAppearanceModel.builder()
             .setAllCorners(CornerFamily.ROUNDED, small)
             .apply {
@@ -247,7 +272,4 @@ class ExpressivePreferenceListStyle(
 
     private fun color(attribute: Int, fallback: Int): Int =
         MaterialColors.getColor(context, attribute, fallback)
-
-    private fun dp(value: Float): Int =
-        (value * context.resources.displayMetrics.density + 0.5f).toInt()
 }

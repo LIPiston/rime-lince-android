@@ -6,7 +6,7 @@
         <item name="android:windowBackground">#000000</item>
         <item name="colorSurface">#000000</item>
         <item name="colorSurfaceDim">#000000</item>
-        <item name="colorSurfaceContainerLowest">#000000</item>
+        <item name="colorSurfaceContainerLowest">#0A0A0A</item>
         <item name="colorSurfaceContainerLow">#0A0A0A</item>
         <item name="colorSurfaceContainer">#000000</item>
         <item name="colorSurfaceBright">#141414</item>

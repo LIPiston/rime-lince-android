@@ -9,6 +9,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import androidx.annotation.CallSuper
+import androidx.core.view.updatePadding
 import org.fcitx.fcitx5.android.ui.main.modified.MyPreferenceFragment
 import org.fcitx.fcitx5.android.ui.main.withSettingsPage
 import org.fcitx.fcitx5.android.utils.applyNavBarInsetsBottomPadding
@@ -23,6 +24,9 @@ abstract class PaddingPreferenceFragment : MyPreferenceFragment() {
         container: ViewGroup?,
         savedInstanceState: Bundle?
     ) = withSettingsPage(super.onCreateView(inflater, container, savedInstanceState).apply {
+        // ExpressivePreferenceListStyle owns the full page inset through item decorations.
+        // Keep inherited RecyclerView padding from creating a second horizontal inset.
+        listView.updatePadding(left = 0, right = 0)
         listView.applyNavBarInsetsBottomPadding()
     })
 
