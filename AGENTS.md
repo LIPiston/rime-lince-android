@@ -34,7 +34,7 @@
 
 先查 `git status --short --branch`、`git branch -vv`、`git submodule status`、`git worktree list` 和 `git remote -v`，保留已有修改与暂存。分支和远端以现场为准。
 
-有 `origin` 且需要更新时用 `git fetch --no-recurse-submodules --prune origin`；按构建需要初始化子模块。资源 Gitlink 可按审查结果更新；普通本地构建要求已提交基线与上游 main 一致，CI／发行则按资源快照流程选择 main，并要求其为 Gitlink 基线的后继提交。找符号同时查生产调用和测试，文件存在不等于仍在使用。
+有 `origin` 且需要更新时用 `git fetch --no-recurse-submodules --prune origin`；按构建需要初始化子模块。资源 Gitlink 可按审查结果更新；本地 Debug 使用固定基线并检查子模块 HEAD 与 Gitlink 一致，不因上游 main 前移或暂时无法联网阻断；显式选择快照时仍校验快照与 Gitlink。CI／发行则按资源快照流程选择 main，并要求其为 Gitlink 基线的后继提交。找符号同时查生产调用和测试，文件存在不等于仍在使用。
 
 按改动阅读相关契约：
 
