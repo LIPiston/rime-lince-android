@@ -1,338 +1,82 @@
-# 候选重排四项功能实施与评测计划
+# 候选重排实施与评测计划
 
-导航：[文档索引](DOCUMENTATION.zh-CN.md) · [候选重排评测](tools/CANDIDATE_RERANKING_EVALUATION.zh-CN.md) · [整段拼音纠错方案](CORRECTION_RESEARCH.zh-CN.md) · [纠错评测方法](tools/CORRECTION_EVALUATION.zh-CN.md) · [引擎输入契约](native/README.md#输入纠错) · [隐私政策](PRIVACY.zh-CN.md) · [致谢与许可](CREDITS.zh-CN.md)
+导航：[文档索引](DOCUMENTATION.zh-CN.md) · [候选重排评测](tools/CANDIDATE_RERANKING_EVALUATION.zh-CN.md) · [整段拼音纠错方案](CORRECTION_RESEARCH.zh-CN.md) · [隐私政策](PRIVACY.zh-CN.md) · [致谢与许可](CREDITS.zh-CN.md)
 
-状态：第 1 阶段继续进行，候选接口／映射和宿主上下文隐私许可基础设施已实现，尚未启用任何候选重排。更新日期：2026-12-25。OnePlus 7 GM1901、Android 16/API36、arm64-v8a 已连接。此前固定配置的 42 个开发样本重复捕获一致且每轮 42/42 选词映射探测匹配，只证明该配置下的重复性。2026-12-25 本次新增原生隐私选项修订许可、同帧发布、owner 复核、组合序号清理及迟到清理防护；原生 3 项契约、7 个相关 JVM 测试类（59 个用例）、最终 Debug APK 上的真实触摸上下文用例和 3 个候选交互用例通过，Debug APK 与 native 链接审计通过。许可撤销时服务端停止采集，许可／编辑器变化清理 owner 内存快照，正常输入采集仍默认关闭。新增公开语料只读计数审计与合成请求评分工具，已有 7,881 个纯语料上下文可作受限的离线计数来源；人工、混合及通用兜底组排除。尚无完整输入覆盖已核实的普通候选评分组，也没有 Android 评分消费者；候选顺序未改变，质量验收尚未开始。此前 89 个相关 JVM 用例、22 个评测工具用例、7 个 GM1901 用例及 42 个捕获样本属于前序基线，不代表本次全量回归。独立验收语料、完整选择映射验收、配对时延／CPU／内存／唤醒和直接能耗基线未完成；没有质量提升或性能、低功耗通过结论，四项功能均未进入保留阶段。新增的 0.4B 离线研究可产出开发语料和紧凑评分资产，但不能解除验收阻塞；短时输入记录仍是独立、尚未实现的 opt-in 提案。
+更新日期：2026-12-26。本文只保留现行架构、实测结论、约束和待办；原始报告与过程日志位于被忽略的 `build/candidate-rerank/` 与 `docs/testing/`。
 
-## 目标与范围
+## 当前状态总览
 
-评估并分阶段实现四项可独立关闭的候选能力：
-
-1. **上下文**：在隐私允许时读取光标前的短文本，帮助当前组合的候选适配前文。
-2. **个人偏好**：用用户确认的候选选择改善之后的排序。
-3. **神经重排**：对一小组已存在的候选进行本地模型评分。
-4. **整句重排**：在当前输入覆盖的完整句子候选之间统一比较和排序。
-
-目标是用预先冻结的语料和真机时延／能耗证据判断质量是否改善。按阶段实现，每完成一项就单独与当前已通过版本对照；只有质量有明确提升、交互无回归且性能和低功耗门槛均通过，才保留该项并进入下一阶段。未通过则关闭或回退该项，先调整方案，不叠加下一个功能。四项的收益、回退和成本分别报告，不能以组合后的总体数字掩盖单项退化。
-
-实施沿用猞猁当前的 Kotlin → `DirectRimeBackend` 唯一 owner → JNI → 锁定 librime SDK。现有候选目标、分页和候选动作仍由 owner 校验。CfIME 资料只提供设计线索；不接入 CyIME、CfIME 的引擎、词库补丁、候选策略或学习文件，不复制资料包中的 GPLv3 源码。资料中提到的模型二进制未随包提供，任何模型都必须单独审查来源、再分发许可和运行条件。
-
-| 项目 | 不依赖 CyIME 可做的范围 | 进入实现前的关键条件 |
+| 阶段 | 功能 | 状态与开关 |
 | --- | --- | --- |
-| 上下文 | 在新组合开始时由 Android 宿主读取光标前短文本，并绑定当前编辑器／输入代次；只影响本次组合。 | 当前 `getCandidates()` 暴露文字、注释和选择目标，没有通用候选概率字段。现有 `LC1` 权重是纠错专用探测元数据，不等于普通菜单可直接使用的上下文分数。C1-B-v2 已在 train 请求中确认 15 组同音候选具有完整覆盖，但这些组不能同时作为独立验收集；已揭盲的 Tatoeba test 样本过少且作者重叠高。取得独立验收语料并冻结测试前，不接入产品评分或换序。 |
-| 个人偏好 | 在本机记录经过确认的候选选择，用有界、衰减的偏置修正同一候选组排序。 | 先沿提交和宿主回显路径确定“已上屏”的确认点；隔离备份／同步、敏感编辑器、隐私模式和 Direct Boot。 |
-| 神经重排 | 用独立、可选的本地模型给现有小候选组评分，输出仍回到当前 owner 校验。 | 模型文件不在资料包中；须另审模型／教师／语料许可、ABI、运行库、APK 体积、冷加载、延迟、内存与能耗。 |
-| 整句重排 | 对当前 Rime 已生成且完整覆盖输入、可真实提交的句子候选作组内排序。 | 若当前菜单没有足够的完整句候选，生成候选的能力不能由界面换序代替；须单独评估锁定 librime API 和受限 native 扩展的成本。 |
+| 1 | 宿主上下文与隐私许可管道 | **已完成**。`DirectRimeBackend` 唯一 owner 校验 `generation` / `candidateVersion` / 原生 `hostContextAllowed`；密码、敏感框、禁止学习、方案隐私模式和 Direct Boot 默认拒绝。 |
+| 2 | A2 保守 Top-5 上下文词对重排（`LCP1`） | **已落地，默认开启**（`AppPrefs.Internal.contextPairRerankEnabled = true`）。位于「输入与候选 → 长句相关 → 上下文候选重排」，可随时关闭。 |
+| 3 | 个人上下文偏好 | **已落地，默认关闭**（`AppPrefs.Internal.personalContextPreferenceEnabled = false`）。同组提供开关与「清空个人上下文偏好」。 |
+| 4 | 神经重排 | **已挂起为待办 TODO**。暂不上端侧推理框架；重启时优先评估电脑离线小模型蒸馏扩充 `LCP1` 静态表。 |
+| 5 | 整句重排 | **待评估**。取决于锁定 `librime` SDK 是否具备足够的完整句候选与稳定全局身份。 |
 
-四项共享同一候选身份与失效协议，但保持独立开关和独立分数来源。启用模块不能扩大候选输入范围、改变真实 Rime 选词语义，或绕过普通方案候选和用户词的已有优先级。无法取分、超时、数据不完整或候选身份失效时，立即显示原始 Rime 顺序。
+## 核心设计约束
 
-## 现状和设计约束
+1. **单一 owner 与索引映射**：沿用 Kotlin → `DirectRimeBackend` → JNI → 锁定 `librime` SDK。重排绑定 `generation` 与 `publicationState.candidateVersion`（不绑每次按键抬起都会变的 `revision`）；显示位置通过 `activeRerankMap` 映射回真实 `nativeIndex`，绝不将显示序号直接交给 Rime。
+2. **隐私与隔离**：密码／敏感编辑器、`IME_FLAG_NO_PERSONALIZED_LEARNING`、方案 `private_mode`／`_no_learning`、内部面板和 Direct Boot 拒绝读取宿主前文、拒绝读写个人偏好。
+3. **保守回退**：只在 `lince`、`page == 0`、无纠错覆盖、非直接转发、同字长且存在严格正证据时调整 Top-5；未知、超时、失效或异常立即保持原始 Rime 顺序。
+4. **分层职责（A1 结论）**：
+   - `rime-lince` 方案侧保留 `contextual_suggestions` 交互开关；
+   - Android 锁定 SDK 当前**无** `clear_commit_history` C API，普通会话复用会残留上一输入框的 `commit_history`。**TODO `[A1 / rime-sdk 升级]`**：下次升级 `rime-sdk` 时补原生 `clear_commit_history(RimeSessionId)` 并在 `Engine::clearSession()` 调用；在此之前 Android 端**不默认开启** Rime 原生 `contextual_suggestions: true`。
 
-- 当前整段拼音纠错已有私密、不学习探测会话、有限候选竞争和映射回原生候选的实现，可参考 [engine-correction.cpp](../direct-rime/src/main/cpp/engine-correction.cpp) 的验证与映射模式。
-- 普通 `getCandidates()` 返回候选文本／注释和全局原生选择序号，不提供通用模型分数。纠错路径读取的 `LC1` 注释来自专门探测会话，只能在其完整覆盖和私密／不学习条件成立时解释；不能把它当作全部普通候选的概率接口。
-- `getCandidates()` 在 owner 上读取 Rime 菜单，并用全局候选序号构造选择目标。重排后必须保留“显示位置 → 原生全局序号”的不可变映射；绝不能把重排后的显示序号直接交给 Rime。
-- 候选目标仍须核对 `generation`、native `revision`、`candidateVersion`；候选栏辅助目标继续核对 `tabsRevision`。新组合、分页切换、输入变化、方案变化、维护、取消或 owner 绑定变化时，旧映射立即失效。
-- 正常输入的上下文采集默认关闭；Debug 测试主动启用时只在新组合采集一次，不随每个按键重复读取宿主。组合内的后续按键保留首键快照；编辑器／连接／光标／方案变化须使快照失效。读取失败时清空，不沿用上一个编辑器或组合的上下文。方案自身的 `private_mode`／`_no_learning` 已由原生许可检查覆盖；评分来源和完整质量／资源验收仍是启用正常输入采集前的阻塞项。
-- 密码或敏感编辑器、`IME_FLAG_NO_PERSONALIZED_LEARNING`、方案隐私模式、内部输入面板和 Direct Boot 不采集上下文、不读取或写入个人偏好，也不调用神经模型。
-- 现有 Qwen `.gram` 是 librime-octagram 搭配表，不是神经运行时或 CfIME 的 `t9_ngram.lm`。神经阶段不能把现有 `.gram` 的结果称作 Transformer 重排。
-- 个人选择统计与候选学习是不同数据用途。现有“帮帮猞猁”记录默认关闭；未经用户明确授权，不将其导出样本或数据库转作排序训练数据。
-- 现有“帮帮猞猁”是聚合纠错／候选使用统计，不含逐条时间序列；不得扩展其原开关语义来默认为用户开启完整输入记录。
+## A2 `LCP1` 实测结果
 
-## 小模型离线语料与蒸馏研究
+### 资产与实现
 
-当前执行范围（2026-12-25）：用户选择“先只更新计划，暂不下载／安装”。两条离线模型路线和短时输入记录均保留为后续任务；本轮只维护方案，不下载模型、不安装推理环境、不运行生成／评分／蒸馏，也不实施输入记录。下文的任务顺序与默认模型仅供后续实施参考，待用户明确恢复相应工作后再执行。
+- **表文件**：[lince-context-pairs.bin](../app/src/main/assets/candidate-rerank/lince-context-pairs.bin)（`786,913` B，APK 内 deflate 压缩后 **`384,170` B**；`17,380` 前文 / `48,118` 词对 / `min_count=2`）。仅含 `AISHELL-1 dev`、`KdConv train`、`CrossWOZ train`（均为 `Apache-2.0`）的相邻词整数共现计数，零测试集、零原文；声明见 [NOTICE.md](../app/src/main/assets/candidate-rerank/NOTICE.md)。
+- **加载与热路径**：[ConservativePairTable.kt](../app/src/main/java/org/fcitx/fcitx5/android/core/ConservativePairTable.kt) 通过 `loadFromStream` 用 16 KB 临时缓冲直接读入堆外 `ByteBuffer.allocateDirect`（保持 APK 压缩、消除 `input.readBytes()` 扩容及 Java 堆驻留）；查找为无分配 UTF-8 直接比对，Top-5 为无装箱插入排序。
+- **同字长保护**：只比较与 Top-1 字长相同的候选，防止短前缀候选（如 `在哪`）越级抢过更长完整词（如 `在哪里`）。
 
-先用易复现的约 0.5B 中文模型作为主教师候选，再把精确 0.4B 模型作为可选对照；教师只在电脑离线运行，手机端最终只考虑导出的轻量资产。初选为 [Qwen2.5-0.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct)：模型卡列出 0.49B 参数、中文在内的多语言支持及 Apache-2.0；它比“必须正好 0.4B”更适合当第一轮基准。精确 0.4B 的 [ChunMengDie-1.0-0.4B](https://huggingface.co/XingChina/ChunMengDie-1.0-0.4b) 模型卡自述输出质量不稳定、会乱码且不建议生产，因此不作为主教师；如能取得固定权重，可仅作为弱模型对照。模型卡声明不能替代权重／Tokenizer 哈希、实际许可正文、训练数据来源、量化方式和运行硬件审计。两个实验均只在离线研究工具中运行，不增加 Android 依赖或资产，不读用户输入，不改候选顺序。
+### 真机质量与映射（OnePlus 7 `GM1901`，锁定 `librime` SDK）
 
-### A. 生成句子并统计搭配
-
-让教师按预先冻结的主题、语体和提示模板生成中文短句，保留模型身份、提示模板版本、采样参数、随机种子、生成时间和输入／输出摘要。按完整句和来源组去重；另检查模板近重复、明显乱码、事实性／语法异常及模型重复偏好。由通过筛查的句子生成有界词对／上下文计数表，保留“模型合成”来源标签，绝不伪装成自然语料频次或与 Tatoeba 原始计数直接合并。
-
-导出可用内容包括：冻结的 JSONL 句子开发集、按来源组隔离的 train/dev 请求、紧凑可查的搭配表及每条资产的来源／许可／SHA-256 manifest。先测真实 Rime 菜单的完整输入覆盖、至少两个同音候选的同组可比率、词对命中率、未知／回退率，再由盲审小样本估计可读性和明显错误率。低覆盖、强模板重复或无法解释的句子不进入搭配表。生成样本只用于开发和数据管线验证；同一教师生成的目标不能当作独立正确性标签。
-
-### B. 给真实候选评分并蒸馏
-
-输入固定的前文、真实 Rime 候选及其原生序号，让教师在受控模板下比较同一候选组。先验证 0.4B 模型能否稳定区分顺序打乱后的候选、重复运行是否稳定、候选位置偏见及无关／误导前文下是否乱改；模型输出只关联原候选身份，禁止从回复文字推造或补充 Rime 候选。保存原始教师分数／偏好、提示版本和模型摘要，再将开发切片上的结果蒸馏为小型查表或有界轻量评分器。
-
-交付物包括：冻结的真实菜单请求集、教师回放与稳定性报告、训练用软标签、蒸馏后紧凑资产、未知／回退记录以及尺寸和查询成本报告。按独立来源组先分 train/dev；教师、提示、蒸馏规则和阈值在 dev 冻结后才可评估保留候选集。教师自己给出的偏好只是弱标签，不是独立验收真值；要宣称质量改善，仍须另有未参与提示、蒸馏、调参的人工目标或可靠公开标注，并采集真实基线顺序与候选映射。
-
-两条路线的开发产物不得用于互相循环造证：A 的合成句不能充当 B 的真实用户意图；B 的教师排序不能被回填成 A 的自然搭配频次。来源、授权、教师训练语料未知和可能的记忆复现风险均须披露。只有静态导出资产在真实候选集有稳定开发收益后，才评估 Android 影子接入；手机端不因此需要运行 0.4B LLM。
-
-## “帮帮猞猁”短时输入记录提案
-
-新增项与现有聚合记录器分开呈现、单独授权、单独存储和清除。建议由用户在“帮帮猞猁”页面明确开始一段最长 5 分钟的采集，页面持续显示剩余时间并允许立即停止，到时自动停止；默认关闭且不在开机、切换输入框或升级后自动恢复。第一版仅记录本输入法实际提交并经现有链路确认的事件，按墙钟时间和单调递增序号排序；每项可包含方案、原始拼音组合、确认上屏文字、候选来源／选择方式和必要的候选序号，以支持后续对齐拼音与词句。
-
-不读取 `InputConnection` 的宿主前文、其他应用内容、剪贴板、未提交按键流、包名或联系人；不记录删除前的整段编辑器内容。密码／敏感字段、`IME_FLAG_NO_PERSONALIZED_LEARNING`、方案隐私／禁止学习、内部面板和 Direct Boot 全部拒绝采集。编辑器会话结束或应用无法证明提交归属时，停止或丢弃未确认事件。按既有单一 owner 和提交确认点生成脱离 native 状态的短记录，经有界 IO 队列落盘。
-
-记录留在 `noBackupFilesDir` 独立目录，不进 Android 备份、Rime userdb、WebDAV 或网络服务；会话到期自动停录，记录设置保留期限、条数和字节上限，提供按会话查看、导出前提示和一键删除。导出只在用户主动选择目的地后发生，并提醒文本可能含个人信息。短时轨迹只能作为用户单独授权的探索材料；它不是独立验收集，不能自动上传、训练公共模型、写入用户词典或改变排序。候选词建议须先在本地生成、让用户检查／编辑，再通过既有词库导入流程明确应用。
-
-实现前要确定提交确认边界、是否保存 raw 拼音、时间精度与保留天数，并更新[隐私政策](PRIVACY.zh-CN.md)、设置说明、数据迁移／删除和 Android 测试。当前只有聚合纠错使用记录；以上短时轨迹功能尚未实现，不能据此宣称产品已经记录或学习连续输入。
-
-## 统一数据和排序协议
-
-候选快照在 owner 上生成，至少包含：输入会话 `generation`、native `revision`、候选发布 `candidateVersion`、方案 ID、当前组合原文摘要、候选原生全局序号、候选文本和已有可比较的 Rime 元数据。宿主上下文另带编辑器会话 token 与采集序号；个人证据另带本地记录版本。模型输出必须带回原快照标识。
-
-排序分阶段完成：先由 Rime 生成候选，再由单项重排器对可比较的候选评分，最后由 owner 构造显示序列和原生序号映射。任何分数只在其声明的候选组内比较。不可把不同量纲直接相加；组合权重须在开发集上校准并冻结，再在独立集验收。相同分数保持 Rime 顺序，保证稳定性。
-
-每个展示页固定其候选快照和全局序号映射。翻页按同一个排序快照读取；展开候选窗复用相同顺序；数字键／点击／空格／候选动作都以显示目标对应的原生全局序号执行；删除候选需删除映射到的原生候选。候选变化时取消未完成分页，并发布新 `candidateVersion`。如果 Rime 菜单或候选集合变化而无法确认映射，清空重排结果并恢复原始菜单。
-
-## 四项功能设计
-
-### 1. 宿主上下文
-
-在开始新组合时通过现有输入服务和 `InputConnection` 读取至多 16 个连续汉字，仅保留紧邻光标的左侧文本。用编辑器会话 token、连接身份、光标状态和组合序号把它绑定到本次组合。组合开始后的成功提交可用于补足宿主尚未回显的短暂竞态；一旦宿主读回匹配的新文本，以宿主为准。若无法证明缓存仍属于当前连接和光标，就清空并按无上下文处理。
-
-当前 Debug 测试快照只暂存在 `DirectRimeBackend` 唯一 owner 的内存中，普通产品路径尚未传给 native 评分消费者，也没有计算影子分数；C1-B 的影子评分只存在于离线脚本与测试路径。正常输入不读取重排前文。原生会话已根据真实 `private_mode`／`_no_learning`、强制不学习策略、稳定的状态读取和选项修订生成默认拒绝许可；许可沿同一发布帧只读提供给服务，owner 接收上下文时复核输入代次和许可修订。许可变化或失效清除服务和 owner 快照；组合结束的旧清理请求带序号，不能移除更晚的组合快照。服务采集仍由 Debug 测试开关控制。新增离线公开语料计数审计后，下一步须核对真实菜单的完整输入覆盖、词对缺失与自然上下文覆盖率，之后才可做受控影子评分和独立上下文切片验收；不建立第二个引擎或独立实时状态，不持久化产品输入或候选正文。
-
-验收覆盖：输入框前有汉字、标点或拉丁文字、光标移动、选区、切换应用／输入框／方案、Rime 提交后宿主延迟回显、快速连续输入，以及所有隐私排除情形。读取失败和上下文无效必须等价于关闭该项。
-
-只读计数工具的契约与命令见[评测说明](tools/CANDIDATE_RERANKING_EVALUATION.zh-CN.md#只读上下文计数审计)。它仅接受整个组来自同一公开语料的句级词对计数，精确匹配上下文，缺失词对保持未知，不读取个人数据、不重排候选。当前 Top4 词对表尚不足以替代普通候选评分：只核对文字无法区分完整输入候选与前缀候选，也不能证明各候选的词对均有统计支持。[锁定 SDK](../native/rime-sdk.lock.json) 的头文件已核对：`get_candidate_preview` 只接受会话和输出结构，读取当前高亮项；`RimeCandidatePreview` 只有选中前／选中／选中后的文字，没有逐候选原码跨度。因此不能把它当作任意候选的只读完整覆盖接口，也不能通过改变真实高亮项来伪装只读枚举。下一步在隔离测试 profile 内验证既有私密探测的 `LC1` 完整覆盖元数据能否按唯一文字安全匹配真实菜单；缺失或歧义保持未知，不能直接套用探测序号。不把 `RimeCandidate.reserved` 强转成内部对象，不因有计数就启用正常输入采集。
-
-### 2. 个人选择偏好
-
-个人偏好默认关闭并提供单独开关与清除入口。候选被确认选择后先建立有界的 pending 记录；仅在现有提交路径证明同一编辑器会话接受并确认对应文本后，才交给有界 IO 队列保存。`InputConnection.commitText()` 的返回值表示请求被接受，不单独视为编辑器已展示文本的证明；实现前须沿现有提交与 selection／回显事件定义成功确认点。连接变化、拒绝、超时或结果不确定时丢弃 pending 记录。
-
-存储放在独立的 `noBackupFilesDir` 目录，不进入 Android 备份、Rime 同步或方案 userdb。只记录实现排序所需的短上下文后缀、候选文本键、选择次数和衰减时间；不保存逐键轨迹、应用名或完整会话。设定容量上限、时间衰减和单项权重上限，并支持清空。数据格式与隐私政策同步更新。
-
-不能从用户单次选择推断其普遍偏好：评分要受上下文匹配、重复确认次数、时间衰减和有界上限共同约束。同一候选在同一组合被重复触发不得被重复计数。个人偏好关闭、数据损坏或加载失败时，完全使用基础顺序。
-
-### 3. 神经重排
-
-模型只对已存在、文本有效且可映射回原生候选的有限候选批次评分；推理输入包括受隐私策略允许的短上下文和候选文本，不向网络发送。先做离线模型格式与推理耗时基准，再决定具体运行库和放置位置。选择前须具备固定模型来源、大小、SHA-256、模型／教师／语料许可审计、四 ABI 覆盖方案和安装／卸载流程；CfIME 资料中的 `.onnx` 文件未随资料包提供，因此不能把资料包视为可直接集成的模型资产。
-
-模型初始化不得阻塞按键和首帧候选。只在既有任务 scope 的有界工作中运行；结果回到 owner 后重新核对 `generation`、`revision`、`candidateVersion`、方案和候选文本身份。模型缺失、冷加载、忙碌、超时、NaN／无穷、错误长度、候选变化或推理异常均回退原顺序。推理互斥不得导致按键等待；可跳过一次重排。
-
-首轮以影子评分与候选集回放为主。达到质量和资源门槛后才显示神经结果，并保留一键关闭和无需清理个人词典的回退路径。模型版本、运行库、量化方式和权重都纳入冻结身份。
-
-### 4. 整句重排
-
-整句定义为完整覆盖本次未确认输入、能够通过当前 Rime 会话真实选取和提交的候选。该阶段先确认当前锁定 SDK 的公开 API 是否能提供足够候选及稳定全局身份；不能通过重排界面文字来伪造可选项。候选不足时，先评估同一 owner 下受限的候选枚举／探测方案及其延迟、学习隔离和回放一致性，不直接修改锁定 SDK或更换引擎架构。
-
-整句分数统一比较同一输入覆盖范围内的候选，候选文本、Rime 现有权重、有效上下文、个人偏好和可用的神经分数分别保留为特征。短词、部分覆盖、ASCII 原样回显、预测词和无法确认覆盖范围的候选不与完整句候选混成同一排序组。整句重排开关独立于单词级排序；无可验证整句组时保持原菜单。
-
-先做显示顺序与选择映射的 native 契约测试，再以真实 Rime 菜单回放检验句级质量。模型或完整句候选生成失败时回退到 Rime 原始完整候选顺序；不可提交的候选不得展示。
-
-## 分阶段实施
-
-| 阶段 | 工作 | 继续条件 |
-| --- | --- | --- |
-| 0. 当前基线 | 已准备合成开发集、Android/native 捕获测试和配对比较器；GM1901 实机已捕获 42 个开发样本且 42 个原生选词映射探测匹配。待建立原创独立验收语料，并在固定 Debug／资源／设备上覆盖完整候选交互、输入响应和静置状态。旧 `heldout-v4` 已公开，只用于开发回归。 | 现有行为、源码／资源／APK 身份和采集协议可复现；测试集按正常、歧义、上下文、多段及完整句分层；测到候选时延、CPU、内存、唤醒和可用的直接能耗。捕获器每样本最多探测一个候选，分页、删除等交互映射仍须另外验收。缺任一关键身份或测量时记录为未测，不进入功能保留结论。 |
-| 1. 候选快照、映射和分数来源审计 | 已完成普通候选接口、全局原生序号和版本校验审计；已增加短上下文的有界采集、组合清理、owner 队列传递和原生默认拒绝的隐私许可。2026-12-25 本次原生 3 项契约、7 个 JVM 测试类（59 个用例）、最终 Debug APK 上 GM1901 真实前文触摸及 3 个候选交互用例通过；Debug APK／native 链接审计通过。正常输入采集仍默认关闭，未接入 Android 评分。新增公开语料计数来源审计与合成开发请求评分器，新增 12 项测试连同原比较器共 34 项通过。此前关闭自动纠错开发集两次捕获一致及 42/42 映射匹配、89 个 JVM、22 个工具和 7 个实机用例属于前序基线。 | 仍需覆盖候选数字键、翻页、展开、删除和取消等完整映射路径；公开语料纯计数已可离线读取，但仍须证明候选完整覆盖同一输入及足够的自然上下文覆盖率。当前锁定 SDK 的 `RimeCandidate` 只有 `text`、`comment`、`reserved`，没有通用分数或逐候选覆盖字段；因此排序未启用，阶段质量验收未开始。 |
-| 1A. 0.4B 合成搭配开发资产（新增离线研究） | 固定教师与提示后生成中文句子、审核重复和明显错误、统计来源明确的上下文搭配，检查真实菜单覆盖；仅导出开发集与紧凑搭配资产。 | 资产可复现且许可可说明；覆盖和回退率达到预先登记的探索阈值。该资产标记为模型合成，不能解除独立验收阻塞。 |
-| 1B. 0.4B 真实候选评分蒸馏（新增离线研究） | 对冻结的真实 Rime 菜单候选进行上下文评分，测提示／候选位置稳定性，再将开发软标签蒸馏成小表或轻量评分器；不换序、不接 Android。 | 在开发与 dev 上可复现优于简单基线，未知时完全回退；需新鲜独立目标标签后才可进入阶段 2 的产品影子评分。 |
-| 2. 上下文 | 只有在不引入 CyIME 架构、能取得可比较分数或明确的本地词图消费接口后，才把当前采集快照接入影子评分，再用离线和设备配对数据验证。 | 独立上下文目标切片有明确提升；通用／保护切片不越门槛；真机延迟、CPU 和能耗通过。任一不满足即关闭／回退。 |
-| 3. 个人偏好 | **已落地默认关闭轻量实现（2026-12-26）**：[PersonalContextPreferenceStore.kt](../app/src/main/java/org/fcitx/fcitx5/android/core/PersonalContextPreferenceStore.kt)（`noBackupFilesDir/personal-context-prefs/pairs.tsv`、上限 2,000 条、30 天半衰期衰减、确认 ≥2 次且衰减分 ≥1.5 才生效、同字长保护），复用 `DirectRimeBackend` 确认整段上屏路径与隐私许可；设置页「输入与候选 → 长句相关」提供独立开关与「清空个人上下文偏好」。 | 合成偏好、衰减、上限、清空与隐私零写入均通过单测；未完成长期真实用户回放验收前保持默认关闭。 |
-| 4. 神经重排（**已挂起为待办 TODO**） | **暂不启动端侧推理框架**。因 A2 `LCP1`（压缩仅 384 KB、零额外 GC）叠加阶段 3 已能低成本覆盖常见上下文歧义，端侧 ONNX/四 ABI `.so` 体积、冷加载、许可与功耗门槛过高；若后续重启，优先评估**电脑离线小模型蒸馏扩充 `LCP1` 静态表**，其次才考虑端侧模型。 | 须先完成模型/教师/语料许可与四 ABI 审计、冷加载与直接功耗对比，证明相对 A2 + 阶段 3 有显著额外收益。 |
-| 5. 整句重排 | 核实候选池、完整覆盖和可选身份；实现受限句级候选序列及真实选词映射。 | 句级候选均可由真实 Rime 会话提交，整句质量有明确提升，交互及资源成本过门槛。 |
-| 6. 组合验收 | 每项先分别通过后再逐步组合；最后评估组合配置，不要求一次运行所有 16 种组合，先用开发集筛查，再对拟保留配置做独立验收。 | 组合结果不抵消已通过的单项收益，且质量、交互、性能和能耗均过门槛。 |
-
-阶段 1 的映射结构是后续功能前置条件，但不产生用户可见质量收益；只在无可测回归并能支撑后续阶段时保留。每个功能阶段独立冻结代码、参数和基线。一次阶段验收失败，就回到最近通过的版本；下一项不得与失败项同时开启。通过后才以该版本作为下一阶段基线。
-
-### 上下文下一轮任务与交付门槛
-
-原 C1 工作包的状态为：C1-A 完成；C1-B-v1 因自然上下文和菜单覆盖不足而阻塞；C1-B-v2 证明 train 请求中有 15/25 组可比较覆盖，但不具独立验收资格；C1-C 仍未放行。下表保留 C1 的边界和验收条件。当前可先做下文列出的两条离线教师实验；它们不改变 C1-C 的放行条件。
-
-| 工作包 | 明确任务 | 交付物与继续条件 |
-| --- | --- | --- |
-| C1-A：完整输入覆盖审计 | 在隔离测试 profile 中，验证既有私密／不学习 `LC1` 探测元数据能否关联真实菜单前 32 项。匹配保留真实候选原生全局序号；完整、前缀、缺失、同文歧义、无效元数据、超时和过期分别记录。检查私密探测与真实会话的学习／过滤差异，不能仅凭文字相等认定覆盖相同。 | 可复现审计入口、匹配规则及反例测试、真实 Rime 报告。覆盖判断须用独立测试会话的真实选取及剩余输入检查或等价可核验证据交叉验证；报告假阳性、未知数及扫描截断范围。探测前后原会话输入、光标、菜单、选中位置和提交事件保持一致；真实序号不得被探测序号替代。可靠性无法证明时交付阻塞结论，不进入产品评分。 |
-| C1-B：自然上下文覆盖与影子评分 | C1-A 通过后，用预先编写的合成开发前文和输入评估计数覆盖，不根据菜单倒选最有利前文。先证明至少存在两个完整覆盖、身份明确且具有同源可比较计数的候选，再接入仅测试启用的有界影子评分。 | 分开报告完整覆盖候选数、计数命中数、可比较组数和未知／回退原因。影子结果带回原快照身份，候选显示顺序保持不变；保留隐私许可和迟到结果丢弃测试。不存在可靠评分组时保持离线审计，报告数据缺口及后续方案。 |
-| C1-C：受控显示、交互与阶段验收 | 前两包通过后才实现受控换序，补齐数字键、空格、点击、分页、展开、删除和取消映射；冻结实现和参数后建立独立验收集，与基线在同一真机上配对比较。 | 候选映射错误和隐私违规均为零；独立目标切片有明确质量提升。记录源码／资源／APK 身份、时延、CPU、额外内存、唤醒及直接能耗，保留失败轮次和未测项。直接能耗不可测时标记未测，按本计划门槛保持阶段未验收；不进入个人偏好阶段。 |
-
-### 下一步离线工作顺序
-
-| 顺序 | 任务 | 交付后如何判断能否继续 |
-| --- | --- | --- |
-| M0：教师身份和本机可运行性 | 先查本机是否已有固定模型；默认候选为 Qwen2.5-0.5B-Instruct（0.49B，模型卡声明 Apache-2.0）。若只有精确 0.4B ChunMengDie，可作负向对照，不把其模型卡自述的乱码／质量差当作能力基线。记录模型、Tokenizer、量化、许可证、摘要、CPU／GPU／内存；不自动下载权重。 | 权重和许可证可核验、离线推理稳定且开发机资源可承受；否则先暂停并换模型。 |
-| M1：合成句与搭配 | 冻结提示和主题，生成按来源组分隔的句子，去重和抽查后构建独立标记的上下文搭配表；用 Rime 真实候选测覆盖和回退。 | 导出 JSONL、搭配资产、来源 manifest 与覆盖报告；明显错误或高重复、低覆盖时停止，不进入蒸馏。 |
-| M2：真实候选教师评分与蒸馏 | 从固定真实菜单捕获中生成带上下文请求，随机置换候选并重复评分，检测位置偏见／稳定性；按来源组切 train/dev，将教师软标签压为轻量表或评分器。 | 导出软标签、紧凑资产及稳定性／开发对照报告；dev 上无稳定增益则停止，不接 Android、不换序。 |
-| S1：短时记录设计与实现 | **已在 `main`（`a0719865c`）落地**：按用户最新要求改为默认关闭、明确确认后**手动持续开关（无 5 分钟自动停止）**、独立 `noBackupFilesDir/short-session-capture/sessions.db`、7 天／1000 条／512 KiB／1 MiB 上限、隐私提示后导出与彻底删除；敏感/隐私/内部面板/Direct Boot 零写入。 | 63/63 JVM 测试与 ARM64 Debug 构建通过；待设备运行时验收。个人轨迹仅作个人开发/排错材料，不作独立验收真值。 |
-
-后续恢复实施时，M1、M2 可使用合成请求和固定公开开发输入，不需要等待 Common Voice；S1 需要产品隐私说明同步完成后才能启用。若用户已有想指定的 0.4B 权重，M0 以其确切模型 ID／文件摘要替换默认候选，否则不需要用户先提供语料或私人记录。
-
-### 阶段性成果与分层路线（2026-12-25）
-
-本轮使用网页版面向大众的量化/RL 模型（Qwen / 豆包）完成了 M0→M1→M2 原型闭环，并委托 `rime-lince` 仓库在临时隔离环境（`/tmp/rime-lince-m2-test`，已清理）完成真实 `librime 1.19.0` + Qwen `.gram` 基线对照。全部原始数据与报告保存在被忽略的 `build/candidate-rerank/` 下，未触碰个人配置、未改写产品排序、未解除 `C1-C` 阻塞（`syntheticOnly=true`、`independentAcceptanceEligible=false`、`canAdvanceToC1C=false`）。
-
-| 里程碑 | 关键结果 | 产物位置（被忽略） |
-| --- | --- | --- |
-| M0 网页版探针 | 两批各 60 条（Qwen 60 条无标点 / 对照批 60 条含中文标点），组内重复与近重复均为 0，验证格式与同音密度可行；明确网页版无 logprobs 且非固定权重版本，仅作合成开发/弱标签对照，禁发个人数据 | `build/candidate-rerank/m0-web-qwen/`、`m0-web-doubao/` |
-| M1 千句汇总 | 新增 `tools/candidate-rerank-eval/m1_web_corpus.py` 与单测（全套 73/73 通过）；10 批共 `1,000` 条全部解析通过（`0` 拒收），全局唯一句 **`841`** 条（跨批重复 `159` 条）、唯一相邻词对 **`2,003`** 对；对照 Top4 `entries.json` 前文命中 `755`、词对精确命中仅 **`34`（1.7%）** | `build/candidate-rerank/m1-web-all-1000/` |
-| M2 网页教师原型 | 新增 `tools/candidate-rerank-eval/m2_web_proto.py`；从 M1 `dev` 切片冻结 `40` 组同音竞争请求并做正反序 A/B 双跑：合规 `40/40`（`0` 捏造）、**Top-1 跨顺序一致率 `92.5%`（37/40，翻转 3 组）**、完整顺序一致率 `62.5%`（25/40）、首项位置比例 A `42.5%` / B `25.0%`；对比无上下文词典词频代理基线 **`29/40`（72.5%）**，A/B 一致子集达 **`37/37`（净救回 9 组、0 误改）** | `build/candidate-rerank/m2-web-proto/requests-frozen.json`、`score-report-v1.json`、`unigram-baseline-diagnostic.json` |
-| 真实 librime 1.19.0 + Qwen `.gram` 基线 | 在 `/tmp/rime-lince-m2-test` 用真实 `librime 1.19.0` + `librime-octagram.so` + `qwen-zh-hans.gram`（SHA-256 `a8f3b5ca...ab173`）复测同一 `40` 组（禁用 `enable_user_dict`）：<br>1. 无 `.gram`：`pinyin_only` Top-1 **`29/40`（72.5%）**、Top-3 `39/40`；<br>2. 有 `.gram`（默认 `contextual_suggestions: false`）：`pinyin_only` 与 `commit_history` 均 **`29/40`（72.5%）**（默认不读上文历史）；<br>3. 有 `.gram` + `contextual_suggestions: true`：`commit_history` Top-1 升至 **`32/40`（80.0%）**、Top-3 **`40/40`（100%）**，救回 `m2_006`（踏实 4→1）、`m2_013`（坐着 2→1，真实提交复核一致）、`m2_014`（取个 2→1），`0` 回退；`m2_025`（好发 3→2）小幅提升；<br>4. 仍有 **6 组难词**未救回（全在 Top-3 内）：`m2_023`（行程）、`m2_026`（校验）、`m2_034`（太挤了）、`m2_035`（长椅）、`m2_036`（做得）、`m2_040`（还要再），网页教师 6/6 全选对 | `build/candidate-rerank/m2-web-proto/rime-lince-real-baseline.json` |
-
-#### 分层职责与 Android 侧后续计划
-
-基于上述实测，上下文关联拆分为两层，各司其职：
-
-1. **第 1 层（`rime-lince` 方案侧，已完成本地提交 `5b94e53`，未 push）**：
-   - 经真实 `librime 1.19.0` 溯源确认，历史 `false` 系 `5b70e2d` 引入万象配方模板时顺手沿用，无关闭原因；与 `enable_correction: true`、双拼变体、`lua/search.lua`、`lua/en_spacer.lua` 均无冲突。
-   - 按方案 A 在 `others/scripts/helper.sh`、`others/scripts/helper.ps1` 增加 `contextual_suggestions` 交互开关（Qwen 与华宇默认均为 `true`），附带回退说明与会话隔离提示，并更新 `others/docs/Installation.md`。`helper.sh` 端到端 4 用例及真实 `librime 1.19.0` 部署验证通过；`helper.ps1` 因 Linux 环境无 PowerShell 仅完成逻辑核对。
-2. **第 2 层（Android 端 A1 审计结论与后续计划，暂不接入产品换序）**：
-   - **A1 审计已完成（未改 C++ 生产行为）**：
-     - 密码框／敏感框／Direct Boot 边界已由 `Engine::begin()` 双向强制 `reuse = false`（`destroy_session` + `create_session`），**不存在敏感信息串台**。
-     - 普通输入框默认开启 `useSingleRimeSession = true`（或同应用 `sameEditorProgram`），复用时仅调用 `Engine::clearSession()` → `api_->clear_composition(session_)`，**不会清空 `commit_history`**。
-     - 已核对锁定 SDK `native/rime-sdk/librime/*/include/rime_api.h`：**无** `clear_commit_history` C API，仅提供 `commit_composition`、`clear_composition`、`clear_tabs`。
-     - **已确定待办（`TODO [A1 / rime-sdk 升级]`，方案 1，禁止用合成 `XK_Return` 凑合）**：下一次升级 `rime-sdk` 时，在 `librime` / `rime_api` 侧新增原生 `clear_commit_history(RimeSessionId session_id)` C API，并在 `direct-rime/src/main/cpp/engine.cpp` 的 `Engine::clearSession()` 中调用（同时保留 `useSingleRimeSession = true` 的会话复用效率、避免穿透未知 Lua 处理器、对第三方方案通用）。落地时配套补齐原生契约测试与 `rime-lince` `contextual_suggestions: true` 的联动回归测试；**在此之前，Android 端不默认启用 `contextual_suggestions: true`**。
-   - **目标范围**：只补 `rime-lince` 静态 `.gram` + `commit_history` 覆盖不到的两类场景——（a）编辑器光标前已有文字、但 Rime `commit_history` 为空时的宿主上下文；（b）已经进入 **Top-3** 但仍被静态 `.gram` 排错的高价值同音歧义词（如上述 6 组类型），以及后续用户主动开启的个人偏好。
-   - **后续顺序**：
-     1. **A2（Top-3 轻量候选重排影子路径）**：在取得独立、非合成、经 `corpus_intake.py` 准入的验收语料后，先以**仅测试/影子评分**评估有界轻量重排（只对 Top-3/小候选组比较，保留原生全局序号映射，失败/未知严格回退）；
-     2. **A3（真机配对与 C1-C 放行评估）**：与“无 `.gram`”和“`.gram` + `contextual_suggestions: true`”两档基线在同一设备配对比较质量、映射零错误、时延、CPU、内存与能耗；未达标或缺少独立语料／直接能耗证据前，保持关闭并维持 `canAdvanceToC1C=false`。
-   - **约束不变**：不将网页版合成句（M1）、网页版教师评分（M2）或个人短时记录（S1）当作独立验收真值；不向任何网页版模型发送个人输入或用户日志；不在手机后台运行重型 LLM 或魔改锁定 `librime` 内核。
-
-### AISHELL-1 独立 300 组真实基线与重排验收（2026-12-26）
-
-已完成 `AISHELL-1`（OpenSLR SLR33，`Apache-2.0`，仅提取 `aishell_transcript_v0.8.txt`，SHA-256 `b5f33b9e...15b5c4`）的 `corpus_intake.py` 准入校验：合格唯一句 **`133,863`** 条（拒收 `8` 条非中文，零重复、零跨切分泄漏），`400` 位说话人严格切分为 `development`（`311` 位、`103,905` 句）与 `acceptance`（`89` 位、`29,958` 句），与 Tatoeba 仅重合 `4` 句、与 M1 合成句重合 `0` 句，`acceptanceSourceGroupsMet=true`。
-
-从 `acceptance` 切分冻结 **`300` 组**真实同音上下文竞争请求（`88` 位未见说话人、`290` 个唯一上下文，`syntheticOnly=false`，SHA-256 `ef3cb284...27b`），经 `rime-lince` 隔离 `librime 1.19.0`（`enable_user_dict=false`）实测，并对照仅由 `development`（`311` 位说话人，零 `acceptance` 泄漏）统计的保守 Top-5 精确词对重排（并列保留原 Rime 顺序）：
-
-| 方案 | Top-1（300 组） | 救回 / 回退 | 说话人 95% CI（88 簇） | 上下文 95% CI（290 簇） | 统计显著 |
+| 数据集（300 组） | 基线 Top-1 | A2 `min_count=2` | 救回 / 回退 | 聚类 95% CI | 真实 `action=11` 映射 |
 | --- | --- | --- | --- | --- | --- |
-| 默认 `lince`（无 `.gram`） | `244/300`（`81.33%`） | 基线 | — | — | — |
-| Qwen `.gram`（`contextual_suggestions: false`） | `244/300`（`81.33%`） | `+0 / 0` | — | — | 否 |
-| Qwen `.gram`（`contextual_suggestions: true`） | `246/300`（`82.00%`） | `+7 / -5`（净 `+2`） | `[-1.05, +2.61]` pp | `[-1.66, +3.00]` pp | **否（跨 0）** |
-| 保守 Top-5 词对重排（`min_dev_count=2`） | `249/300`（`83.00%`） | `+5 / 0`（净 `+5`） | `[+0.28, +2.84]` pp | `[+0.34, +3.45]` pp | **是（> 0）** |
-| 保守 Top-5 词对重排（`min_dev_count=1`） | **`255/300`（`85.00%`）** | **`+11 / 0`**（净 `+11`） | **`[+1.80, +7.67]` pp** | **`[+1.72, +6.21]` pp** | **是（> 0）** |
+| `AISHELL-1`（新闻朗读） | `244/300` (`81.33%`) | `249/300` (`83.00%`) | `+5 / 0` | 说话人 `[+0.28, +2.84]` pp / 上下文 `[+0.34, +3.45]` pp | `35 + 10` 项，`0` mismatch |
+| `KdConv + CrossWOZ`（`test`） | `233/300` (`77.67%`) | `262/300` (`87.33%`) | `+29 / 0` | 对话 `[+6.33, +13.00]` pp / 上下文 `[+6.11, +12.96]` pp | `155 + 10` 项，`0` mismatch |
+| `KdConv-dev + CrossWOZ-val`（未触碰 `val`） | `227/300` (`75.67%`) | `268/300` (`89.33%`) | `+41 / 0` | 对话 `[+10.00, +17.67]` pp / 上下文 `[+7.44, +15.02]` pp | `214 + 10` 项，`0` mismatch |
 
-关键结论与边界：
-- **修正了合成小样本乐观偏差**：Qwen `.gram` + `contextual_suggestions: true` 在 40 组合成 M2 上呈 `+7.5pp`（0 回退），但在 300 组真实未见说话人上实为 `+7 / -5`（净 `+0.67pp`，95% 区间跨 0，未达统计显著），出现了 `记者|常识`、`负责人|之初`、`一女|一生`、`电子商务|事儿`、`在此次|试验的` 等误改。
-- **保守精确词对 Top-5 重排优势明确**：只在 `(前文, 候选词)` 具备明确正证据且严格高于原首选时重排，在 `300` 组上取得 **`0` 回退、两类 95% 区间下界均大于 0** 的显著提升（如 `不动产|等级→登记`、`二十一|实际→世纪`、`中原地产|熟悉→首席`、`截至|而令→二零`、`一位|认识→人士`、`小货车|装上→撞上`）。
-- **未放行项（保持产品关闭，`canAdvanceToC1CProductEnable=false`）**：（1）`development` 与 `acceptance` 说话人不重叠但同属 AISHELL-1 新闻朗读域，仍需跨领域/口语验证（如 Common Voice `zh-CN` 或脱敏个人开发切片）；（2）本次为离线真实 Rime Top-5 排序结果，Android 真机完整选择映射、时延、CPU、内存、唤醒与直接能耗尚未验收。
-- **报告位置（被忽略）**：`build/candidate-rerank/aishell-1/intake-manifest.json`、`c1c-acceptance-requests-300.json`、`dev-bigram-counts-for-300.json`、`rime-lince-aishell-300-baseline.json`、`c1c-dev-bigram-rerank-report.json`。
+- **对照参考**：`Qwen .gram` + `contextual_suggestions: true` 在 `AISHELL-1` 300 组上实测为 `244 → 246/300`（`+7 / -5`，95% CI 跨 0，未显著）。
+- **全交互回归**：[ContextPairRerankDeviceTest.kt](../app/src/androidTest/java/org/fcitx/fcitx5/android/core/ContextPairRerankDeviceTest.kt) 在 `GM1901` 通过（OFF/ON、点击、虚拟空格、数字键、展开／分页、取消、敏感排除、关回 OFF）。
+- **早期失败留档**：纯新闻域表在日常对话上零样本为 `0/300`（0 误改）；未加同字长保护前曾出现 1 例短前缀越级回退（`总部|在哪里呢→在哪里`）。
 
-#### A2 保守词对表导出与 `UD_Chinese-CFL` 跨领域体检
+### 真机功耗与性能（GM1901 root BMS 放电实测，R3 优化后）
 
-- 新增离线原型 [conservative_pair_rerank.py](../tools/candidate-rerank-eval/conservative_pair_rerank.py) 与单测 `test_conservative_pair_rerank.py`（全套 `tools/candidate-rerank-eval` **76/76 通过**），导出仅来自 AISHELL-1 `development`（311 位说话人、零 `acceptance` 泄漏）的紧凑表：
-  - `conservative-dev-table-min2.json`：**`387 KB`**（`9,652` 前文 / `22,758` 词对）；端到端复验 AISHELL-1 300 组 **`+5 / 0`**；
-  - `conservative-dev-table-min1.json`（每前文限 16 项）：**`2.86 MB`**（`56,120` 前文 / `179,298` 词对）；端到端复验 AISHELL-1 300 组 **`+9 / 0`**。
-- 使用 `UD_Chinese-CFL`（`CC-BY-SA-4.0`，`1,026` 组日常学习者作文、`22` 篇、SHA-256 `67cb79c5...aae`，词典词频 Top-5 代理基线）做跨域体检：
-  - `min_count=2`：仅触碰 `1/1,026` 次，救回 **`+1`**（`难忘的|会议→回忆`），**`0` 回退**；
-  - `min_count=1`：触碰 `4/1,026` 次，救回 `+3`（`一个好|主意`、`难忘的|回忆`、`摆出|一副`），出现 **`1` 次回退**（`冠军|的他→的她`）。
-- 结论：选 **`min_count=2`（`387 KB`）** 作为 A2 后续 Android 影子接入的默认保守门槛；`min_count=1` 暂不作为默认值。
+条件：`OFF/ON/ON/OFF/OFF/ON` 交错 6 轮（每轮 200 组多领域输入）+ `OFF/ON` 各 15s 静置；传感器 `/sys/class/power_supply/bms/{charge_counter,current_now,voltage_now}`。
 
-#### A2 一加 7（GM1901）隔离真机影子验证（2026-12-26）
+| 指标 | `OFF`（均值 ± SD） | `ON`（均值 ± SD） | 差异 |
+| --- | --- | --- | --- |
+| `rescuedCommits` | `0` | `80/80` | `+80` |
+| `wallMs` | `44,834 ± 465` | `44,901 ± 313` | `+0.15%` |
+| `processCpuMs` | `37,514 ± 396` | `37,557 ± 219` | `+0.12%` |
+| `keyP50Ms / keyP95Ms` | `23.47 / 33.13` | `23.62 / 33.15` | `+0.15 / +0.02 ms` |
+| `gcCount / gcTimeMs` | `1 / 50 ms` | `1 / 52 ms` | 零新增 GC |
+| `pssAfterKb` | `210,586` | `209,424` | `-1.1 MB` |
+| `meanPowerMw` | `1,762.0 ± 36.1` | `1,723.2 ± 39.7` | `-2.2%` |
+| `energyPerCompMj` | `390.7 ± 12.7` | `383.7 ± 9.8` | `-1.8%` |
+| `idle 15s` CPU / GC | `6 ms / 0` | `7 ms / 0` | 零待机损耗 |
 
-使用 [ConservativePairShadowDeviceTest.kt](../app/src/androidTest/java/org/fcitx/fcitx5/android/core/ConservativePairShadowDeviceTest.kt) 与 [run_a2_device.py](../tools/candidate-rerank-eval/run_a2_device.py) 在连接的一加 7（`GM1901`、`Android 16 / API 36`、`arm64-v8a`）上完成隔离验证（一次性临时 profile，`enable_user_dict=false`、`enable_correction=false`，未连接 IME 客户端、未修改个人数据、未改产品候选顺序、未打包模型或词对表资产）。
+（早期 R1 `readBytes`/装箱版本曾出现 `+6.1%` wall、`+7.2%` CPU、`+7.1%` 能耗及 `+1 GC`；经 R2 热路径去装箱与 R3 堆外直接缓冲后收敛至噪声带。）
 
-- **身份摘要**：应用源码基线 `1755b6c88`（`versionCode=242`、`apkSha256=fdc2e175...1feeb`），冻结请求 `ef3cb284...f27b`（300 组），`min2` 表 `ecd91081...5e23`（`386,815` B），`min1` 表 `d6c94ab0...96e1`（`2,856,290` B）。
-- **与宿主 `librime 1.19.0` 完全复现**：Android 锁定 SDK 基线 Top-1 **`244/300`（`81.33%`）**（Top-3 `292`、Top-5 `299`、Top-10 `300`）；`min_count=2` 为 **`249/300`（`+5 / 0`）**，说话人 95% CI `[+0.28, +2.84]` pp、上下文 95% CI `[+0.34, +3.45]` pp；`min_count=1` 为 **`253/300`（`+9 / 0`）**，说话人 `[+1.23, +6.72]` pp、上下文 `[+1.38, +5.17]` pp。
-- **真实选词映射零错误**：对所有重排项显示位置 `0..4` 及未变对照共 **`55`** 项（`matched=53`、`prefixMatched=2`、`mismatch=0`、`unobservable=0`）与第 2 页全局序号 `5..9` 共 **`10`** 项（`page2Matched=5`、`page2PrefixMatched=5`、`page2Mismatch=0`、`page2Unobservable=0`）执行真实 `action=11` 选择，无一不符。
-  - 首轮曾把部分前缀候选（如 `ais_009` 选 `醒脾` → `remainingPreedit="醒脾an"`、`ais_059` 选 `装` → `remainingPreedit="装shang"`）误标为 `mismatch`；已保留原始报告并单独区分 `prefix-matched` 后复跑通过。
-- **隐私与失效回退**：5/5 通过（`noLearning=true` 原生 `hostContextAllowed=false` 拒绝、非法上下文、未知上下文、重复原生序号、7 项过期／撤销／集合不符 `applyIfCurrent` 拒绝）。
-- **冷加载与内存（ART `HashMap` JSON 原型解析）**：
-  - `min_count=2`：解析耗时 **`98.38 ms`**（CPU `97.45 ms`），留存堆增量 **`5,058,560` B（~4.8 MB）**；
-  - `min_count=1`：解析耗时 **`488.52 ms`**（CPU `455.13 ms`），留存堆增量 **`34,172,928` B（~32.6 MB）**。
-  - 该数据进一步支持选 `min_count=2`（且未来若进入产品路径，宜改为紧凑二进制表以压低冷加载与堆占用）。
-- **交错配对延迟与 CPU（`n=150`，30 请求 × 5 轮 AB/BA 交替）**：
-  - 基线 `Native.candidates(0, 5)`：wall p50 **`0.0279 ms`** / p95 **`0.0419 ms`**；CPU p50 **`0.0315 ms`** / p95 **`0.0474 ms`**；
-  - 影子 `candidates + shadowRerank`：wall p50 **`0.0963 ms`** / p95 **`0.1177 ms`**；CPU p50 **`0.0977 ms`** / p95 **`0.1153 ms`**；
-  - 配对增量 Δ：wall p50 **`+0.0685 ms`** / p95 **`+0.0903 ms`**；CPU p50 **`+0.0659 ms`** / p95 **`+0.0882 ms`**；
-  - 2 秒静置检查：线程 CPU `0.16 ms`（无定时器／后台线程）。
-- **直接能耗（诚实未测）**：`directEnergyMeasured=false` — 已实测 GM1901 的 `perfetto android.power`（含 `collect_power_rails: true` 与 `battery_counters`）均不产出电源轨或电池计数包，`shell` 读取 `/sys/class/power_supply/battery/{charge_counter,current_now,voltage_now}` 返回 `Permission denied`。按门槛**阶段仍未正式通过（`canAdvanceToC1CProductEnable=false`）**，仍待跨领域日常语料、真机 UI 交互路径（点击／数字键／翻页／展开／删除／取消）及可测能耗设备／功率计证据。
-- **原始证据（被忽略）**：`build/candidate-rerank/a2-device/report.json`、`summary.json`、`instrument.log` 及本地报告 `docs/testing/2026-12-26-a2-gm1901-shadow-device.md`。
+## 阶段 3：个人上下文偏好
 
-#### A2 跨领域日常对话零样本实测：`KdConv` + `CrossWOZ`（2026-12-26）
+- **实现**：[PersonalContextPreferenceStore.kt](../app/src/main/java/org/fcitx/fcitx5/android/core/PersonalContextPreferenceStore.kt)。
+- **存储与策略**：`noBackupFilesDir/personal-context-prefs/pairs.tsv`（排除 Android 备份、Rime userdb、WebDAV），异步单线程原子写；上限 `2,000` 条、30 天半衰期时间衰减、单项分上限 `12.0`、确认次数 ≥ 2 且衰减分 ≥ 1.5 才生效、严格同字长保护。
+- **接入**：仅在 `DirectRimeBackend` 确认整段上屏（`result.ready && result.generation == inputSession && result.commit == pending.chosen && result.preedit.isEmpty()`）且非隐私会话时记录；与静态 `LCP1` 开关独立，个人严格证据优先，未命中回退 `LCP1`。
+- **验证**：`PersonalContextPreferenceStoreTest` 与 `SettingsEntryNavigationTest` 等 58/58 JVM 用例通过；长期真实用户回放验收前保持默认关闭。
 
-为验证 AISHELL-1（新闻朗读域）词对表在日常对话上的泛化，下载了清华 `thu-coai` 两个 `Apache-2.0` 开源真实多轮对话语料的 `test` 切分（仅 **`5.1 MB`**，无音频）：`KdConv`（电影／音乐／旅游 `3.7 MB`）与 `CrossWOZ`（酒店／餐馆／景点／地铁／出租 `1.4 MB`）。经 `corpus_intake.py` 校验得 **`10,872`** 条纯中文去重句（`0` 拒收、`0` 泄漏、`947` 段对话、与 AISHELL-1 重合 **`0`** 条），按 SHA-256 哈希确定性冻结 **300 组**验收请求（4 子域各 75 组、`300` 段独立对话、`270` 个唯一前文，`requestsSha256=02684e03...a54`），在同一台一加 7 `GM1901` 锁定 `librime` SDK 上零样本测试原 AISHELL-1 词对表：
+## 阶段 4 待办与后续方向
 
-- **日常对话基线**：Top-1 **`233/300`（`77.67%`）**（`67` 条首选错误）、Top-3 `292/300`（`97.33%`）、Top-5 `299/300`（`99.67%`）、Top-10 **`300/300`**（`100%`）。错误集中在日常高频同音（如 `老字号|参观→餐馆`、`周边|经典→景点`、`的地址|在那→在哪`、`比较喜欢|那不→哪部`、`陈绮贞|长工→唱功`、`他的|处女座→处女作`）。
-- **AISHELL-1 词对表零样本表现**：
-  - `min_count=2`（`387 KB`）：`applied=0`、`rescued=0`、`regressed=0`（`unknown-context=193`、`no-strict-evidence-over-top1=107`）；
-  - `min_count=1`（`2.86 MB`）：`applied=0`、`rescued=0`、`regressed=0`（`unknown-context=72`、`no-strict-evidence-over-top1=228`）。
-- **映射／隐私／开销**：映射 `10/10 matched`、第 2 页 `5 matched + 5 prefixMatched`、`0` mismatch / `0` unobservable；隐私 5/5 通过；配对增量 Δ wall p50 **`+0.0501 ms`** / p95 **`+0.0719 ms`**，CPU p50 **`+0.0494 ms`** / p95 **`+0.0715 ms`**；静置 2s 线程 CPU `0.065 ms`。`directEnergyMeasured=false` 不变。
-- **关键结论**：
-  1. 保守精确词对策略在完全陌生领域做到 **`0` 误改**（全部安全回退）；
-  2. **单靠新闻朗读词对表对日常对话几乎零召回（`0/300`）**，但日常对话的改善空间很大（`97.3%` 已在 Top-3）；若要让 A2 在真实聊天打字中有感提升，必须补充**多领域对话来源（如 `KdConv` / `CrossWOZ` `train` 切分，均为 `Apache-2.0`）**或进入轻量上下文模型阶段，同时保持 `test` 验收隔离。
-- **原始证据（被忽略）**：`build/candidate-rerank/colloquial/`、`build/candidate-rerank/a2-colloquial-device/{report,summary}.json`、`docs/testing/2026-12-26-a2-colloquial-cross-domain.md`。
+- **阶段 4（神经重排）**：暂不引入端侧 ONNX/四 ABI `.so`。重启前提：先评估**电脑离线小模型蒸馏／挖掘词对扩充 `LCP1` 静态表**（零运行库、零端侧功耗）；若确需端侧模型，须先完成模型/教师/语料许可与四 ABI 审计、冷加载与直接功耗对比，证明相对 `A2 + 阶段 3` 有显著额外收益。
+- **A1 / SDK 升级**：补 `clear_commit_history(RimeSessionId)` C API 后再评估默认开启 Rime 原生 `contextual_suggestions: true`。
+- **现有方案“联想”功能**：中文上屏后的接续词预测属于独立 Rime 资源功能，见 [PREDICTION.zh-CN.md](development/PREDICTION.zh-CN.md)。
+- **短时确认上屏日志（S1）**：位于开发者“帮帮猞猁”组，默认关闭、手动持续开关、独立 `noBackupFilesDir/short-session-capture/sessions.db`，见 [CORRECTION_RESEARCH.zh-CN.md](CORRECTION_RESEARCH.zh-CN.md#可选使用样本)。
 
-#### A2 多领域 `Apache-2.0` 词对表与同字长保护真机复验（2026-12-26）
+## 评测与工具入口
 
-补充下载 `KdConv`（`film`/`music`/`travel` `train.json`）与 `CrossWOZ`（`train.json.zip`）训练切分（均 `Apache-2.0`，原始共 `31.6 MB`），与 `AISHELL-1 dev`（311 位说话人）合并统计，**显式剔除与两份冻结 `test`/`acceptance` 句集重合的 `1,626` 次子句出现**（`597` 条精确子句），生成 `multidomain-dev-table-min2.json`（**`819,045` B**、`17,380` 前文、`48,118` 词对、SHA-256 `ef16415a...d91f`）。
-
-- **发现并修复短前缀越级缺陷（同字长保护）**：首轮未加字长保护时，`KdConv+CrossWOZ 300` 为 `233→259/300`（`+27 / -1 / ~2`），其中唯一回退（`总部|在哪里呢→在哪里`）和两条中性（`那她|是那里→是哪`、`地址|在那里→在哪`）全部来自**短前缀候选越级抢过更长 Top-1**。已在 [ConservativePairReranker.kt](../app/src/main/java/org/fcitx/fcitx5/android/core/ConservativePairReranker.kt) 与 [conservative_pair_rerank.py](../tools/candidate-rerank-eval/conservative_pair_rerank.py) 增加“仅与 Top-1 同字长候选比较”约束并补齐双端单测（JVM `5/5`、Python `77/77`）。*诚实披露*：该规则由检查上述 3 个失败例总结得出，虽属原则性 bug 修复，正式冻结验收前仍宜在未触碰的 `val` 切分复核。
-- **一加 7（`GM1901`，`apkSha256=eea8e5c9...0d32`）端到端两套 300 组复验**（产品顺序未改、隔离 profile、`directEnergyMeasured=false`）：
-  - **AISHELL-1 300（新闻朗读）**：`244 → 249/300`（`83.00%`），**`+5 / -0 / ~0`**，说话人 95% CI `[+0.28, +2.84]` pp、上下文 95% CI `[+0.34, +3.45]` pp；映射 `checked=35`（`matched=34`、`prefixMatched=1`、`mismatch=0`）+ 第 2 页 `10`（`0` mismatch）；配对增量 Δ wall p50 **`+0.0656 ms`** / p95 **`+0.0853 ms`**，CPU p50 **`+0.0623 ms`** / p95 **`+0.0872 ms`**。
-  - **KdConv + CrossWOZ 300（日常对话）**：`233 → 262/300`（**`87.33%`，`+9.67 pp`**），**`+29 / -0 / ~0`**，对话 95% CI **`[+6.33, +13.00]` pp**、上下文 95% CI **`[+6.11, +12.96]` pp**；映射 `checked=155`（`matched=130`、`prefixMatched=25`、`mismatch=0`）+ 第 2 页 `10`（`0` mismatch）；配对增量 Δ wall p50 **`+0.0719 ms`** / p95 **`+0.1033 ms`**，CPU p50 **`+0.0699 ms`** / p95 **`+0.0957 ms`**。
-  - **合计 600 组真机锁定 SDK**：`477 → 511/600`（`79.50% → 85.17%`，**`+5.67 pp`**），**`+34` 救回 / `0` 回退 / `0` 中性**，共 **`210`** 次真实 `action=11` 选择映射 **`0` mismatch / `0` unobservable**，隐私矩阵两套均 **5/5 通过**。
-  - **冷加载与堆占用（JSON `HashMap` 原型）**：wall `159.58–194.47 ms`、retained heap **`~9.3–9.4 MB`**（`9,748,480–9,822,208` B）；未来进产品路径宜转为紧凑二进制表压缩体积与加载成本。
-- **未放行项**：按门槛仍保持 `canAdvanceToC1CProductEnable=false`——仍待（1）未触碰的 `val` 切分复核同字长保护；（2）接入默认关闭受控开关后做真机 UI 全交互路径验收（点击／空格／数字键／翻页／展开／删除／取消）；（3）直接能耗测量证据。
-- **原始证据（被忽略）**：`build/candidate-rerank/multidomain/`、`build/candidate-rerank/a2-multidomain-aishell/`、`build/candidate-rerank/a2-multidomain-colloquial/`、`docs/testing/2026-12-26-a2-multidomain-gm1901.md`。
-
-#### A2 `LCP1` 紧凑二进制表、默认关闭实验开关与 GM1901 全交互验收（2026-12-26）
-
-- **紧凑二进制表（`LCP1`，`Apache-2.0`）**：新增 [export_lcp1.py](../tools/candidate-rerank-eval/export_lcp1.py) 与 [ConservativePairTable.kt](../app/src/main/java/org/fcitx/fcitx5/android/core/ConservativePairTable.kt)，将 `multidomain-dev-table-min2.json` 导出为 [lince-context-pairs.bin](../app/src/main/assets/candidate-rerank/lince-context-pairs.bin)（**`786,913` B**、`17,380` 前文、`48,118` 词对、SHA-256 `982b77c1...6b4c`），附 [NOTICE.md](../app/src/main/assets/candidate-rerank/NOTICE.md)。一加 7 `GM1901` 实测冷加载 **`40.34 ms`**（CPU `39.92 ms`，较 JSON `194.47 ms` 快 **4.8×**）、留存堆增量 **`1,679,360` B（~1.6 MB**，较 JSON `9.4 MB` 小 **5.9×**）。
-- **默认关闭实验开关（`AppPrefs.Internal.contextPairRerankEnabled = false`）**：位于「高级 → 开发者 → 帮帮猞猁 → 实验性上下文候选重排」；关闭时零表加载、零宿主上下文采集、零候选变动、零开销。开启时仅在 `DirectRimeBackend` 唯一 owner 上为 `lince`、`page == 0`、无纠错覆盖、非隐私/敏感会话且同字长严格证据成立时重排 Top-5，保留真实 `nativeIndex` 全局选择目标，并在 `sendKey` 安全映射 `Space` 与数字键 `1..5`。
-- **真机实测抓出并修复两处关键缺陷**：
-  1. 软键盘虚拟按键携带 `KeyState.Virtual.state`，原 `states == 0U` 判断会漏掉软键盘 `Space`/数字键映射；已改为 `(states and KeyState.Virtual.state.inv()) == 0U` 并加 `previous.highlighted <= 0` 保护；
-  2. 按键抬起（key-up）会推进快照 `revision` 但不改候选（`publish()` 提前返回），导致 `activeRerankMap` 按 `revision` 校验失配；已改为绑定 `publicationState.candidateVersion`（对齐 `ENG-04`）。
-- **一加 7（`GM1901`）全交互验证（[ContextPairRerankDeviceTest.kt](../app/src/androidTest/java/org/fcitx/fcitx5/android/core/ContextPairRerankDeviceTest.kt)）**：**`OK (1 test)`、`ALL-PASSED`**——覆盖开关 OFF 基线、开关 ON 重排（`登记` `#0` / `等级` `#1`）、点击 `#0`/`#1`（`selectionTarget`）、虚拟 `Space`、虚拟 `'1'` 与硬件 `'2'`、展开／分页 `getCandidates(0,10)` / `(2,3)` / `(5,5)` 及第 2 页选择、取消（`Escape`）与未知前文回退、`Sensitive` 隐私排除、运行中关回 OFF。
-- **默认开关与 root BMS 直接功耗／性能验收（2026-12-26）**：经用户授权使用一加 7 `GM1901` root 读取 `/sys/class/power_supply/bms/{charge_counter,current_now,voltage_now}`（放电状态、亮度 28、60 Hz 固定），运行 `run_root_power_perf.py`（`OFF/ON/ON/OFF/OFF/ON` 交错 6 轮活跃输入、每轮 120 组多领域组合 + `OFF/ON` 各 15s 静置）：
-  - **第 1 轮（优化前）**：`ON` 救回 `48/48` 目标词，但出现 **`+6.1%` wall（`+1,668 ms`）、`+7.2%` CPU、`+1.76 / +3.35 ms` key p50/p95、`+1` GC（`53 ms`）、`+7.1%` 每组能耗（`411.7` vs `384.4 mJ`）**。
-  - **根因优化（4 处）**：`ConservativePairTable` 无分配 UTF-8 `String` 直接比对、`ConservativePairReranker` 插入排序消除装箱、`DirectRimePublicationState` 消除 `perm.toSet()`、`DirectRimeBackend.getCandidates()` 直接复用 `activeRerankMap`（`offset==0 && count<=perm.size` 走快路径，消除额外 `onOwner` 跳转与重复 JNI）。
-  - **第 2 轮（优化后）**：
-    - `rescuedCommits`：`OFF` `0` / `ON` **`48/48`**；
-    - 总耗时：`OFF` `27,752 ± 248 ms` vs `ON` `28,013 ± 233 ms`（**`+0.94%`**）；
-    - 整进程 CPU：`OFF` `23,785 ± 239 ms` vs `ON` `24,066 ± 183 ms`（**`+1.18%`**）；
-    - 击键延迟 p50 / p95：`OFF` `23.99 / 35.52 ms` vs `ON` `24.69 / 34.63 ms`（**`+0.70 / -0.89 ms`**）；
-    - 整组延迟 p50 / p95：`OFF` `230.80 / 310.34 ms` vs `ON` `232.80 / 315.25 ms`（**`+0.87% / +1.58%`**）；
-    - PSS 内存：`OFF` `211,443 KB` vs `ON` **`209,088 KB`**（**`-2.3 MB`**）；
-    - BMS 活跃平均功率：`OFF` `1,716.1 ± 41.7 mW` vs `ON` `1,722.6 ± 34.3 mW`（**`+0.38%`**，噪声内）；
-    - 每组能耗：`OFF` `389.5 ± 7.2 mJ` vs `ON` `395.3 ± 11.9 mJ`（**`+1.5%`**，±1 SD 重叠）；
-    - 静置 15s：`OFF` `1,626.8 mW` / CPU `5 ms` / `0 GC` vs `ON` **`1,624.5 mW`** / CPU `7 ms` / `0 GC`（**`-0.14%`**，零待机损耗）；
-    - 诚实保留：`activeOn` 仍触发 1 次 ART GC（`48 ms`，`OFF` 为 `0`），主要源于首次加载 `786 KB` 表后跨越 GC 阈值；同字长保护待后续在未触碰的 `val` 切分复核。
-  - **结论**：按用户明确授权，基于上述 600 组零回退质量提升（`+34 / 0`）与收敛至 ~1% 噪声带的实测功耗／性能开销，将 `AppPrefs.Internal.contextPairRerankEnabled` 默认改为 **`true`**，入口位于「输入与候选 → 长句相关 → 上下文候选重排」（与 Qwen 长句模型同组），可随时手动关闭。
-- **A2 打磨复验（2026-12-26，GM1901）**：
-  - **同步文档**：更新 [NOTICE.md](../app/src/main/assets/candidate-rerank/NOTICE.md)、[PRIVACY.zh-CN.md](PRIVACY.zh-CN.md)、[CREDITS.zh-CN.md](CREDITS.zh-CN.md) 与 [RULES.zh-CN.md](RULES.zh-CN.md)（`ENG-11`），补齐 `LCP1` 资产声明与默认开启说明。
-  - **未触碰 `val` 300 组复核（`KdConv-dev + CrossWOZ-val`，排除与 `test` 重叠的 174 句）**：在 GM1901 锁定 `librime` SDK 上，基线 Top-1 `227/300`（`75.67%`）→ `min_count=2` + 同字长保护 **`268/300`（`89.33%`，`+13.67 pp`）**，**`+41` 救回 / `0` 回退**，对话 95% CI `[+10.00, +17.67]` pp、上下文 95% CI `[+7.44, +15.02]` pp；真实 `action=11` 选择映射 `214` 项（`191 matched` / `23 prefixMatched` / `0 mismatch`）+ 第 2 页 `10` 项（`0 mismatch`），隐私与回退 5/5 通过。
-  - **消除 `LCP1` 首次加载额外 GC**：[ConservativePairTable.kt](../app/src/main/java/org/fcitx/fcitx5/android/core/ConservativePairTable.kt) 新增 `loadFromStream`，利用 16 KB 临时缓冲直接读入堆外 `ByteBuffer.allocateDirect`（保持 APK 内 `lince-context-pairs.bin` 压缩存储不膨胀，消除 `input.readBytes()` 反复扩容与堆内驻留）；[DirectRimeBackend.kt](../app/src/main/java/org/fcitx/fcitx5/android/core/DirectRimeBackend.kt) 切换调用，JVM `55/55` 通过，`ContextPairRerankDeviceTest` 全交互 **`ALL-PASSED`**。
-  - **root BMS R3 复测（`loops=20`，每轮 200 组）**：`rescuedCommits` `OFF 0` / `ON 80`；总耗时 `44,834 ± 465` vs `44,901 ± 313 ms`（**`+0.15%`**）；CPU `37,514 ± 396` vs `37,557 ± 219 ms`（**`+0.12%`**）；击键 p50 / p95 `23.47 / 33.13` vs `23.62 / 33.15 ms`（**`+0.15 / +0.02 ms`**）；**`gcCountDelta / gcTimeMsDelta` `OFF 1 / 50 ms` vs `ON 1 / 52 ms`（零新增 GC）**；PSS `210,586` vs `209,424 KB`（`-1.1 MB`）；平均功率 `1,762.0 ± 36.1` vs `1,723.2 ± 39.7 mW`（`-2.2%`）；每组能耗 `390.7 ± 12.7` vs `383.7 ± 9.8 mJ`（`-1.8%`）；静置 15s CPU `6 ms` vs `7 ms`、`0 GC`。
-- **原始证据（被忽略）**：`build/candidate-rerank/root-power-perf-r1/`、`build/candidate-rerank/root-power-perf-r2/`、`build/candidate-rerank/root-power-perf-r3/`、`build/candidate-rerank/a2-val-length-guard/`、`docs/testing/2026-12-26-a2-lcp1-gm1901-interactions.md`、`docs/testing/2026-12-26-a2-root-bms-power-perf.md`。
-
-当前 C1-A 已完成未提交的审计实现和本轮隔离验证：修正了将 preedit 字节跨度误当 raw input 跨度的拒绝条件，保留失败诊断；补齐 UTF-16 增补字符计数、默认禁用诊断门控、按原生序号对齐的菜单关联、独立 oracle 的清理重放与候选预览跨度校验，并保持 24 字节生产输入预算。本轮在 GM1901、Android 16/API36、arm64-v8a 的 Debug 构建上运行 42 个公开开发样本与 14 个合成场景及 1 个不支持方案拒绝例；审计结果中完整覆盖行均由独立 oracle 提交验证，前缀行由剩余输入／跨度验证，截断与未知保持未知，原会话前后状态未变。C1-A 结果已作为冻结基线保留，但不能替代独立验收集、选择映射验收、性能或直接能耗结论。
-
-C1-A 仅扩展测试／诊断与必要的有界纯匹配逻辑，不在正常输入路径新增探测或改变排序。沿用现有唯一 owner 和临时私密探测模式，不建立第二套实时引擎状态。原有以词定字和“词汇联想”属于其他功能，不在此次改动范围。实际命令、原始报告和设备记录放入被忽略的 `build/candidate-rerank/` 与 `docs/testing/`，通用协议和复现入口维护在本计划及[评测说明](tools/CANDIDATE_RERANKING_EVALUATION.zh-CN.md)。
-
-C1-B 已完成离线／测试路径的影子评分和自然上下文覆盖报告，不接入 Android 候选消费者，不改变普通顺序。提前手写并冻结的 42 组自然前文全部未命中公开 Top4 纯语料上下文（`sameSourceCorpusGroups=0`），计数命中 0，可比较候选组 0；1,344 个候选槽中仅 177 个有独立完整覆盖证据，1,167 个保持未知，42 组菜单均超出前 32 项扫描窗口（6,214 个未扫描）。影子评分 42 次全部回退，结果维持原顺序；报告 `blocking.dataInsufficient=true`、`canAdvanceToC1C=false`，因此不进入 C1-C。既有 `public-context-requests-v1.json` 曾按菜单反向选择最有利前文，已排除为 C1-B 证据。本轮未使用设备、未安装 APK、未运行 instrumentation，也无质量提升、时延或能耗结论；详细命令与报告见[评测说明](tools/CANDIDATE_RERANKING_EVALUATION.zh-CN.md#自然上下文覆盖与离线影子评分c1-b)。
-
-C1-B-v2 已完成仓库内语料／许可审计、非 Top4 截断的离线同音请求生成以及 **GM1901 隔离实机 C1-A 覆盖验证**：仅使用已固定并带逐句署名的 `tools/lince/prediction/resources/data/tatoeba-cmn-20261219.tsv.bz2`（CC-BY-2.0-FR）`train` 切分（71,218 句，912 位作者；隔离 `dev` 8,733 句、`test` 8,741 句）与只读 `cn_dicts/{base,ext}.dict.yaml` 拼音表，生成并冻结 **25 组**同源同音候选（51 个候选槽；对比 Top4 `entries.json` 仅保留 4 组、截断丢弃 21 组）。在 OnePlus 7 `GM1901`（`055fc563`，Debug APK SHA-256 `a4c4031f...835b02`，与 C1-A v1 字节一致）上以纯 ASCII instrumentation 参数注入这 25 条请求，实测得到 **15 / 25 组**同上下文、同来源、身份明确且均通过独立 oracle 完整覆盖的可比较同音候选组（31/51 候选完整覆盖；10 组因 probe/oracle 触及 256 项上限保持未知；假阳性／矛盾／不可观测／违例均为 0；`oracleCoveragePending=false`）。
-
-随后基于同一 Tatoeba 快照完成了严格句级 hash 切分的离线 held-out 探索（`tools/candidate-rerank-eval/heldout_eval.py`，`sentenceLeakageCount=0`）：仅由 `train`（`min_count=2`）生成 33 组请求（24 个唯一拼音输入），单次冻结运行 `test` 仅 **12 组有观测（11 个独立上下文、31 次句级观测）**、作者与 `train` 重叠 **92.76%**，且无真实 Rime 基线顺序（仅占位对比），`trainCount` 在 `test` 上 micro Top-1／MRR／NDCG 均低于占位基线，bootstrap 95% 区间因 `<30` 独立上下文保持 `null`；工具现已修正为**按独立 context 等权**的 cluster bootstrap（`equal-weight-context-mean-paired-delta`），且**不重跑已揭盲的 Tatoeba `test`**。`base.dict.yaml` 相对 `rime/android/prediction/manifest.json` 的漂移来自历史预测包（`fbcc4a4`，2026-12-07）与当前子模块 Gitlink（`ea66db3` 含 `a324536`，2026-12-14）的差异；它**不阻塞**本轮基于当前词典的独立评测，仅影响后续静态联想包（`predict.db`/`entries.json`）的复现与重建基线选择。由于尚无许可明确、规模足够且与训练低重叠的独立验收语料，**`canAdvanceToC1C` 仍保持 `false`**，不接入产品重排，不宣称质量提升、时延或低功耗通过。通用离线准入校验器 `tools/candidate-rerank-eval/corpus_intake.py` 已就绪。等待外部语料期间可以先做本计划新增的两条模型辅助开发实验和短时记录设计审查；若之后取得公开语料（如 Common Voice `zh-CN`、AISHELL-1、`zhwiki`）或原创验收语料，仍须先核许可、来源分组和重叠，冻结新集后再做真实菜单覆盖与 held-out 验收。模型合成开发集及用户主动提供的短时轨迹都不得伪装成独立验收集。
-
-## 质量和性能评测
-
-### 数据集与运行矩阵
-
-- 新建按许可可用于本地评测的原创人工语料；若引用公开语料，逐源记录许可、原始摘要、处理方式和保留条件。不得从用户日志或个人候选使用记录构造验收集。
-- 开发集用于调参；验收集在参数和代码冻结后才运行。现有 `corpus.json`、`heldout-v2`、`heldout-v3`、`heldout-v4` 均已曝光，不能充当新算法的独立验收集。
-- 分层包括正确拼写正常输入、输入错误、同音歧义、同一整句的多种分词、前文明确／误导／无关、单段与多段输入、短输入、英文及受保护输入。
-- 个人偏好单独使用固定、可复现的合成历史档案：包含偏好与反偏好、冷启动、频繁换偏好和无上下文，避免把某一个偏好方向当成唯一成功样例。
-- 至少对比：基线；上下文单项；偏好单项；神经单项；整句单项；四项全部开启。若运行成本允许，补齐 16 种开关组合，并在已有 Qwen `.gram` 开／关配置下分别报告。
-
-### 指标
-
-分别报告每个切片的候选可用率、Top-1、Top-3、MRR、完整句目标命中率、正常首选变化率、保护样本误改率、重排回退率，以及候选选择映射的检查、匹配、不符和不可观测数。不可观测项不计成错误，也不算通过；若未能覆盖关键选择路径，映射验收保持未完成。整句报告整句完整命中与多分词竞争；上下文重点报告多段输入后续组合；个人偏好报告合成档案目标偏好命中；神经报告在固定候选集上的增益。
-
-性能在同一固定真机和 Debug 身份上，以交错顺序重复基线／阶段版本，记录首次／冷加载、热态、owner 排队、重排、完整候选发布的 p50／p95、每次候选更新的进程 CPU 时间、峰值额外内存、唤醒／后台活动和能耗。分别保存各阶段耗时，不相加分位数。普通打字不能等待模型；候选变化后丢弃迟到结果。
-
-低功耗约束：不新增常驻轮询、定时任务、唤醒锁、后台推理或待机时模型加载；计算仅由已有候选更新触发，候选规模、上下文长度、缓存和每次推理工作量都有硬上限。空闲输入法的 CPU 活动与唤醒次数须和基线相同。设备支持时用 Perfetto／电源轨或外接功率计测量固定输入脚本下的能耗；没有可用能耗传感器时，CPU 时间和唤醒只能作代理指标，报告中必须标为“能耗未直接测得”，不能宣称低功耗已验证，也不能把该阶段判为通过。测试固定屏幕亮度、刷新率、网络状态、温度区间、充电状态和输入节拍；基线与阶段版本交错运行，保留原始 trace 和失败轮次。
-
-### 暂定放行门槛
-
-在新验收集解码前登记样本量、主要指标和阈值；建议首轮采用以下门槛，之后只能在解码前调整：
-
-- 目标切片的主要指标相对配对基线有明确改善，配对 bootstrap 95% 区间下界高于 0；同时整体验证集 Top-1 不下降超过 1 个百分点。
-- 正常输入和保护集不新增预先标记的严重误选；候选映射错误为 0，隐私隔离违规为 0。
-- 模型或上下文不可用时回退率可解释且回退结果与基线顺序相同；四 ABI 的模型加载／拒绝路径都有证据。
-- 阶段延迟、每次候选更新 CPU 时间、额外内存和固定工作量能耗的配对差异均不得超过基线测量噪声；任何稳定可重复的回归均阻止保留。神经评分不在按键同步路径阻塞，冷加载不能延迟首次候选显示。
-- 空闲期间不得增加可测后台 CPU、唤醒或唤醒锁；无法直接测量能耗时，不把性能代理指标写成已证明省电。
-
-若样本量不足以支撑区间判断，结论标为“尚不能证明更好”，不得用单个成功例或训练集提升代替验收。
-
-## 代码和文档落点
-
-实现前沿实际生产调用和现有测试确认职责。预期只扩展当前 owner、候选发布状态和输入／提交通路；native 排序和候选索引映射留在当前 JNI／引擎所有权范围。新增类只能接收不可变请求、返回有界结果，不创建独立实时绑定、native 快照、输入 gate、线程或生命周期。
-
-落地后根据实际变化更新 [RULES.zh-CN.md](RULES.zh-CN.md) ENG／DATA 条目、[native/README.md](native/README.md) 输入纠错契约、[PRIVACY.zh-CN.md](PRIVACY.zh-CN.md) 本地上下文／偏好处理、[CREDITS.zh-CN.md](CREDITS.zh-CN.md) 模型和数据来源、[CORRECTION_RESEARCH.zh-CN.md](CORRECTION_RESEARCH.zh-CN.md) 研究结果及本文件状态。评测工具与语料入口纳入 [DOCUMENTATION.zh-CN.md](DOCUMENTATION.zh-CN.md)。不得把资料包回放数字作为猞猁质量证据。
-
-本计划本身不表示四项已实现或已验证；发布前每项结论须绑定本次源码、资源、模型、构建 APK 和实际测试范围。
-
-现有方案开关“联想”提供的是中文上屏后的接续词预测，属于独立的 Rime 资源功能，不等同于本计划中的上下文候选重排。联想源码、数据工具和静态资产已迁到 Android 仓库维护；模拟器和 GM1901 实机的完整资源测试均验证开关及接续显示。该实机 instrumentation 只证明功能链路，不证明时延、CPU、内存或功耗达标；这些数据仍由用户后续在实机测量，再决定联想实现及各候选重排阶段的性能门槛是否通过。
+- 离线评估与语料审计命令：[CANDIDATE_RERANKING_EVALUATION.zh-CN.md](tools/CANDIDATE_RERANKING_EVALUATION.zh-CN.md)
+- `LCP1` 导出：[export_lcp1.py](../tools/candidate-rerank-eval/export_lcp1.py)
+- 真机影子与功耗脚本：[run_a2_device.py](../tools/candidate-rerank-eval/run_a2_device.py)、[run_root_power_perf.py](../tools/candidate-rerank-eval/run_root_power_perf.py)

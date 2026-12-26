@@ -1,6 +1,6 @@
 # 猞猁拼音 Android 文档索引
 
-更新日期：2026-12-24。专项自维护文档集中在本目录，随代码在 `main` 维护；仓库根目录保留 [AGENTS.md](../AGENTS.md) 引导工作和 [README.md](../README.md) 项目入口。设备手测清单和临时记录属于本地材料，放在被忽略的 `docs/testing/`，不纳入本索引、提交或源码归档。没有独立的猞猁文档站或本地 `docs` 分支。中州鹅手册只供理解继承实现，现行功能以本仓库代码、规则和本次验证为准。
+更新日期：2026-12-26。专项自维护文档集中在本目录，随代码在 `main` 维护；根目录保留 [AGENTS.md](../AGENTS.md) 引导工作和 [README.md](../README.md) 项目入口。设备手测清单和临时记录属于本地材料，放在被忽略的 `docs/testing/`，不纳入本索引、提交或源码归档。没有独立的猞猁文档站或本地 `docs` 分支。中州鹅手册只供理解继承实现，现行功能以本仓库代码、规则和本次验证为准。
 
 ## 先读哪里
 
@@ -49,7 +49,7 @@
 | [SOURCE_DELIVERY.md](notices/SOURCE_DELIVERY.md) | 本次 Android 修改及组件对应源码的交付状态、获取与核对说明 |
 | [CORRECTION_RESEARCH.zh-CN.md](CORRECTION_RESEARCH.zh-CN.md) | 当前纠错方案、候选竞争与模型取舍、质量结果、可选使用样本及研究来源 |
 | [tools/CORRECTION_EVALUATION.zh-CN.md](tools/CORRECTION_EVALUATION.zh-CN.md) | 纠错评测的语料、冻结门槛、隔离 profile、模型加载核验、只读使用样本诊断与宿主竞争重放入口 |
-| [CANDIDATE_RERANKING_PLAN.zh-CN.md](CANDIDATE_RERANKING_PLAN.zh-CN.md) | 宿主上下文、个人偏好、神经与整句重排的分阶段实施、失效回退和独立质量评测计划 |
+| [CANDIDATE_RERANKING_PLAN.zh-CN.md](CANDIDATE_RERANKING_PLAN.zh-CN.md) | 候选重排现行状态：阶段 1–3（含默认开启的 A2 `LCP1` 与默认关闭的个人偏好）实测结论及阶段 4 待办 |
 | [tools/CANDIDATE_RERANKING_EVALUATION.zh-CN.md](tools/CANDIDATE_RERANKING_EVALUATION.zh-CN.md) | 候选重排配对捕获格式、质量指标、映射检查、本地比较器及公开语料只读计数审计入口 |
 | [development/PREDICTION.zh-CN.md](development/PREDICTION.zh-CN.md) | 方案“联想”开关的 Android 资源归属、行为验证和性能验收边界 |
 | [clearurls/NOTICE.md](notices/clearurls/NOTICE.md) | ClearURLs 随包数据来源与许可 |
