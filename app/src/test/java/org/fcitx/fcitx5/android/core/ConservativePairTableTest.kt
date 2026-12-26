@@ -13,6 +13,8 @@ import org.junit.Test
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FilterInputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 
 class ConservativePairTableTest {
     private fun loadBundledTable(): ConservativePairTable {
@@ -115,5 +117,40 @@ class ConservativePairTableTest {
         val fallbackTable = requireNotNull(ConservativePairTable.loadFromStream(lyingStream))
         assertEquals(directTable.contextCount, fallbackTable.contextCount)
         assertTrue(fallbackTable.lookup("二十一", "世纪") >= 2)
+    }
+
+    @Test
+    fun fallbackRejectsFirstMergedChunkOverLimitEvenAtEof() {
+        val limit = 16 * 1024 * 1024
+        val bytes = emptyTableBytes(limit + 1)
+        // Keep the header valid so rejection cannot be attributed to malformed data.
+        assertNotNull(ConservativePairTable.parse(bytes))
+        val stream = object : FilterInputStream(ByteArrayInputStream(bytes)) {
+            override fun available(): Int = limit
+        }
+
+        assertNull(ConservativePairTable.loadFromStream(stream))
+    }
+
+    @Test
+    fun fallbackAcceptsFirstMergedChunkExactlyAtLimit() {
+        val limit = 16 * 1024 * 1024
+        val bytes = emptyTableBytes(limit)
+        val stream = object : FilterInputStream(ByteArrayInputStream(bytes)) {
+            override fun available(): Int = limit - 1
+        }
+
+        assertNotNull(ConservativePairTable.loadFromStream(stream))
+    }
+
+    private fun emptyTableBytes(size: Int): ByteArray = ByteArray(size).also { bytes ->
+        ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).apply {
+            put(byteArrayOf('L'.code.toByte(), 'C'.code.toByte(), 'P'.code.toByte(), '1'.code.toByte()))
+            putShort(1.toShort())
+            putShort(2.toShort())
+            putInt(0)
+            putInt(0)
+            putInt(size - 20)
+        }
     }
 }

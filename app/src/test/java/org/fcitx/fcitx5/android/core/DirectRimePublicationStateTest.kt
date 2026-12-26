@@ -70,8 +70,9 @@ class DirectRimePublicationStateTest {
         candidates: Array<String> = arrayOf("你"),
         comments: Array<String> = arrayOf("注"),
         labels: Array<String> = arrayOf("1"),
+        schema: String = "fixture",
     ) = Snapshot(
-        generation, revision, 2, handled, 0, commit, "ni", "fixture", false,
+        generation, revision, 2, handled, 0, commit, "ni", schema, false,
         0, true, 2, candidates, comments, arrayOf("同标签"),
         schemaName, 0, "你", labels, tabsRevision = 8,
     )
@@ -105,6 +106,7 @@ class DirectRimePublicationStateTest {
         includeCommit: Boolean = true,
         presentation: FcitxEvent.InputPanelEvent.Data = panel(value),
         ime: InputMethodEntry = entry,
+        candidatePermutation: IntArray? = null,
     ) = state.buildBatch(
         value,
         previous,
@@ -115,6 +117,7 @@ class DirectRimePublicationStateTest {
         optionsChanged,
         forceCandidates,
         includeCommit,
+        candidatePermutation,
     )
 
     private fun List<FcitxEvent<*>>.paged() = filterIsInstance<FcitxEvent.PagedCandidateEvent>().single()
@@ -132,6 +135,43 @@ class DirectRimePublicationStateTest {
         assertEquals(0, page[0].selectionTarget?.index)
         assertEquals(1, page[1].selectionTarget?.index)
         assertEquals(2, page[2].selectionTarget?.index)
+    }
+
+    @Test fun rerankedCandidatesKeepSlotLabelsCommentSpacingAndNativeTargets() {
+        val state = state()
+        val value = snapshot(
+            schema = "lince",
+            candidates = arrayOf("等级", "登记"),
+            comments = arrayOf("原首选注释", "原次选注释"),
+            labels = arrayOf("1 ", "2 "),
+        )
+
+        val page = build(state, value, candidatePermutation = intArrayOf(1, 0)).paged().data.candidates
+
+        assertEquals(listOf("1 ", "2 "), page.map { it.label })
+        assertEquals(listOf("登记", "等级"), page.map { it.text })
+        assertEquals(listOf("原次选注释", "原首选注释"), page.map { it.comment })
+        assertTrue(page.all { it.spaceBetweenComment && !it.hideComment })
+        assertEquals("登记 原次选注释", page[0].textWithComment())
+        assertEquals(listOf(1, 0), page.map { it.selectionTarget?.index })
+        assertTrue(page.all { it.selectionTarget?.global == true })
+    }
+
+    @Test fun relabeledCandidatesRetainHiddenComments() {
+        val state = state()
+        val value = snapshot(
+            schema = "double_pinyin",
+            candidates = arrayOf("等级", "登记"),
+            comments = arrayOf("原首选注释", "原次选注释"),
+            labels = arrayOf("1 ", "2 "),
+        )
+
+        val page = build(state, value, candidatePermutation = intArrayOf(1, 0)).paged().data.candidates
+
+        assertTrue(page.all { it.hideComment })
+        assertTrue(page.all { it.displayComment.isEmpty() })
+        assertEquals(listOf("原次选注释", "原首选注释"), page.map { it.comment })
+        assertEquals("登记", page[0].textWithComment())
     }
 
     @Test fun candidateRefreshDoesNotReplayACommitFromItsSnapshot() {
