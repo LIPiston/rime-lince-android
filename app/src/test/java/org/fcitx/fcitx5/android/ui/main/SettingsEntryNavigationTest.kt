@@ -553,8 +553,12 @@ class SettingsEntryNavigationTest {
 
     @Test fun schemeCardsShowOnlyEnabledChoicesAndUseTheDisplayedSession() {
         var selected = "lince"
-        val choices = listOf("lince" to "猞猁拼音", "lince_9" to "猞猁拼音·九键",
-            "double_pinyin_flypy_14" to "小鹤双拼·14键", "lince_flypy" to "小鹤双拼")
+        val choices = listOf(
+            "lince" to "猞猁拼音", "lince_14" to "猞猁拼音·14键", "lince_9" to "猞猁拼音·九键",
+            "double_pinyin" to "自然码双拼", "double_pinyin_14" to "自然码双拼·14键",
+            "double_pinyin_flypy" to "小鹤双拼", "double_pinyin_flypy_14" to "小鹤双拼·14键",
+            "lince_flypy" to "导入方案"
+        )
         val calls = mutableListOf<Pair<String, Long>>()
         val flow = MutableSharedFlow<FcitxEvent<*>>()
         fun settings() = RimeSwitchSettings(11, DirectRimeStatusMenu.build(
@@ -579,35 +583,55 @@ class SettingsEntryNavigationTest {
             val host = activity.supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as NavHostFragment
             host.navController.navigate(SettingsRoute.SettingsGroup(SettingsGroupSpecs.ID_SCHEME))
             val fragment = current()
-            fun awaitChoice(value: String) {
+            lateinit var root: View
+            fun awaitSelection(value: String, tag: String) {
                 val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
                 do {
                     shadowOf(Looper.getMainLooper()).idle()
-                    val root = fragment.requireView()
+                    root = fragment.requireView()
                     root.measure(View.MeasureSpec.makeMeasureSpec(360, View.MeasureSpec.EXACTLY),
                         View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY))
                     root.layout(0, 0, 360, 800)
                     shadowOf(Looper.getMainLooper()).idle()
-                    if (root.findViewWithTag<View>("scheme:$value")?.isSelected == true) return
+                    if (selected == value && root.findViewWithTag<View>(tag)?.isSelected == true) return
                     Thread.sleep(10)
                 } while (System.nanoTime() < deadline)
-                fail("Timed out waiting for scheme $value")
+                fail("Timed out waiting for selected schema $value")
             }
-            awaitChoice("lince")
+            awaitSelection("lince", "scheme:lince")
             assertFalse(fragment.findPreference<Preference>("rime_schema_selection") is ListPreference)
-            val root = fragment.requireView()
             val previewKeyboard = root.allViews.filterIsInstance<org.fcitx.fcitx5.android.input.keyboard.TextKeyboard>().single()
             val previewKeys = previewKeyboard.allViews.filterIsInstance<org.fcitx.fcitx5.android.input.keyboard.KeyView>().toList()
             assertTrue("Scheme preview must contain real keyboard keys", previewKeys.isNotEmpty())
             assertTrue("Scheme preview must use the user's active keyboard theme", previewKeys.all {
                 it.theme == org.fcitx.fcitx5.android.data.theme.ThemeManager.activeTheme })
             assertNull(root.findViewWithTag<View>("scheme:double_pinyin_mspy"))
-            assertTrue(root.findViewWithTag<View>("scheme:lince_9").performClick())
-            awaitChoice("lince_9")
-            assertTrue(root.findViewWithTag<View>("scheme:double_pinyin_flypy_14").isEnabled)
-            assertTrue(root.findViewWithTag<View>("scheme:lince_flypy").performClick())
-            awaitChoice("lince_flypy")
-            assertEquals(listOf("lince_9" to 11L, "lince_flypy" to 11L), calls)
+            val carousel = root.findViewWithTag<RecyclerView>("scheme-mode-carousel")!!
+            assertEquals(3, carousel.adapter!!.itemCount)
+            carousel.scrollToPosition(2)
+            shadowOf(Looper.getMainLooper()).idle()
+            val nineKeyMode = carousel.findViewHolderForAdapterPosition(2)?.itemView
+                ?: error("Expected the nine-key carousel item to be attached")
+            assertTrue(nineKeyMode.performClick())
+            awaitSelection("lince_9", "scheme-mode:lince_9")
+
+            assertTrue(root.findViewWithTag<View>("scheme:double_pinyin").performClick())
+            awaitSelection("double_pinyin", "scheme:double_pinyin")
+            assertEquals(2, carousel.adapter!!.itemCount)
+            carousel.scrollToPosition(1)
+            shadowOf(Looper.getMainLooper()).idle()
+            val fourteenKeyMode = carousel.findViewHolderForAdapterPosition(1)?.itemView
+                ?: error("Expected the 14-key carousel item to be attached")
+            assertTrue(fourteenKeyMode.performClick())
+            awaitSelection("double_pinyin_14", "scheme-mode:double_pinyin_14")
+
+            assertTrue(root.findViewWithTag<View>("scheme:extra:lince_flypy").performClick())
+            awaitSelection("lince_flypy", "scheme:extra:lince_flypy")
+            assertEquals(0, carousel.adapter!!.itemCount)
+            assertEquals(View.GONE, carousel.visibility)
+            assertEquals(View.VISIBLE, root.findViewWithTag<View>("scheme-mode-fallback")?.visibility)
+            assertEquals(listOf("lince_9" to 11L, "double_pinyin" to 11L,
+                "double_pinyin_14" to 11L, "lince_flypy" to 11L), calls)
             assertFalse(root.findViewWithTag<View>("scheme:lince").isSelected)
         }
     }

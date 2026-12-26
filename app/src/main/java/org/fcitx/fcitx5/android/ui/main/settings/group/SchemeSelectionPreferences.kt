@@ -2,6 +2,7 @@
 package org.fcitx.fcitx5.android.ui.main.settings.group
 
 import android.content.Context
+import android.graphics.drawable.GradientDrawable
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -13,49 +14,94 @@ import androidx.lifecycle.lifecycleScope
 import androidx.preference.Preference
 import androidx.preference.PreferenceGroup
 import androidx.preference.PreferenceViewHolder
-import com.google.android.material.card.MaterialCardView
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.LinearSnapHelper
+import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.card.MaterialCardView
 import kotlinx.coroutines.launch
 import org.fcitx.fcitx5.android.R
+import org.fcitx.fcitx5.android.core.InputMethodEntry
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.input.config.UserConfigFiles
-import org.fcitx.fcitx5.android.input.keyboard.BuiltinCompactLayouts
+import org.fcitx.fcitx5.android.input.keyboard.TextKeyboard
 import org.fcitx.fcitx5.android.ui.main.settings.RimeSettingsState
+import org.fcitx.fcitx5.android.ui.main.settings.preview.PreviewInputMethodEntry
 import org.fcitx.fcitx5.android.ui.main.settings.theme.KeyboardPreviewUi
 import org.fcitx.fcitx5.android.utils.settingsColor
 import splitties.dimensions.dp
 
-/** A single scrolling preference list; only its header owns a real keyboard preview. */
+/** One real keyboard preview, a native-owner-backed mode carousel, and concise scheme cards. */
 internal class SchemeSelectionPreferences(
     private val category: PreferenceGroup,
     private val model: RimeSettingsState,
 ) {
+    private data class SchemeFamily(
+        val defaultSchema: String,
+        val title: Int,
+        val encoding: Int,
+        val schemas: List<String>,
+    )
+
+    private data class Mode(val schema: String, val title: Int, val encoding: Int)
+
+    private data class SchemeCard(
+        val key: String,
+        val schema: String,
+        val title: CharSequence,
+        val encoding: Int,
+        val selected: Boolean,
+    )
+
+    private val families = listOf(
+        SchemeFamily("lince", R.string.ui_scheme_card_lince, R.string.ui_scheme_encoding_full,
+            listOf("lince", "lince_14", "lince_9")),
+        SchemeFamily("double_pinyin", R.string.ui_scheme_card_natural, R.string.ui_scheme_encoding_double,
+            listOf("double_pinyin", "double_pinyin_14")),
+        SchemeFamily("double_pinyin_flypy", R.string.ui_scheme_card_flypy, R.string.ui_scheme_encoding_double,
+            listOf("double_pinyin_flypy", "double_pinyin_flypy_14")),
+    )
+
     private val context = category.context
     private var preview: KeyboardPreviewUi? = null
     private var currentLabel: TextView? = null
     private var statusLabel: TextView? = null
+    private var modeFallback: TextView? = null
     private var retryButton: MaterialButton? = null
+    private var modeRecycler: RecyclerView? = null
+    private var modeLayout: LinearLayoutManager? = null
+    private var modeSnapHelper: LinearSnapHelper? = null
     private var grid: LinearLayout? = null
     private var columns = 0
+    private var lastGridWidth = 0
+    private var pendingSchema: String? = null
     private var shownState: RimeSettingsState.State? = null
     private var state = model.state.value
+    private val modeAdapter = ModeAdapter()
     private val header = ContentPreference(context, "rime_schema_preview") { buildHeader() }
     private val cards = ContentPreference(context, "rime_schema_selection") {
         LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                setColor(context.settingsColor(com.google.android.material.R.attr.colorSurfaceContainer))
+            }
+            setPadding(context.dp(16), context.dp(12), context.dp(16), context.dp(16))
             grid = this
             addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
-                val next = if (right - left >= context.dp((280 * context.resources.configuration.fontScale).toInt())) 2 else 1
-                if (columns != next) { columns = next; renderCards() }
+                val width = right - left
+                val nextColumns = if (width >= context.dp((280 * context.resources.configuration.fontScale).toInt())) 2 else 1
+                if (columns != nextColumns || lastGridWidth != width) {
+                    columns = nextColumns
+                    lastGridWidth = width
+                    renderCards()
+                }
             }
             post { renderCards() }
         }
     }
 
     init {
-        // Own only the preview and scheme cards. The same screen also contains the
-        // current schema's switch category, populated from the shared owner readback.
         category.addPreference(header)
         category.addPreference(cards)
     }
@@ -64,46 +110,102 @@ internal class SchemeSelectionPreferences(
         model.start()
         model.ensureLoaded()
         owner.lifecycleScope.launch {
-            model.state.collect {
-                state = it
+            model.state.collect { next ->
+                state = next
+                val pending = pendingSchema
+                if (pending != null && !next.busy && (
+                        selectedSchema(next) == pending || next.rejected || next.error != null ||
+                            (!next.available && !next.loading)
+                        )) {
+                    pendingSchema = null
+                }
                 renderLabels()
-                if (shownState != it) renderCards()
+                renderModes()
+                if (shownState != next) renderCards()
             }
         }
     }
 
     private fun buildHeader(): View = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
+        background = GradientDrawable().apply {
+            setColor(context.settingsColor(com.google.android.material.R.attr.colorSurfaceContainer))
+        }
+        setPadding(context.dp(16), context.dp(12), context.dp(16), context.dp(12))
         currentLabel = label(18f).also { addView(it) }
         val layout = UserConfigFiles.normalizeTextKeyboardLayoutProfile(
             AppPrefs.getInstance().keyboard.textKeyboardLayoutProfile.getValue())
             ?: UserConfigFiles.DEFAULT_TEXT_KEYBOARD_LAYOUT_PROFILE
-        addView(label(14f).apply { text = context.getString(R.string.ui_current_layout,
-            if (layout == UserConfigFiles.DEFAULT_TEXT_KEYBOARD_LAYOUT_PROFILE) context.getString(R.string.default_) else layout) })
-        preview = KeyboardPreviewUi(context, ThemeManager.activeTheme).also { keyboard ->
+        addView(label(14f).apply {
+            text = context.getString(R.string.ui_current_layout,
+                if (layout == UserConfigFiles.DEFAULT_TEXT_KEYBOARD_LAYOUT_PROFILE) context.getString(R.string.default_) else layout)
+        })
+
+        addView(label(14f).apply {
+            setText(R.string.ui_scheme_mode_title)
+            setTextColor(context.settingsColor(com.google.android.material.R.attr.colorOnSurface))
+            setPadding(0, context.dp(12), 0, context.dp(4))
+        })
+        modeRecycler = RecyclerView(context).apply {
+            tag = "scheme-mode-carousel"
+            layoutManager = LinearLayoutManager(context, RecyclerView.HORIZONTAL, false).also { modeLayout = it }
+            adapter = modeAdapter
+            itemAnimator = null
+            overScrollMode = View.OVER_SCROLL_NEVER
+            clipToPadding = false
+            addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
+                val width = right - left
+                if (width > 0) {
+                    val sideInset = (width - (width * .76f).toInt()) / 2
+                    setPadding(sideInset, 0, sideInset, 0)
+                    modeAdapter.setItemWidth((width * .76f).toInt())
+                }
+            }
+            modeSnapHelper = LinearSnapHelper().also { it.attachToRecyclerView(this) }
+            addOnScrollListener(object : RecyclerView.OnScrollListener() {
+                override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
+                    if (newState != RecyclerView.SCROLL_STATE_IDLE || pendingSchema != null || !modeInputEnabled()) return
+                    val layout = modeLayout ?: return
+                    val position = modeSnapHelper?.findSnapView(layout)?.let(layout::getPosition) ?: return
+                    modeAdapter.modeAt(position)?.let { mode ->
+                        if (mode.schema != selectedSchema(state)) requestSchema(mode.schema)
+                    }
+                }
+            })
+        }.also { addView(it, LinearLayout.LayoutParams(-1, context.dp(60))) }
+        modeFallback = label(13f).apply {
+            tag = "scheme-mode-fallback"
+            setPadding(0, context.dp(4), 0, context.dp(4))
+            visibility = View.GONE
+        }.also { addView(it) }
+
+        val selected = selectedSchema(state)
+        preview = KeyboardPreviewUi(
+            context,
+            ThemeManager.activeTheme,
+            previewInputMethod(selected),
+        ).also { keyboard ->
             keyboard.root.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-            addView(keyboard.root, LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(16) })
+            addView(keyboard.root, LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(8) })
             val fullWidth = keyboard.intrinsicWidth.coerceAtLeast(1)
             val fullHeight = keyboard.intrinsicHeight.coerceAtLeast(1)
             addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
-                val width = (right - left).coerceAtLeast(1)
+                val width = (right - left - context.dp(32)).coerceAtLeast(1)
                 val heightLimit = context.dp((context.resources.configuration.screenHeightDp * .35f).toInt())
                 val scale = minOf(width.toFloat() / fullWidth,
                     heightLimit.toFloat() / fullHeight, 1f)
                 keyboard.setSizeScale(scale)
             }
         }
+
         statusLabel = label(14f).also { addView(it) }
         retryButton = MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
             setText(R.string.ui_retry)
             minimumHeight = context.dp(48)
             setOnClickListener { model.ensureLoaded() }
         }.also { addView(it, LinearLayout.LayoutParams(-1, -2)) }
-        addView(label(14f).apply {
-            setText(R.string.ui_scheme_explanation)
-            setPadding(0, context.dp(16), 0, 0)
-        })
         renderLabels()
+        renderModes()
     }
 
     private fun label(size: Float) = TextView(context).apply {
@@ -111,13 +213,25 @@ internal class SchemeSelectionPreferences(
         setTextColor(context.settingsColor(com.google.android.material.R.attr.colorOnSurfaceVariant))
     }
 
-    private fun schemas() = state.settings?.actions?.firstOrNull { it.name == "rime" }?.menu.orEmpty()
-        .filter { it.isCheckable && it.name != "ascii_mode" }
+    private fun schemas(snapshot: RimeSettingsState.State = state) =
+        snapshot.settings?.actions?.firstOrNull { it.name == "rime" }?.menu.orEmpty()
+            .filter { it.isCheckable && it.name != "ascii_mode" }
+
+    private fun selectedSchema(snapshot: RimeSettingsState.State = state): String? =
+        schemas(snapshot).firstOrNull { it.isChecked }?.name
+
+    private fun previewInputMethod(schema: String?): InputMethodEntry = if (schema == null) {
+        PreviewInputMethodEntry.createRealLayoutPreview(TextKeyboard.ime)
+    } else {
+        PreviewInputMethodEntry.createSchemaPreview(TextKeyboard.ime, schema)
+    }
 
     private fun renderLabels() {
         retryButton?.visibility = if (!state.available && !state.loading && !state.busy) View.VISIBLE else View.GONE
+        val current = selectedSchema()
         currentLabel?.text = context.getString(R.string.ui_current_scheme,
-            schemas().firstOrNull { it.isChecked }?.shortText ?: context.getString(R.string.rime_switch_unavailable))
+            schemas().firstOrNull { it.name == current }?.shortText ?: context.getString(R.string.rime_switch_unavailable))
+        preview?.setInputMethod(previewInputMethod(current))
         val message = state.error ?: when {
             state.rejected -> context.getString(R.string.rime_switch_stale)
             state.busy -> context.getString(R.string.ui_scheme_switching)
@@ -132,71 +246,188 @@ internal class SchemeSelectionPreferences(
         }
     }
 
+    private fun modesFor(schema: String?): List<Mode> {
+        val family = families.firstOrNull { schema != null && schema in it.schemas } ?: return emptyList()
+        val available = schemas().mapTo(HashSet()) { it.name }
+        return family.schemas.filter { it in available }.map { id ->
+            val title = when {
+                id.endsWith("_14") -> R.string.ui_scheme_mode_fourteen
+                id == "lince_9" -> R.string.ui_scheme_mode_nine
+                else -> R.string.ui_scheme_mode_twenty_six
+            }
+            Mode(id, title, family.encoding)
+        }
+    }
+
+    private fun modeInputEnabled() = state.available && !state.loading && !state.busy && pendingSchema == null
+
+    private fun renderModes() {
+        val selected = selectedSchema()
+        val modes = modesFor(selected)
+        modeAdapter.submit(modes, selected)
+        val enabled = modeInputEnabled() && modes.isNotEmpty()
+        modeRecycler?.apply {
+            visibility = if (modes.isEmpty()) View.GONE else View.VISIBLE
+            isEnabled = enabled
+            alpha = if (enabled) 1f else .55f
+        }
+        modeFallback?.apply {
+            visibility = if (selected != null && modes.isEmpty()) View.VISIBLE else View.GONE
+            if (selected != null && modes.isEmpty()) setText(R.string.ui_scheme_mode_custom_layout)
+        }
+        if (pendingSchema == null && modes.isNotEmpty()) alignMode(modes.indexOfFirst { it.schema == selected })
+    }
+
+    private fun alignMode(position: Int) {
+        if (position < 0) return
+        modeRecycler?.post {
+            if (pendingSchema != null) return@post
+            modeLayout?.scrollToPositionWithOffset(position, 0)
+        }
+    }
+
+    private fun requestSchema(schema: String) {
+        if (!modeInputEnabled() || schemas().none { it.name == schema } || schema == selectedSchema()) return
+        val session = state.settings?.inputSession ?: return
+        pendingSchema = schema
+        renderModes()
+        renderCards()
+        model.selectSchema(schema, session)
+    }
+
     private fun renderCards() {
         val grid = grid ?: return
         shownState = state
         val focusedTag = grid.findFocus()?.tag
         grid.removeAllViews()
         val columnCount = columns.coerceAtLeast(1)
-        val builtins = setOf("lince", "double_pinyin", "double_pinyin_flypy")
-        val groups = schemas().partition { it.name in builtins || BuiltinCompactLayouts.supports(it.name) }
-        listOf(groups.first, groups.second).filter { it.isNotEmpty() }.forEach { group ->
-            if (group === groups.second) grid.addView(label(14f).apply {
-                setText(R.string.ui_other_schemes)
-                setPadding(0, context.dp(8), 0, context.dp(12))
-            })
-            group.chunked(columnCount).forEach { row ->
-                grid.addView(LinearLayout(context).apply {
-                    row.forEachIndexed { index, action ->
-                        val selected = action.isChecked
-                        val enabled = state.available && !state.busy && !state.loading
-                        val session = state.settings!!.inputSession
-                        addView(MaterialCardView(context).apply {
-                            tag = "scheme:${action.name}"
-                            radius = context.dp(20).toFloat()
-                            cardElevation = 0f
-                            strokeWidth = context.dp(if (selected) 2 else 1)
-                            strokeColor = context.settingsColor(if (selected) android.R.attr.colorAccent
-                                else com.google.android.material.R.attr.colorOutlineVariant)
-                            setCardBackgroundColor(context.settingsColor(if (selected)
-                                com.google.android.material.R.attr.colorSecondaryContainer
-                                else com.google.android.material.R.attr.colorSurfaceContainerHigh))
-                            isSelected = selected
-                            isEnabled = enabled
-                            alpha = if (enabled) 1f else .55f
-                            isFocusable = true
-                            ViewCompat.setStateDescription(this, if (selected) context.getString(R.string.ui_selected) else null)
-                            val text = label(16f).apply {
-                                setTextColor(context.settingsColor(if (selected) com.google.android.material.R.attr.colorOnSecondaryContainer
-                                    else com.google.android.material.R.attr.colorOnSurface))
-                                val detail = when (action.name) {
-                                    "lince", "lince_14", "lince_9" -> context.getString(R.string.ui_full_pinyin)
-                                    "double_pinyin", "double_pinyin_14" -> context.getString(R.string.ui_natural_pinyin)
-                                    "double_pinyin_flypy", "double_pinyin_flypy_14" -> context.getString(R.string.ui_flypy_pinyin)
-                                    else -> ""
-                                }
-                                val hint = when (action.name) {
-                                    "lince_9" -> R.string.compact_hint_nine
-                                    "lince_14", "double_pinyin_14", "double_pinyin_flypy_14" -> R.string.compact_hint_fourteen
-                                    else -> null
-                                }
-                                text = (if (selected) "✓ " else "") + action.shortText + if (detail.isEmpty()) "" else "\n$detail"
-                                if (hint != null) append("\n" + context.getString(hint))
-                                setPadding(context.dp(16), context.dp(24), context.dp(16), context.dp(24))
-                                minimumHeight = context.dp(88)
-                            }
-                            addView(text)
-                            setOnClickListener { if (enabled && !selected) model.selectSchema(action.name, session) }
-                        }, LinearLayout.LayoutParams(0, -2, 1f).apply {
-                            marginEnd = if (index < columnCount - 1) context.dp(12) else 0
-                            bottomMargin = context.dp(12)
-                        })
-                    }
-                    if (row.size < columnCount) addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
-                }, LinearLayout.LayoutParams(-1, -2))
-            }
+        val actions = schemas()
+        val actionByName = actions.associateBy { it.name }
+        val current = selectedSchema()
+        val enabled = state.available && !state.busy && !state.loading
+        grid.addView(label(16f).apply {
+            text = context.getString(R.string.ui_scheme_card_section_title)
+            setTextColor(context.settingsColor(com.google.android.material.R.attr.colorOnSurface))
+            setPadding(0, 0, 0, context.dp(10))
+        })
+
+        val allCards = mutableListOf<MaterialCardView>()
+        val familyCards = families.mapNotNull { family ->
+            val available = family.schemas.filter { actionByName.containsKey(it) }
+            if (available.isEmpty()) return@mapNotNull null
+            val selected = current != null && current in family.schemas
+            val target = if (selected) current!! else available.first()
+            SchemeCard(family.defaultSchema, target, context.getString(family.title), family.encoding, selected)
         }
-        if (focusedTag != null) grid.findViewWithTag<View>(focusedTag)?.requestFocus()
+        addCardRows(grid, familyCards, columnCount, enabled, allCards)
+
+        val familySchemaIds = families.flatMapTo(HashSet()) { it.schemas }
+        val extraCards = actions.filterNot { it.name in familySchemaIds }.map { action ->
+            SchemeCard("extra:${action.name}", action.name, action.shortText,
+                R.string.ui_scheme_encoding_other, action.name == current)
+        }
+        if (extraCards.isNotEmpty()) {
+            grid.addView(label(14f).apply {
+                setText(R.string.ui_other_schemes)
+                setPadding(0, context.dp(12), 0, context.dp(8))
+            })
+            addCardRows(grid, extraCards, columnCount, enabled, allCards)
+        }
+
+        grid.post {
+            if (allCards.isNotEmpty()) {
+                allCards.forEach { card ->
+                    val width = card.width
+                    if (width > 0) {
+                        card.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+                    }
+                }
+                val uniformHeight = allCards.maxOfOrNull { it.measuredHeight } ?: context.dp(88)
+                allCards.forEach { card ->
+                    card.layoutParams = card.layoutParams.apply { height = uniformHeight }
+                }
+            }
+            if (focusedTag != null) grid.findViewWithTag<View>(focusedTag)?.requestFocus()
+        }
+    }
+
+    private fun addCardRows(
+        grid: LinearLayout,
+        cards: List<SchemeCard>,
+        columns: Int,
+        enabled: Boolean,
+        allCards: MutableList<MaterialCardView>,
+    ) {
+        cards.chunked(columns).forEach { row ->
+            grid.addView(LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                row.forEachIndexed { index, item ->
+                    val card = makeSchemeCard(item, enabled)
+                    allCards += card
+                    addView(card, LinearLayout.LayoutParams(0, -2, 1f).apply {
+                        if (index < row.lastIndex) marginEnd = context.dp(8)
+                        bottomMargin = context.dp(8)
+                    })
+                }
+                if (row.size < columns) addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
+            }, LinearLayout.LayoutParams(-1, -2))
+        }
+    }
+
+    private fun makeSchemeCard(item: SchemeCard, enabled: Boolean) = MaterialCardView(context).apply {
+        tag = "scheme:${item.key}"
+        radius = context.dp(18).toFloat()
+        cardElevation = 0f
+        strokeWidth = context.dp(if (item.selected) 2 else 1)
+        strokeColor = context.settingsColor(if (item.selected) android.R.attr.colorAccent
+            else com.google.android.material.R.attr.colorOutlineVariant)
+        setCardBackgroundColor(context.settingsColor(if (item.selected)
+            com.google.android.material.R.attr.colorSecondaryContainer
+            else com.google.android.material.R.attr.colorSurfaceContainerHigh))
+        isSelected = item.selected
+        isEnabled = enabled
+        isFocusable = true
+        alpha = if (enabled) 1f else .55f
+        ViewCompat.setStateDescription(this, if (item.selected) context.getString(R.string.ui_selected) else null)
+        contentDescription = "${item.title}, ${context.getString(item.encoding)}"
+        addView(LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setPadding(context.dp(14), context.dp(10), context.dp(14), context.dp(10))
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                addView(TextView(context).apply {
+                    text = item.title
+                    textSize = 15f
+                    setTextColor(context.settingsColor(if (item.selected)
+                        com.google.android.material.R.attr.colorOnSecondaryContainer
+                        else com.google.android.material.R.attr.colorOnSurface))
+                }, LinearLayout.LayoutParams(0, -2, 1f))
+                if (item.selected) addView(TextView(context).apply {
+                    text = "✓"
+                    textSize = 18f
+                    setTextColor(context.settingsColor(com.google.android.material.R.attr.colorOnSecondaryContainer))
+                    contentDescription = context.getString(R.string.ui_selected)
+                })
+            })
+            addView(TextView(context).apply {
+                text = context.getString(item.encoding)
+                textSize = 12f
+                setTextColor(context.settingsColor(com.google.android.material.R.attr.colorOnSurfaceVariant))
+                val fill = context.settingsColor(if (item.selected)
+                    com.google.android.material.R.attr.colorSecondaryContainer
+                    else com.google.android.material.R.attr.colorSurfaceContainerHighest)
+                background = GradientDrawable().apply {
+                    setColor(fill)
+                    cornerRadius = context.dp(9).toFloat()
+                }
+                setPadding(context.dp(8), context.dp(3), context.dp(8), context.dp(3))
+                layoutParams = LinearLayout.LayoutParams(-2, -2).apply { topMargin = context.dp(6) }
+            })
+        })
+        setOnClickListener { if (enabled && !item.selected) requestSchema(item.schema) }
     }
 
     fun dispose() {
@@ -204,13 +435,90 @@ internal class SchemeSelectionPreferences(
         preview = null
         currentLabel = null
         statusLabel = null
+        modeFallback = null
         retryButton = null
+        modeRecycler = null
+        modeLayout = null
+        modeSnapHelper = null
         grid = null
+        pendingSchema = null
         shownState = null
         columns = 0
+        lastGridWidth = 0
         header.clear()
         cards.clear()
     }
+
+    private inner class ModeAdapter : RecyclerView.Adapter<ModeHolder>() {
+        private var modes = emptyList<Mode>()
+        private var selected: String? = null
+        private var itemWidth = 0
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ModeHolder {
+            val card = MaterialCardView(context).apply {
+                radius = context.dp(16).toFloat()
+                cardElevation = 0f
+                strokeWidth = context.dp(1)
+                isFocusable = true
+            }
+            return ModeHolder(card)
+        }
+
+        override fun onBindViewHolder(holder: ModeHolder, position: Int) {
+            val mode = modes[position]
+            val isSelected = mode.schema == selected
+            holder.card.apply {
+                tag = "scheme-mode:${mode.schema}"
+                isSelected = isSelected
+                isEnabled = modeInputEnabled()
+                strokeColor = context.settingsColor(if (isSelected) android.R.attr.colorAccent
+                    else com.google.android.material.R.attr.colorOutlineVariant)
+                setCardBackgroundColor(context.settingsColor(if (isSelected)
+                    com.google.android.material.R.attr.colorSecondaryContainer
+                    else com.google.android.material.R.attr.colorSurfaceContainerHigh))
+                contentDescription = "${context.getString(mode.encoding)}, ${context.getString(mode.title)}"
+                ViewCompat.setStateDescription(this, if (isSelected) context.getString(R.string.ui_selected) else null)
+                setOnClickListener {
+                    if (!modeInputEnabled()) return@setOnClickListener
+                    val index = holder.bindingAdapterPosition
+                    if (index == RecyclerView.NO_POSITION) return@setOnClickListener
+                    modeRecycler?.smoothScrollToPosition(index)
+                    requestSchema(mode.schema)
+                }
+                removeAllViews()
+                addView(TextView(context).apply {
+                    text = context.getString(mode.title)
+                    textSize = 15f
+                    gravity = android.view.Gravity.CENTER
+                    setTextColor(context.settingsColor(if (isSelected)
+                        com.google.android.material.R.attr.colorOnSecondaryContainer
+                        else com.google.android.material.R.attr.colorOnSurface))
+                }, FrameLayout.LayoutParams(-1, -1))
+            }
+            holder.card.layoutParams = RecyclerView.LayoutParams(
+                if (itemWidth > 0) itemWidth else context.dp(220), context.dp(56))
+        }
+
+        override fun getItemCount() = modes.size
+
+        fun modeAt(position: Int) = modes.getOrNull(position)
+
+        fun setItemWidth(width: Int) {
+            if (width <= 0 || width == itemWidth) return
+            itemWidth = width
+            notifyDataSetChanged()
+        }
+
+        fun submit(next: List<Mode>, selectedSchema: String?) {
+            if (modes == next && selected == selectedSchema) return
+            val modesChanged = modes != next
+            modes = next
+            selected = selectedSchema
+            if (modesChanged) notifyDataSetChanged() else notifyItemRangeChanged(0, modes.size)
+        }
+    }
+
+    private class ModeHolder(val card: MaterialCardView) : RecyclerView.ViewHolder(card)
 
     private class ContentPreference(context: Context, key: String, val factory: () -> View) : Preference(context) {
         private var content: View? = null

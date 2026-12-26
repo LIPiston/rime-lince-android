@@ -49,6 +49,7 @@ import org.fcitx.fcitx5.android.input.bar.CardOutlineProvider
 import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.data.theme.ThemePrefs.NavbarBackground
+import org.fcitx.fcitx5.android.core.InputMethodEntry
 import org.fcitx.fcitx5.android.input.bar.ui.ToolButton
 import org.fcitx.fcitx5.android.input.bar.ui.idle.ButtonsBarUi
 import org.fcitx.fcitx5.android.input.config.ButtonIconFile
@@ -80,7 +81,11 @@ import splitties.views.dsl.core.imageView
 import splitties.views.dsl.core.lParams
 import splitties.views.imageDrawable
 
-class KeyboardPreviewUi(override val ctx: Context, val theme: Theme) : Ui {
+class KeyboardPreviewUi(
+    override val ctx: Context,
+    val theme: Theme,
+    initialIme: InputMethodEntry? = PreviewInputMethodEntry.createRealLayoutPreview(TextKeyboard.ime)
+) : Ui {
 
     var intrinsicWidth: Int = -1
         private set
@@ -172,6 +177,7 @@ class KeyboardPreviewUi(override val ctx: Context, val theme: Theme) : Ui {
     private var keyboardHeight = -1
     private var sizeScale = 1f
     private lateinit var fakeKeyboardWindow: TextKeyboard
+    private var previewIme = initialIme ?: PreviewInputMethodEntry.createRealLayoutPreview(TextKeyboard.ime)
     private var currentTheme: Theme? = null
     private var isUpdatingTheme = false
     private val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -649,6 +655,15 @@ class KeyboardPreviewUi(override val ctx: Context, val theme: Theme) : Ui {
         }
     }
 
+    /** Update only this preview keyboard's layout context; the live keyboard remains owner-bound. */
+    fun setInputMethod(ime: InputMethodEntry) {
+        if (previewIme == ime) return
+        previewIme = ime
+        fakeKeyboardWindow.post {
+            fakeKeyboardWindow.onInputMethodUpdate(ime)
+        }
+    }
+
     fun setBackground(drawable: Drawable) {
         bkg.imageDrawable = drawable
     }
@@ -724,7 +739,6 @@ class KeyboardPreviewUi(override val ctx: Context, val theme: Theme) : Ui {
             // real keyboard. Pass it at construction time to build the right layout at once.
             // 布局名必须跟随真实输入法：裸的 "Preview" 在布局文件里没有分节，会回退到内置
             // QWERTY，布局里逐键的 backgroundColor 就全丢了（预览与真实键盘配色对不上）。
-            val previewIme = PreviewInputMethodEntry.createRealLayoutPreview(TextKeyboard.ime)
             fakeKeyboardWindow = TextKeyboard(ctx, theme, previewIme, isPreview = true)
             currentTheme = theme
 
