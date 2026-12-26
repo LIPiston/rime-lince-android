@@ -17,7 +17,9 @@ class RimeSettingsStateTest {
         var reads = 0
         var invalidations = 0
         var read: suspend () -> RimeSwitchSettings? = { settings() }
-        var update: suspend () -> RimeSwitchUpdate = { RimeSwitchUpdate(true, settings(5)) }
+        var update: suspend (RimeSwitchTarget, Boolean) -> RimeSwitchUpdate = { _, _ ->
+            RimeSwitchUpdate(true, settings(5))
+        }
         fun settings(revision: Long = 1) = RimeSwitchSettings(session,
             arrayOf(Action(1, false, false, false, "rime", "", "Rime", "", emptyArray())), revision)
         private val api = Proxy.newProxyInstance(FcitxAPI::class.java.classLoader,
@@ -36,7 +38,7 @@ class RimeSettingsStateTest {
                         reads++
                         return read()
                     }
-                    override suspend fun updateRimeSwitch(target: RimeSwitchTarget, enabled: Boolean) = update()
+                    override suspend fun updateRimeSwitch(target: RimeSwitchTarget, enabled: Boolean) = update(target, enabled)
                 }
                 return block(operations)
             }
@@ -145,7 +147,7 @@ class RimeSettingsStateTest {
         val f = Fixture()
         try {
             f.model.start()
-            f.update = { RimeSwitchUpdate(false, f.settings()) }
+            f.update = { _, _ -> RimeSwitchUpdate(false, f.settings()) }
             val target = RimeSwitchTarget(f.session, "lince", "prediction")
             f.model.setSwitch(target, false)
             assertTrue(f.model.state.value.rejected)
@@ -165,14 +167,14 @@ class RimeSettingsStateTest {
         try {
             f.model.start()
             val result = CompletableDeferred<RimeSwitchUpdate>()
-            f.update = { result.await() }
+            f.update = { _, _ -> result.await() }
             val target = RimeSwitchTarget(f.session, "lince", "prediction")
             f.model.setSwitch(target, false)
             f.status(2)
             result.complete(RimeSwitchUpdate(true, f.settings(5)))
             assertEquals(5L, f.model.state.value.settings!!.displayRevision)
             f.read = { f.settings(6) }
-            f.update = { error("save failed") }
+            f.update = { _, _ -> error("save failed") }
             f.model.setSwitch(target, true)
             assertEquals("save failed", f.model.state.value.error)
             assertTrue(f.model.state.value.available)
@@ -194,6 +196,29 @@ class RimeSettingsStateTest {
             assertEquals(2, f.reads)
             after.complete(f.settings(5))
             assertTrue(f.model.state.value.available)
+            assertEquals(5L, f.model.state.value.settings!!.displayRevision)
+        } finally { f.scope.cancel() }
+    }
+
+    @Test fun switchAcceptsOneAbsoluteTargetAndRejectsAnotherWhileReadbackIsPending() = runBlocking {
+        val f = Fixture()
+        try {
+            f.model.start()
+            val target = RimeSwitchTarget(f.session, "lince", "prediction")
+            val result = CompletableDeferred<RimeSwitchUpdate>()
+            val requested = mutableListOf<Boolean>()
+            f.update = { _, enabled ->
+                requested += enabled
+                result.await()
+            }
+
+            assertTrue(f.model.setSwitch(target, false))
+            assertFalse(f.model.setSwitch(target, true))
+            assertEquals(listOf(false), requested)
+            assertTrue(f.model.state.value.busy)
+
+            result.complete(RimeSwitchUpdate(true, f.settings(5)))
+            assertFalse(f.model.state.value.busy)
             assertEquals(5L, f.model.state.value.settings!!.displayRevision)
         } finally { f.scope.cancel() }
     }

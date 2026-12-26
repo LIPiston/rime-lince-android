@@ -99,19 +99,20 @@ internal class RimeSwitchPreferences(
                 title = title(control)
                 isEnabled = enabled
                 if (this is SwitchPreferenceCompat) {
-                    isChecked = action.isChecked
+                    // Keep the submitted target visible while the owner applies it. A fresh
+                    // owner readback replaces it when the operation finishes.
+                    if (!state.busy) isChecked = action.isChecked
                     summary = action.shortText.substringBefore(" → ")
                     setOnPreferenceChangeListener { _, next ->
                         model.setSwitch(control.targets.single(), next as Boolean)
-                        false
                     }
                 } else if (this is ListPreference) {
                     updateChoices(choices.map { it.shortText }, choices.map { it.name })
-                    value = choices.firstOrNull { it.isChecked }?.name
+                    if (!state.busy) value = choices.firstOrNull { it.isChecked }?.name
                     summary = choices.firstOrNull { it.isChecked }?.shortText.orEmpty()
                     setOnPreferenceChangeListener { _, next ->
-                        control.targets.firstOrNull { it.option == next }?.let { model.setSwitch(it, true) }
-                        false
+                        val target = control.targets.firstOrNull { it.option == next }
+                        target != null && model.setSwitch(target, true)
                     }
                 }
             }

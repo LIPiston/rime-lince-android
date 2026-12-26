@@ -96,6 +96,8 @@ class LinceInputSettingsFragment : PaddingPreferenceFragment() {
                     validated = false
                     render()
                 } else if (isResumed && it.version != loadedVersion && it.version != readingVersion) {
+                    validated = false
+                    render()
                     load(showLoading = snapshot == null || !validated)
                 }
             }
@@ -177,10 +179,12 @@ class LinceInputSettingsFragment : PaddingPreferenceFragment() {
                     isPersistent = false
                     setTitle(R.string.lince_model_enabled)
                     setSummary(if (downloaded) R.string.lince_model_enabled_summary else R.string.lince_model_missing)
-                    isChecked = document?.modelEnabled() == true
+                    if (!busy) isChecked = document?.modelEnabled() == true
                     isIconSpaceReserved = false
                     modelEnabledPreference = this
                     setOnPreferenceChangeListener { _, enabled ->
+                        if (busy || validationJob != null || !validated)
+                            return@setOnPreferenceChangeListener false
                         val turningOn = enabled as Boolean
                         val currentTarget = target
                         val currentDocument = document
@@ -208,7 +212,6 @@ class LinceInputSettingsFragment : PaddingPreferenceFragment() {
                         save({ it.model(turningOn, baseline) }, requireModel = turningOn) {
                             if (!turningOn) preferences.edit().remove(key).commit()
                         }
-                        false
                     }
                 })
                 addPreference(widget("lince_model_license") { Preference(ctx) }.apply {
@@ -224,11 +227,10 @@ class LinceInputSettingsFragment : PaddingPreferenceFragment() {
                     title = rule.title
                     setSummary(R.string.lince_fuzzy_direction)
                     isChecked = checked == true
-                    isEnabled = !busy && validated && checked != null
+                    isEnabled = !busy && validationJob == null && validated && checked != null
                     isIconSpaceReserved = false
                     setOnPreferenceChangeListener { _, enabled ->
                         save({ doc -> doc.toggle(rule, enabled as Boolean) })
-                        false
                     }
                 })
             }
@@ -253,16 +255,19 @@ class LinceInputSettingsFragment : PaddingPreferenceFragment() {
         modelEnabledPreference?.apply {
             setSummary(if (downloaded) R.string.lince_model_enabled_summary else R.string.lince_model_missing)
             val currentSnapshot = snapshot
-            isChecked = currentSnapshot?.let {
-                runCatching { LinceInputSettings.document(it, schema).modelEnabled() }.getOrDefault(false)
-            } == true
-            isEnabled = !busy && validated && !updateQueueBusy && currentSnapshot != null && (downloaded || isChecked)
+            if (!busy && validationJob == null) {
+                isChecked = currentSnapshot?.let {
+                    runCatching { LinceInputSettings.document(it, schema).modelEnabled() }.getOrDefault(false)
+                } == true
+            }
+            isEnabled = !busy && validationJob == null && validated && !updateQueueBusy &&
+                currentSnapshot != null && (downloaded || isChecked)
         }
     }
     private fun load() {
         load(showLoading = snapshot == null || !validated)
     }
-    private fun load(showLoading: Boolean, forceRender: Boolean = false) {
+    private fun load(showLoading: Boolean) {
         if (busy || validationJob != null) { reloadPending = true; return }
         reloadPending = false
         val invalidation = viewModel.rimeFiles.invalidations.value
@@ -272,11 +277,11 @@ class LinceInputSettingsFragment : PaddingPreferenceFragment() {
             return
         }
         readingVersion = invalidation.version
+        validated = false
         if (showLoading) {
             busy = true
-            render()
         }
-        var needsRender = forceRender || showLoading
+        render()
         validationJob = lifecycleScope.launch(start = CoroutineStart.LAZY) {
             try {
                 val ctx = requireContext().applicationContext
@@ -298,7 +303,6 @@ class LinceInputSettingsFragment : PaddingPreferenceFragment() {
                     return@launch
                 }
                 val next = Triple(actual, captured, modelValid)
-                needsRender = needsRender || target != next.first || snapshot !== next.second || downloaded != next.third
                 target = next.first; snapshot = next.second; downloaded = next.third
                 validated = true
                 loadedVersion = invalidation.version
@@ -310,7 +314,6 @@ class LinceInputSettingsFragment : PaddingPreferenceFragment() {
             } catch (error: CancellationException) { throw error }
             catch (error: Exception) {
                 validated = false
-                needsRender = true
                 if (invalidation != viewModel.rimeFiles.invalidations.value) {
                     reloadPending = viewModel.rimeFiles.invalidations.value.available
                 } else {
@@ -323,7 +326,7 @@ class LinceInputSettingsFragment : PaddingPreferenceFragment() {
                     validationJob = null
                     if (showLoading) busy = false
                     if (isAdded) {
-                        if (needsRender) render()
+                        render()
                         if (reloadPending) load(showLoading = snapshot == null || !validated)
                     }
                 }
@@ -331,15 +334,9 @@ class LinceInputSettingsFragment : PaddingPreferenceFragment() {
         }
         validationJob?.start()
     }
-    private fun save(change: (LinceInputSettings.Document) -> String, requireModel: Boolean = false, onSaved: () -> Unit = {}) {
-        if (busy || !validated) return
-        val source = snapshot ?: return
-        // A silent page check must not publish over the explicit save or its readback.
-        val validation = validationJob
-        validationJob = null
-        readingVersion = -1L
-        reloadPending = false
-        validation?.cancel()
+    private fun save(change: (LinceInputSettings.Document) -> String, requireModel: Boolean = false, onSaved: () -> Unit = {}): Boolean {
+        if (busy || validationJob != null || !validated) return false
+        val source = snapshot ?: return false
         val selected = schema
         val ctx = requireContext().applicationContext
         busy = true; status = getString(R.string.lince_input_saving); render()
@@ -376,10 +373,13 @@ class LinceInputSettingsFragment : PaddingPreferenceFragment() {
             catch (error: Exception) { status = error.message.orEmpty() }
             finally {
                 viewModel.rimeFiles.invalidate()
+                // The previous snapshot is no longer editable while the installed YAML is
+                // captured and validated again.
+                validated = false
                 busy = false
                 if (isAdded) {
                     val message = status
-                    load(showLoading = false, forceRender = true)
+                    load(showLoading = false)
                     // Keep errors visible while permitting a fresh capture and retry.
                     if (message != getString(R.string.lince_input_saved))
                         MaterialAlertDialogBuilder(requireContext()).setMessage(message)
@@ -387,6 +387,7 @@ class LinceInputSettingsFragment : PaddingPreferenceFragment() {
                 }
             }
         }
+        return true
     }
     private fun modelStatePreferences(context: android.content.Context) =
         context.getSharedPreferences("lince-input-model-state", android.content.Context.MODE_PRIVATE)

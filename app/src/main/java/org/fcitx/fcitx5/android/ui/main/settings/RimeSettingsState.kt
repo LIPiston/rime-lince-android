@@ -147,15 +147,18 @@ internal class RimeSettingsState(
         readJob?.start()
     }
 
-    fun setSwitch(target: RimeSwitchTarget, enabled: Boolean) = mutate { updateRimeSwitch(target, enabled) }
+    fun setSwitch(target: RimeSwitchTarget, enabled: Boolean): Boolean =
+        mutate { updateRimeSwitch(target, enabled) }
 
-    fun selectSchema(schema: String, session: Long) = mutate { updateRimeSchema(schema, session) }
+    fun selectSchema(schema: String, session: Long) {
+        mutate { updateRimeSchema(schema, session) }
+    }
 
     private fun newer(settings: RimeSwitchSettings?) = settings != null &&
         settings.displayRevision > (state.value.settings?.displayRevision ?: 0)
 
-    private fun mutate(operation: suspend FcitxAPI.() -> RimeSwitchUpdate) {
-        if (state.value.busy || !state.value.available) return
+    private fun mutate(operation: suspend FcitxAPI.() -> RimeSwitchUpdate): Boolean {
+        if (state.value.busy || !state.value.available) return false
         val requestedVersion = ++version
         val requestedEpoch = invalidationEpoch
         mutationError = null
@@ -189,5 +192,6 @@ internal class RimeSettingsState(
                 }
             }
         }
+        return true
     }
 }
