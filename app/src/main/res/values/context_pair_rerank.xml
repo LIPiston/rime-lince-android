@@ -2,4 +2,9 @@
 <resources>
     <string name="context_pair_rerank_enabled">上下文候选重排</string>
     <string name="context_pair_rerank_summary">默认开启（可随时关闭）。仅在隐私允许时用本机多领域词对表（Apache-2.0）保守调整 Top-5 同字长候选顺序；无证据或失效时完全回退，不记录或上传前文。</string>
+    <string name="personal_context_preference_enabled">个人上下文偏好</string>
+    <string name="personal_context_preference_summary">默认关闭。仅在本机私有不备份目录记录确认上屏的短前文与所选词（时间衰减、最多 2000 条、确认 ≥2 次才生效），隐私与敏感会话零读写。</string>
+    <string name="personal_context_preference_clear">清空个人上下文偏好</string>
+    <string name="personal_context_preference_clear_summary">删除本机保存的所有个人上下文词对记录</string>
+    <string name="personal_context_preference_cleared">已清空个人上下文偏好</string>
 </resources>

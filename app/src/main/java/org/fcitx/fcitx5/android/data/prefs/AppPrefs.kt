@@ -46,6 +46,8 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
         val verboseLog = bool("verbose_log", false)
         // Conservative A2 Top-5 context pair reranker (default ON after GM1901 root BMS verification).
         val contextPairRerankEnabled = bool("context_pair_rerank_enabled", true)
+        // Stage 3 personal `(context, candidate)` selection bias (default OFF, noBackupFilesDir only).
+        val personalContextPreferenceEnabled = bool("personal_context_preference_enabled", false)
         // librime reads its min_log_level once per process; see DirectRimeEngineLog.
         val rimeEngineLog = bool("rime_engine_log", false)
         val pid = int("pid", 0)

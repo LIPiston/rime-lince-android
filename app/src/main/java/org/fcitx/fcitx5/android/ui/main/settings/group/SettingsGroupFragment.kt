@@ -103,6 +103,38 @@ class SettingsGroupFragment : PaddingPreferenceFragment() {
                             true
                         }
                     })
+                    addPreference(MySwitchPreference(context).apply {
+                        key = "personal_context_preference_enabled"
+                        isPersistent = false
+                        setDefaultValue(false)
+                        isIconSpaceReserved = false
+                        isSingleLineTitle = false
+                        setTitle(R.string.personal_context_preference_enabled)
+                        setSummary(R.string.personal_context_preference_summary)
+                        val pref = AppPrefs.getInstance().internal.personalContextPreferenceEnabled
+                        isChecked = pref.getValue()
+                        setOnPreferenceChangeListener { _, value ->
+                            pref.setValue(value == true)
+                            true
+                        }
+                    })
+                    addPreference(Preference(context).apply {
+                        key = "personal_context_preference_clear"
+                        isPersistent = false
+                        isIconSpaceReserved = false
+                        isSingleLineTitle = false
+                        setTitle(R.string.personal_context_preference_clear)
+                        setSummary(R.string.personal_context_preference_clear_summary)
+                        setOnPreferenceClickListener {
+                            org.fcitx.fcitx5.android.core.PersonalContextPreferenceStore.get(context).clear()
+                            android.widget.Toast.makeText(
+                                context,
+                                R.string.personal_context_preference_cleared,
+                                android.widget.Toast.LENGTH_SHORT,
+                            ).show()
+                            true
+                        }
+                    })
                 }
             }
         }

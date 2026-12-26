@@ -231,6 +231,11 @@ class SettingsEntryNavigationTest {
         assertEquals(activity.getString(R.string.context_pair_rerank_enabled), rerankPref.title.toString())
         assertFalse(rerankPref.isPersistent)
         assertTrue("Context pair rerank must default to checked (ON)", rerankPref.isChecked)
+        val personalPref = preferences[longSentenceIndex + 3] as androidx.preference.SwitchPreferenceCompat
+        assertEquals("personal_context_preference_enabled", personalPref.key)
+        assertFalse(personalPref.isPersistent)
+        assertFalse("Personal context preference must default to unchecked (OFF)", personalPref.isChecked)
+        assertEquals("personal_context_preference_clear", preferences[longSentenceIndex + 4].key)
         val correctionIndex = categories[2].index
         assertEquals(R.string.pinyin_auto_correction,
             preferences[correctionIndex + 1].title.let { title ->

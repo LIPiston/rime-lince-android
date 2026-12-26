@@ -646,8 +646,10 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
 
     /** Read the current editor once at the beginning of a text composition. */
     private fun captureHostContextForInputKey(): HostContextSnapshot? {
-        val experimentalEnabled = AppPrefs.isInitialized() &&
-            AppPrefs.getInstance().internal.contextPairRerankEnabled.getValue()
+        val experimentalEnabled = AppPrefs.isInitialized() && (
+            AppPrefs.getInstance().internal.contextPairRerankEnabled.getValue() ||
+                AppPrefs.getInstance().internal.personalContextPreferenceEnabled.getValue()
+            )
         if (!hostContextCollectionForTesting && !experimentalEnabled) return null
         val permission = runCatching { fcitx.runImmediately { hostContextPermission } }.getOrNull()
         if (permission == null || !permission.allowed ||

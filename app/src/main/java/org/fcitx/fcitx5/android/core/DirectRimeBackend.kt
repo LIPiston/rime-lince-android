@@ -57,6 +57,7 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
     private val assetPrewarmer = DirectRimeAssetPrewarmer(this.context, engineScope)
     private val correctionUsage by lazy { CorrectionUsageRecorder.get(this.context) }
     private val shortSessionCapture by lazy { ShortSessionCaptureRecorder.get(this.context) }
+    private val personalContextPrefs by lazy { PersonalContextPreferenceStore.get(this.context) }
     @Volatile private var internalPanelActive = false
     private val registry = FcitxLifecycleRegistry()
     override val lifecycle: FcitxLifecycle get() = registry
@@ -205,6 +206,9 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
     private fun contextPairRerankEnabled(): Boolean =
         !directBootMode && AppPrefs.isInitialized() &&
             AppPrefs.getInstance().internal.contextPairRerankEnabled.getValue()
+    private fun personalContextPreferenceEnabled(): Boolean =
+        !directBootMode && AppPrefs.isInitialized() &&
+            AppPrefs.getInstance().internal.personalContextPreferenceEnabled.getValue()
     private fun activeHostContextFor(value: Snapshot): HostContextSnapshot? {
         val ctx = hostContext ?: return null
         if (!value.hostContextAllowed || ctx.clearing ||
@@ -214,7 +218,9 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
         return ctx
     }
     private fun computeActiveContextPermutation(value: Snapshot, candidates: Array<String>): IntArray? {
-        if (!contextPairRerankEnabled() || !value.ready || value.ascii || value.page != 0 ||
+        val personalEnabled = personalContextPreferenceEnabled()
+        val staticEnabled = contextPairRerankEnabled()
+        if ((!personalEnabled && !staticEnabled) || !value.ready || value.ascii || value.page != 0 ||
             value.schema != "lince" || value.preedit.isEmpty() || candidates.size < 2 ||
             value.strokeSequence.isNotEmpty() || forwardsKeysDirectly() ||
             appliedNoLearning == true ||
@@ -222,8 +228,14 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
             value.comments.any { it.startsWith("纠错 · ") }
         ) return null
         val ctx = activeHostContextFor(value) ?: return null
-        val table = contextPairTable ?: return null
-        return ConservativePairReranker.computeTopKPermutation(ctx.text, candidates, table)
+        if (personalEnabled) {
+            personalContextPrefs.computeTopKPermutation(ctx.text, candidates)?.let { return it }
+        }
+        if (staticEnabled) {
+            val table = contextPairTable ?: return null
+            return ConservativePairReranker.computeTopKPermutation(ctx.text, candidates, table)
+        }
+        return null
     }
     private var bindingKeys = 0
     private var bindingSelections = 0
@@ -885,6 +897,7 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
         val chosen: String,
         val usage: CorrectionUsageRecorder.Observation?,
         val shortSession: ShortSessionCaptureRecorder.Observation?,
+        val personalContext: String?,
     )
 
     private fun isCaptureForbidden(): Boolean =
@@ -899,7 +912,10 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
         if (!current.ready || current.ascii || current.generation != inputSession || !PinyinCorrection.supports(current.schema)) return null
         val usageState = correctionUsage.consent.value
         val shortToken = shortSessionCapture.activeTokenOrNull()
-        if (!usageState.enabled && shortToken == null) return null
+        val personalCtx = if (personalContextPreferenceEnabled() && current.schema == "lince") {
+            activeHostContextFor(current)?.text
+        } else null
+        if (!usageState.enabled && shortToken == null && personalCtx == null) return null
         // Optional diagnostics must not prevent an input operation or log its contents on failure.
         return try {
             val data = read(current)
@@ -929,7 +945,7 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
                         candidateIndex = rank,
                     )
                 }
-                PendingCapture(data[1], usage, shortSession)
+                PendingCapture(data[1], usage, shortSession, personalCtx)
             }
         } catch (_: Exception) { null }
     }
@@ -945,6 +961,11 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
         }
         pending.shortSession?.let {
             shortSessionCapture.offer(it)
+        }
+        pending.personalContext?.let { ctx ->
+            if (result.preedit.isEmpty() && personalContextPreferenceEnabled()) {
+                personalContextPrefs.recordSelection(ctx, result.commit)
+            }
         }
     }
 
