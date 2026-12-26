@@ -267,6 +267,8 @@ object SettingsSearchIndex {
         R.string.key_border_stroke to "key_border_stroke",
         R.string.key_ripple_mode to "key_ripple_mode",
         R.string.move_main_text_for_alt_label to "move_main_text_for_alt_label",
+        R.string.alt_label_on_side to "alt_label_on_side",
+        R.string.alt_label_side to "alt_label_side",
         R.string.double_pinyin_hints to "double_pinyin_hints",
         R.string.show_key_alt_labels to "show_key_alt_labels",
         R.string.special_key_oval_shape to "special_key_oval_shape",
@@ -275,6 +277,7 @@ object SettingsSearchIndex {
         R.string.candidate_bar_highlight_radius to "candidate_bar_highlight_radius",
         R.string.aux_bar_radius to "aux_bar_radius",
         R.string.candidate_bar_highlight_inset to "candidate_bar_highlight_inset",
+        R.string.punctuation_position to "punctuation_position",
         R.string.navbar_background to "navbar_background"
     )
 
@@ -355,8 +358,13 @@ object SettingsSearchIndex {
             route = groupRoute(SettingsGroupSpecs.ID_SCHEME)),
         SettingsSearchEntry(
             R.string.settings_group_input, P_ANDROID,
-            listOf("input", "输入", "候选"),
+            listOf("input", "输入", "候选", "输入与候选", "输入与纠错"),
             route = groupRoute(SettingsGroupSpecs.ID_INPUT)
+        ),
+        SettingsSearchEntry(
+            R.string.settings_group_intelligence, P_ANDROID,
+            listOf("智能增强", "Qwen", "模型", "上下文重排"),
+            route = groupRoute(SettingsGroupSpecs.ID_INTELLIGENCE)
         ),
         SettingsSearchEntry(
             R.string.settings_group_appearance, P_ANDROID,
@@ -365,7 +373,7 @@ object SettingsSearchIndex {
         ),
         SettingsSearchEntry(
             R.string.settings_group_convenience, P_ANDROID,
-            listOf("convenience", "便捷", "bianjie", "工具"),
+            listOf("convenience", "便捷", "bianjie", "工具", "效率工具"),
             route = groupRoute(SettingsGroupSpecs.ID_CONVENIENCE)
         ),
         SettingsSearchEntry(
@@ -580,6 +588,11 @@ object SettingsSearchIndex {
             route = SettingsRoute.KeyboardStyle
         ),
         SettingsSearchEntry(
+            R.string.punctuation_position, P_STYLE,
+            listOf("punctuation", "标点", "标点位置", "键盘标点"),
+            route = SettingsRoute.KeyboardStyle
+        ),
+        SettingsSearchEntry(
             R.string.key_ripple_mode, P_STYLE,
             listOf("enable key ripple effect", "spreading ripple", "in-key ripple", "按键内水波纹", "扩散水波纹", "启用按键水波纹特效", "shuibowen", "波纹", "涟漪"),
             route = SettingsRoute.KeyboardStyle
@@ -639,6 +652,16 @@ object SettingsSearchIndex {
         SettingsSearchEntry(
             R.string.move_main_text_for_alt_label, P_STYLE,
             listOf("main text", "主字符", "主标签", "副标签", "居中", "按键文字", "center"),
+            route = SettingsRoute.KeyboardStyle
+        ),
+        SettingsSearchEntry(
+            R.string.alt_label_on_side, P_STYLE,
+            listOf("alt label", "side label", "副标签", "侧边", "按键副标签"),
+            route = SettingsRoute.KeyboardStyle
+        ),
+        SettingsSearchEntry(
+            R.string.alt_label_side, P_STYLE,
+            listOf("alt label side", "副标签侧边", "左侧", "右侧", "按键副标签"),
             route = SettingsRoute.KeyboardStyle
         ),
         SettingsSearchEntry(

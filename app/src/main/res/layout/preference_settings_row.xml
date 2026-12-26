@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    style="@style/Widget.FcitxSettings.PreferenceRow"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:minHeight="64dp"
     android:baselineAligned="false"
     android:gravity="center_vertical"
     android:orientation="horizontal"
@@ -13,8 +13,9 @@
     <FrameLayout
         android:id="@+id/icon_frame"
         android:layout_width="40dp"
-        android:layout_height="wrap_content"
+        android:layout_height="40dp"
         android:layout_marginEnd="12dp"
+        android:background="@drawable/settings_icon_container"
         android:visibility="gone">
 
         <ImageView
@@ -23,7 +24,7 @@
             android:layout_height="24dp"
             android:layout_gravity="center"
             android:importantForAccessibility="no"
-            app:tint="@color/settings_text_secondary" />
+            app:tint="?attr/colorOnPrimaryContainer" />
     </FrameLayout>
 
     <LinearLayout

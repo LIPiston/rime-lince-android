@@ -55,12 +55,16 @@ internal fun Fragment.withSettingsPage(content: View): View {
     applySettingsPageMotion()
     val home = this is MainFragment
     val title = settingsPageTitle()
-    page.collapsingToolbar.isTitleEnabled = home
+    page.collapsingToolbar.isTitleEnabled = false
     if (home) {
-        page.collapsingToolbar.title = title
+        page.collapsingToolbar.contentScrim = null
+        page.toolbar.navigationIcon = null
+        page.toolbar.setBackgroundColor(android.graphics.Color.TRANSPARENT)
+        val header = SettingsHomeHeader(requireContext())
+        page.collapsingToolbar.addView(header, 0, ViewGroup.LayoutParams(-1, -2))
+        page.appBar.addOnOffsetChangedListener(AppBarLayout.OnOffsetChangedListener(header::onOffsetChanged))
         page.collapsingToolbar.updateLayoutParams<AppBarLayout.LayoutParams> {
-            height = (resources.displayMetrics.density *
-                (64f + 48f * resources.configuration.fontScale.coerceAtLeast(1f))).toInt()
+            height = header.expandedHeight
             scrollFlags = AppBarLayout.LayoutParams.SCROLL_FLAG_SCROLL or
                 AppBarLayout.LayoutParams.SCROLL_FLAG_EXIT_UNTIL_COLLAPSED
         }

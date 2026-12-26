@@ -32,9 +32,11 @@
 
             <com.google.android.material.appbar.MaterialToolbar
                 android:id="@+id/toolbar"
+                style="@style/Widget.FcitxSettings.Toolbar"
                 android:layout_width="match_parent"
                 android:layout_height="64dp"
                 android:background="?attr/colorSurfaceContainer"
+                android:theme="@style/ThemeOverlay.FcitxSettings.ToolbarActions"
                 android:elevation="0dp"
                 app:layout_collapseMode="pin"
                 app:navigationContentDescription="@string/abc_action_bar_up_description"

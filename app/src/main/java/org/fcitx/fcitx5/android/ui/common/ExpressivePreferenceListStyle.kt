@@ -23,6 +23,7 @@ import com.google.android.material.color.MaterialColors
 import com.google.android.material.shape.CornerFamily
 import com.google.android.material.shape.MaterialShapeDrawable
 import com.google.android.material.shape.ShapeAppearanceModel
+import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.ui.main.settings.search.SettingsSearchPreference
 import java.util.WeakHashMap
 
@@ -136,8 +137,8 @@ class ExpressivePreferenceListStyle(
             outRect.bottom = dp(8f)
         } else {
             val search = preferenceAt(position)?.key == SettingsSearchPreference.KEY
-            outRect.top = dp(if (position == 0 || search) 8f else 1f)
-            outRect.bottom = dp(if (position == adapter.itemCount - 1) 20f else if (search) 0f else 1f)
+            outRect.top = dp(if (position == 0 || search) 8f else 2f)
+            outRect.bottom = dp(if (position == adapter.itemCount - 1) 20f else if (search) 0f else 2f)
         }
     }
 
@@ -184,7 +185,7 @@ class ExpressivePreferenceListStyle(
             view.background = null
             rowBackgrounds[view] = null
             view.clipToOutline = false
-            if (preference is PreferenceCategory) styleCategoryTitle(view)
+            styleCategoryTitle(view)
             return
         }
 
@@ -200,7 +201,7 @@ class ExpressivePreferenceListStyle(
         val surface = MaterialShapeDrawable(shape).apply {
             fillColor = ColorStateList.valueOf(
                 color(
-                    if (isSearch) MaterialR.attr.colorSurfaceContainerHigh else MaterialR.attr.colorSurfaceBright,
+                    if (isSearch) MaterialR.attr.colorSurfaceContainerHigh else MaterialR.attr.colorSurfaceContainerLowest,
                     color(MaterialR.attr.colorSurface, Color.WHITE)
                 )
             )
@@ -222,8 +223,9 @@ class ExpressivePreferenceListStyle(
     }
 
     private fun rowShape(isSearch: Boolean, isFirst: Boolean, isLast: Boolean): ShapeAppearanceModel {
-        val small = dp(4f).toFloat()
-        val outer = dp(if (isSearch) 28f else 20f).toFloat()
+        val small = context.resources.getDimension(R.dimen.settings_card_inner_radius)
+        val outer = if (isSearch) dp(28f).toFloat()
+            else context.resources.getDimension(R.dimen.settings_card_outer_radius)
         return ShapeAppearanceModel.builder()
             .setAllCorners(CornerFamily.ROUNDED, small)
             .apply {
