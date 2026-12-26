@@ -38,7 +38,7 @@ prediction()
 assert(M.func(key("BackSpace", true), env) == 2 and active,
     "A key release must not dismiss predictions")
 assert(#native_keys == 0)
-assert(M.func(key("BackSpace"), env) == 1, "First BackSpace must be consumed")
+assert(M.func(key("BackSpace"), env) == 0, "BackSpace must dismiss predictions and pass through to editor")
 assert(not active and #native_keys == 1 and native_keys[1] == "Escape")
 assert(env.pending == nil and env.rounds == 0 and not env.selection_prefix)
 assert(properties.lince_prediction_source == "none" and properties.lince_prediction_personal == "")
@@ -46,11 +46,6 @@ assert(not env.cancel_for_input)
 assert(M.func(key("BackSpace"), env) == 2, "Second BackSpace must reach the normal path")
 assert(native_keys[2] == "BackSpace")
 
-prediction()
-local get_option = context.get_option
-context.get_option = function(_, name) return name == "prediction_direct_backspace" or name == "prediction" end
-assert(M.func(key("BackSpace"), env) == 0 and not active and env.pending == nil)
-context.get_option = get_option
 spelling = "ni"
 assert(M.func(key("BackSpace"), env) == 1 and spelling == "n")
 assert(M.func(key("BackSpace"), env) == 1 and spelling == "")
@@ -62,4 +57,4 @@ for _, case in ipairs({{"Escape", 1}, {"Delete", 0}, {"space", 2}, {"1", 2}}) do
     assert(M.func(key(case[1]), env) == case[2], "Changed behavior for " .. case[1])
     assert(not active and env.pending == nil)
 end
-print("PASS: first BackSpace dismisses predictions; subsequent keys follow the normal path")
+print("PASS: BackSpace dismisses predictions and passes through; subsequent keys follow the normal path")

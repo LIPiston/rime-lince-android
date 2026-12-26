@@ -222,7 +222,7 @@ def credits_notice(source, commit):
             '> Android 声明补充：萌娘和 Minecraft 词库头加入非商业用途、数据许可、修改说明和页面链接示例；示例不表示完整原页面映射。\n'
             '> Android 排除：搜狗热词 cn_dicts/hotwords.dict.yaml 及其主词典引用；下方原始来源表仍保留上游记录，不表示 Android 包含该词库。\n'
             '> Android 联想：[来源、修改与署名](prediction/Tatoeba-NOTICE.txt)、[LufsX 声明](prediction/LufsX-rime-NOTICE.txt)；完整逐句署名位于同目录 attribution.tsv.bz2。\n'
-            '> Android 联想源码、数据工具及交互现由 Android 仓库维护，见 [迁移与来源](prediction/Android-MIGRATION.md)；首次退格仅取消当前联想并消费按键，保留已上屏正文及联想开关。\n'
+            '> Android 联想源码、数据工具及交互现由 Android 仓库维护，见 [迁移与来源](prediction/Android-MIGRATION.md)；联想时退格收起当前联想并交由编辑器直接删字，保留联想开关。\n'
             '> 本声明不表示全部资源已获公开分发授权。\n\n' + text).encode('utf-8')
 
 
@@ -335,8 +335,8 @@ def generate(destination, release=False):
         raise ValueError('Cannot locate saved switch overlay target')
     default = default.replace('  save_options:\n',
         '  # Android: seed defaults once; saved user choices take precedence.\n'
-        '  initial_options:\n    prediction: true\n    prediction_direct_backspace: true\n    emoji: true\n'
-        '  save_options:\n    - ascii_mode\n    - prediction\n    - prediction_direct_backspace\n')
+        '  initial_options:\n    prediction: true\n    emoji: true\n'
+        '  save_options:\n    - ascii_mode\n    - prediction\n')
     data['default.yaml'] = default.encode()
     data['lince.dict.yaml'] = without_sogou_hotwords(data['lince.dict.yaml'])
     data['lua/input_statistics.lua'] = statistics_privacy(data['lua/input_statistics.lua'])

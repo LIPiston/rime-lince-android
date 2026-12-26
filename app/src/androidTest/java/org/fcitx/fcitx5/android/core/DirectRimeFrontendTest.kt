@@ -2483,7 +2483,7 @@ end
                     connection.runOnReady { getCandidates(0, 10).isEmpty() })
                 connection.runOnReady {
                     setRimeOption("prediction", true)
-                    assertTrue(statusArea().any { it.name == "prediction_direct_backspace" })
+                    assertTrue(statusArea().none { it.name == "prediction_direct_backspace" })
                     "hao".forEach { sendKey(it, KeyState.Virtual.state) }
                     val index = getCandidates(0, 10).indexOfFirst { it.text == "好" }
                     assertTrue(index >= 0 && selectGlobal(index))

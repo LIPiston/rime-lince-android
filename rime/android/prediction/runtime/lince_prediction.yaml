@@ -18,7 +18,3 @@ patch:
     max_iterations: 0
   lince_prediction:
     max_selections: 4
-
-  "switches/+":
-    - name: prediction_direct_backspace
-      states: [退格收起联想, 退格直接删字]

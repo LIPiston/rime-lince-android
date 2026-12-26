@@ -143,7 +143,6 @@ internal class RimeSwitchPreferences(
         "full_shape" -> context.getString(R.string.rime_switch_full_shape)
         "search_single_char" -> context.getString(R.string.rime_switch_single_char)
         "prediction" -> context.getString(R.string.rime_switch_prediction)
-        "prediction_direct_backspace" -> context.getString(R.string.prediction_direct_backspace)
         else -> control.action.menu?.joinToString(" / ") { it.shortText }
             ?: control.action.shortText.let { if (" → " in it) {
                 val states = it.split(" → ", limit = 2)

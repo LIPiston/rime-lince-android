@@ -93,7 +93,7 @@ Android 生成方案的顶层 `__patch` 显式追加联想补丁及对应的可�
 
 SDK 已含 predictor，Android 生成覆盖为七方案追加 `lince_prediction:/patch` 并默认打开联想。覆盖将英文输入和联想加入 `switcher/save_options`，移除联想与 Emoji 的强制 `reset`；native 在创建会话前只为没有保存值的 `switcher/initial_options` 补写默认值到 librime 的 user config，已有关闭选择优先，外部未声明的方案不受影响。受校验的 [prediction 资产](../../rime/android/prediction/manifest.json)提供 `predict.db` 与逆查索引；索引安装为 `lince-prediction-resources/keys.bin`。来源清单、词对、逐句署名压缩表及完整声明放在 APK 的 `bundled/rime-lince/licenses/prediction/`，不复制进用户词库。
 
-当前数据是公开语料试验库：Tatoeba 中文冻结快照统计，加 LufsX 手工会话接续的已审查子集及猞猁原创通用兜底；含8,162个上下文、18,802个去重词对，不使用私人输入。它不代表高质量语言模型。关闭联想、隐私模式或禁止学习时不提供联想；连续选择最多四次。在简体、非个人、完整命中且已有候选时，生成的 `lua/lince_prediction_filter.lua` 对「好、收到、可以、等我、一起」使用维护在 Android 仓库联想运行目录中的手工接续。候选栏无需展开时可点叉号收起联想。默认有联想时首次点击退格只取消当前联想，不删除已上屏正文；候选清空后工具栏恢复，可使用收起键盘入口。下一次退格正常删除，新的中文上屏仍可触发联想。「输入与候选 → 方案开关 → 联想时退格直接删字」打开时，首次退格收起联想并交给编辑器处理。`prediction_direct_backspace` 随方案开关保存。退格行为由 Android 维护的生成运行副本处理，保留联想开关和 Delete 的既有语义。
+当前数据是公开语料试验库：Tatoeba 中文冻结快照统计，加 LufsX 手工会话接续的已审查子集及猞猁原创通用兜底；含8,162个上下文、18,802个去重词对，不使用私人输入。它不代表高质量语言模型。关闭联想、隐私模式或禁止学习时不提供联想；连续选择最多四次。在简体、非个人、完整命中且已有候选时，生成的 `lua/lince_prediction_filter.lua` 对「好、收到、可以、等我、一起」使用维护在 Android 仓库联想运行目录中的手工接续。候选栏无需展开时可点叉号收起联想。有联想时退格会收起当前联想并交由编辑器直接删字，候选清空后工具栏恢复，可使用收起键盘入口；新的中文上屏仍可触发联想。不再提供退格直接删字开关。退格行为由 Android 维护的生成运行副本处理，保留联想开关和 Delete 的既有语义。
 
 重建使用固定子模块内的来源锁、原始快照和工具；需要宿主 C++／librime 开发环境及 OpenCC Python binding，普通 APK 构建只校验并使用已登记资产：
 

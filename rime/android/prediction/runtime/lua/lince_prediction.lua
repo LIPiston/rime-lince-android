@@ -225,11 +225,9 @@ function M.func(key, env)
         env.cancel_for_input = true
         env.native:process_key_event(KeyEvent("Escape"))
         env.cancel_for_input = false
-        -- Android：首次退格只取消当前联想，保留已上屏正文。
+        -- Android：联想时退格收起当前联想，并交由编辑器直接删字。
         if repr == "Escape" then return 1 end
-        if repr == "BackSpace" then
-            return ctx:get_option("prediction_direct_backspace") and 0 or 1
-        end
+        if repr == "BackSpace" then return 0 end
         -- Delete 仍交还宿主，保留删除编辑器内容的既有行为。
         if repr == "Delete" then return 0 end
     else

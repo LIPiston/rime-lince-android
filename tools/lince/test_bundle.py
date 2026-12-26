@@ -117,7 +117,9 @@ class BundleTest(unittest.TestCase):
             self.assertIn(('__patch:\n  - lince_prediction:/patch\n'
                            f'  - {schema}.custom:/patch?\n').encode(), self.data[schema + '.schema.yaml'])
         self.assertNotIn(b'reset:', self.data['lince_prediction.yaml'])
-        self.assertIn(b'initial_options:\n    prediction: true\n    prediction_direct_backspace: true\n    emoji: true', self.data['default.yaml'])
+        self.assertNotIn(b'prediction_direct_backspace', self.data['lince_prediction.yaml'])
+        self.assertIn(b'initial_options:\n    prediction: true\n    emoji: true', self.data['default.yaml'])
+        self.assertNotIn(b'prediction_direct_backspace', self.data['default.yaml'])
         self.assertIn(b'save_options:\n    - ascii_mode\n    - prediction', self.data['default.yaml'])
         for schema in self.manifest['schemas']:
             self.assertNotRegex(self.data[schema + '.schema.yaml'],
