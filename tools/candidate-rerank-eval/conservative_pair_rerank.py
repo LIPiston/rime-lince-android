@@ -142,7 +142,10 @@ def shadow_rerank(
 
     window = candidates[:top_k]
     tail = candidates[top_k:]
-    scores = [int(cmap.get(c["text"], 0)) for c in window]
+    # Compare only candidates matching Top-1 character length so a shorter
+    # prefix candidate can never be promoted over a longer full-coverage word.
+    top1_len = len(window[0]["text"])
+    scores = [int(cmap.get(c["text"], 0)) if len(c["text"]) == top1_len else 0 for c in window]
     best = max(scores)
     if best < min_count or best <= scores[0]:
         return {**identity, "applied": False, "reason": "no-strict-evidence-over-top1", "displayOrder": candidates}

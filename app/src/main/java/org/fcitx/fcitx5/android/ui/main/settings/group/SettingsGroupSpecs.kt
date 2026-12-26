@@ -140,7 +140,7 @@ object SettingsGroupSpecs {
                     SettingsGroupEntry.route(
                         R.string.lince_model_title, R.drawable.ic_settings_download,
                         SettingsRoute.LinceInputSettings("grammar"),
-                        sectionTitle = R.string.lince_model_title
+                        sectionTitle = R.string.lince_long_sentence_section
                     )
                 )
             }

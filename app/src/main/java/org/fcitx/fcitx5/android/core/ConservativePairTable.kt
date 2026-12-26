@@ -1,0 +1,213 @@
+/* SPDX-License-Identifier: LGPL-2.1-or-later */
+package org.fcitx.fcitx5.android.core
+
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+
+/**
+ * Immutable, zero-HashMap reader for the compact binary `LCP1` exact pair count table.
+ *
+ * Layout (little-endian):
+ * - Header (20 bytes): magic "LCP1", version u16=1, minCount u16,
+ *   contextCount u32, pairCount u32, stringPoolBytes u32.
+ * - Context table (contextCount * 12 bytes, strictly sorted by raw UTF-8 unsigned):
+ *   strOffset u32, strLen u16, entryCount u16, firstEntryIndex u32.
+ * - Pair table (pairCount * 8 bytes, sorted within each context by raw UTF-8 unsigned):
+ *   strOffset u32, strLen u16, count u16.
+ * - String pool (stringPoolBytes): deduplicated UTF-8 slices.
+ */
+internal class ConservativePairTable private constructor(
+    private val data: ByteArray,
+    val minCount: Int,
+    val contextCount: Int,
+    val pairCount: Int,
+    private val ctxTableOffset: Int,
+    private val pairTableOffset: Int,
+    private val poolOffset: Int,
+    private val poolBytes: Int,
+) {
+    private val buf: ByteBuffer = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN)
+
+    fun containsContext(context: String): Boolean = findContextIndex(context) >= 0
+
+    fun lookup(context: String, candidate: String): Int {
+        val ctxIdx = findContextIndex(context)
+        if (ctxIdx < 0) return 0
+        return lookupInContext(ctxIdx, candidate)
+    }
+
+    /** Zero-allocation binary search comparing a Java String directly against UTF-8 pool bytes. */
+    fun findContextIndex(context: String): Int {
+        var lo = 0
+        var hi = contextCount - 1
+        while (lo <= hi) {
+            val mid = (lo + hi) ushr 1
+            val recOff = ctxTableOffset + mid * CONTEXT_RECORD_BYTES
+            val sOff = buf.getInt(recOff)
+            val sLen = buf.getShort(recOff + 4).toInt() and 0xffff
+            val cmp = comparePoolSliceWithString(sOff, sLen, context)
+            when {
+                cmp < 0 -> lo = mid + 1
+                cmp > 0 -> hi = mid - 1
+                else -> return mid
+            }
+        }
+        return -1
+    }
+
+    /** Zero-allocation lookup of a candidate String inside a previously located context index. */
+    fun lookupInContext(ctxIdx: Int, candidate: String): Int {
+        if (ctxIdx < 0 || ctxIdx >= contextCount) return 0
+        val recOff = ctxTableOffset + ctxIdx * CONTEXT_RECORD_BYTES
+        val entryCount = buf.getShort(recOff + 6).toInt() and 0xffff
+        val firstEntry = buf.getInt(recOff + 8)
+        var lo = 0
+        var hi = entryCount - 1
+        while (lo <= hi) {
+            val mid = (lo + hi) ushr 1
+            val pOff = pairTableOffset + (firstEntry + mid) * PAIR_RECORD_BYTES
+            val sOff = buf.getInt(pOff)
+            val sLen = buf.getShort(pOff + 4).toInt() and 0xffff
+            val cmp = comparePoolSliceWithString(sOff, sLen, candidate)
+            when {
+                cmp < 0 -> lo = mid + 1
+                cmp > 0 -> hi = mid - 1
+                else -> return buf.getShort(pOff + 6).toInt() and 0xffff
+            }
+        }
+        return 0
+    }
+
+    /**
+     * Compares `data[poolOffset + poolSliceOffset .. +poolSliceLen)` directly against
+     * `target` encoded as UTF-8 bytes without allocating a ByteArray.
+     */
+    private fun comparePoolSliceWithString(poolSliceOffset: Int, poolSliceLen: Int, target: String): Int {
+        var pos = poolOffset + poolSliceOffset
+        val end = pos + poolSliceLen
+        val strLen = target.length
+        var i = 0
+        while (i < strLen) {
+            val c = target[i++].code
+            when {
+                c < 0x80 -> {
+                    if (pos >= end) return -1
+                    val a = data[pos++].toInt() and 0xff
+                    if (a != c) return a - c
+                }
+                c < 0x800 -> {
+                    if (pos >= end) return -1
+                    val b0 = 0xc0 or (c ushr 6)
+                    val a0 = data[pos++].toInt() and 0xff
+                    if (a0 != b0) return a0 - b0
+                    if (pos >= end) return -1
+                    val b1 = 0x80 or (c and 0x3f)
+                    val a1 = data[pos++].toInt() and 0xff
+                    if (a1 != b1) return a1 - b1
+                }
+                c in 0xd800..0xdbff && i < strLen && target[i].code in 0xdc00..0xdfff -> {
+                    val low = target[i++].code
+                    val cp = 0x10000 + (((c - 0xd800) shl 10) or (low - 0xdc00))
+                    val b0 = 0xf0 or (cp ushr 18)
+                    val b1 = 0x80 or ((cp ushr 12) and 0x3f)
+                    val b2 = 0x80 or ((cp ushr 6) and 0x3f)
+                    val b3 = 0x80 or (cp and 0x3f)
+                    if (pos >= end) return -1
+                    val a0 = data[pos++].toInt() and 0xff
+                    if (a0 != b0) return a0 - b0
+                    if (pos >= end) return -1
+                    val a1 = data[pos++].toInt() and 0xff
+                    if (a1 != b1) return a1 - b1
+                    if (pos >= end) return -1
+                    val a2 = data[pos++].toInt() and 0xff
+                    if (a2 != b2) return a2 - b2
+                    if (pos >= end) return -1
+                    val a3 = data[pos++].toInt() and 0xff
+                    if (a3 != b3) return a3 - b3
+                }
+                else -> {
+                    // BMP 3-byte UTF-8 (covers all common CJK unified ideographs U+4E00..U+9FFF)
+                    val b0 = 0xe0 or (c ushr 12)
+                    val b1 = 0x80 or ((c ushr 6) and 0x3f)
+                    val b2 = 0x80 or (c and 0x3f)
+                    if (pos >= end) return -1
+                    val a0 = data[pos++].toInt() and 0xff
+                    if (a0 != b0) return a0 - b0
+                    if (pos >= end) return -1
+                    val a1 = data[pos++].toInt() and 0xff
+                    if (a1 != b1) return a1 - b1
+                    if (pos >= end) return -1
+                    val a2 = data[pos++].toInt() and 0xff
+                    if (a2 != b2) return a2 - b2
+                }
+            }
+        }
+        return if (pos < end) 1 else 0
+    }
+
+    companion object {
+        const val ASSET_PATH = "candidate-rerank/lince-context-pairs.bin"
+        private const val HEADER_BYTES = 20
+        private const val CONTEXT_RECORD_BYTES = 12
+        private const val PAIR_RECORD_BYTES = 8
+        private const val SUPPORTED_VERSION = 1
+
+        fun parse(bytes: ByteArray): ConservativePairTable? {
+            if (bytes.size < HEADER_BYTES) return null
+            if (bytes[0] != 'L'.code.toByte() ||
+                bytes[1] != 'C'.code.toByte() ||
+                bytes[2] != 'P'.code.toByte() ||
+                bytes[3] != '1'.code.toByte()
+            ) return null
+
+            val buf = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+            val version = buf.getShort(4).toInt() and 0xffff
+            val minCount = buf.getShort(6).toInt() and 0xffff
+            val ctxCountLong = buf.getInt(8).toLong() and 0xffffffffL
+            val pairCountLong = buf.getInt(12).toLong() and 0xffffffffL
+            val poolBytesLong = buf.getInt(16).toLong() and 0xffffffffL
+            if (version != SUPPORTED_VERSION || minCount <= 0) return null
+
+            val ctxTableOffset = HEADER_BYTES.toLong()
+            val pairTableOffset = ctxTableOffset + ctxCountLong * CONTEXT_RECORD_BYTES
+            val poolOffset = pairTableOffset + pairCountLong * PAIR_RECORD_BYTES
+            val totalExpected = poolOffset + poolBytesLong
+            if (totalExpected != bytes.size.toLong()) return null
+
+            val ctxCount = ctxCountLong.toInt()
+            val pairCount = pairCountLong.toInt()
+            val poolBytes = poolBytesLong.toInt()
+
+            // Validate record bounds once on load so runtime lookup stays allocation-free and safe.
+            var i = 0
+            while (i < ctxCount) {
+                val recOff = ctxTableOffset.toInt() + i * CONTEXT_RECORD_BYTES
+                val sOff = buf.getInt(recOff).toLong() and 0xffffffffL
+                val sLen = buf.getShort(recOff + 4).toInt() and 0xffff
+                val eCnt = buf.getShort(recOff + 6).toInt() and 0xffff
+                val first = buf.getInt(recOff + 8).toLong() and 0xffffffffL
+                if (sOff + sLen > poolBytesLong || first + eCnt > pairCountLong) return null
+                i++
+            }
+            var j = 0
+            while (j < pairCount) {
+                val pOff = pairTableOffset.toInt() + j * PAIR_RECORD_BYTES
+                val sOff = buf.getInt(pOff).toLong() and 0xffffffffL
+                val sLen = buf.getShort(pOff + 4).toInt() and 0xffff
+                if (sOff + sLen > poolBytesLong) return null
+                j++
+            }
+
+            return ConservativePairTable(
+                data = bytes,
+                minCount = minCount,
+                contextCount = ctxCount,
+                pairCount = pairCount,
+                ctxTableOffset = ctxTableOffset.toInt(),
+                pairTableOffset = pairTableOffset.toInt(),
+                poolOffset = poolOffset.toInt(),
+                poolBytes = poolBytes,
+            )
+        }
+    }
+}

@@ -44,6 +44,8 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
         val lastPickerType = string("last_picker_type", PickerWindow.Key.Emoji.name)
         val clipboardCategoryBarCollapsed = bool("clipboard_category_bar_collapsed", false)
         val verboseLog = bool("verbose_log", false)
+        // Conservative A2 Top-5 context pair reranker (default ON after GM1901 root BMS verification).
+        val contextPairRerankEnabled = bool("context_pair_rerank_enabled", true)
         // librime reads its min_log_level once per process; see DirectRimeEngineLog.
         val rimeEngineLog = bool("rime_engine_log", false)
         val pid = int("pid", 0)

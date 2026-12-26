@@ -221,9 +221,16 @@ class SettingsEntryNavigationTest {
         val preferences = fragment.preferenceScreen.entries()
         val categories = preferences.withIndex().filter { it.value is PreferenceCategory }
         assertEquals(listOf(R.string.lince_input_style, R.string.rime_switches_title,
-            R.string.lince_input_correction, R.string.lince_model_title)
+            R.string.lince_input_correction, R.string.lince_long_sentence_section)
             .map(activity::getString), categories.map { it.value.title.toString() })
         assertEquals("rime_switches", categories[1].value.key)
+        val longSentenceIndex = categories[3].index
+        assertEquals(activity.getString(R.string.lince_model_title), preferences[longSentenceIndex + 1].title.toString())
+        val rerankPref = preferences[longSentenceIndex + 2] as androidx.preference.SwitchPreferenceCompat
+        assertEquals("context_pair_rerank_enabled", rerankPref.key)
+        assertEquals(activity.getString(R.string.context_pair_rerank_enabled), rerankPref.title.toString())
+        assertFalse(rerankPref.isPersistent)
+        assertTrue("Context pair rerank must default to checked (ON)", rerankPref.isChecked)
         val correctionIndex = categories[2].index
         assertEquals(R.string.pinyin_auto_correction,
             preferences[correctionIndex + 1].title.let { title ->

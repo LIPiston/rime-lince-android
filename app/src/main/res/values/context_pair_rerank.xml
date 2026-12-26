@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="context_pair_rerank_enabled">上下文候选重排</string>
+    <string name="context_pair_rerank_summary">默认开启（可随时关闭）。仅在隐私允许时用本机多领域词对表（Apache-2.0）保守调整 Top-5 同字长候选顺序；无证据或失效时完全回退，不记录或上传前文。</string>
+</resources>

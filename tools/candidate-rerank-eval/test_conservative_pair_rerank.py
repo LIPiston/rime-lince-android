@@ -62,6 +62,28 @@ class ConservativePairRerankTest(unittest.TestCase):
         self.assertFalse(mismatched["applied"])
         self.assertEqual(mismatched["reason"], "candidate-set-mismatch")
 
+    def test_shorter_prefix_candidate_never_jumps_over_longer_top1(self) -> None:
+        snap = _snap(
+            context="地址",
+            candidates=[
+                {"text": "在那里", "nativeIndex": 0},
+                {"text": "在哪里", "nativeIndex": 1},
+                {"text": "在哪", "nativeIndex": 2},
+            ],
+        )
+        prop = cpr.shadow_rerank(snap, {"地址": {"在哪": 500, "在哪里": 42}}, min_count=2)
+        self.assertTrue(prop["applied"])
+        self.assertEqual([c["text"] for c in prop["displayOrder"]], ["在哪里", "在那里", "在哪"])
+        self.assertEqual(prop["top1Score"], 42)
+
+        unchanged = cpr.shadow_rerank(
+            _snap(context="总部", candidates=[{"text": "在哪里呢", "nativeIndex": 0}, {"text": "在哪里", "nativeIndex": 1}]),
+            {"总部": {"在哪里": 6}},
+            min_count=2,
+        )
+        self.assertFalse(unchanged["applied"])
+        self.assertEqual(unchanged["reason"], "no-strict-evidence-over-top1")
+
 
 if __name__ == "__main__":
     unittest.main()

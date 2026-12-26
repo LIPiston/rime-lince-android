@@ -75,6 +75,7 @@ internal class DirectRimePublicationState(
         optionsChanged: Boolean,
         forceCandidates: Boolean = false,
         includeCommit: Boolean = true,
+        candidatePermutation: IntArray? = null,
     ): List<FcitxEvent<*>> = synchronized(frameLock) {
         val newSession = isNewSession(value.generation)
         val currentFrame = frontendFrame
@@ -94,7 +95,22 @@ internal class DirectRimePublicationState(
         if (panelChanged) batch += FcitxEvent.InputPanelEvent(panel)
 
         val candidates = DirectRimePresentation.candidates(value)
-        val candidateEvent = DirectRimePresentation.candidateEvent(value, pagingMode, candidates)
+        val validPermutation = candidatePermutation?.takeIf { perm ->
+            if (perm.size !in 2..candidates.size) return@takeIf false
+            for (i in perm.indices) {
+                val idx = perm[i]
+                if (idx !in candidates.indices) return@takeIf false
+                for (j in 0 until i) if (perm[j] == idx) return@takeIf false
+            }
+            true
+        }
+        val orderedCandidates = if (validPermutation != null) {
+            Array(candidates.size) { displayIdx ->
+                if (displayIdx < validPermutation.size) candidates[validPermutation[displayIdx]]
+                else candidates[displayIdx]
+            }
+        } else candidates
+        val candidateEvent = DirectRimePresentation.candidateEvent(value, pagingMode, orderedCandidates)
         // The unchanged first page can still hide a changed lazy tail. Preserve invalidation for
         // handled operations and composition changes independently of visible candidate equality.
         val invalidateCandidates = newSession || value.handled || optionsChanged ||
@@ -104,9 +120,14 @@ internal class DirectRimePublicationState(
             candidateEvent != currentFrame.candidateEvent
         if (invalidateCandidates) candidateVersion++
         val candidateContext = CandidateActionContext(value.generation, candidateVersion)
-        candidates.forEachIndexed { index, candidate ->
-            // Native snapshots always contain a local Rime page, regardless of frontend layout.
-            candidate.selectionTarget = CandidateSelectionTarget(candidateContext, index, global = false)
+        orderedCandidates.forEachIndexed { displayIdx, candidate ->
+            if (validPermutation != null && displayIdx < validPermutation.size) {
+                // Reordered page-0 items always carry their true original native global index.
+                candidate.selectionTarget = CandidateSelectionTarget(candidateContext, validPermutation[displayIdx], global = true)
+            } else {
+                // Native snapshots always contain a local Rime page, regardless of frontend layout.
+                candidate.selectionTarget = CandidateSelectionTarget(candidateContext, displayIdx, global = false)
+            }
         }
         candidateEvent.candidateActionContext = candidateContext
         // A deduplicated page is still replayable even when it is absent from this batch.

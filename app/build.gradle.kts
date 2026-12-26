@@ -508,6 +508,9 @@ generateDataDescriptor {
     excludes.addAll(
         listOf(
             "clearurls", // Host-only catalog/licenses; read from APK, never copied to Rime data.
+            "candidate-rerank", // Host-only Apache-2.0 LCP1 binary table & notice; never copied to Rime data.
+            "candidate-rerank/lince-context-pairs.bin",
+            "candidate-rerank/NOTICE.md",
             "bundled",
             "bundled/keyboard_layouts",
             "bundled/keyboard_layouts/PopupPreset.json",

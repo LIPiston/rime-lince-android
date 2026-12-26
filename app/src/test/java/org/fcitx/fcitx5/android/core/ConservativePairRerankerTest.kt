@@ -98,4 +98,34 @@ class ConservativePairRerankerTest {
             ).reason
         )
     }
+
+    @Test
+    fun shorterPrefixCandidateNeverJumpsOverLongerTop1() {
+        val snap = snapshot(
+            context = "地址",
+            candidates = listOf(
+                CandidateItem("在那里", 0),
+                CandidateItem("在哪里", 1),
+                CandidateItem("在哪", 2),
+            ),
+        )
+        val table = mapOf("地址" to mapOf("在哪" to 500, "在哪里" to 42))
+        val proposal = ConservativePairReranker.shadowRerank(snap, table, minCount = 2)
+        assertTrue(proposal.applied)
+        assertEquals(listOf("在哪里", "在那里", "在哪"), proposal.displayOrder.map { it.text })
+        assertEquals(listOf(1, 0, 2), proposal.displayOrder.map { it.nativeIndex })
+        assertEquals(42, proposal.top1Score)
+
+        val prefixOnlyTable = mapOf("总部" to mapOf("在哪里" to 6))
+        val prefixOnlySnap = snapshot(
+            context = "总部",
+            candidates = listOf(
+                CandidateItem("在哪里呢", 0),
+                CandidateItem("在哪里", 1),
+            ),
+        )
+        val unchanged = ConservativePairReranker.shadowRerank(prefixOnlySnap, prefixOnlyTable, minCount = 2)
+        assertFalse(unchanged.applied)
+        assertEquals("no-strict-evidence-over-top1", unchanged.reason)
+    }
 }

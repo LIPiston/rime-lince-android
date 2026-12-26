@@ -19,6 +19,7 @@ import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.ui.common.PaddingPreferenceFragment
 import org.fcitx.fcitx5.android.ui.main.MainViewModel
+import org.fcitx.fcitx5.android.ui.main.modified.MySwitchPreference
 import org.fcitx.fcitx5.android.ui.main.settings.SettingsRoute
 import org.fcitx.fcitx5.android.ui.main.settings.search.scrollToPendingPreference
 import org.fcitx.fcitx5.android.utils.lazyRoute
@@ -86,6 +87,23 @@ class SettingsGroupFragment : PaddingPreferenceFragment() {
                     }
                     widgetLayoutResource = R.layout.preference_settings_navigation
                 })
+                if (spec.id == SettingsGroupSpecs.ID_INPUT && entry.title == R.string.lince_model_title) {
+                    addPreference(MySwitchPreference(context).apply {
+                        key = "context_pair_rerank_enabled"
+                        isPersistent = false
+                        setDefaultValue(true)
+                        isIconSpaceReserved = false
+                        isSingleLineTitle = false
+                        setTitle(R.string.context_pair_rerank_enabled)
+                        setSummary(R.string.context_pair_rerank_summary)
+                        val pref = AppPrefs.getInstance().internal.contextPairRerankEnabled
+                        isChecked = pref.getValue()
+                        setOnPreferenceChangeListener { _, value ->
+                            pref.setValue(value == true)
+                            true
+                        }
+                    })
+                }
             }
         }
         if (args.id == SettingsGroupSpecs.ID_SCHEME) {

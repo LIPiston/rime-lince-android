@@ -1011,9 +1011,15 @@ object SettingsSearchIndex {
             preferenceKey = "rime_switches"),
 
         SettingsSearchEntry(
-            R.string.lince_model_title, P_INPUT,
+            R.string.lince_model_title, P_INPUT + listOf(R.string.lince_long_sentence_section),
             listOf("长句", "模型", "qwen", "千问", "蒸馏", "grammar", "ngram", "下载"),
             route = SettingsRoute.LinceInputSettings("grammar")
+        ),
+        SettingsSearchEntry(
+            R.string.context_pair_rerank_enabled, P_INPUT + listOf(R.string.lince_long_sentence_section),
+            listOf("上下文", "重排", "长句", "候选", "context", "rerank"),
+            route = groupRoute(SettingsGroupSpecs.ID_INPUT),
+            preferenceKey = "context_pair_rerank_enabled"
         ),
         SettingsSearchEntry(
             R.string.lince_fuzzy_initials, P_INPUT,
