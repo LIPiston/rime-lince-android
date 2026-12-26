@@ -110,6 +110,21 @@ class LinceInputSettingsTest {
         assertEquals("false", effectiveValue(withoutSavedBaseline, "translator/contextual_suggestions"))
     }
 
+    @Test fun modelToggleUsesAbsoluteTargetsAndRepeatedReadbackDoesNotInvertThem() {
+        val original = document()
+        val baseline = original.captureModelBaseline()
+        val enabled = original.model(true, baseline)
+        val enabledAgain = document(enabled).model(true, baseline)
+        assertTrue(document(enabledAgain).modelEnabled())
+        assertEquals("qwen-zh-hans", effectiveValue(enabledAgain, "grammar/language"))
+
+        val disabled = document(enabledAgain).model(false, baseline)
+        val disabledAgain = document(disabled).model(false, baseline)
+        assertFalse(document(disabledAgain).modelEnabled())
+        assertEquals("user-custom-language", effectiveValue(disabledAgain, "grammar/language"))
+        assertEquals("-3", effectiveValue(disabledAgain, "grammar/collocation_penalty"))
+    }
+
     @Test fun switchingFromManagedOctagramToQwenKeepsTheOriginalRestorePoint() {
         val baseline = document().captureModelBaseline()
         val legacyText = document().model(true).replace("qwen-zh-hans", "zh-hans-t-essay-bgw")
