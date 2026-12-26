@@ -4,14 +4,19 @@
  */
 package org.fcitx.fcitx5.android.input.status
 
+import android.graphics.Canvas
+import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.animation.DecelerateInterpolator
 import android.widget.Toast
 import androidx.lifecycle.lifecycleScope
+import androidx.recyclerview.widget.RecyclerView
+import org.fcitx.fcitx5.android.input.bar.ui.EditHintRipple
 import kotlinx.coroutines.launch
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.core.Action
@@ -209,7 +214,56 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(Statu
     private var editDownX = 0f
     private var editDownY = 0f
     private var editDragMoved = false
+    private var pendingEditPop = false
     private val menuPreviewTargets = IdentityHashMap<View, MenuPreviewTarget>()
+    private val editHintRipple: EditHintRipple.Controller by lazy { EditHintRipple.Controller(view) }
+    private val editHintDecoration by lazy {
+        object : RecyclerView.ItemDecoration() {
+            private val targetRect = Rect()
+
+            override fun onDraw(c: Canvas, parent: RecyclerView, state: RecyclerView.State) {
+                if (!editMode) return
+                val layout = editLayout ?: return
+                val inactiveRings = editHintRipple.currentRings(isActive = false)
+                val activeRings = editHintRipple.currentRings(isActive = true)
+                if (inactiveRings.isEmpty() && activeRings.isEmpty()) return
+                val accent = theme.genericActiveBackgroundColor
+                for (i in 0 until parent.childCount) {
+                    val tile = parent.getChildAt(i) ?: continue
+                    if (tile === editSourceView && editDragMoved) continue
+                    val holder = parent.getChildViewHolder(tile) as? StatusAreaAdapter.Holder ?: continue
+                    val pos = holder.bindingAdapterPosition
+                    if (pos == RecyclerView.NO_POSITION || pos !in adapter.entries.indices) continue
+                    val entry = adapter.entries[pos]
+                    val id = entryButtonId(entry) ?: continue
+                    if (layout.statusAreaButtons.none { it.id == id }) continue
+                    val isActive = entry.active
+                    val rings = if (isActive) activeRings else inactiveRings
+                    if (rings.isEmpty()) continue
+                    val bkg = holder.ui.bkg
+                    targetRect.set(0, 0, bkg.width, bkg.height)
+                    parent.offsetDescendantRectToMyCoords(bkg, targetRect)
+                    val cx = targetRect.exactCenterX()
+                    val cy = targetRect.exactCenterY()
+                    val baseRadius = minOf(targetRect.width(), targetRect.height()) / 2f
+                    editHintRipple.drawAt(c, cx, cy, baseRadius, accent, rings, isActive)
+                }
+            }
+        }
+    }
+
+    private fun popEditableMenuTiles() {
+        val layout = editLayout ?: return
+        for (i in 0 until view.childCount) {
+            val tile = view.getChildAt(i) ?: continue
+            val holder = view.getChildViewHolder(tile) as? StatusAreaAdapter.Holder ?: continue
+            val pos = holder.bindingAdapterPosition
+            if (pos == RecyclerView.NO_POSITION || pos !in adapter.entries.indices) continue
+            val id = entryButtonId(adapter.entries[pos]) ?: continue
+            if (layout.statusAreaButtons.none { it.id == id }) continue
+            EditHintRipple.playPopAnimation(tile)
+        }
+    }
 
     private data class MenuPreviewTarget(val translationX: Float, val translationY: Float)
 
@@ -246,6 +300,8 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(Statu
                     ) > android.view.ViewConfiguration.get(context).scaledTouchSlop
                 ) {
                     if (!editDragMoved) {
+                        editHintRipple.setPaused(true)
+                        service.inputView?.toolbarRow?.setEditRipplePaused(true)
                         editSourceView?.animate()?.cancel()
                         editSourceView?.animate()
                             ?.alpha(0.72f)
@@ -274,6 +330,8 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(Statu
     }
 
     private fun resetEditTouch(animateBack: Boolean = false) {
+        editHintRipple.setPaused(false)
+        service.inputView?.toolbarRow?.setEditRipplePaused(false)
         service.inputView?.toolbarRow?.clearExternalDropPreview()
         service.inputView?.clearToolbarDragPreview()
         if (animateBack && editAnimationDuration > 0L) {
@@ -309,6 +367,15 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(Statu
         editMode = enabled
         editLayout = if (enabled) ToolbarLayout.load() else null
         resetEditTouch()
+        pendingEditPop = enabled
+        if (enabled) {
+            editHintRipple.start(SystemClock.uptimeMillis())
+        } else {
+            editHintRipple.stop()
+            for (i in 0 until view.childCount) {
+                EditHintRipple.resetPopAnimation(view.getChildAt(i))
+            }
+        }
         service.inputView?.let { inputView ->
             inputView.setToolbarEditing(enabled)
             inputView.toolbarRow.let { row ->
@@ -316,16 +383,35 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(Statu
                     applyEditDrop(id, rawX, rawY, gap)
                 }) else null
                 row.onButtonDrag = if (enabled) ({ id, rawX, rawY ->
+                    editHintRipple.setPaused(true)
                     updateMenuEditPreview(id, rawX, rawY)
                 }) else null
                 row.onButtonDragFinished = if (enabled) ({
+                    editHintRipple.setPaused(false)
                     inputView.clearToolbarDragPreview()
                     row.clearExternalDropPreview()
                     view.resetMenuTileTransforms()
                 }) else null
             }
         }
-        if (redraw) renderEntries(fcitx.runImmediately { statusAreaActionsCached })
+        if (redraw) {
+            renderEntries(fcitx.runImmediately { statusAreaActionsCached })
+            if (enabled) {
+                view.post {
+                    if (editMode && pendingEditPop) {
+                        pendingEditPop = false
+                        popEditableMenuTiles()
+                    }
+                }
+            }
+        } else if (enabled) {
+            view.post {
+                if (editMode && pendingEditPop) {
+                    pendingEditPop = false
+                    popEditableMenuTiles()
+                }
+            }
+        }
     }
 
     private fun entryButtonId(entry: StatusAreaEntry): String? = when (entry) {
@@ -758,8 +844,12 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(Statu
             if (!keyBorder) {
                 backgroundColor = theme.barColor
             }
+            // Leave headroom above row 0 so the expanding edit-hint ripple isn't clipped by the toolbar.
+            clipToPadding = false
+            setPadding(paddingLeft, dp(12), paddingRight, paddingBottom)
             layoutManager = gridLayoutManager(4)
             adapter = this@StatusAreaWindow.adapter
+            addItemDecoration(editHintDecoration)
         }
     }
 

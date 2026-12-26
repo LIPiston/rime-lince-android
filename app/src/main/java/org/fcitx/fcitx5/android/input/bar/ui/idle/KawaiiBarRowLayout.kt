@@ -18,6 +18,7 @@ import android.view.animation.DecelerateInterpolator
 import android.widget.OverScroller
 import org.fcitx.fcitx5.android.input.bar.KawaiiBarComponent
 import org.fcitx.fcitx5.android.input.bar.ToolbarMetrics
+import org.fcitx.fcitx5.android.input.bar.ui.EditHintRipple
 import org.fcitx.fcitx5.android.input.bar.ui.ToolButton
 import splitties.dimensions.dp
 import timber.log.Timber
@@ -79,12 +80,36 @@ class KawaiiBarRowLayout(context: Context) : ViewGroup(context) {
     /** Editing disables the row's scroll gesture so a drag can reorder its children. */
     var editing = false
         set(value) {
+            val changed = field != value
             field = value
             isClickable = value
             isLongClickable = value
             abortFling()
             resetEditGesture()
+            if (value) {
+                editHintRipple.start()
+                if (changed) {
+                    for (i in 0 until childCount) {
+                        val child = getChildAt(i)
+                        if (child.visibility == View.VISIBLE) {
+                            EditHintRipple.playPopAnimation(child)
+                        }
+                    }
+                }
+            } else {
+                editHintRipple.stop()
+                if (changed) {
+                    for (i in 0 until childCount) {
+                        EditHintRipple.resetPopAnimation(getChildAt(i))
+                    }
+                }
+            }
         }
+    private val editHintRipple = EditHintRipple.Controller(this)
+
+    internal fun setEditRipplePaused(paused: Boolean) {
+        editHintRipple.setPaused(paused)
+    }
     var onButtonDrop: ((String, Int, Float, Float) -> Unit)? = null
     var onButtonDrag: ((String, Float, Float) -> Unit)? = null
     var onButtonDragFinished: (() -> Unit)? = null
@@ -229,6 +254,23 @@ class KawaiiBarRowLayout(context: Context) : ViewGroup(context) {
     }
 
     override fun dispatchDraw(canvas: Canvas) {
+        if (editing && dropIndicatorColor != Color.TRANSPARENT) {
+            val inactiveRings = editHintRipple.currentRings(isActive = false)
+            val activeRings = editHintRipple.currentRings(isActive = true)
+            if (inactiveRings.isNotEmpty() || activeRings.isNotEmpty()) {
+                for (i in 0 until childCount) {
+                    val child = getChildAt(i)
+                    if (child.visibility != View.VISIBLE || child === dragChild && draggingChild) continue
+                    val isActive = (child as? ToolButton)?.isButtonActive == true
+                    val rings = if (isActive) activeRings else inactiveRings
+                    if (rings.isEmpty()) continue
+                    val cx = child.left + child.width / 2f + child.translationX - scrollX
+                    val cy = child.top + child.height / 2f + child.translationY
+                    val baseRadius = minOf(child.width, child.height) * 0.34f
+                    editHintRipple.drawAt(canvas, cx, cy, baseRadius, dropIndicatorColor, rings, isActive)
+                }
+            }
+        }
         super.dispatchDraw(canvas)
         if (!dropGuideVisible || dropGuideX.isNaN() || dropIndicatorColor == Color.TRANSPARENT) return
         dropIndicatorPaint.color = dropIndicatorColor
@@ -387,12 +429,14 @@ class KawaiiBarRowLayout(context: Context) : ViewGroup(context) {
                 }
                 dragChild?.let { dragStartX = contentX - it.left }
                 draggingChild = false
+        editHintRipple.setPaused(false)
                 return true
             }
             MotionEvent.ACTION_MOVE -> dragChild?.let { child ->
                 if (!draggingChild && (kotlin.math.abs(event.x - touchDownX) > touchSlop ||
                     kotlin.math.abs(event.y - touchDownY) > touchSlop)) {
                     draggingChild = true
+                    editHintRipple.setPaused(true)
                     child.animate().cancel()
                     child.animate()
                         .alpha(0.72f)
@@ -649,6 +693,7 @@ class KawaiiBarRowLayout(context: Context) : ViewGroup(context) {
         invalidate()
         dragChild = null
         draggingChild = false
+        editHintRipple.setPaused(false)
         dropIndex = -1
     }
 

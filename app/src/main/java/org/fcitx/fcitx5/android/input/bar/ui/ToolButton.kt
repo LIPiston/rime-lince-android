@@ -91,6 +91,7 @@ class ToolButton(context: Context) : CustomGestureView(context) {
 
     private var theme: Theme? = null
     private var isActive: Boolean = false
+    internal val isButtonActive: Boolean get() = isActive
     private var usingCustomDrawable: Boolean = false
     private var customDrawableTintWithTheme: Boolean = false
     @ColorInt
