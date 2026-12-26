@@ -8,7 +8,7 @@ from PIL import Image, ImageDraw
 ROOT = Path(__file__).resolve().parents[1]
 RES = ROOT / 'app/src/main/res'
 BACKGROUND = '#76b897'
-DEBUG_BACKGROUND = '#000000'
+DEBUG_BACKGROUND = '#e89d71'
 SIZE = 432  # 108dp at xxxhdpi
 
 
