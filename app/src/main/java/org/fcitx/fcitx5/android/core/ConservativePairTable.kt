@@ -193,6 +193,7 @@ internal class ConservativePairTable private constructor(
             chunkBytes: Int,
             input: InputStream,
         ): ByteArray? {
+            if (directBytes.toLong() + chunkBytes.toLong() > MAX_DIRECT_ALLOC_BYTES.toLong()) return null
             val out = java.io.ByteArrayOutputStream(minOf(MAX_DIRECT_ALLOC_BYTES, directBytes + chunkBytes + STREAM_CHUNK_BYTES))
             val tmp = ByteArray(minOf(directBytes, STREAM_CHUNK_BYTES))
             direct.flip()

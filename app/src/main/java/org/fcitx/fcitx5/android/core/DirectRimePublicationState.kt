@@ -109,12 +109,7 @@ internal class DirectRimePublicationState(
                 if (displayIdx < validPermutation.size) {
                     val moved = candidates[validPermutation[displayIdx]]
                     val slotLabel = candidates[displayIdx].label
-                    if (moved.label == slotLabel) moved else CandidateWord(
-                        slotLabel,
-                        moved.text,
-                        moved.comment,
-                        moved.hideComment,
-                    )
+                    if (moved.label == slotLabel) moved else moved.copy(label = slotLabel)
                 } else candidates[displayIdx]
             }
         } else candidates
