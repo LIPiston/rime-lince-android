@@ -408,6 +408,15 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
             summary = R.string.toolbar_candidate_animation_summary,
         )
 
+        // 非编辑模式下，在工具栏空白处或工具栏按钮上向下滑动是否收起输入法。
+        // 编辑工具栏时手势始终停用；隐藏键盘按钮的点击不受此开关影响。
+        val toolbarSwipeDownToHideKeyboard = switch(
+            R.string.toolbar_swipe_down_hide_keyboard,
+            "toolbar_swipe_down_hide_keyboard",
+            true,
+            summary = R.string.toolbar_swipe_down_hide_keyboard_summary,
+        )
+
         // ===== Split keyboard settings =====
         // Note: Threshold and gap are managed exclusively via SplitKeyboardCalibrationActivity
         // They are stored in Keyboard category to trigger InputView refresh when changed

@@ -115,6 +115,13 @@ import kotlin.math.hypot
 import kotlin.math.min
 
 
+/** 非编辑模式下，下滑工具栏或工具栏按钮是否应当收起输入法。 */
+internal fun shouldCloseKeyboardOnToolbarSwipe(
+    toolbarEditing: Boolean,
+    preferenceEnabled: Boolean
+): Boolean = !toolbarEditing && preferenceEnabled
+
+
 class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(KawaiiBarComponent::class),
     InputBroadcastReceiver {
 
@@ -168,6 +175,7 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
     private val clipboardMaskSensitive by prefs.clipboard.clipboardMaskSensitive
     private val expandedCandidateStyle by prefs.keyboard.expandedCandidateStyle
     private val toolbarNumRowOnPassword by prefs.keyboard.toolbarNumRowOnPassword
+    private val toolbarSwipeDownToHideKeyboard by prefs.keyboard.toolbarSwipeDownToHideKeyboard
     private val preferredVoiceInput by prefs.keyboard.preferredVoiceInput
 
     private var clipboardTimeoutJob: Job? = null
@@ -358,7 +366,9 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
     }
 
     private val swipeDownExpandCallback = CustomGestureView.OnGestureListener { _, e ->
-        if (e.type == CustomGestureView.GestureType.Up && e.totalY > 0) {
+        if (shouldCloseKeyboardOnToolbarSwipe(toolbarEditing, toolbarSwipeDownToHideKeyboard) &&
+            e.type == CustomGestureView.GestureType.Up && e.totalY > 0
+        ) {
             hideKeyboardAndExitAdjustingMode()
             true
         } else false
@@ -389,7 +399,8 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
                 }
                 CustomGestureView.GestureType.Up -> {
                     val handled = when (angle) {
-                        in -45f..45f if distance > v.swipeThresholdY -> {
+                        in -45f..45f if distance > v.swipeThresholdY &&
+                            shouldCloseKeyboardOnToolbarSwipe(toolbarEditing, toolbarSwipeDownToHideKeyboard) -> {
                             hideKeyboardAndExitAdjustingMode()
                             true
                         }
@@ -408,7 +419,9 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
             }
         }
 
-        if (e.type == CustomGestureView.GestureType.Up && abs(e.totalY) > abs(e.totalX) && e.totalY > 0) {
+        if (shouldCloseKeyboardOnToolbarSwipe(toolbarEditing, toolbarSwipeDownToHideKeyboard) &&
+            e.type == CustomGestureView.GestureType.Up && abs(e.totalY) > abs(e.totalX) && e.totalY > 0
+        ) {
             hideKeyboardAndExitAdjustingMode()
             true
         } else false
@@ -978,11 +991,11 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
     private val pages by lazy {
         KawaiiBarPages(context).apply {
             onSwipeDown = {
-                if (toolbarEditing) {
-                    false
-                } else {
+                if (shouldCloseKeyboardOnToolbarSwipe(toolbarEditing, toolbarSwipeDownToHideKeyboard)) {
                     hideKeyboardAndExitAdjustingMode()
                     true
+                } else {
+                    false
                 }
             }
             isFocusable = false
