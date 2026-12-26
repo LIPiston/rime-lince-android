@@ -172,6 +172,8 @@ abstract class BaseExpandedCandidateWindow<T : BaseExpandedCandidateWindow<T>>(t
         Pager(
             config = PagingConfig(
                 pageSize = 48,
+                initialLoadSize = 48,
+                prefetchDistance = 36,
                 enablePlaceholders = false
             ),
             pagingSourceFactory = {

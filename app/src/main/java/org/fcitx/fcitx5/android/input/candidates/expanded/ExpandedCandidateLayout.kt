@@ -11,6 +11,7 @@ import android.graphics.drawable.Drawable
 import android.view.Gravity
 import android.widget.ScrollView
 import androidx.constraintlayout.widget.ConstraintLayout
+import androidx.recyclerview.widget.RecyclerView
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
@@ -99,10 +100,17 @@ class ExpandedCandidateLayout(context: Context, theme: Theme) : ConstraintLayout
     private val keyVerticalMargin by ThemeManager.prefs.keyVerticalMargin
     private val keyVerticalMarginLandscape by ThemeManager.prefs.keyVerticalMarginLandscape
 
-    val recyclerView = recyclerView {
+    val recyclerView: RecyclerView = object : RecyclerView(context) {
+        override fun fling(velocityX: Int, velocityY: Int): Boolean {
+            val maxAbs = context.dp(MAX_FLING_VELOCITY_DP)
+            return super.fling(velocityX, velocityY.coerceIn(-maxAbs, maxAbs))
+        }
+    }.apply {
         // disable item cross-fade animation
         itemAnimator = null
         isVerticalScrollBarEnabled = false
+        setItemViewCacheSize(24)
+        recycledViewPool.setMaxRecycledViews(0, 48)
     }
 
     val tabsContainer = constraintLayout { visibility = android.view.View.GONE }
@@ -203,5 +211,9 @@ class ExpandedCandidateLayout(context: Context, theme: Theme) : ConstraintLayout
      */
     fun resetPosition(position: Int) {
         recyclerView.scrollToPosition(position)
+    }
+
+    companion object {
+        private const val MAX_FLING_VELOCITY_DP = 1820
     }
 }

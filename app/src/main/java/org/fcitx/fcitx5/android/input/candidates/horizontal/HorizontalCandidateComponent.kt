@@ -169,8 +169,12 @@ class HorizontalCandidateComponent :
          * `40 − 2*10 − 2*8 = 4dp`，短候选会被 AutoScaleTextView 压扁。
          */
         private const val ITEM_HORIZONTAL_PADDING_DP = 4
-        private const val HORIZONTAL_PREFETCH_SIZE = 24
-        private const val HORIZONTAL_PREFETCH_THRESHOLD = 8
+        private const val HORIZONTAL_PREFETCH_SIZE = 32
+        private const val HORIZONTAL_PREFETCH_THRESHOLD = 16
+        private const val MAX_FLING_VELOCITY_DP = 1820
+
+        internal fun clampFlingVelocity(velocity: Int, maxAbs: Int): Int =
+            velocity.coerceIn(-maxAbs, maxAbs)
 
         fun itemMinWidthDp(): Int = ITEM_MIN_WIDTH_DP
 
@@ -329,7 +333,9 @@ class HorizontalCandidateComponent :
                     val merged = horizontalLoadedCandidates + batch
                     horizontalLoadedCandidates = merged
                     horizontalHasMore = batch.size >= HORIZONTAL_PREFETCH_SIZE
-                    updateCandidates(merged, -1, lastRenderedActiveIndex)
+                    // Same engine composition/context: appending horizontal tail items must not
+                    // bump candidateGeneration and trigger an expanded-panel reload.
+                    updateCandidates(merged, -1, lastRenderedActiveIndex, advanceGeneration = false)
                 }
             }
             if (candidateTouchActive) {
@@ -648,6 +654,11 @@ class HorizontalCandidateComponent :
                 }
             }
 
+            override fun fling(velocityX: Int, velocityY: Int): Boolean {
+                val maxAbs = context.dp(MAX_FLING_VELOCITY_DP)
+                return super.fling(clampFlingVelocity(velocityX, maxAbs), velocityY)
+            }
+
             override fun onDetachedFromWindow() {
                 candidateTouchEpoch++
                 candidateTouchActive = false
@@ -805,13 +816,19 @@ class HorizontalCandidateComponent :
         candidates: Array<CandidateWord>,
         total: Int,
         activeIndex: Int,
+        advanceGeneration: Boolean = true,
     ) {
         val sameWindow = adapter.indexOffset == 0 && adapter.total == total &&
             adapter.activeIndex == activeIndex && adapter.candidates.contentEquals(candidates)
         // 先推进 generation 再更新 adapter：adapter 的 notify 会触发一次布局，
         // 那次布局的 onLayoutCompleted 正是读取 generation 的地方。
-        // 候选内容没变（例如只移动了高亮）时 generation 不动，展开面板就不会重新分页。
-        val generationChanged = candidateGeneration.onCandidates(candidates, total)
+        // 候选内容没变（例如只移动了高亮）或仅横向追加同一代次的尾部候选时，
+        // generation 不动，展开面板就不会重新分页。
+        val generationChanged = if (advanceGeneration) {
+            candidateGeneration.onCandidates(candidates, total)
+        } else {
+            false
+        }
         // Always use natural fixed candidate width & spacing regardless of candidate count or
         // candidate bar width so horizontal scrolling feels uniform across all inputs.
         layoutMinWidth = 0

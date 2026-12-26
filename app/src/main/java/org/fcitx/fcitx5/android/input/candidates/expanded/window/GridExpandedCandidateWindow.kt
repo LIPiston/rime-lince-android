@@ -46,6 +46,8 @@ class GridExpandedCandidateWindow :
     override val layoutManager by lazy {
         GridLayoutManager(context, gridSpanCount).apply {
             spanSizeLookup = SpanHelper(adapter, this)
+            isItemPrefetchEnabled = true
+            initialPrefetchItemCount = gridSpanCount * 2
         }
     }
 

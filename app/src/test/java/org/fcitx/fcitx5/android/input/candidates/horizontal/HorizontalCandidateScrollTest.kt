@@ -56,6 +56,7 @@ class HorizontalCandidateScrollTest {
                 ReflectionHelpers.ClassParameter.from(Array<CandidateWord>::class.java, arrayOf(CandidateWord("1", "你", ""))),
                 ReflectionHelpers.ClassParameter.from(Int::class.javaPrimitiveType, -1),
                 ReflectionHelpers.ClassParameter.from(Int::class.javaPrimitiveType, -1),
+                ReflectionHelpers.ClassParameter.from(Boolean::class.javaPrimitiveType, true),
             )
 
             assertEquals(0, ReflectionHelpers.getField<Int>(component, "layoutMinWidth"))
@@ -66,6 +67,10 @@ class HorizontalCandidateScrollTest {
             val lp = holder.itemView.layoutParams
             assertEquals(ViewGroup.LayoutParams.WRAP_CONTENT, lp.width)
             assertEquals(ViewGroup.LayoutParams.MATCH_PARENT, lp.height)
+
+            assertEquals(1000, HorizontalCandidateComponent.clampFlingVelocity(5000, 1000))
+            assertEquals(-1000, HorizontalCandidateComponent.clampFlingVelocity(-5000, 1000))
+            assertEquals(420, HorizontalCandidateComponent.clampFlingVelocity(420, 1000))
         } finally {
             controller.pause().stop().destroy()
         }

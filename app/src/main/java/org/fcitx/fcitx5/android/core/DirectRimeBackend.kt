@@ -943,7 +943,7 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
         val selectionContext = CandidateActionContext(expected.generation, expectedVersion)
         val count = limit.coerceIn(1, 256)
         if (offset < 0 || offset > Int.MAX_VALUE - count) return emptyArray()
-        return readCandidatePage(offset, count) { start, size ->
+        return readCandidatePage(offset, count, batchSize = 24) { start, size ->
             onOwner {
                 if (!interactionTargets.candidatePageStillCurrent(expected, expectedVersion)) return@onOwner null
                 trace("rime.direct.candidate_batch") {
