@@ -335,7 +335,7 @@ def generate(destination, release=False):
         raise ValueError('Cannot locate saved switch overlay target')
     default = default.replace('  save_options:\n',
         '  # Android: seed defaults once; saved user choices take precedence.\n'
-        '  initial_options:\n    prediction: true\n    emoji: true\n'
+        '  initial_options:\n    prediction: true\n    prediction_direct_backspace: true\n    emoji: true\n'
         '  save_options:\n    - ascii_mode\n    - prediction\n    - prediction_direct_backspace\n')
     data['default.yaml'] = default.encode()
     data['lince.dict.yaml'] = without_sogou_hotwords(data['lince.dict.yaml'])
