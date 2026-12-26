@@ -320,8 +320,9 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
         idleUi.setEditing(enabled)
         if (candidateUiCreated) {
             candidateUi.expandButton.swipeEnabled = !enabled &&
-                suggestionContext == null && expandButtonStateMachine.currentState != Hidden
+                expandButtonStateMachine.currentState != Hidden
             if (enabled) candidateUi.expandButton.cancelGestures()
+            updateSuggestionButton()
         }
     }
 
@@ -878,20 +879,27 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
     private var preeditIsEmpty = true
     private var suggestionContext: org.fcitx.fcitx5.android.core.CandidateActionContext? = null
 
-    // Only reuse the vacant expand slot. Overflow and expanded menus keep their controls.
+    // Show a dedicated X button to the left of the expand button when suggestions can be dismissed.
     private fun updateSuggestionButton() {
+        if (!candidateUiCreated) return
         val expected = suggestionContext
-        if (!preeditIsEmpty || expected == null) {
-            setExpandButtonEnabled(false)
-            return
+        val show = preeditIsEmpty &&
+            expected != null &&
+            !toolbarEditing &&
+            expandButtonStateMachine.currentState != ClickToDetachWindow
+        val prefs = AppPrefs.getInstance()
+        val animate = !prefs.advanced.disableAnimation.getValue() &&
+            prefs.keyboard.toolbarCandidateAnimation.getValue()
+        if (show) {
+            candidateUi.dismissSuggestionsButton.setOnClickListener {
+                suggestionContext?.let { current ->
+                    service.postFcitxKeyJob { dismissSuggestions(current) }
+                }
+            }
+        } else {
+            candidateUi.dismissSuggestionsButton.setOnClickListener(null)
         }
-        candidateUi.expandButton.apply {
-            swipeEnabled = false
-            setIcon(R.drawable.ic_settings_close)
-            contentDescription = context.getString(R.string.dismiss_suggestions)
-            setOnClickListener { service.postFcitxKeyJob { dismissSuggestions(expected) } }
-        }
-        setExpandButtonEnabled(true)
+        candidateUi.setDismissSuggestionsVisible(show, animate)
     }
 
     val expandButtonStateMachine = ExpandButtonStateMachine.new {
@@ -905,9 +913,10 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
                 setExpandButtonEnabled(true)
             }
             Hidden -> {
-                updateSuggestionButton()
+                setExpandButtonEnabled(false)
             }
         }
+        updateSuggestionButton()
     }
 
     // set expand candidate button to create expand candidate
@@ -938,7 +947,7 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
 
     // should be used with setExpandButtonToAttach or setExpandButtonToDetach
     private fun setExpandButtonEnabled(enabled: Boolean) {
-        candidateUi.expandButton.visibility = if (enabled) View.VISIBLE else View.INVISIBLE
+        candidateUi.expandButton.visibility = if (enabled) View.VISIBLE else View.GONE
     }
 
     private fun switchUiByState(state: KawaiiBarStateMachine.State) {
@@ -1118,7 +1127,7 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
 
     override fun onPreeditEmptyStateUpdate(empty: Boolean) {
         preeditIsEmpty = empty
-        if (suggestionContext != null && expandButtonStateMachine.currentState == Hidden) updateSuggestionButton()
+        updateSuggestionButton()
         barStateMachine.push(PreeditUpdated, PreeditEmpty to empty)
     }
 
@@ -1130,7 +1139,7 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
 
         val previous = suggestionContext
         suggestionContext = if (useFloatingAlways) null else data.candidates.firstOrNull()?.selectionTarget?.context
-        if (expandButtonStateMachine.currentState == Hidden && previous != suggestionContext && preeditIsEmpty) {
+        if (previous != suggestionContext) {
             updateSuggestionButton()
         }
         if (useFloatingAlways) {

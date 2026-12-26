@@ -187,7 +187,7 @@ open class HorizontalCandidateViewAdapter(
         ui.setHorizontalOverflowEnabled(horizontalOverflowEnabled)
         ui.root.apply {
             minimumWidth = dp(HorizontalCandidateComponent.itemMinWidthDp())
-            layoutParams = FlexboxLayoutManager.LayoutParams(wrapContent, matchParent)
+            layoutParams = RecyclerView.LayoutParams(wrapContent, matchParent)
         }
         // 高亮外间距/内间距与 HorizontalCandidateComponent.predictRowOverflow 同口径：
         // 外间距 4dp（格子边缘 ↔ 高亮，上下左右都一样），内间距 = 「候选栏高亮边距」设置项
