@@ -395,6 +395,7 @@ class KeyboardGroupFragment : ManagedPreferenceFragment(AppPrefs.getInstance().k
                 "toolbar_height_percent", "toolbar_candidate_animation",
                 "inline_suggestions", "toolbar_num_row_on_password",
                 "toolbar_swipe_down_hide_keyboard",
+                "toolbar_show_hide_keyboard_button",
             ),
             GROUP_CANDIDATE to setOf(
                 "horizontal_candidate_style", "horizontal_candidate_overflow_scroll",

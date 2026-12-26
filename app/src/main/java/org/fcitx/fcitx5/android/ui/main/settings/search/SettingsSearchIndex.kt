@@ -189,6 +189,7 @@ object SettingsSearchIndex {
         R.string.toolbar_height_percent to "toolbar_height_percent",
         R.string.toolbar_candidate_animation to "toolbar_candidate_animation",
         R.string.toolbar_swipe_down_hide_keyboard to "toolbar_swipe_down_hide_keyboard",
+        R.string.toolbar_show_hide_keyboard_button to "toolbar_show_hide_keyboard_button",
         R.string.inline_suggestions to "inline_suggestions",
         R.string.toolbar_num_row_on_password to "toolbar_num_row_on_password",
 
@@ -875,6 +876,14 @@ object SettingsSearchIndex {
             listOf(
                 "swipe down", "hide keyboard", "下滑", "向下滑", "隐藏键盘", "收起输入法",
                 "工具栏", "toolbar", "手势"
+            ),
+            route = keyboard(TOOLBAR),
+        ),
+        SettingsSearchEntry(
+            R.string.toolbar_show_hide_keyboard_button, P_KEYBOARD + R.string.keyboard_category_toolbar,
+            listOf(
+                "hide keyboard button", "收起键盘", "隐藏键盘按钮", "关闭输入法按钮",
+                "非全面屏", "工具栏", "toolbar"
             ),
             route = keyboard(TOOLBAR),
         ),

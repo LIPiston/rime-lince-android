@@ -176,7 +176,13 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
     private val expandedCandidateStyle by prefs.keyboard.expandedCandidateStyle
     private val toolbarNumRowOnPassword by prefs.keyboard.toolbarNumRowOnPassword
     private val toolbarSwipeDownToHideKeyboard by prefs.keyboard.toolbarSwipeDownToHideKeyboard
+    private val toolbarShowHideKeyboardButton = prefs.keyboard.toolbarShowHideKeyboardButton
     private val preferredVoiceInput by prefs.keyboard.preferredVoiceInput
+
+    private val onHideKeyboardButtonToggleListener =
+        ManagedPreference.OnChangeListener<Boolean> { _, enabled ->
+            _idleUi?.setHideKeyboardButtonVisible(enabled)
+        }
 
     private var clipboardTimeoutJob: Job? = null
     private var clipboardPreviewJob: Job? = null
@@ -577,6 +583,16 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
             swipeThresholdY = dp(resolveHeightDp().toFloat())
             onGestureListener = swipeHideKeyboardCallback
         }
+        ui.hideKeyboardButton.apply {
+            setOnClickListener {
+                restoreVirtualKeyboardMode()
+                hideKeyboardAndExitAdjustingMode()
+            }
+            swipeEnabled = true
+            swipeThresholdY = dp(resolveHeightDp().toFloat())
+            onGestureListener = swipeHideKeyboardCallback
+        }
+        ui.setHideKeyboardButtonVisible(toolbarShowHideKeyboardButton.getValue())
         ui.voiceInputFinishButton.setOnClickListener {
             if (VoiceInputProviderManager.isActive()) {
                 ui.showVoiceStatus(service.getString(R.string.voice_status_recognizing))
@@ -945,7 +961,7 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
                 }
             )
         }
-        candidateUi.expandButton.setIcon(R.drawable.ic_baseline_expand_more_24)
+        candidateUi.expandButton.setIcon(R.drawable.ic_baseline_keyboard_arrow_right_24)
         candidateUi.expandButton.contentDescription = context.getString(R.string.expand_candidates_list)
     }
 
@@ -1022,6 +1038,7 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
         val height = resolveHeightPx(context).toFloat()
         candidateUi.expandButton.swipeThresholdY = height
         idleUi.menuButton.swipeThresholdY = height
+        idleUi.hideKeyboardButton.swipeThresholdY = height
     }
 
     override fun onScopeSetupFinished(scope: DynamicScope) {
@@ -1036,6 +1053,7 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
         ClipboardManager.addOnUpdateListener(onClipboardUpdateListener)
         clipboardSuggestion.registerOnChangeListener(onClipboardSuggestionUpdateListener)
         clipboardItemTimeout.registerOnChangeListener(onClipboardTimeoutUpdateListener)
+        toolbarShowHideKeyboardButton.registerOnChangeListener(onHideKeyboardButtonToggleListener)
         // Installed under this component's identity so teardown can release exactly these
         // callbacks (see VoiceInputProviderManager.releaseUiCallbacks). They capture idleUi
         // and the service, so leaving them installed after detach pinned the whole InputView
@@ -1099,6 +1117,7 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
         ClipboardManager.removeOnUpdateListener(onClipboardUpdateListener)
         clipboardSuggestion.unregisterOnChangeListener(onClipboardSuggestionUpdateListener)
         clipboardItemTimeout.unregisterOnChangeListener(onClipboardTimeoutUpdateListener)
+        toolbarShowHideKeyboardButton.unregisterOnChangeListener(onHideKeyboardButtonToggleListener)
     }
 
     override fun onStartInput(info: EditorInfo, capFlags: CapabilityFlags, restarting: Boolean) {

@@ -68,4 +68,27 @@ class ToolbarSwipeDownHidePreferenceTest {
         assertEquals(key, entry.preferenceKey)
         assertEquals(SettingsRoute.KeyboardGroup(KeyboardGroupFragment.GROUP_TOOLBAR), entry.route)
     }
+
+    @Test fun hideKeyboardButtonDefaultsOffAndStaysInToolbarGroup() {
+        val buttonKey = "toolbar_show_hide_keyboard_button"
+        val prefs = AppPrefs(storage).keyboard
+        assertFalse(prefs.toolbarShowHideKeyboardButton.getValue())
+        assertFalse(storage.contains(buttonKey))
+
+        val switch = prefs.managedPreferencesUi.single { it.key == buttonKey } as ManagedPreferenceUi.Switch
+        assertEquals(R.string.toolbar_show_hide_keyboard_button, switch.title)
+        assertEquals(R.string.toolbar_show_hide_keyboard_button_summary, switch.summary)
+        assertFalse(switch.defaultValue)
+
+        assertTrue(buttonKey in KeyboardGroupFragment.KEYS_BY_GROUP.getValue(KeyboardGroupFragment.GROUP_TOOLBAR))
+
+        val entry = SettingsSearchIndex.entries(context).single {
+            it.titleRes == R.string.toolbar_show_hide_keyboard_button
+        }
+        assertEquals(buttonKey, entry.preferenceKey)
+        assertEquals(SettingsRoute.KeyboardGroup(KeyboardGroupFragment.GROUP_TOOLBAR), entry.route)
+
+        prefs.toolbarShowHideKeyboardButton.setValue(true)
+        assertTrue(AppPrefs(storage).keyboard.toolbarShowHideKeyboardButton.getValue())
+    }
 }

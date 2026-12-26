@@ -35,6 +35,7 @@ import org.fcitx.fcitx5.android.input.keyboard.CommonKeyActionListener
 import org.fcitx.fcitx5.android.input.popup.PopupComponent
 import splitties.dimensions.dp
 import splitties.views.dsl.constraintlayout.after
+import splitties.views.dsl.constraintlayout.before
 import splitties.views.dsl.constraintlayout.centerVertically
 import splitties.views.dsl.constraintlayout.constraintLayout
 import splitties.views.dsl.constraintlayout.endOfParent
@@ -77,6 +78,8 @@ class IdleUi(
         // the drag while the status-area editor is moving a toolbar button.
         menuButton.swipeEnabled = !enabled
         if (enabled) menuButton.cancelGestures()
+        hideKeyboardButton.swipeEnabled = !enabled
+        if (enabled) hideKeyboardButton.cancelGestures()
         numberRow.collapseGestureEnabled = !enabled
     }
 
@@ -111,6 +114,16 @@ class IdleUi(
         if (toolbarToggleConfig.label.isNullOrEmpty()) {
             contentDescription = ctx.getString(R.string.status_area)
         }
+    }
+
+    val hideKeyboardButton = ToolButton(ctx, R.drawable.ic_baseline_arrow_drop_down_24, theme, barStyle = true).apply {
+        fixedButtonPresses.watch(this)
+        contentDescription = ctx.getString(R.string.hide_keyboard)
+        visibility = View.GONE
+    }
+
+    fun setHideKeyboardButtonVisible(visible: Boolean) {
+        hideKeyboardButton.visibility = if (visible) View.VISIBLE else View.GONE
     }
 
     val buttonsUi = ButtonsBarUi(ctx, theme, buttonsConfig)
@@ -200,14 +213,18 @@ class IdleUi(
             startOfParent()
             centerVertically()
         })
+        add(hideKeyboardButton, lParams(size, size) {
+            endOfParent()
+            centerVertically()
+        })
         add(animator, lParams(matchConstraints, matchParent) {
             after(menuButton)
-            endOfParent()
+            before(hideKeyboardButton)
             centerVertically()
         })
         add(voiceStatusBar, lParams(matchConstraints, matchParent) {
             after(menuButton)
-            endOfParent()
+            before(hideKeyboardButton)
             centerVertically()
         })
     }
@@ -233,11 +250,14 @@ class IdleUi(
         // 固定按钮是正方形（边长 = 栏高），所以图标上限跟着栏高走：
         // 栏调高它们才有空间长大，栏压矮时又被自动收住。
         val slotDp = KawaiiBarComponent.resolveHeightDp()
-        menuButton.updateLayoutParams<androidx.constraintlayout.widget.ConstraintLayout.LayoutParams> {
-            width = size
-            height = size
+        listOf(menuButton, hideKeyboardButton).forEach { button ->
+            button.updateLayoutParams<androidx.constraintlayout.widget.ConstraintLayout.LayoutParams> {
+                width = size
+                height = size
+            }
+            button.applyToolbarScale(scale, slotDp)
         }
-        menuButton.applyToolbarScale(scale, slotDp)
+        hideKeyboardButton.swipeThresholdY = size.toFloat()
         voiceInputFinishButton.updateLayoutParams<LinearLayout.LayoutParams> { width = size }
         voiceInputFinishButton.applyToolbarScale(scale, slotDp)
         buttonsUi.refreshLayout()
