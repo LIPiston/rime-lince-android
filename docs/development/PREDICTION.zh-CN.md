@@ -1,6 +1,6 @@
 # 方案联想功能维护与验证
 
-导航：[文档索引](../DOCUMENTATION.zh-CN.md) · [资源与许可](../CREDITS.zh-CN.md) · [候选重排计划](../CANDIDATE_RERANKING_PLAN.zh-CN.md) · [资源构建说明](../native/README.md#离线联想资源)
+导航：[文档索引](../DOCUMENTATION.zh-CN.md) · [资源与许可](../CREDITS.zh-CN.md) · [候选重排文档](../CANDIDATE_RERANKING.zh-CN.md) · [资源构建说明](../native/README.md#离线联想资源)
 
 方案开关“联想”控制中文上屏后的接续词预测。它读取最近一次合法中文提交并显示有限数量的后续候选；选择接续词后可继续预测。联想候选仍由 Rime 生成，并通过现有 Direct Rime owner 的候选选择路径提交。
 

@@ -1,6 +1,6 @@
 # 候选重排对照评测
 
-导航：[文档索引](../DOCUMENTATION.zh-CN.md) · [候选重排实施计划](../CANDIDATE_RERANKING_PLAN.zh-CN.md) · [整段拼音纠错评测](CORRECTION_EVALUATION.zh-CN.md)
+导航：[文档索引](../DOCUMENTATION.zh-CN.md) · [候选重排文档](../CANDIDATE_RERANKING.zh-CN.md) · [整段拼音纠错评测](CORRECTION_EVALUATION.zh-CN.md)
 
 `tools/candidate-rerank-eval/evaluate.py` 只比较从真实 Android／native 链路捕获的候选顺序，不实现排序模型，也不接入产品代码。Android 测试 `DirectRimeFrontendTest.captureCandidateRerankCorpus` 可用内置合成开发集生成捕获文件；它通过真实 owner 读取候选，并对唯一目标候选做提交映射探测。2026-12-24 在 OnePlus 7 GM1901、Android 16/API 36、arm64-v8a 上捕获 42 个开发样本，候选均可用且 42/42 个映射探测匹配。2026-12-24 对上下文采集改动再次运行时，设备在测试完成前断开，未收到有效报告；该次失败不覆盖此前成功捕获。2026-12-25 关闭自动纠错并固定构建时间后，同一对 app／AndroidTest APK 两次捕获的 42 个样本与映射结果完全一致。此前未固定纠错配置的重复捕获曾出现 2/42 个候选集合差异；旧报告不带配置身份，不能与新报告混配，也不能把其差异直接归因于上下文。采集器每例只检查一个候选，未覆盖所有显示位置、分页或删除；该公开开发集不能作为独立验收集，最终默认关闭宿主采集的版本另行捕获后，42 个样本候选与前述受控捕获一致，42/42 映射探测匹配。采集器直接走 owner API，不读取宿主前文；宿主采集的正确性须另用触摸／编辑器测试验证。当前没有重排器，因此没有质量提升结论；已有独立的按键 API 冒烟耗时诊断，尚无配对性能或直接能耗验收结论。
 
