@@ -21,6 +21,7 @@ import androidx.preference.PreferenceCategory
 import androidx.preference.PreferenceGroup
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.ui.common.PaddingPreferenceFragment
+import org.fcitx.fcitx5.android.ui.main.settings.behavior.KeyboardGroupFragment
 import org.fcitx.fcitx5.android.ui.main.settings.SettingsRoute
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.KeyboardGroupFragment
 import org.fcitx.fcitx5.android.ui.main.stats.InputStatsActivity
@@ -114,9 +115,7 @@ class MainFragment : PaddingPreferenceFragment() {
                     schema != null -> schema.shortText
                     else -> getString(R.string.rime_switch_unavailable)
                 }
-                // TODO(md3e-input-scheme): the scheme page will own switches after that branch merges.
-                findPreference<Preference>("home_scheme")?.summary = getString(
-                    R.string.settings_home_scheme_switches_location, schemeLabel)
+                findPreference<Preference>("home_scheme")?.summary = schemeLabel
                 refreshHomeSubtitle()
             }
         }
@@ -218,16 +217,17 @@ class MainFragment : PaddingPreferenceFragment() {
                     R.string.settings_group_input_summary
                 )
                 addDestinationPreference(
-                    R.string.settings_group_intelligence,
+                addDestinationPreference(
+                    R.string.settings_group_ai,
                     R.drawable.ic_baseline_auto_awesome_24,
-                    SettingsRoute.SettingsGroup(SettingsGroupSpecs.ID_INTELLIGENCE),
-                    R.string.settings_group_intelligence_summary
+                    SettingsRoute.SettingsGroup(SettingsGroupSpecs.ID_AI),
+                    R.string.settings_group_ai_summary
                 )
                 addDestinationPreference(
                     R.string.keyboard_category_voice,
                     R.drawable.ic_baseline_keyboard_voice_24,
                     SettingsRoute.KeyboardGroup(KeyboardGroupFragment.GROUP_VOICE),
-                    R.string.settings_home_voice_summary
+                    R.string.settings_voice_summary
                 )
             }
 

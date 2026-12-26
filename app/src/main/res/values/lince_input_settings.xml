@@ -13,7 +13,16 @@
     <string name="rime_switch_full_shape">全角字符</string>
     <string name="rime_switch_single_char">辅码单字优先</string>
     <string name="rime_switch_prediction">联想</string>
-    <string name="lince_input_correction">纠错</string>
+    <string name="lince_input_correction">纠错与模糊音</string>
+    <string name="lince_fuzzy_settings">模糊音与旧时拼写</string>
+    <string name="lince_fuzzy_settings_summary">声母、韵母、音节模糊音与旧时拼写</string>
+    <string name="lince_fuzzy_rules">拼写宽容规则</string>
+    <string name="settings_group_ai">智能增强</string>
+    <string name="settings_group_ai_summary">长句模型、上下文候选重排与个人偏好</string>
+    <string name="settings_section_language_model">语言模型</string>
+    <string name="settings_section_context_rerank">上下文候选重排</string>
+    <string name="settings_section_experimental">实验功能</string>
+    <string name="settings_voice_summary">选择外部 Android 语音服务</string>
     <string name="lince_fuzzy_initials">声母模糊音</string>
     <string name="lince_fuzzy_finals">韵母模糊音</string>
     <string name="lince_fuzzy_syllables">音节模糊音</string>

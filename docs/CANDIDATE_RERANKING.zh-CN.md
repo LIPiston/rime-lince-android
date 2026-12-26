@@ -9,7 +9,7 @@
 | 层次 | 能力 | 默认状态与入口 |
 | --- | --- | --- |
 | 上下文许可管道 | 宿主短前文（最多 16 个连续汉字）与隐私许可 | **默认拒绝隐私会话**。`DirectRimeBackend` 唯一 owner 校验 `generation` / `candidateVersion` / 原生 `hostContextAllowed`；密码、敏感框、禁止学习、方案隐私模式和 Direct Boot 均拒绝读取。 |
-| 静态词对重排（`LCP1`） | 离线 `Qwen2.5-1.5B` 教师蒸馏 + 精确竞争闭包裁剪 | **默认开启**（`AppPrefs.Internal.contextPairRerankEnabled = true`）。位于「输入与候选 → 长句相关 → 上下文候选重排」，可随时关闭。 |
+| 静态词对重排（`LCP1`） | 离线 `Qwen2.5-1.5B` 教师蒸馏 + 精确竞争闭包裁剪 | **默认开启**（`AppPrefs.Internal.contextPairRerankEnabled = true`）。位于「智能增强 → 上下文候选重排」，可随时关闭。 |
 | 个人上下文偏好 | 本地确认上屏短前文词对记忆（30 天半衰期） | **默认关闭**（`AppPrefs.Internal.personalContextPreferenceEnabled = false`）。同组提供开关与「清空个人上下文偏好」。 |
 | 可选端侧 ONNX 神经重排 | `LCP1` 未命中时的异步混合回退（`bge-small-zh-v1.5` / `minirbt-h256`） | **默认关闭**（`AppPrefs.Internal.neuralRerankEnabled = false`）。独立设置页 [NeuralRerankSettingsFragment.kt](../app/src/main/java/org/fcitx/fcitx5/android/ui/main/settings/behavior/NeuralRerankSettingsFragment.kt)（`SettingsRoute.NeuralRerankSettings`，API 24+ 可见）。 |
 
@@ -66,7 +66,7 @@
 ### 架构与模型包
 
 - **运行库**：`com.microsoft.onnxruntime:onnxruntime-android:1.22.0`（MIT，`arm64-v8a` / `x86_64` 全 16 KiB 对齐，`minSdk 23` 保留并按运行时 `API 24+` 保护）。不引入任何端侧 LLM。
-- **独立设置页**：[NeuralRerankSettingsFragment.kt](../app/src/main/java/org/fcitx/fcitx5/android/ui/main/settings/behavior/NeuralRerankSettingsFragment.kt)（`SettingsRoute.NeuralRerankSettings`，入口位于「输入与候选 → 长句相关 → 神经上下文重排（实验）」），支持开关持久化、模型选择、从官方 Release 下载并校验 SHA-256、本地 `.zip` 导入、删除及来源／许可跳转。
+- **独立设置页**：[NeuralRerankSettingsFragment.kt](../app/src/main/java/org/fcitx/fcitx5/android/ui/main/settings/behavior/NeuralRerankSettingsFragment.kt)（`SettingsRoute.NeuralRerankSettings`，入口位于「智能增强 → 神经上下文重排（实验）」），支持开关持久化、模型选择、从官方 Release 下载并校验 SHA-256、本地 `.zip` 导入、删除及来源／许可跳转。
 - **可选模型包**（不随 APK 打包、不改 `rime-lince` 子模块，保存在 `noBackupFilesDir/neural-rerank/`，固定发行 [`chinese-ime-tiny-rerank` `v1.0.0`](https://github.com/LIPiston/chinese-ime-tiny-rerank/releases/tag/v1.0.0)）：
   - `BAAI/bge-small-zh-v1.5`（MIT，裁剪词表 `INT8-full`，`12.93 MB` zip，推荐 2 线程）：GM1901 `batch=5, seq=10` 延迟 `p50` `15.7/9.8/6.4 ms`（1/2/4T），叠加 `LCP1` `m>=2.0` 达到 **`838/900`**（`+37/-1`）。
   - `hfl/minirbt-h256`（Apache-2.0，裁剪词表 `INT8`，`9.67 MB` zip，推荐 1 线程）：GM1901 `p50` `8.6/6.5/5.0 ms`（1/2/4T），叠加 `LCP1` `m>=2.0` 达到 **`829/900`**（`+30/-3`）。
