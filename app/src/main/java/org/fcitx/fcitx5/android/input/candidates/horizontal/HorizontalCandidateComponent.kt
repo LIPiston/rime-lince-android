@@ -7,19 +7,13 @@ package org.fcitx.fcitx5.android.input.candidates.horizontal
 
 import android.graphics.Canvas
 import android.graphics.Rect
-import android.graphics.Typeface
 import android.os.Looper
-import android.text.TextPaint
-import android.util.TypedValue
 import android.view.inputmethod.EditorInfo
 import android.view.MotionEvent
 import android.view.View
 import android.content.res.Configuration
 import android.graphics.drawable.ShapeDrawable
 import android.graphics.drawable.shapes.RectShape
-import android.text.style.AbsoluteSizeSpan
-import androidx.core.text.buildSpannedString
-import androidx.core.text.inSpans
 import androidx.core.view.updateLayoutParams
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -36,7 +30,6 @@ import org.fcitx.fcitx5.android.core.CandidateActionContext
 import org.fcitx.fcitx5.android.core.CapabilityFlags
 import org.fcitx.fcitx5.android.core.CandidateWord
 import org.fcitx.fcitx5.android.daemon.FcitxDisconnectedException
-import org.fcitx.fcitx5.android.input.candidates.appendCandidateText
 import org.fcitx.fcitx5.android.core.sameSelectionTargets
 import org.fcitx.fcitx5.android.core.FcitxEvent
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
@@ -46,15 +39,16 @@ import org.fcitx.fcitx5.android.input.bar.ExpandButtonStateMachine.BooleanKey.Ex
 import org.fcitx.fcitx5.android.input.bar.ExpandButtonStateMachine.TransitionEvent.ExpandedCandidatesUpdated
 import org.fcitx.fcitx5.android.input.bar.KawaiiBarComponent
 import org.fcitx.fcitx5.android.input.broadcast.PagedCandidateReceiver
-import org.fcitx.fcitx5.android.input.AutoScaleTextView
 import org.fcitx.fcitx5.android.input.candidates.CandidateIndexBadgeContent
 import org.fcitx.fcitx5.android.input.candidates.CandidateIndexBadgePosition
 import org.fcitx.fcitx5.android.input.candidates.CandidateItemUi
+import org.fcitx.fcitx5.android.input.candidates.CandidateTextMeasurement
 import org.fcitx.fcitx5.android.input.candidates.CandidateViewHolder
-import org.fcitx.fcitx5.android.input.candidates.DEFAULT_CANDIDATE_TEXT_SIZE_SP
-import org.fcitx.fcitx5.android.input.candidates.candidateCommentSizePx
 import org.fcitx.fcitx5.android.input.candidates.expanded.CandidateGenerationTracker
 import org.fcitx.fcitx5.android.input.candidates.expanded.ExpandedCandidateRefreshRequest
+import org.fcitx.fcitx5.android.input.candidates.expanded.CandidateRowAnimation
+import org.fcitx.fcitx5.android.input.candidates.expanded.fitCandidatePrefix
+import org.fcitx.fcitx5.android.input.candidates.expanded.matchesExpandedCandidateIdentity
 import org.fcitx.fcitx5.android.input.candidates.horizontal.HorizontalCandidateMode.AlwaysFillWidth
 import org.fcitx.fcitx5.android.input.candidates.horizontal.HorizontalCandidateMode.AutoFillWidth
 import org.fcitx.fcitx5.android.input.candidates.horizontal.HorizontalCandidateMode.NeverFillWidth
@@ -80,6 +74,67 @@ class HorizontalCandidateComponent :
     private var candidateTouchActive = false
     private var candidateTouchEpoch = 0L
     private var pendingTouchUpdate: (() -> Unit)? = null
+    private var allCandidates: Array<CandidateWord> = emptyArray()
+    private var allActiveIndex = -1
+    private var expanded = false
+    private var capacityUpdateScheduled = false
+    private var rowAnimation: CandidateRowAnimation? = null
+
+    val hasCandidates: Boolean get() = allCandidates.isNotEmpty()
+
+    fun cancelCandidateAnimation() {
+        rowAnimation?.cancel()
+    }
+
+    fun animateCandidateRows(panel: RecyclerView, expanding: Boolean) {
+        val prefs = AppPrefs.getInstance()
+        if (prefs.advanced.disableAnimation.getValue() || !prefs.keyboard.toolbarCandidateAnimation.getValue()) {
+            cancelCandidateAnimation()
+            return
+        }
+        val animation = rowAnimation ?: CandidateRowAnimation(view, inputView).also { rowAnimation = it }
+        val request = lastExpandedRefreshRequest ?: return
+        animation.start(panel, expanding) {
+            isCurrentExpandedRequest(request) && !prefs.advanced.disableAnimation.getValue() &&
+                prefs.keyboard.toolbarCandidateAnimation.getValue()
+        }
+    }
+
+    fun setExpanded(value: Boolean) {
+        if (expanded == value) return
+        cancelCandidateAnimation()
+        expanded = value
+        view.stopScroll()
+        layoutManager.scrollToPositionWithOffset(0, 0)
+        renderCandidateWindow(adapter.total)
+    }
+
+    // CandidateUi constrains this viewport before the buttons, so their widths are
+    // already excluded. Count the same fixed root widths that the adapter will use.
+    private fun split() = fitCandidatePrefix(
+        allCandidates.size, view.width, view.paddingLeft, view.paddingRight,
+        dividerWidth = dividerDrawable.intrinsicWidth,
+        availableHeight = view.height - view.paddingTop - view.paddingBottom - 2 * candidateItemHorizontalPadding(),
+        itemHeight = candidateMeasurement.height(),
+    ) { candidateItemWidth(allCandidates[it]) }
+
+    private fun renderCandidateWindow(total: Int) {
+        val count = if (expanded) split().count else allCandidates.size
+        val candidates = if (count == allCandidates.size) allCandidates else allCandidates.copyOfRange(0, count)
+        adapter.setExpandedWidths(if (expanded) IntArray(count) { candidateItemWidth(candidates[it]) } else null)
+        adapter.updateCandidates(candidates, total, allActiveIndex, 0)
+        if (expanded) refreshExpanded()
+    }
+
+    private fun scheduleCapacityUpdate() {
+        cancelCandidateAnimation()
+        if (capacityUpdateScheduled) return
+        capacityUpdateScheduled = true
+        view.post {
+            capacityUpdateScheduled = false
+            if (expanded) renderCandidateWindow(adapter.total) else refreshExpanded()
+        }
+    }
 
     private val fillStyle by AppPrefs.getInstance().keyboard.horizontalCandidateStyle
     private val highlightFirstCandidate by AppPrefs.getInstance().keyboard.highlightFirstCandidate
@@ -225,6 +280,7 @@ class HorizontalCandidateComponent :
     private var lastExpandedRefreshRequest: ExpandedCandidateRefreshRequest? = null
 
     override fun onStartInput(info: EditorInfo, capFlags: CapabilityFlags, restarting: Boolean) {
+        cancelCandidateAnimation()
         candidateTouchEpoch++
         candidateTouchActive = false
         pendingTouchUpdate = null
@@ -248,11 +304,20 @@ class HorizontalCandidateComponent :
     val expandedCandidateRefresh = _expandedCandidateRefresh.asSharedFlow()
 
     fun isCurrentExpandedRequest(request: ExpandedCandidateRefreshRequest): Boolean =
-        request.generation == candidateGeneration.value
+        request.generation == candidateGeneration.value && request == lastExpandedRefreshRequest
+
+    fun matchesExpandedCandidate(request: ExpandedCandidateRefreshRequest, candidate: CandidateWord): Boolean {
+        val expected = allCandidates.getOrNull(request.offset)
+        return if (expected != null) {
+            matchesExpandedCandidateIdentity(expected, candidate)
+        } else {
+            candidate.selectionTarget?.context == allCandidates.firstOrNull()?.selectionTarget?.context
+        }
+    }
 
 
-    private fun refreshExpanded(childCount: Int) {
-        val expandedOffset = (adapter.indexOffset + childCount).coerceAtLeast(0)
+    private fun refreshExpanded() {
+        val expandedOffset = split().count
         val request = ExpandedCandidateRefreshRequest(
             expandedOffset, candidateGeneration.value,
         )
@@ -269,29 +334,6 @@ class HorizontalCandidateComponent :
             ExpandedCandidatesUpdated,
             ExpandedCandidatesEmpty to (adapter.total >= 0 && adapter.total <= expandedOffset)
         )
-    }
-
-    private fun firstRowVisibleSlotCount(totalCandidates: Int): Int {
-        val rv = view
-        val lm = layoutManager
-        val childCnt = lm.childCount
-        if (childCnt <= 0) return 0
-        val rightBound = rv.width - rv.paddingRight
-        var firstRowTop = Int.MIN_VALUE
-        var visible = 0
-        for (i in 0 until childCnt) {
-            val child = lm.getChildAt(i) ?: continue
-            if (firstRowTop == Int.MIN_VALUE) {
-                firstRowTop = child.top
-            }
-            if (child.top != firstRowTop) break
-            if (child.right <= rightBound) {
-                visible++
-            } else {
-                break
-            }
-        }
-        return visible.coerceIn(0, totalCandidates)
     }
 
     private fun resetHorizontalPaging() {
@@ -366,6 +408,7 @@ class HorizontalCandidateComponent :
         total: Int,
         activeIndex: Int,
     ) {
+        if (expanded) return
         if (view.isComputingLayout) {
             // The posted drain can still lose a race with a newer layout pass;
             // never mutate scroll/layout from inside layout — re-queue and return.
@@ -395,7 +438,7 @@ class HorizontalCandidateComponent :
         candidateIndexBadgeEnabled = enabled
         if (adapterCreated) {
             adapter.setCandidateIndexBadgeEnabled(enabled)
-            updateCandidates(adapter.candidates, adapter.total, adapter.activeIndex)
+            updateCandidates(allCandidates, adapter.total, allActiveIndex)
         }
     }
 
@@ -457,9 +500,10 @@ class HorizontalCandidateComponent :
     val layoutManager: LinearLayoutManager by lazy {
         object : LinearLayoutManager(context, RecyclerView.HORIZONTAL, false) {
             override fun canScrollVertically() = false
+            override fun canScrollHorizontally() = !expanded && super.canScrollHorizontally()
             override fun onLayoutCompleted(state: RecyclerView.State) {
                 super.onLayoutCompleted(state)
-                refreshExpanded(this.childCount)
+                refreshExpanded()
                 // Must not touch the adapter synchronously here: we are inside
                 // dispatchLayout, and any notify* crashes with "Cannot call this
                 // method while RecyclerView is computing a layout or scrolling"
@@ -523,59 +567,16 @@ class HorizontalCandidateComponent :
         }
     }
 
-    // Mirrors CandidateItemUi's span-aware text measurement so the overflow prediction uses
-    // the same width as the item that will actually be laid out.
-    private data class CandidateTextEpoch(
-        val candidateFont: Typeface?,
-        val candidateSizePx: Float,
-        val commentSizePx: Int,
+    private val candidateMeasurement by lazy { CandidateTextMeasurement(context) }
+
+    private fun candidateItemWidth(candidate: CandidateWord): Int = max(
+        candidateItemMinWidth(),
+        candidateMeasurement.width(candidate) + 2 * (candidateItemHorizontalPadding() + context.dp(candidateHighlightPaddingDp())),
     )
 
-    private val candidateTextPaint = TextPaint()
-    private var candidateTextEpoch: CandidateTextEpoch? = null
-    private val candidateTextWidthCache = HashMap<CandidateWord, Int>()
-
-    private fun candidateTextWidth(candidate: CandidateWord): Int {
-        val candidateFont = Typeface.DEFAULT
-        val candidateSizePx = TypedValue.applyDimension(
-            TypedValue.COMPLEX_UNIT_SP,
-            DEFAULT_CANDIDATE_TEXT_SIZE_SP,
-            context.resources.displayMetrics
-        )
-        val commentSizePx = candidateCommentSizePx(context)
-        val epoch = CandidateTextEpoch(candidateFont, candidateSizePx, commentSizePx)
-        if (epoch != candidateTextEpoch) {
-            candidateTextEpoch = epoch
-            candidateTextWidthCache.clear()
-            candidateTextPaint.typeface = candidateFont
-            candidateTextPaint.textSize = candidateSizePx
-        }
-        if (candidateTextWidthCache.size > 512) {
-            candidateTextWidthCache.clear()
-        }
-        return candidateTextWidthCache.getOrPut(candidate) {
-            val text = buildSpannedString {
-                appendCandidateText(candidate)
-                if (candidate.displayComment.isNotBlank()) {
-                    if (candidate.spaceBetweenComment) append(' ')
-                    inSpans(
-                        AbsoluteSizeSpan(commentSizePx, false),
-                    ) {
-                        append(candidate.displayComment)
-                    }
-                }
-            }
-            AutoScaleTextView.measureTextWidth(text, candidateTextPaint)
-        }
-    }
-
     /**
-     * Predict whether [candidates] cannot all be displayed in one row — exactly the
-     * condition (childCount < candidates.size) that the second layout pass in
-     * [layoutManager]'s onLayoutCompleted discovers. Width math mirrors
-     * [HorizontalCandidateViewAdapter.onCreateViewHolder] + [CandidateItemUi]:
-     * item = max(textWidth + 2 * highlightPadding, 40dp) + 2 * 4dp outer padding,
-     * coerced to layoutMinWidth, plus one divider inset per item.
+     * Uses the same natural root width as the expanded prefix, plus one divider per
+     * item. Neither attached child counts nor partially visible words imply capacity.
      */
     private fun predictRowOverflow(candidates: Array<CandidateWord>): Boolean {
         val available = view.width - view.paddingLeft - view.paddingRight
@@ -583,22 +584,9 @@ class HorizontalCandidateComponent :
             // Not laid out yet or nothing to display; fall back to discovery.
             return false
         }
-        val rootMinWidth = candidateItemMinWidth()
-        val rootPadding = candidateItemHorizontalPadding() * 2
-        // 高亮层的内边距把文字再往里收，文字所在的 content 宽度 = 文字宽 + 2 * 高亮边距。
-        val highlightPadding = context.dp(candidateHighlightPaddingDp()) * 2
-        val divider = dividerDrawable.intrinsicWidth
-        var total = 0
-        for (candidate in candidates) {
-            val textWidth = candidateTextWidth(candidate)
-            val itemWidth =
-                max(max(textWidth + highlightPadding, rootMinWidth) + rootPadding, layoutMinWidth)
-            total += itemWidth + divider
-            if (total > available) {
-                return true
-            }
-        }
-        return false
+        return fitCandidatePrefix(candidates.size, available, dividerWidth = dividerDrawable.intrinsicWidth) {
+            candidateItemWidth(candidates[it])
+        }.count < candidates.size
     }
 
     private var pendingEnsureVisible: Triple<Array<CandidateWord>, Int, Int>? = null
@@ -660,6 +648,7 @@ class HorizontalCandidateComponent :
             }
 
             override fun onDetachedFromWindow() {
+                cancelCandidateAnimation()
                 candidateTouchEpoch++
                 candidateTouchActive = false
                 pendingTouchUpdate = null
@@ -672,6 +661,7 @@ class HorizontalCandidateComponent :
                 // A size change is also when a span-count preference change becomes visible, so
                 // re-read it here instead of on every candidate update (see E5).
                 invalidateMaxSpanCount()
+                scheduleCapacityUpdate()
             }
         }.apply {
             id = R.id.candidate_view
@@ -791,10 +781,15 @@ class HorizontalCandidateComponent :
         lastRenderedCandidatesSnapshot = candidates
         lastRenderedActiveIndex = effectiveActiveIndex
 
-        if (samePresentation && adapter.updateSelectionTargets(candidates)) {
+        if (samePresentation && allCandidates.size == candidates.size && adapter.updateSelectionTargets(candidates)) {
             // A lazy tail may change while this visible page stays identical.
             // Advance its load version and click targets without re-binding text.
-            if (candidateGeneration.onCandidates(candidates, -1)) refreshExpanded(view.childCount)
+            allCandidates = candidates
+            allActiveIndex = effectiveActiveIndex
+            if (candidateGeneration.onCandidates(candidates, -1)) {
+                cancelCandidateAnimation()
+                refreshExpanded()
+            }
             if (pendingEnsureVisible != null) pendingEnsureVisible = Triple(candidates, -1, effectiveActiveIndex)
             return
         }
@@ -818,8 +813,7 @@ class HorizontalCandidateComponent :
         activeIndex: Int,
         advanceGeneration: Boolean = true,
     ) {
-        val sameWindow = adapter.indexOffset == 0 && adapter.total == total &&
-            adapter.activeIndex == activeIndex && adapter.candidates.contentEquals(candidates)
+        val sameWindow = adapter.total == total && allActiveIndex == activeIndex && allCandidates.contentEquals(candidates)
         // 先推进 generation 再更新 adapter：adapter 的 notify 会触发一次布局，
         // 那次布局的 onLayoutCompleted 正是读取 generation 的地方。
         // 候选内容没变（例如只移动了高亮）或仅横向追加同一代次的尾部候选时，
@@ -829,6 +823,9 @@ class HorizontalCandidateComponent :
         } else {
             false
         }
+        if (generationChanged) cancelCandidateAnimation()
+        allCandidates = candidates
+        allActiveIndex = activeIndex
         // Always use natural fixed candidate width & spacing regardless of candidate count or
         // candidate bar width so horizontal scrolling feels uniform across all inputs.
         layoutMinWidth = 0
@@ -837,13 +834,13 @@ class HorizontalCandidateComponent :
         secondLayoutPassDone = false
         // Phase 0 perf tracing: candidate binding/notify on the UI thread.
         trace("updateCandidates") {
-            adapter.updateCandidates(candidates, total, activeIndex, 0)
+            renderCandidateWindow(total)
         }
         pendingEnsureVisible = Triple(candidates, total, activeIndex)
-        if (generationChanged && sameWindow) refreshExpanded(view.childCount)
+        if (generationChanged && sameWindow) refreshExpanded()
         // not sure why empty candidates won't trigger `FlexboxLayoutManager#onLayoutCompleted()`
         if (candidates.isEmpty()) {
-            refreshExpanded(0)
+            refreshExpanded()
         }
     }
 }

@@ -5,43 +5,46 @@
 
 package org.fcitx.fcitx5.android.input.candidates.expanded
 
-import android.graphics.Paint
-import android.graphics.Rect
-import android.util.LruCache
 import android.view.ViewGroup
 import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.input.candidates.CandidateViewHolder
+import org.fcitx.fcitx5.android.input.candidates.CandidateTextMeasurement
 import splitties.dimensions.dp
 import splitties.views.dsl.core.matchParent
 
 abstract class GridPagingCandidateViewAdapter(theme: Theme) : PagingCandidateViewAdapter(theme) {
 
-    companion object {
-        // 20f here is chosen randomly, since we only care about the ratio
-        private const val TEXT_SIZE = 20f
+    private var measurement: CandidateTextMeasurement? = null
+    private var horizontalPadding = 0
+    internal val measurementVersion: Long get() = measurement?.version ?: 0L
+
+    override fun onAttachedToRecyclerView(recyclerView: RecyclerView) {
+        super.onAttachedToRecyclerView(recyclerView)
+        measurement = CandidateTextMeasurement(recyclerView.context)
+        horizontalPadding = recyclerView.dp(8)
     }
 
-    // cache measureWidth
-    private val measuredWidths = object : LruCache<String, Float>(200) {
-        private val cachedPaint = Paint().apply { textSize = TEXT_SIZE }
-        private val cachedRect = Rect()
-        override fun create(key: String): Float {
-            cachedPaint.getTextBounds(key, 0, key.length, cachedRect)
-            return cachedRect.width() / TEXT_SIZE
-        }
-    }
-
-    fun measureWidth(position: Int): Float {
-        val candidate = getItem(position) ?: return 0f
-        return measuredWidths[candidate.textWithComment()]
+    fun measureWidth(position: Int): Int {
+        val candidate = getItem(position) ?: return 0
+        return (measurement?.width(candidate) ?: 0) + 2 * horizontalPadding
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): CandidateViewHolder {
         return super.onCreateViewHolder(parent, viewType).apply {
+            ui.setHorizontalOverflowEnabled(true)
             itemView.apply {
-                layoutParams = GridLayoutManager.LayoutParams(matchParent, dp(40))
+                setPadding(dp(8), 0, dp(8), 0)
+                layoutParams = GridLayoutManager.LayoutParams(
+                    matchParent, maxOf(dp(40), measurement?.height() ?: 0),
+                )
             }
         }
+    }
+
+    override fun onBindViewHolder(holder: CandidateViewHolder, position: Int) {
+        super.onBindViewHolder(holder, position)
+        holder.itemView.layoutParams.height = maxOf(holder.itemView.dp(40), measurement?.height() ?: 0)
     }
 }

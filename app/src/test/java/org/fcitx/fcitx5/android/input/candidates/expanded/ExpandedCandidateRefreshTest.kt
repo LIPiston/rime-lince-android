@@ -23,6 +23,44 @@ import org.junit.Test
  */
 class ExpandedCandidateRefreshTest {
 
+    @Test fun animationRecognizesFetchedWordsDespiteSlotLabelsAndLocalTargetRepresentation() {
+        val context = CandidateActionContext(7, 3)
+        val strip = word("候选", "4 ").apply {
+            selectionTarget = CandidateSelectionTarget(context, 3, false)
+        }
+        val fetched = word("候选", "").apply {
+            selectionTarget = CandidateSelectionTarget(context, 3, true)
+        }
+        assertTrue(matchesExpandedCandidateIdentity(strip, fetched))
+        // Reordered candidates still match their actual native target, not the display slot.
+        strip.selectionTarget = CandidateSelectionTarget(context, 8, true)
+        assertFalse(matchesExpandedCandidateIdentity(strip, fetched))
+        fetched.selectionTarget = CandidateSelectionTarget(context, 8, true)
+        assertTrue(matchesExpandedCandidateIdentity(strip, fetched))
+    }
+
+    @Test fun animationRejectsStaleGenerationOrCandidateVersionEvenWhenWordsRepeat() {
+        val strip = word("相同").apply {
+            selectionTarget = CandidateSelectionTarget(CandidateActionContext(7, 3), 2, true)
+        }
+        for (context in listOf(CandidateActionContext(6, 3), CandidateActionContext(7, 2))) {
+            val stale = word("相同").apply {
+                selectionTarget = CandidateSelectionTarget(context, 2, true)
+            }
+            assertFalse(matchesExpandedCandidateIdentity(strip, stale))
+        }
+        assertFalse(matchesExpandedCandidateIdentity(strip, word("相同")))
+    }
+
+    @Test fun animationIdentityKeepsBodyCommentAndRenderingOptions() {
+        val word = CandidateWord("1 ", "候选", "注释")
+        assertTrue(matchesExpandedCandidateIdentity(word, word.copy(label = "")))
+        for (changed in listOf(word.copy(text = "别的"), word.copy(comment = "不同"),
+            word.copy(hideComment = true), word.copy(spaceBetweenComment = false))) {
+            assertFalse(matchesExpandedCandidateIdentity(word, changed))
+        }
+    }
+
     @Test fun identicalFirstPageStillRefreshesWhenTheEngineInvalidatesItsLazyTail() {
         fun page(version: Long) = arrayOf(CandidateWord("1", "同一个词", "").apply {
             selectionTarget = CandidateSelectionTarget(CandidateActionContext(7, version), 0, false)
