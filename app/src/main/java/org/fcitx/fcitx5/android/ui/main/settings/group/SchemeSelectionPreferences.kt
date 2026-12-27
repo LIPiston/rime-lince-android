@@ -59,6 +59,8 @@ internal class SchemeSelectionPreferences(
             listOf("double_pinyin", "double_pinyin_14")),
         SchemeFamily("double_pinyin_flypy", R.string.ui_scheme_card_flypy, R.string.ui_scheme_encoding_double,
             listOf("double_pinyin_flypy", "double_pinyin_flypy_14")),
+        SchemeFamily("double_pinyin_shoudao", R.string.ui_scheme_card_shoudao, R.string.ui_scheme_encoding_double,
+            listOf("double_pinyin_shoudao")),
     )
 
     private val context = category.context

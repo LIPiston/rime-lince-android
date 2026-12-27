@@ -306,7 +306,7 @@ def double_pinyin_preedit_assets(data, schemas):
     if path in data:
         raise ValueError('Double-pinyin preedit overlay collides with upstream resource')
     data[path] = (ROOT / 'rime/android/double_pinyin_preedit.lua').read_bytes()
-    for schema in ('double_pinyin', 'double_pinyin_14', 'double_pinyin_flypy', 'double_pinyin_flypy_14'):
+    for schema in ('double_pinyin', 'double_pinyin_14', 'double_pinyin_flypy', 'double_pinyin_flypy_14', 'double_pinyin_shoudao'):
         if schema not in schemas:
             raise ValueError('Double-pinyin preedit schema missing from resource policy: ' + schema)
         path = schema + '.schema.yaml'

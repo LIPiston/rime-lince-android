@@ -82,6 +82,7 @@ internal object DirectRimePresentation {
     private val doublePinyinSchemas = setOf(
         "double_pinyin", "double_pinyin_flypy",
         "double_pinyin_14", "double_pinyin_flypy_14",
+        "double_pinyin_shoudao",
     )
 
     fun candidateEvent(

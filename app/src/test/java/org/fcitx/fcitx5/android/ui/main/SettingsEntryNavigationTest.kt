@@ -1086,8 +1086,15 @@ class SettingsEntryNavigationTest {
         current().preferenceScreen.find(activity.getString(R.string.about)).performClick()
         val about = current() as AboutFragment
         about.preferenceScreen.find(activity.getString(R.string.about_check_updates)).performClick()
-        assertNull(shadowOf(activity).nextStartedActivity)
-        requireNotNull(ShadowDialog.getLatestDialog()).dismiss()
+        val updateIntent = requireNotNull(shadowOf(activity).nextStartedActivity)
+        assertEquals(
+            org.fcitx.fcitx5.android.ui.main.update.UpdateCheckActivity::class.java.name,
+            updateIntent.component?.className
+        )
+        assertTrue(updateIntent.getBooleanExtra(
+            org.fcitx.fcitx5.android.ui.main.update.UpdateCheckActivity.EXTRA_FORCE_REFRESH,
+            false
+        ))
         val foundations = about.preferenceScreen.find(activity.getString(R.string.about_open_source_foundations)) as PreferenceGroup
         assertTrue(foundations.entries().map { it.title }.containsAll(listOf("librime", "OpenCC", "rime-prelude",
             "rime-lince / 雾凇拼音", "melt_eng / radical_pinyin", "Material Icons / Material Symbols")))

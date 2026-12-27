@@ -2295,7 +2295,7 @@ class TextKeyboard private constructor(
     private fun refreshDoublePinyinHints() {
         val schema = schemaIdFromSubModeIcon(layoutState.ime?.subMode?.icon.orEmpty())
         val enabled = doublePinyinHints.getValue() && schema in setOf("double_pinyin", "double_pinyin_14",
-            "double_pinyin_flypy", "double_pinyin_flypy_14") && !passwordDefaultLayout
+            "double_pinyin_flypy", "double_pinyin_flypy_14", "double_pinyin_shoudao") && !passwordDefaultLayout
         textKeys.forEach { key ->
             val def = key.def as? KeyDef.Appearance.AltText ?: return@forEach
             val hint = if (enabled && def.character.matches(Regex("[a-zA-Z]{1,2}"))) {

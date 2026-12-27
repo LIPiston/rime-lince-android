@@ -24,7 +24,7 @@ internal object PinyinCorrection {
         nearbyDeletion = 1.25, transposition = 1.25,
     )
     private val schemas = setOf(
-        "lince", "double_pinyin", "double_pinyin_flypy",
+        "lince", "double_pinyin", "double_pinyin_flypy", "double_pinyin_shoudao",
     )
     fun supports(schema: String) = schema in schemas
 
