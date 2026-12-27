@@ -179,7 +179,8 @@ class LinceInputSettingsFragment : PaddingPreferenceFragment() {
                     isPersistent = false
                     setTitle(R.string.lince_model_enabled)
                     setSummary(if (downloaded) R.string.lince_model_enabled_summary else R.string.lince_model_missing)
-                    if (!busy) isChecked = document?.modelEnabled() == true
+                    if (!busy && validationJob == null && validated)
+                        isChecked = document?.modelEnabled() == true
                     isIconSpaceReserved = false
                     modelEnabledPreference = this
                     setOnPreferenceChangeListener { _, enabled ->
@@ -226,7 +227,8 @@ class LinceInputSettingsFragment : PaddingPreferenceFragment() {
                     isPersistent = false
                     title = rule.title
                     setSummary(R.string.lince_fuzzy_direction)
-                    isChecked = checked == true
+                    if (!busy && validationJob == null && validated && checked != null)
+                        isChecked = checked == true
                     isEnabled = !busy && validationJob == null && validated && checked != null
                     isIconSpaceReserved = false
                     setOnPreferenceChangeListener { _, enabled ->
@@ -255,7 +257,7 @@ class LinceInputSettingsFragment : PaddingPreferenceFragment() {
         modelEnabledPreference?.apply {
             setSummary(if (downloaded) R.string.lince_model_enabled_summary else R.string.lince_model_missing)
             val currentSnapshot = snapshot
-            if (!busy && validationJob == null) {
+            if (!busy && validationJob == null && validated) {
                 isChecked = currentSnapshot?.let {
                     runCatching { LinceInputSettings.document(it, schema).modelEnabled() }.getOrDefault(false)
                 } == true
