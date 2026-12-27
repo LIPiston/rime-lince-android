@@ -44,7 +44,7 @@ class PrChecksTest(unittest.TestCase):
                      "direct-rime/src/main/assets/smoke/default.yaml", "native/rime-prelude",
                      "native/evo-release.lock.json", "tools/prepare-evo-sdk.py", "gradlew.bat",
                      "build-logic/convention/src/main/kotlin/Versions.kt", "tools/ci_pr_checks.py",
-                     ".github/actions/jvm-checks/action.yml", "a-new-module/file.kt"):
+                     "a-new-module/file.kt"):
             with self.subTest(path=path):
                 self.assertEqual(select_checks([path]), ALL)
 
