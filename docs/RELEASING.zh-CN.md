@@ -42,6 +42,8 @@ base64 -w 0 "$HOME/.local/share/rime-lince-signing/lince-release.jks" > "$HOME/.
 
 版本号在 [Versions.kt](../build-logic/convention/src/main/kotlin/Versions.kt)：`baseVersionName` 显示版本，`baseVersionCode` 每次公开版本均须递增。标签不带 `v` 前缀，须在远端 `main` 历史上且与 `baseVersionName` 一致；`X.Y.Z-hotfix.N` 为正式修复版（Latest），仅 `alpha`/`beta`/`rc` 后缀为预发布。
 
+**发版前必做**：打标并推送触发 Release 前，对照本版改动文件做一次文档整理，判断是否需修改、修正或新增文档并核对链接（不写手工更新日志），详见 [RELEASE-11](RULES.zh-CN.md#许可签名与发行)。
+
 | 工作流 | 触发方式 | 标签示例 | 行为 |
 | --- | --- | --- | --- |
 | [release-prepare.yml](../.github/workflows/release-prepare.yml) | 手动运行 | 已有 `0.3.1` | 检查、四 ABI 签名、审计、归档；仅上传 Actions artifact |

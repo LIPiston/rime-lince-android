@@ -146,6 +146,7 @@
 | RELEASE-08 | 每轮验证记设备／API／ABI、源码／APK hash、SDK／资源／证书、断网条件、耗时与错误。 |
 | RELEASE-09 | 组件署名、许可范围与声明放置由 [CREDITS.zh-CN.md](CREDITS.zh-CN.md) 统一索引；离线可读，不将根 LICENSE 当作第三方授权。 |
 | RELEASE-10 | 所有运行时 Maven 组件（含 Desugaring）须有已审查 SPDX ID 与离线原文，JAR／AAR 原 LICENSE／NOTICE 随 APK；未知许可构建失败。 |
+| RELEASE-11 | **发版前文档整理**：创建并推送 tag 触发 Release（含预发布／hotfix）前，必须对照本版改动文件逐项判断现行文档是否需修改、修正或新增（如新功能／架构节点／规则／配置／许可／过时说明）；保持精简且不维护手工更新日志，核对链接与 `git diff --check` 后再打标推送。 |
 
 ## 文档维护
 

@@ -47,7 +47,7 @@
 
 ## 构建与收尾
 
-**禁止本地构建 Release**（含未签名包、试构建及间接构建任务）。发行只走 [GitHub Actions](docs/RELEASING.zh-CN.md)。
+**禁止本地构建 Release**（含未签名包、试构建及间接构建任务）。发行只走 [GitHub Actions](docs/RELEASING.zh-CN.md)。准备创建并推送 tag 触发 Release 前，先对照改动文件整理文档（判断修改／修正／新增），详见规则总表 `RELEASE-11`。
 
 使用 Java 17，从仓库根执行：
 
