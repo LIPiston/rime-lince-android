@@ -94,7 +94,7 @@ GITHUB_REPOSITORY=LIPiston/rime-lince-android \
 
 [共用准备流程](../.github/workflows/release-prepare.yml)先验证标签并固定 Android 提交、版本和构建时间，自动拉取 `rime-lince/main` 并生成一次资源快照，将快照作为 artifact 保存后再生成双仓库更新日志，然后运行 CI，随后分别构建 `armeabi-v7a`、`arm64-v8a`、`x86`、`x86_64`。每个 APK 检查包名、版本、单 ABI、签名证书、固定词库及原生链接；汇总时要求四个 ABI 使用相同签名和资源清单。CI、四 ABI 和源码任务只取该快照的 SHA，构建中途不再追逐 main。构建 checkout 自动调整索引 Gitlink 和资源序号，不提交或推送；快照、临时调整和实际来源写入发行附件。资源序号规则及本地复现见[构建说明](native/README.md)。
 
-最终 artifact `lince-release-<tag>` 包含四个 APK、逐 ABI 审计记录和资源清单、`android-sources.tar.gz`、`native-sources.tar.gz`、`maven-sources.tar.gz`、`source-coverage.json`、`resource-selection.json`、`release-manifest.json`、`CHANGELOG.md`、`RELEASE_NOTES.md` 和覆盖全部其他附件的 `SHA256SUMS`。正式版和预发布版都使用 `RELEASE_NOTES.md` 作为发布正文。汇总时在提交日志、构建、资源及源码交付说明之后，向正文末尾追加 APK 下载表，按适用设备列出四个架构，优先展示 `arm64-v8a`。直链使用 `GITHUB_REPOSITORY`、本次完整标签和通过审计的 APK 文件名，发布后可用。
+最终 artifact `lince-release-<tag>` 包含四个 APK、逐 ABI 审计记录和资源清单、`android-sources.tar.gz`、`native-sources.tar.gz`、`maven-sources.tar.gz`、`source-coverage.json`、`resource-selection.json`、`release-manifest.json`、`version.json`、`CHANGELOG.md`、`RELEASE_NOTES.md` 和覆盖全部其他附件的 `SHA256SUMS`。其中 `version.json` 由 `tools/release.py finalize` 生成，供客户端通过固定地址 `releases/latest/download/version.json`（可选 `gh-proxy.com` 镜像加速，不依赖 GitHub API）检查正式版更新；字段含 `tagName`、`releaseName`、`releaseBody`、`publishedAt`、`draft`、`prerelease` 及四个 ABI 的 APK 链接、大小与 SHA-256。正式版和预发布版都使用 `RELEASE_NOTES.md` 作为发布正文。汇总时在提交日志、构建、资源及源码交付说明之后，向正文末尾追加 APK 下载表，按适用设备列出四个架构，优先展示 `arm64-v8a`。直链使用 `GITHUB_REPOSITORY`、本次完整标签和通过审计的 APK 文件名，发布后可用。
 
 Android 来源展开实际选定的资源及固定预设子模块并按策略省略搜狗热词；SDK 归集固定来源、补丁和许可；Maven 任务按实际 Release／desugaring 坐标收集已发布的 source JAR，并记录二进制及源码摘要。未取得的 source JAR 逐项写入覆盖清单，不宣称已取得全部对应源码；其他交付边界见[源码说明](notices/SOURCE_DELIVERY.md)。
 
