@@ -381,9 +381,6 @@ abstract class BaseExpandedCandidateWindow<T : BaseExpandedCandidateWindow<T>>(t
         horizontalCandidate.cancelCandidateAnimation()
         val collapseRequest = displayedRequest?.takeIf(horizontalCandidate::isCurrentExpandedRequest)
         horizontalCandidate.setExpanded(false)
-        if (animateExit && collapseRequest != null && !preeditState.isEmpty) {
-            horizontalCandidate.animateCandidateRows(candidateLayout.recyclerView, expanding = false)
-        }
         displayedRequest = null
         sourceKeyboard.removeCandidateFilterSourceListener(sourceChanged)
         candidateLayout.strokeActionListener = null

@@ -40,17 +40,20 @@ class ThemeStartupSafetyTest {
         assertNull(prefs.normalModeTheme.storedName())
         assertNull(prefs.lightModeTheme.storedName())
         assertNull(prefs.darkModeTheme.storedName())
-        for (mode in listOf(Configuration.UI_MODE_NIGHT_NO, Configuration.UI_MODE_NIGHT_YES)) {
+        for ((mode, expected) in listOf(
+            Configuration.UI_MODE_NIGHT_NO to "MaterialLight",
+            Configuration.UI_MODE_NIGHT_YES to "MaterialDark",
+        )) {
             val config = Configuration(appContext.resources.configuration).apply {
                 uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or mode
             }
             val initialization = ThemeManager.init(config)
-            assertEquals("LIPiston", ThemeManager.activeTheme.name)
+            assertEquals(expected, ThemeManager.activeTheme.name)
             await(requireNotNull(initialization))
-            assertEquals("LIPiston", ThemeManager.activeTheme.name)
+            assertEquals(expected, ThemeManager.activeTheme.name)
         }
         prefs.followSystemDayNightTheme.setValue(false)
-        assertEquals("LIPiston", ThemeManager.activeTheme.name)
+        assertEquals("MaterialLight", ThemeManager.activeTheme.name)
     }
 
     @Test fun savedDayNightSelectionsSurviveDefaultThemeChange() {
@@ -71,7 +74,8 @@ class ThemeStartupSafetyTest {
     }
 
     @Test fun defaultThemeLoadsUserEditsWithoutWritingASelection() {
-        val edited = ThemeManager.DefaultTheme.copy(keyTextColor = -16777215)
+        val edited = ThemeManager.DefaultTheme.deriveCustomNoBackground(ThemeManager.DefaultTheme.name)
+            .copy(keyTextColor = -16777215)
         ThemeFilesManager.saveThemeFiles(edited)
         repeat(2) {
             await(requireNotNull(ThemeManager.init(appContext.resources.configuration)))
@@ -98,7 +102,7 @@ class ThemeStartupSafetyTest {
         shadowOf(users).setUserUnlocked(false)
         try {
             assertNull(ThemeManager.init(appContext.resources.configuration))
-            assertEquals("LIPiston", ThemeManager.activeTheme.name)
+            assertEquals("MaterialLight", ThemeManager.activeTheme.name)
         } finally { shadowOf(users).setUserUnlocked(true) }
     }
 

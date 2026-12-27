@@ -68,7 +68,7 @@ internal class SchemeSelectionPreferences(
     private var retryButton: MaterialButton? = null
     private var modeRecycler: RecyclerView? = null
     private var modeLayout: LinearLayoutManager? = null
-    private var modeSnapHelper: LinearSnapHelper? = null
+    private var lastAlignedKey: String? = null
     private var grid: LinearLayout? = null
     private var columns = 0
     private var lastGridWidth = 0
@@ -159,7 +159,6 @@ internal class SchemeSelectionPreferences(
                     }
                 }
             }
-            modeSnapHelper = LinearSnapHelper().also { it.attachToRecyclerView(this) }
         }.also {
             it.background = roundedSurface(com.google.android.material.R.attr.colorSurfaceContainerHigh, 24)
             it.setPadding(context.dp(8), context.dp(8), context.dp(8), context.dp(8))
@@ -241,14 +240,28 @@ internal class SchemeSelectionPreferences(
             visibility = if (selected != null && modes.isEmpty()) View.VISIBLE else View.GONE
             if (selected != null && modes.isEmpty()) setText(R.string.ui_scheme_mode_custom_layout)
         }
-        if (pendingSchema == null && modes.isNotEmpty()) alignMode(modes.indexOfFirst { it.schema == selected })
+        if (pendingSchema == null && modes.isNotEmpty()) {
+            val alignKey = "$selected|${modes.joinToString(",") { it.schema }}"
+            if (alignKey != lastAlignedKey) {
+                lastAlignedKey = alignKey
+                alignMode(modes.indexOfFirst { it.schema == selected })
+            }
+        }
     }
 
     private fun alignMode(position: Int) {
         if (position < 0) return
         modeRecycler?.post {
             if (pendingSchema != null) return@post
-            modeLayout?.scrollToPositionWithOffset(position, 0)
+            val layout = modeLayout ?: return@post
+            val recycler = modeRecycler ?: return@post
+            val targetView = layout.findViewByPosition(position)
+            if (targetView != null && targetView.left >= recycler.paddingLeft &&
+                targetView.right <= recycler.width - recycler.paddingRight
+            ) {
+                return@post
+            }
+            layout.scrollToPositionWithOffset(position, recycler.paddingLeft)
         }
     }
 
@@ -403,7 +416,7 @@ internal class SchemeSelectionPreferences(
         retryButton = null
         modeRecycler = null
         modeLayout = null
-        modeSnapHelper = null
+        lastAlignedKey = null
         grid = null
         pendingSchema = null
         shownState = null

@@ -431,7 +431,7 @@ class ThemePrefs(sharedPreferences: SharedPreferences) :
     val darkModeTheme = themePreference(
         R.string.dark_mode_theme,
         "dark_mode_theme",
-        ThemeManager.DefaultTheme,
+        ThemeManager.DefaultDarkTheme,
         enableUiOn = {
             followSystemDayNightTheme.getValue()
         })

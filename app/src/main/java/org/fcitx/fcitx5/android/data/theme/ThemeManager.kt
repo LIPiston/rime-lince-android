@@ -56,10 +56,8 @@ object ThemeManager {
         ThemePreset.AMOLEDBlack,
     )
 
-    // APK assets are available before preset installation and during Direct Boot.
-    val DefaultTheme = appContext.assets.open("bundled/themes/LIPiston.json").bufferedReader().use {
-        ThemeFilesManager.decodeDefinition(it.readText()).first
-    }
+    val DefaultTheme = ThemePreset.MaterialLight
+    val DefaultDarkTheme = ThemePreset.MaterialDark
 
     private var monetThemes = defaultMonetThemes()
 
@@ -369,7 +367,7 @@ object ThemeManager {
     @JvmOverloads
     fun activeThemeFamily(families: List<ThemeFamily> = getAllThemeFamilies()): ThemeFamily =
         ThemeFamily.findForTheme(families, activeTheme)
-            ?: ThemeFamily("default", DefaultTheme.name, DefaultTheme, null)
+            ?: ThemeFamily("material", "Material", DefaultTheme, DefaultDarkTheme)
 
     fun setFixedAppearanceDark(dark: Boolean) {
         prefs.fixedDarkMode.setValue(dark)
