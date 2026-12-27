@@ -36,7 +36,18 @@ internal class RimeSwitchPreferences(
     fun bind(owner: LifecycleOwner) {
         model.start()
         model.ensureLoaded()
-        owner.lifecycleScope.launch { model.state.collect { render(it) } }
+        val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+        owner.lifecycleScope.launch {
+            model.state.collect { state ->
+                // Never mutate Preference enabled/checked state synchronously inside a
+                // RecyclerView layout or scroll callback (causes IllegalStateException).
+                mainHandler.post {
+                    if (owner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.CREATED)) {
+                        render(state)
+                    }
+                }
+            }
+        }
     }
 
     private fun render(state: RimeSettingsState.State) {

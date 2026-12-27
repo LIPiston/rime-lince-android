@@ -110,21 +110,13 @@ abstract class BaseExpandedCandidateWindow<T : BaseExpandedCandidateWindow<T>>(t
 
     override fun enterAnimation(lastWindow: org.fcitx.fcitx5.android.input.wm.InputWindow): androidx.transition.Transition? {
         if (disableAnimation) return null
-        return androidx.transition.TransitionSet().apply {
-            ordering = androidx.transition.TransitionSet.ORDERING_TOGETHER
-            addTransition(androidx.transition.Slide(android.view.Gravity.TOP))
-            addTransition(androidx.transition.Fade(androidx.transition.Fade.IN))
-        }
+        return androidx.transition.Fade(androidx.transition.Fade.IN)
     }
 
     override fun exitAnimation(nextWindow: org.fcitx.fcitx5.android.input.wm.InputWindow): androidx.transition.Transition? {
         animateExit = nextWindow is KeyboardWindow
         if (disableAnimation || !animateExit) return null
-        return androidx.transition.TransitionSet().apply {
-            ordering = androidx.transition.TransitionSet.ORDERING_TOGETHER
-            addTransition(androidx.transition.Slide(android.view.Gravity.TOP))
-            addTransition(androidx.transition.Fade(androidx.transition.Fade.OUT))
-        }
+        return androidx.transition.Fade(androidx.transition.Fade.OUT)
     }
 
     protected val dividerDrawable by lazy {

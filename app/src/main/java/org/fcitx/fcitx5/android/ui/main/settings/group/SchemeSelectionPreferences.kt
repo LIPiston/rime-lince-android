@@ -153,21 +153,13 @@ internal class SchemeSelectionPreferences(
             addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
                 val width = right - left
                 if (width > 0) {
-                    setPadding(0, 0, 0, 0)
-                    modeAdapter.setItemWidth((width * .44f).toInt())
+                    post {
+                        setPadding(0, 0, 0, 0)
+                        modeAdapter.setItemWidth((width * .44f).toInt())
+                    }
                 }
             }
             modeSnapHelper = LinearSnapHelper().also { it.attachToRecyclerView(this) }
-            addOnScrollListener(object : RecyclerView.OnScrollListener() {
-                override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
-                    if (newState != RecyclerView.SCROLL_STATE_IDLE || pendingSchema != null || !modeInputEnabled()) return
-                    val layout = modeLayout ?: return
-                    val position = modeSnapHelper?.findSnapView(layout)?.let(layout::getPosition) ?: return
-                    modeAdapter.modeAt(position)?.let { mode ->
-                        if (mode.schema != selectedSchema(state)) requestSchema(mode.schema)
-                    }
-                }
-            })
         }.also {
             it.background = roundedSurface(com.google.android.material.R.attr.colorSurfaceContainerHigh, 24)
             it.setPadding(context.dp(8), context.dp(8), context.dp(8), context.dp(8))
