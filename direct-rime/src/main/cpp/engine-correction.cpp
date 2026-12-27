@@ -16,6 +16,9 @@ constexpr int competitionLimit = 32;
 // Dictionary log weights need a keyboard prior; otherwise a common but less
 // plausible edit can outrank a nearby-key explanation. This is a heuristic.
 constexpr double keyboardCostWeight = 6.0;
+// Prefix-truncation variants were frequently left unused in opt-in samples.
+// The 0.5 edit-cost offset is a conservative 3-point native score penalty.
+constexpr double prefixTruncationPenalty = 0.5;
 std::string text(const char* value) { return value ? value : ""; }
 // Text equality alone cannot distinguish a lowercase dictionary word from a
 // raw-code echo. Callers must also require full Phrase coverage in the private
@@ -192,8 +195,11 @@ void Engine::buildCorrection(const std::string& variants) {
                 std::none_of(decoded.begin(), decoded.end(), [](char16_t c) { return c < 0x2e80; })) {
                 const auto existing = originalIndices.find(word);
                 const auto weight = probeWeight(text(ctx.menu.candidates[0].comment), variant.size(), true);
+                const bool prefixTruncation = original.size() > variant.size() &&
+                    original.compare(0, variant.size(), variant) == 0;
                 const auto score = weight ? std::optional<double>(*weight - keyboardCostWeight *
-                    searchCost.value_or(editCount(original, variant))) : std::nullopt;
+                    (searchCost.value_or(editCount(original, variant)) +
+                     (prefixTruncation ? prefixTruncationPenalty : 0.0))) : std::nullopt;
                 const auto originalWeight = originalWeights.find(word);
                 // A zero-edit original wins a tie. A partial same-text candidate
                 // may still be replaced by a verified complete correction.

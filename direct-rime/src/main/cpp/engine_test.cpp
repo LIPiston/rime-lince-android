@@ -1584,6 +1584,16 @@ void testCorrectionMenu() {
     value = engine.action(1, value.revision, 12, 3, "");
     CHECK(f.deletedGlobal == 5); // A new synthetic word has no original deletion target.
 
+    // A prefix-truncation explanation needs a small score margin to overtake the
+    // original menu. With a 3-point penalty this fixture stays behind the -10 top.
+    originals = savedOriginals;
+    originalMetadata.assign(7, "LC1:0:8:-10");
+    metadata = {{"nimenha", "LC1:0:7:-2"}};
+    offer("nimenhao", "nimenha\t1");
+    CHECK(value.candidates[0] == originals[0]);
+    CHECK(engine.candidates(1, 7, 1) == std::vector<std::string>({"你们哈", "纠错 · nimenha"}));
+    resetScores();
+
     // A complete ASCII dictionary match is an explicit original path. It may
     // not be replaced by a Chinese correction, while the normal Chinese case
     // above still offers and ranks corrections.

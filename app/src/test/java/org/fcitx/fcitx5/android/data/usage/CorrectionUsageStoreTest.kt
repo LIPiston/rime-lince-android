@@ -36,7 +36,7 @@ class CorrectionUsageStoreTest {
             assertFalse(result.toString().contains("last_used"))
             assertFalse(result.toString().contains("timestamp"))
             assertTrue(result.getString("pinyinCorrectness").contains("unknown"))
-            assertEquals("lince-correction-usage-v2", result.getString("format"))
+            assertEquals("lince-correction-usage-v3", result.getString("format"))
         } finally { store.close() }
     }
 
@@ -95,6 +95,21 @@ class CorrectionUsageStoreTest {
         } finally { store.close() }
     }
 
+    @Test fun distinguishesFirstScreenCorrectionPositionsAndExportsNullWhenUnavailable() {
+        val store = CorrectionUsageStore(temporary.newFolder())
+        try {
+            store.record(sample().copy(firstCorrectionPosition = 0))
+            store.record(sample().copy(firstCorrectionPosition = 3))
+            store.record(sample().copy(firstCorrectionPosition = -1))
+            val rows = export(store).getJSONArray("samples")
+            assertEquals(3, rows.length())
+            val positions = (0 until rows.length()).map { index ->
+                rows.getJSONObject(index).opt("firstCorrectionPosition")
+            }.toSet()
+            assertEquals(setOf(0, 3, JSONObject.NULL), positions)
+        } finally { store.close() }
+    }
+
     @Test fun migratesV1SamplesWithoutDroppingCounts() {
         val directory = temporary.newFolder()
         SQLiteDatabase.openOrCreateDatabase(java.io.File(directory, "samples.db"), null).use { db ->
@@ -116,9 +131,41 @@ class CorrectionUsageStoreTest {
             assertEquals("GitHub", row.getString("chosenText"))
             assertEquals("no_correction_offered", row.getString("correctionOutcome"))
             assertEquals("", row.getString("originalTopText"))
+            assertTrue(row.isNull("firstCorrectionPosition"))
             assertEquals(4, row.getInt("count"))
             assertFalse(result.toString().contains("last_used"))
             assertFalse(result.toString().contains("timestamp"))
+        } finally { store.close() }
+    }
+
+    @Test fun migratesV2DatabaseAndKeepsExistingAggregates() {
+        val directory = temporary.newFolder()
+        SQLiteDatabase.openOrCreateDatabase(java.io.File(directory, "samples.db"), null).use { db ->
+            db.execSQL("""CREATE TABLE samples (
+                id INTEGER PRIMARY KEY, schema_id TEXT NOT NULL, raw TEXT NOT NULL,
+                chosen TEXT NOT NULL, corrected TEXT NOT NULL, rank INTEGER NOT NULL,
+                method TEXT NOT NULL, syntax TEXT NOT NULL, correction_enabled INTEGER NOT NULL,
+                correction_offered INTEGER NOT NULL, correction_outcome TEXT NOT NULL,
+                top_correction_pinyin TEXT NOT NULL, top_correction_text TEXT NOT NULL,
+                original_top_text TEXT NOT NULL, commit_scope TEXT NOT NULL,
+                chosen_script TEXT NOT NULL, exact_raw_match INTEGER NOT NULL,
+                hits INTEGER NOT NULL, last_used INTEGER NOT NULL,
+                UNIQUE(schema_id,raw,chosen,corrected,rank,method,syntax,correction_enabled,
+                    correction_offered,correction_outcome,top_correction_pinyin,top_correction_text,
+                    original_top_text,commit_scope,chosen_script,exact_raw_match))""")
+            db.execSQL("""INSERT INTO samples VALUES
+                (1,'lince','niho','你好','nihao',0,'candidate','not_segmentable',1,1,
+                 'accepted_correction','nihao','你好','你好吗','whole','cjk',0,3,3)""")
+            db.execSQL("CREATE TABLE totals (id INTEGER PRIMARY KEY, selections INTEGER NOT NULL, corrections INTEGER NOT NULL, evicted INTEGER NOT NULL)")
+            db.execSQL("INSERT INTO totals VALUES (1,3,3,0)")
+        }
+        val store = CorrectionUsageStore(directory)
+        try {
+            val result = export(store)
+            val row = result.getJSONArray("samples").getJSONObject(0)
+            assertEquals(3, row.getInt("count"))
+            assertEquals("accepted_correction", row.getString("correctionOutcome"))
+            assertTrue(row.isNull("firstCorrectionPosition"))
         } finally { store.close() }
     }
 

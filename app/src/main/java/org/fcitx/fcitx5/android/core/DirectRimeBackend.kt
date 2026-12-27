@@ -1029,7 +1029,10 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
                         AppPrefs.isInitialized() && AppPrefs.getInstance().keyboard.autoCorrection.getValue(),
                         correctionOffered = offered,
                         topCorrectionPinyin = data[5], topCorrectionText = data[6], originalTopText = data[7],
-                        exactRawMatch = data[1].equals(data[0], ignoreCase = true))
+                        exactRawMatch = data[1].equals(data[0], ignoreCase = true),
+                        firstCorrectionPosition = if (current.page == 0) {
+                            current.comments.indexOfFirst { it.startsWith("纠错 · ") }
+                        } else -1)
                 }
                 val shortSession = shortToken?.let { token ->
                     ShortSessionCaptureRecorder.Observation(

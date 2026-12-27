@@ -32,6 +32,8 @@ internal class CorrectionUsageStore(private val directory: File, private val lim
         val commitScope: String = "whole",
         val chosenScript: String = correctionUsageScript(chosen),
         val exactRawMatch: Boolean = chosen.equals(raw, ignoreCase = true),
+        /** Zero-based first correction position on page zero, or -1 when not visible there. */
+        val firstCorrectionPosition: Int = -1,
     )
 
     private fun tableColumns(db: SQLiteDatabase, table: String): Set<String> =
@@ -46,12 +48,13 @@ internal class CorrectionUsageStore(private val directory: File, private val lim
             method TEXT NOT NULL, syntax TEXT NOT NULL, correction_enabled INTEGER NOT NULL,
             correction_offered INTEGER NOT NULL, correction_outcome TEXT NOT NULL,
             top_correction_pinyin TEXT NOT NULL, top_correction_text TEXT NOT NULL,
+            first_correction_position INTEGER NOT NULL,
             original_top_text TEXT NOT NULL, commit_scope TEXT NOT NULL,
             chosen_script TEXT NOT NULL, exact_raw_match INTEGER NOT NULL,
             hits INTEGER NOT NULL, last_used INTEGER NOT NULL,
             UNIQUE(schema_id,raw,chosen,corrected,rank,method,syntax,correction_enabled,
                 correction_offered,correction_outcome,top_correction_pinyin,top_correction_text,
-                original_top_text,commit_scope,chosen_script,exact_raw_match))""")
+                first_correction_position,original_top_text,commit_scope,chosen_script,exact_raw_match))""")
     }
 
     /** Rebuild the table when opening a v1 database so the old unique key cannot collapse v2 context. */
@@ -61,27 +64,50 @@ internal class CorrectionUsageStore(private val directory: File, private val lim
             createSamples(db, "samples")
             return
         }
-        if ("correction_offered" in columns) return
-        // v1 has all of these columns. The INSERT stays in one transaction so an interrupted
-        // migration leaves the original table available for the next open.
-        db.beginTransaction()
-        try {
-            db.execSQL("DROP TABLE IF EXISTS samples_v2")
-            createSamples(db, "samples_v2")
-            db.execSQL("""INSERT INTO samples_v2 (
-                id,schema_id,raw,chosen,corrected,rank,method,syntax,correction_enabled,
-                correction_offered,correction_outcome,top_correction_pinyin,top_correction_text,
-                original_top_text,commit_scope,chosen_script,exact_raw_match,hits,last_used)
-                SELECT id,schema_id,raw,chosen,corrected,rank,method,syntax,correction_enabled,
-                    CASE WHEN corrected <> '' THEN 1 ELSE 0 END,
-                    CASE WHEN corrected <> '' THEN 'accepted_correction' ELSE 'no_correction_offered' END,
-                    '','','','whole','other',
-                    CASE WHEN lower(chosen)=lower(raw) THEN 1 ELSE 0 END,hits,last_used
-                FROM samples""")
-            db.execSQL("DROP TABLE samples")
-            db.execSQL("ALTER TABLE samples_v2 RENAME TO samples")
-            db.setTransactionSuccessful()
-        } finally { db.endTransaction() }
+        if ("correction_offered" !in columns) {
+            // v1 has all of these columns. Keep the rebuild transactional so an interrupted
+            // migration leaves the original table available for the next open.
+            db.beginTransaction()
+            try {
+                db.execSQL("DROP TABLE IF EXISTS samples_v2")
+                createSamples(db, "samples_v2")
+                db.execSQL("""INSERT INTO samples_v2 (
+                    id,schema_id,raw,chosen,corrected,rank,method,syntax,correction_enabled,
+                    correction_offered,correction_outcome,top_correction_pinyin,top_correction_text,
+                    first_correction_position,original_top_text,commit_scope,chosen_script,
+                    exact_raw_match,hits,last_used)
+                    SELECT id,schema_id,raw,chosen,corrected,rank,method,syntax,correction_enabled,
+                        CASE WHEN corrected <> '' THEN 1 ELSE 0 END,
+                        CASE WHEN corrected <> '' THEN 'accepted_correction' ELSE 'no_correction_offered' END,
+                        '','',-1,'','whole','other',
+                        CASE WHEN lower(chosen)=lower(raw) THEN 1 ELSE 0 END,hits,last_used
+                    FROM samples""")
+                db.execSQL("DROP TABLE samples")
+                db.execSQL("ALTER TABLE samples_v2 RENAME TO samples")
+                db.setTransactionSuccessful()
+            } finally { db.endTransaction() }
+        }
+        if ("first_correction_position" !in tableColumns(db, "samples")) {
+            // v2's grouping key does not include first-screen position, so rebuild instead of
+            // ALTERing in place; otherwise distinct positions would be silently coalesced.
+            db.beginTransaction()
+            try {
+                db.execSQL("DROP TABLE IF EXISTS samples_v3")
+                createSamples(db, "samples_v3")
+                db.execSQL("""INSERT INTO samples_v3 (
+                    id,schema_id,raw,chosen,corrected,rank,method,syntax,correction_enabled,
+                    correction_offered,correction_outcome,top_correction_pinyin,top_correction_text,
+                    first_correction_position,original_top_text,commit_scope,chosen_script,
+                    exact_raw_match,hits,last_used)
+                    SELECT id,schema_id,raw,chosen,corrected,rank,method,syntax,correction_enabled,
+                        correction_offered,correction_outcome,top_correction_pinyin,top_correction_text,
+                        -1,original_top_text,commit_scope,chosen_script,exact_raw_match,hits,last_used
+                    FROM samples""")
+                db.execSQL("DROP TABLE samples")
+                db.execSQL("ALTER TABLE samples_v3 RENAME TO samples")
+                db.setTransactionSuccessful()
+            } finally { db.endTransaction() }
+        }
     }
 
     fun record(sample: Sample) {
@@ -99,6 +125,7 @@ internal class CorrectionUsageStore(private val directory: File, private val lim
                 put("correction_outcome", sample.correctionOutcome)
                 put("top_correction_pinyin", sample.topCorrectionPinyin)
                 put("top_correction_text", sample.topCorrectionText)
+                put("first_correction_position", sample.firstCorrectionPosition)
                 put("original_top_text", sample.originalTopText)
                 put("commit_scope", sample.commitScope)
                 put("chosen_script", sample.chosenScript)
@@ -109,12 +136,14 @@ internal class CorrectionUsageStore(private val directory: File, private val lim
             db.execSQL("""UPDATE samples SET hits=hits+1,last_used=? WHERE schema_id=? AND raw=? AND chosen=?
                 AND corrected=? AND rank=? AND method=? AND syntax=? AND correction_enabled=?
                 AND correction_offered=? AND correction_outcome=? AND top_correction_pinyin=?
-                AND top_correction_text=? AND original_top_text=? AND commit_scope=?
+                AND top_correction_text=? AND first_correction_position=?
+                AND original_top_text=? AND commit_scope=?
                 AND chosen_script=? AND exact_raw_match=?""",
                 arrayOf<Any>(sequence, sample.schema, sample.raw, sample.chosen, sample.corrected,
                     sample.rank, sample.method, sample.syntax, if (sample.correctionEnabled) 1 else 0,
                     if (sample.correctionOffered) 1 else 0, sample.correctionOutcome,
-                    sample.topCorrectionPinyin, sample.topCorrectionText, sample.originalTopText,
+                    sample.topCorrectionPinyin, sample.topCorrectionText, sample.firstCorrectionPosition,
+                    sample.originalTopText,
                     sample.commitScope, sample.chosenScript, if (sample.exactRawMatch) 1 else 0))
             val excess = db.rawQuery("SELECT COUNT(*)-? FROM samples", arrayOf(limit.toString()))
                 .use { it.moveToFirst(); it.getInt(0) }
@@ -139,7 +168,7 @@ internal class CorrectionUsageStore(private val directory: File, private val lim
     fun export(output: OutputStream, version: String, dropped: Long) {
         JsonWriter(output.writer(Charsets.UTF_8)).use { json ->
             json.setIndent("  ")
-            json.beginObject().name("format").value("lince-correction-usage-v2")
+            json.beginObject().name("format").value("lince-correction-usage-v3")
                 .name("exportAppVersion").value(version)
                 .name("scope").value("candidate_commits_and_raw_enter")
                 .name("pinyinCorrectness").value("unknown; syntax is segmentability, not user intent")
@@ -152,7 +181,7 @@ internal class CorrectionUsageStore(private val directory: File, private val lim
             json.name("samples").beginArray()
             database.rawQuery("""SELECT schema_id,raw,chosen,corrected,rank,method,syntax,correction_enabled,
                 correction_offered,correction_outcome,top_correction_pinyin,top_correction_text,
-                original_top_text,commit_scope,chosen_script,exact_raw_match,hits
+                first_correction_position,original_top_text,commit_scope,chosen_script,exact_raw_match,hits
                 FROM samples ORDER BY hits DESC,id""", null).use { rows ->
                 while (rows.moveToNext()) {
                     json.beginObject()
@@ -166,11 +195,13 @@ internal class CorrectionUsageStore(private val directory: File, private val lim
                         .name("correctionOutcome").value(rows.getString(9))
                         .name("topCorrectionPinyin").value(rows.getString(10))
                         .name("topCorrectionText").value(rows.getString(11))
-                        .name("originalTopText").value(rows.getString(12))
-                        .name("commitScope").value(rows.getString(13))
-                        .name("chosenScript").value(rows.getString(14))
-                        .name("exactRawMatch").value(rows.getInt(15) != 0)
-                        .name("count").value(rows.getLong(16)).endObject()
+                    if (rows.getInt(12) < 0) json.name("firstCorrectionPosition").nullValue()
+                    else json.name("firstCorrectionPosition").value(rows.getInt(12))
+                    json.name("originalTopText").value(rows.getString(13))
+                        .name("commitScope").value(rows.getString(14))
+                        .name("chosenScript").value(rows.getString(15))
+                        .name("exactRawMatch").value(rows.getInt(16) != 0)
+                        .name("count").value(rows.getLong(17)).endObject()
                 }
             }
             json.endArray().endObject()

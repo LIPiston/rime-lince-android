@@ -98,15 +98,15 @@ python3 tools/correction-eval/round3.py analyze \
 
 ## 候选使用样本离线诊断与宿主重放
 
-本节入口只读取开发者页面“帮帮猞猁”导出的 `lince-correction-usage-v2` JSON；不修改产品、设置、资源或导出协议。私有导出及逐例派生结果只放在本机被忽略的 `build/` 或 `docs/testing/`，不得写入跟踪源码、测试夹具、文档或任务邮件。
+本节入口读取开发者页面“帮帮猞猁”导出的 v2／v3 JSON；不修改个人导出。v3 新增第一页纠错候选的零基显示位置，旧 v2 记录保持未知。私有导出及逐例派生结果只放在本机被忽略的 `build/` 或 `docs/testing/`，不得写入跟踪源码、测试夹具、文档或任务邮件。
 
 | 入口 | 职责 |
 | --- | --- |
 | [usage_report.py](../../tools/correction-eval/usage_report.py) | 只读校验与分层摘要；默认只输出聚合统计，不加 `--details` 不输出任何样本文字 |
 | [usage_replay.py](../../tools/correction-eval/usage_replay.py) | 用当前生产 Kotlin 搜索和当前 `Engine` 竞争重放对照导出样本；默认只输出聚合结果 |
-| [engine_replay.cpp](../../tools/correction-eval/engine_replay.cpp) | 宿主 C++ 重放入口，协议固定为 `PROTOCOL\tengine-replay-v1` |
+| [engine_replay.cpp](../../tools/correction-eval/engine_replay.cpp) | 宿主 C++ 重放入口，协议固定为 `PROTOCOL\tengine-replay-v2`；候选正文与注释使用 UTF-8 十六进制字段 |
 
-`usage_report.py` 按 [CorrectionUsageStore.kt](../../app/src/main/java/org/fcitx/fcitx5/android/data/usage/CorrectionUsageStore.kt) 的现行语义校验导出格式、字段类型／枚举、派生字段（`correctionOutcome`、`chosenScript`、`exactRawMatch`）、去重键和头部计数，再按结果、长度、拼音切分语法、所选文字脚本、纠正拼写与原始拼写关系、候选位置和纠错拼写删尾等维度输出加权聚合。`--details [N]` 显式开启本地逐例输出（`N=0` 或缺省为全部，`N>0` 为按 `count` 最高的 `N` 行）；`--raw SPELLING` 只筛本地排查，可重复。输入文件只读，默认输出不包含任何原拼音或候选文字。
+`usage_report.py` 按 [CorrectionUsageStore.kt](../../app/src/main/java/org/fcitx/fcitx5/android/data/usage/CorrectionUsageStore.kt) 的现行语义校验导出格式、字段类型／枚举、派生字段（`correctionOutcome`、`chosenScript`、`exactRawMatch`）、去重键和头部计数，再按结果、长度、拼音切分语法、所选文字脚本、纠正拼写与原始拼写关系、候选位置、第一页纠错位置和纠错拼写删尾等维度输出加权聚合。v2 行的第一页位置记为未知，不根据现有候选序号倒推。`--details [N]` 显式开启本地逐例输出（`N=0` 或缺省为全部，`N>0` 为按 `count` 最高的 `N` 行）；`--raw SPELLING` 只筛本地排查，可重复。输入文件只读，默认输出不包含任何原拼音或候选文字。
 
 口径必须与导出实现一致：`correctionOffered` 只表示竞争后的菜单中存在任意纠错词，不等于进入首屏；`topCorrection*` 是 `corrections_.front()` 的最高分纠错，不保证可见位置；`accepted_correction` 中包含所选文字与原生首选相同的同文提升；`pinyinSyntax` 只是全拼音节表可切分性，不是用户意图。选择记录也不能证明“同音选字、拼写修正、合理原码或未知意图”中的真实分类。
 
@@ -126,7 +126,7 @@ g++ -std=c++17 -O2 -Wall -Wextra -Werror \
   -lrime -ldl -o build/correction-eval/engine_replay
 ```
 
-宿主 `librime` 和头文件版本必须与本次证据记录一致；宿主环境与 Android 锁定 SDK 不同。`engine_replay.cpp` 只接受带 `lince-correction-eval-disposable` 标记的一次性 profile（由上文 `prepare_profile.py` 生成）；驱动运行前再次校验标记和输出路径。模型由 librime 在首个会话／动作时按需映射，因此 `MODEL_MAP` 在首个会话后、`PROTOCOL\tengine-replay-v1` 之前输出；驱动解析进程实际映射，不根据 profile 标记假定模型已加载。
+宿主 `librime` 和头文件版本必须与本次证据记录一致；宿主环境与 Android 锁定 SDK 不同。`engine_replay.cpp` 只接受带 `lince-correction-eval-disposable` 标记的一次性 profile（由上文 `prepare_profile.py` 生成）；驱动运行前再次校验标记和输出路径。模型由 librime 在首个会话／动作时按需映射，因此 `MODEL_MAP` 在首个会话后、`PROTOCOL\tengine-replay-v2` 之前输出，只报告 `loaded`／`none`，不输出文件路径；驱动不根据 profile 标记假定模型已加载。
 
 ```sh
 python3 tools/correction-eval/usage_report.py /本地/导出.json
@@ -141,7 +141,20 @@ python3 tools/correction-eval/usage_replay.py --source /本地/导出.json \
   --output build/correction-eval/replay-report.json
 ```
 
-`usage_replay.py` 先校验导出与一次性 profile，再调用当前生产 Kotlin `VariantsKt` 和重放二进制。协议解析拒绝缺少／错误的 `engine-replay-v1` 标记、标记前的数据、`ERR` 行、结构不完整的块或未知标签，防止旧固定位置工具冒充当前竞争；驱动对 `--output` 只允许被忽略的 `build/` 或 `docs/testing/` 下新文件，拒绝覆盖已有输出。默认聚合输出不包含逐例字段；`--output` 仅在同时传入 `--details` 时写入逐例记录，否则只写聚合 JSON。对齐摘要对照导出中的 `correctionOffered`、`topCorrection*`、`originalTopText`、首个纠错词在宿主菜单中的位置、所选词在原／纠错槽的可用性及候选绝对序号，并单列 `action(19)` 耗时（含 24ms 软预算，不等于端到端时延）。
+在同一轮里对比前缀截短型纠错的几档离线降权，可重复指定 `--prefix-penalty-cost`：
+
+```sh
+python3 tools/correction-eval/usage_replay.py --source /本地/导出.json \
+  --variants build/correction-eval/variants.jar \
+  --prior build/correction-eval/bundle/data/lince-correction-prior.bin \
+  --replay build/correction-eval/engine_replay --plugins "$CORRECTION_PLUGIN_DIR" \
+  --profile-off build/correction-eval/off \
+  --prefix-penalty-cost 0.25 --prefix-penalty-cost 0.5 --prefix-penalty-cost 1.0
+```
+
+该参数只给 `raw` 的严格前缀拼写增加编辑代价，复用同一 Kotlin 变体集合和 native 竞争评分；成本每增加 0.25，native 分数相应减少 1.5。报告按第一页可见数量比较纠错候选位置，并单列已接受前缀纠错从首屏退出的样本。它是离线压力测试，不能把“选择了某纠错”直接解释为用户本意，也不自动改生产参数。
+
+`usage_replay.py` 先校验导出与一次性 profile，再调用当前生产 Kotlin `VariantsKt` 和重放二进制。协议解析拒绝缺少／错误的 `engine-replay-v2` 标记、标记前的数据、无效十六进制／UTF-8、`ERR` 行、结构不完整的块或未知标签，防止旧固定位置工具冒充当前竞争；任意候选文字与注释经 UTF-8 十六进制编码，因此换行、制表符和空字段不会改变行协议。驱动对 `--output` 只允许被忽略的 `build/` 或 `docs/testing/` 下新文件，拒绝覆盖已有输出。默认聚合输出不包含逐例字段；`--output` 仅在同时传入 `--details` 时写入逐例记录，否则只写聚合 JSON。对齐摘要对照导出中的 `correctionOffered`、`topCorrection*`、`originalTopText`、首个纠错词在宿主菜单及第一页中的位置、所选词在原／纠错槽的可用性及候选绝对序号，并单列 `action(19)` 耗时（含 24ms 软预算，不等于端到端时延）。
 
 测试入口：
 
@@ -149,7 +162,7 @@ python3 tools/correction-eval/usage_replay.py --source /本地/导出.json \
 python3 -m unittest discover -s tools/correction-eval -p 'test_usage_*.py' -v
 ```
 
-[test_usage_report.py](../../tools/correction-eval/test_usage_report.py) 与 [test_usage_replay.py](../../tools/correction-eval/test_usage_replay.py) 全部使用合成夹具，覆盖格式／字段契约、加权分层、默认不泄露逐例、显式逐例、协议防伪、一次性 profile 标记、输出路径限制和聚合对齐。宿主重放受软件 24ms 预算、CPU 负载、profile 缓存／用户库状态、Rime 版本和模型加载影响，同一导出重复运行也可能有少量行不同；只能作为诊断证据，不构成真实用户准确率、统计显著性、设备触摸或功耗验收。
+[test_usage_report.py](../../tools/correction-eval/test_usage_report.py) 与 [test_usage_replay.py](../../tools/correction-eval/test_usage_replay.py) 全部使用合成夹具，覆盖 v2／v3 格式与迁移语义、字段契约、加权分层、默认不泄露逐例、协议中的 Unicode／换行／制表符、一次性 profile 标记、输出路径限制和降权影响汇总。宿主重放受软件 24ms 预算、CPU 负载、profile 缓存／用户库状态、Rime 版本和模型加载影响，同一导出重复运行也可能有少量行不同；只能作为诊断证据，不构成真实用户准确率、统计显著性、设备触摸或功耗验收。现有样本不含实际触点位置，无法据此校准 Ifboard 文件头描述的二维触点概率或个人偏移模型。
 
 ## 其他工具入口
 

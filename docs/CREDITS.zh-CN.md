@@ -2,7 +2,7 @@
 
 导航：[文档索引](DOCUMENTATION.zh-CN.md) · [许可审计](LICENSE_AUDIT.zh-CN.md) · [发行规则](RULES.zh-CN.md#许可签名与发行)
 
-更新日期：2026-12-26。本文列出作者、许可、来源及包内声明；资源明细见固定子模块的 [Credits.md](../rime/rime-lince/others/docs/Credits.md)。
+更新日期：2026-12-27。本文列出作者、许可、来源及包内声明；资源明细见固定子模块的 [Credits.md](../rime/rime-lince/others/docs/Credits.md)。
 
 ## 贡献者说明
 
@@ -23,6 +23,7 @@
 | [CyIME](https://github.com/Cyletix/CyIME) | 全拼纠错的产品思路；主线 `TypoCorrection.kt` 用于直接输入路径的非中文纠正，中文解码对照采用 CJIME 补丁 |
 | [清简 / qingjian](https://github.com/qingjian-team/qingjian) | 联合比较中文解码分数与键盘编辑代价、合法拼音判断及原始路径处理          |
 | [LatinIME](https://github.com/LineageOS/android_packages_inputmethods_LatinIME) | 区分建议展示与自动接受；英文阈值不直接用于中文 |
+| [Ifboard](https://github.com/Wlaina/Ifboard) | `TypoCorrector.kt` 文件头描述的触点二维概率、词频先验和按键偏移自适应；本项目只参考算法思路，现有采集没有触点样本，未移植代码、词典或个人触点学习 |
 
 另参考 [CHIME（IJCAI 2011）](https://www.ijcai.org/Abstract/11/424)、[KNPTC](https://arxiv.org/abs/1805.00741)、[ACL 2014 联合图模型](https://aclanthology.org/P14-1142/)的键盘噪声、拼音切分与中文联合解码研究，未移植其模型或数据。新增 Kotlin、Python、宿主 C++ 工具和测试沿用 LGPL-2.1-or-later；Android 纠错脚本 `lince_correction_score.lua` 为 GPL-3.0-only。
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: LGPL-2.1-or-later
-"""Compare a lince-correction-usage-v2 export with the production host replay.
+"""Compare a lince-correction-usage-v2/v3 export with the production host replay.
 
 The production Kotlin search supplies variants; the native Engine competition
 (compiled from direct-rime sources) supplies original/corrected menus and
@@ -21,7 +21,7 @@ from pathlib import Path
 
 import usage_report as report
 
-REPLAY_PROTOCOL = "engine-replay-v1"
+REPLAY_PROTOCOL = "engine-replay-v2"
 PROFILE_PURPOSE = "lince-correction-eval-disposable"
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_PLUGINS = Path("/usr/lib/rime-plugins")
@@ -84,6 +84,14 @@ def _finite_float(value: str, label: str) -> float:
         raise ReplayError(f"{label}: expected number") from error
     _require(math.isfinite(number) and number >= 0, f"{label}: expected finite non-negative number")
     return number
+
+
+def _decode_wire_text(value: str, label: str) -> str:
+    try:
+        payload = bytes.fromhex(value)
+        return payload.decode("utf-8")
+    except (ValueError, UnicodeDecodeError) as error:
+        raise ReplayError(f"{label}: expected hex-encoded UTF-8 text") from error
 
 
 def parse_variants_output(text: str, raws: list[str]) -> dict[str, dict]:
@@ -149,12 +157,14 @@ def run_production_search(java: str, variants_jar: Path, prior: Path | None,
     return parse_variants_output(result.stdout, raws)
 
 
-def variants_to_replay_input(raws: list[str], variants: dict[str, dict]) -> str:
+def variants_to_replay_input(raws: list[str], variants: dict[str, dict],
+                             prefix_penalty_cost: float = 0.0) -> str:
     lines = []
     for raw in raws:
         lines.append(raw)
         for spelling, cost in variants[raw]["variants"]:
-            lines.append(f"{spelling}\t{cost}")
+            added = prefix_penalty_cost if raw.startswith(spelling) and raw != spelling else 0.0
+            lines.append(f"{spelling}\t{float(cost) + added:.8g}")
         lines.append("END")
     return "\n".join(lines) + "\n"
 
@@ -201,7 +211,7 @@ def parse_replay_output(text: str, raws: list[str]) -> tuple[dict[str, dict], di
             protocol_seen = True
             continue
         _require(protocol_seen,
-                 "replay output has data before PROTOCOL engine-replay-v1 "
+                 f"replay output has data before PROTOCOL {REPLAY_PROTOCOL} "
                  "(stale/fixed-position replay rejected)")
         if tag == "ERR":
             errors.append(line)
@@ -209,7 +219,8 @@ def parse_replay_output(text: str, raws: list[str]) -> tuple[dict[str, dict], di
         if tag == "RAW":
             _require(current is None, f"replay line {line_number}: RAW before previous END")
             _require(len(line.split("\t")) == 3, f"replay line {line_number}: RAW needs 3 fields")
-            _, raw, milliseconds = line.split("\t")
+            _, encoded_raw, milliseconds = line.split("\t")
+            raw = _decode_wire_text(encoded_raw, f"replay line {line_number} RAW spelling")
             _require(raw in expected, f"replay line {line_number}: RAW spelling was not requested")
             _require(raw not in blocks, f"replay line {line_number}: duplicate RAW block")
             current = {
@@ -233,22 +244,24 @@ def parse_replay_output(text: str, raws: list[str]) -> tuple[dict[str, dict], di
                 raise ReplayError(f"replay line {line_number}: STATE fields must be integers") from error
         elif tag in ("ORIG", "MENU"):
             _require(current is not None, f"replay line {line_number}: {tag} outside RAW block")
-            fields = line.split("\t", 2)
-            _require(len(fields) >= 2, f"replay line {line_number}: malformed {tag}")
-            text_field = fields[1]
-            comment = fields[2] if len(fields) > 2 else ""
+            fields = line.split("\t")
+            _require(len(fields) == 3, f"replay line {line_number}: malformed {tag}")
+            text_field = _decode_wire_text(fields[1], f"replay line {line_number} {tag} text")
+            comment = _decode_wire_text(fields[2], f"replay line {line_number} {tag} comment")
             key = "orig" if tag == "ORIG" else "menu"
             current[key].append((text_field, comment))
         elif tag == "USAGE0":
             _require(current is not None, f"replay line {line_number}: USAGE0 outside RAW block")
             _require(current["usage0"] is None, f"replay line {line_number}: duplicate USAGE0")
-            items = line.split("\t")[1:]
+            items = [_decode_wire_text(item, f"replay line {line_number} USAGE0 field")
+                     for item in line.split("\t")[1:]]
             _validate_usage(items, current["raw"], "0", enter=False)
             current["usage0"] = items
         elif tag == "ENTERUSE":
             _require(current is not None, f"replay line {line_number}: ENTERUSE outside RAW block")
             _require(current["enter"] is None, f"replay line {line_number}: duplicate ENTERUSE")
-            items = line.split("\t")[1:]
+            items = [_decode_wire_text(item, f"replay line {line_number} ENTERUSE field")
+                     for item in line.split("\t")[1:]]
             _validate_usage(items, current["raw"], "-1", enter=True)
             current["enter"] = items
         elif tag == "USAGE":
@@ -261,7 +274,8 @@ def parse_replay_output(text: str, raws: list[str]) -> tuple[dict[str, dict], di
                 raise ReplayError(f"replay line {line_number}: USAGE index must be integer") from error
             _require(index >= 0, f"replay line {line_number}: USAGE index must be non-negative")
             _require(index not in current["usage"], f"replay line {line_number}: duplicate USAGE index")
-            items = fields[2:]
+            items = [_decode_wire_text(item, f"replay line {line_number} USAGE field")
+                     for item in fields[2:]]
             _validate_usage(items, current["raw"], str(index), enter=False)
             current["usage"][index] = items
         elif tag == "END":
@@ -274,7 +288,7 @@ def parse_replay_output(text: str, raws: list[str]) -> tuple[dict[str, dict], di
         else:
             raise ReplayError(f"replay line {line_number}: unexpected tag {tag!r}")
     _require(protocol_seen,
-             "replay output missing PROTOCOL engine-replay-v1 (stale/fixed-position replay rejected)")
+             f"replay output missing PROTOCOL {REPLAY_PROTOCOL} (stale/fixed-position replay rejected)")
     _require(current is None, "replay output ended inside a RAW block")
     if errors:
         raise ReplayError(f"replay reported {len(errors)} ERR line(s): {errors[0]}")
@@ -313,6 +327,83 @@ def first_correction_position(block: dict) -> int | None:
         if is_correction(comment):
             return index
     return None
+
+
+def correction_visible_on_first_screen(block: dict, position: int | None) -> bool:
+    if position is None or block["state"] is None:
+        return False
+    page = block["state"][2]
+    visible_count = block["state"][3]
+    return page == 0 and position < visible_count
+
+
+def correction_text_visible_on_first_screen(block: dict, chosen: str) -> bool:
+    return any(text == chosen and is_correction(comment) and
+               correction_visible_on_first_screen(block, index)
+               for index, (text, comment) in enumerate(block["menu"]))
+
+
+def prefix_penalty_summary(rows: list[dict], baseline: dict[str, dict],
+                           penalized: dict[str, dict]) -> dict:
+    summary = {
+        "prefix_top": {"rows": 0, "selections": 0, "visible_baseline": 0,
+                       "visible_penalized": 0, "removed_from_first_screen": 0},
+        "accepted_prefix_target": {"rows": 0, "selections": 0, "visible_baseline": 0,
+                                   "visible_penalized": 0, "lost_from_first_screen": 0},
+        "kept_prefix_top": {"rows": 0, "selections": 0, "visible_baseline": 0,
+                            "visible_penalized": 0, "removed_from_first_screen": 0},
+    }
+    for row in rows:
+        relation = report.raw_relation(row["rawPinyin"], row["topCorrectionPinyin"])
+        base = baseline[row["rawPinyin"]]
+        changed = penalized[row["rawPinyin"]]
+        base_position = first_correction_position(base)
+        changed_position = first_correction_position(changed)
+        base_visible = correction_visible_on_first_screen(base, base_position)
+        changed_visible = correction_visible_on_first_screen(changed, changed_position)
+        if relation == "prefix_truncation":
+            target = summary["prefix_top"]
+            target["rows"] += 1
+            target["selections"] += row["count"]
+            target["visible_baseline"] += row["count"] if base_visible else 0
+            target["visible_penalized"] += row["count"] if changed_visible else 0
+            target["removed_from_first_screen"] += row["count"] if base_visible and not changed_visible else 0
+            if row["correctionOutcome"] == "kept_original_over_correction":
+                kept = summary["kept_prefix_top"]
+                kept["rows"] += 1
+                kept["selections"] += row["count"]
+                kept["visible_baseline"] += row["count"] if base_visible else 0
+                kept["visible_penalized"] += row["count"] if changed_visible else 0
+                kept["removed_from_first_screen"] += row["count"] if base_visible and not changed_visible else 0
+        selected_prefix = (
+            row["correctionOutcome"] == "accepted_correction" and
+            report.raw_relation(row["rawPinyin"], row["correctedPinyin"]) == "prefix_truncation"
+        )
+        if selected_prefix:
+            target = summary["accepted_prefix_target"]
+            target["rows"] += 1
+            target["selections"] += row["count"]
+            base_visible = correction_text_visible_on_first_screen(base, row["chosenText"])
+            changed_visible = correction_text_visible_on_first_screen(changed, row["chosenText"])
+            target["visible_baseline"] += row["count"] if base_visible else 0
+            target["visible_penalized"] += row["count"] if changed_visible else 0
+            target["lost_from_first_screen"] += row["count"] if base_visible and not changed_visible else 0
+    return summary
+
+
+def render_prefix_penalty(cost: float, summary: dict) -> list[str]:
+    lines = [f"Prefix-truncation penalty experiment: added edit cost={cost:g}"]
+    for key, label in (("prefix_top", "all rows whose observed top correction is a raw prefix"),
+                       ("kept_prefix_top", "kept-original rows in that group"),
+                       ("accepted_prefix_target", "accepted prefix-truncation target selections")):
+        value = summary[key]
+        removed_key = "lost_from_first_screen" if key == "accepted_prefix_target" else "removed_from_first_screen"
+        lines.append(
+            f"  {label}: {value['rows']:,} rows / {value['selections']:,} selections; "
+            f"first-screen corrections baseline={value['visible_baseline']:,}, "
+            f"penalized={value['visible_penalized']:,}, "
+            f"moved out={value[removed_key]:,}")
+    return lines
 
 
 def first_text_index(menu: list[tuple[str, str]], text: str) -> int | None:
@@ -587,11 +678,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--profile-on", type=Path, help="disposable profile with model")
     parser.add_argument("--output", type=Path,
                         help="optional local JSON report; must be under ignored build/ or docs/testing/")
+    parser.add_argument("--prefix-penalty-cost", action="append", default=[], type=float,
+                        metavar="COST",
+                        help="also replay with this added edit cost for variants that truncate raw spelling; repeatable")
     parser.add_argument("--details", nargs="?", const=0, default=None, type=int, metavar="N",
                         help="print local per-example rows (N=0 or omitted: all; N>0: N highest-count)")
     args = parser.parse_args(argv)
     if args.details is not None and args.details < 0:
         parser.error("--details N must be >= 0")
+    if any(not math.isfinite(cost) or cost <= 0 or cost > 100 for cost in args.prefix_penalty_cost):
+        parser.error("--prefix-penalty-cost must be finite and in (0, 100]")
+    if len(set(args.prefix_penalty_cost)) != len(args.prefix_penalty_cost):
+        parser.error("--prefix-penalty-cost values must be unique")
     profiles = [(label, path) for label, path in
                 (("off", args.profile_off), ("on", args.profile_on)) if path is not None]
     if not profiles:
@@ -612,8 +710,14 @@ def main(argv: list[str] | None = None) -> int:
         variants = run_production_search(args.java, args.variants, args.prior, raws)
         replay_input = variants_to_replay_input(raws, variants)
         replays = {}
+        penalty_replays: dict[str, dict[float, tuple[dict[str, dict], dict]]] = {}
         for label, path in profiles:
             replays[label] = run_replay(args.replay, path, args.plugins, replay_input, raws)
+            penalty_replays[label] = {}
+            for cost in args.prefix_penalty_cost:
+                penalty_input = variants_to_replay_input(raws, variants, cost)
+                penalty_replays[label][cost] = run_replay(
+                    args.replay, path, args.plugins, penalty_input, raws)
     except (report.ReportError, ReplayError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
@@ -635,6 +739,9 @@ def main(argv: list[str] | None = None) -> int:
         lines.append("")
         lines += render_alignment(label, metadata, blocks, summary,
                                   bool(markers[label].get("model")))
+        for cost, (penalty_blocks, _) in penalty_replays[label].items():
+            lines += render_prefix_penalty(
+                cost, prefix_penalty_summary(rows, blocks, penalty_blocks))
     if args.details is not None:
         limit = None if args.details == 0 else args.details
         for label, _ in profiles:
@@ -654,6 +761,7 @@ def main(argv: list[str] | None = None) -> int:
             "protocol": REPLAY_PROTOCOL,
             "variants": {"total": variant_total, "max_per_raw": variant_max},
             "profiles": {},
+            "prefix_penalty_experiments": {},
         }
         for label, _ in profiles:
             blocks, metadata = replays[label]
@@ -663,6 +771,11 @@ def main(argv: list[str] | None = None) -> int:
                 "blocks": len(blocks),
                 "latency_ms": latency_summary(blocks),
                 "alignment": summaries[label],
+            }
+            payload["prefix_penalty_experiments"][label] = {
+                format(cost, ".8g"): prefix_penalty_summary(
+                    rows, replays[label][0], penalty_blocks)
+                for cost, (penalty_blocks, _) in penalty_replays[label].items()
             }
         if args.details is not None:
             limit = None if args.details == 0 else args.details

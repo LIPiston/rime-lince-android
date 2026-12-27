@@ -33,6 +33,14 @@ def variants_text(data, ms="1.5"):
     return "\n".join(lines) + "\n"
 
 
+def wire(value):
+    return value.encode("utf-8").hex()
+
+
+def wire_fields(*values):
+    return "\t".join(wire(value) for value in values)
+
+
 def block(raw, *, offered=True, action_ms=10.0, menu=None, orig=None,
           top_pinyin="qzx", top_text="龘", orig_top="靐"):
     if menu is None:
@@ -42,16 +50,17 @@ def block(raw, *, offered=True, action_ms=10.0, menu=None, orig=None,
     top_p, top_t = (top_pinyin, top_text) if offered else ("", "")
     offered_flag = "1" if offered else "0"
     lines = [
-        f"RAW\t{raw}\t{action_ms}",
+        f"RAW\t{wire(raw)}\t{action_ms}",
         f"STATE\t0\t1\t0\t{len(menu)}",
     ]
-    lines += [f"ORIG\t{text}\t{comment}" for text, comment in orig]
-    lines += [f"MENU\t{text}\t{comment}" for text, comment in menu]
-    lines.append(f"USAGE0\t{raw}\t{menu[0][0] if menu else ''}\t\t0\t{offered_flag}\t{top_p}\t{top_t}\t{orig_top}")
-    lines.append(f"ENTERUSE\t{raw}\t{raw}\t\t-1\t{offered_flag}\t{top_p}\t{top_t}\t{orig_top}")
+    lines += [f"ORIG\t{wire_fields(text, comment)}" for text, comment in orig]
+    lines += [f"MENU\t{wire_fields(text, comment)}" for text, comment in menu]
+    lines.append("USAGE0\t" + wire_fields(raw, menu[0][0] if menu else "", "", "0",
+                                             offered_flag, top_p, top_t, orig_top))
+    lines.append("ENTERUSE\t" + wire_fields(raw, raw, "", "-1", offered_flag, top_p, top_t, orig_top))
     for index, (text, _) in enumerate(menu):
-        lines.append(
-            f"USAGE\t{index}\t{raw}\t{text}\t\t{index}\t{offered_flag}\t{top_p}\t{top_t}\t{orig_top}")
+        lines.append("USAGE\t" + str(index) + "\t" + wire_fields(
+            raw, text, "", str(index), offered_flag, top_p, top_t, orig_top))
     lines.append("END")
     return "\n".join(lines)
 
@@ -73,7 +82,7 @@ def observation(raw, count, offered, outcome, chosen, top_text, top_pinyin,
 class ReplayProtocolTest(unittest.TestCase):
     def test_protocol_marker_is_required_before_any_data(self):
         body = block("qzxqqq")
-        valid = "MODEL_MAP\t(none)\nPROTOCOL\tengine-replay-v1\n" + body
+        valid = "MODEL_MAP\t(none)\nPROTOCOL\tengine-replay-v2\n" + body
         blocks, metadata = replay.parse_replay_output(valid, ["qzxqqq"])
         self.assertEqual(["MODEL_MAP\t(none)"], metadata["model_lines"])
         self.assertFalse(replay.model_loaded(metadata))
@@ -91,64 +100,87 @@ class ReplayProtocolTest(unittest.TestCase):
         with self.assertRaisesRegex(replay.ReplayError, "malformed PROTOCOL"):
             replay.parse_replay_output("PROTOCOL\n" + body, ["qzxqqq"])
         with self.assertRaisesRegex(replay.ReplayError, "duplicate PROTOCOL"):
-            replay.parse_replay_output("PROTOCOL\tengine-replay-v1\nPROTOCOL\tengine-replay-v1\n" + body,
+            replay.parse_replay_output("PROTOCOL\tengine-replay-v2\nPROTOCOL\tengine-replay-v2\n" + body,
                                        ["qzxqqq"])
         with self.assertRaisesRegex(replay.ReplayError, "MODEL_MAP after PROTOCOL"):
-            replay.parse_replay_output("PROTOCOL\tengine-replay-v1\nMODEL_MAP\t(none)\n" + body,
+            replay.parse_replay_output("PROTOCOL\tengine-replay-v2\nMODEL_MAP\t(none)\n" + body,
                                        ["qzxqqq"])
 
     def test_model_map_is_reported_without_paths(self):
-        text = "MODEL_MAP\t1000-2000 rw-p 00000000 00:00 0 /tmp/fixed/model.gram\n" \
-               "PROTOCOL\tengine-replay-v1\n" + block("qzxqqq")
+        text = "MODEL_MAP\tloaded\n" \
+               "PROTOCOL\tengine-replay-v2\n" + block("qzxqqq")
         _, metadata = replay.parse_replay_output(text, ["qzxqqq"])
         self.assertTrue(replay.model_loaded(metadata))
+        self.assertNotIn("/tmp/", "\n".join(metadata["model_lines"]))
+
+    def test_v2_text_framing_round_trips_unicode_tabs_and_newlines(self):
+        raw = "qzxqqq"
+        candidate = "今日\u200b\n甲\t乙"
+        comment = "纠错 · qzx\n注释\t尾"
+        text = "MODEL_MAP\t(none)\nPROTOCOL\tengine-replay-v2\n" + block(
+            raw, offered=True, menu=[(candidate, comment)], top_pinyin="qzx",
+            top_text=candidate, orig_top="原\n文\t尾")
+        parsed, _ = replay.parse_replay_output(text, [raw])
+        self.assertEqual([(candidate, comment)], parsed[raw]["menu"])
+        self.assertEqual("原\n文\t尾", parsed[raw]["usage0"][7])
+
+    def test_invalid_hex_and_invalid_utf8_are_rejected(self):
+        body = block("qzxqqq")
+        with self.assertRaisesRegex(replay.ReplayError, "hex-encoded UTF-8"):
+            replay.parse_replay_output(
+                "PROTOCOL\tengine-replay-v2\n" + body.replace("RAW\t717a78717171", "RAW\tnope"),
+                ["qzxqqq"])
+        invalid_utf8 = "PROTOCOL\tengine-replay-v2\n" + body.replace(
+            f"MENU\t{wire('靐')}\t", "MENU\tff\t", 1)
+        with self.assertRaisesRegex(replay.ReplayError, "hex-encoded UTF-8"):
+            replay.parse_replay_output(invalid_utf8, ["qzxqqq"])
 
     def test_replay_structure_errors_are_rejected(self):
         body = block("qzxqqq")
+        valid_usage = "USAGE0\t" + wire_fields("qzxqqq", "靐", "", "0", "1", "qzx", "龘", "靐")
         with self.assertRaisesRegex(replay.ReplayError, "ERR line"):
-            replay.parse_replay_output("PROTOCOL\tengine-replay-v1\nERR\tbegin\t3\n", ["qzxqqq"])
+            replay.parse_replay_output("PROTOCOL\tengine-replay-v2\nERR\tbegin\t3\n", ["qzxqqq"])
         with self.assertRaisesRegex(replay.ReplayError, "missing USAGE0"):
             replay.parse_replay_output(
-                "PROTOCOL\tengine-replay-v1\n" + "\n".join(line for line in body.splitlines()
+                "PROTOCOL\tengine-replay-v2\n" + "\n".join(line for line in body.splitlines()
                                                             if not line.startswith("USAGE0")) + "\n",
                 ["qzxqqq"])
         with self.assertRaisesRegex(replay.ReplayError, "candidateUsage line needs 8 fields"):
             replay.parse_replay_output(
-                "PROTOCOL\tengine-replay-v1\n" + body.replace("USAGE0\tqzxqqq\t靐\t\t0\t1\tqzx\t龘\t靐",
-                                                              "USAGE0\tqzxqqq\t靐\t\t0\t1\tqzx\t龘"),
+                "PROTOCOL\tengine-replay-v2\n" + body.replace(valid_usage,
+                    "USAGE0\t" + wire_fields("qzxqqq", "靐", "", "0", "1", "qzx", "龘")),
                 ["qzxqqq"])
         with self.assertRaisesRegex(replay.ReplayError, "candidate index mismatch"):
             replay.parse_replay_output(
-                "PROTOCOL\tengine-replay-v1\n" + body.replace("USAGE0\tqzxqqq\t靐\t\t0\t",
-                                                              "USAGE0\tqzxqqq\t靐\t\t1\t"),
+                "PROTOCOL\tengine-replay-v2\n" + body.replace(valid_usage,
+                    "USAGE0\t" + wire_fields("qzxqqq", "靐", "", "1", "1", "qzx", "龘", "靐")),
                 ["qzxqqq"])
         with self.assertRaisesRegex(replay.ReplayError, "top correction fields disagree"):
             replay.parse_replay_output(
-                "PROTOCOL\tengine-replay-v1\n" + body.replace("USAGE0\tqzxqqq\t靐\t\t0\t1\tqzx\t龘\t靐",
-                                                              "USAGE0\tqzxqqq\t靐\t\t0\t1\t\t\t靐"),
+                "PROTOCOL\tengine-replay-v2\n" + body.replace(valid_usage,
+                    "USAGE0\t" + wire_fields("qzxqqq", "靐", "", "0", "1", "", "", "靐")),
                 ["qzxqqq"])
         with self.assertRaisesRegex(replay.ReplayError, "chose a correction while not offered"):
             replay.parse_replay_output(
-                "PROTOCOL\tengine-replay-v1\n" + body.replace(
-                    "USAGE0\tqzxqqq\t靐\t\t0\t1\tqzx\t龘\t靐",
-                    "USAGE0\tqzxqqq\t靐\tqzx\t0\t0\t\t\t靐"),
+                "PROTOCOL\tengine-replay-v2\n" + body.replace(valid_usage,
+                    "USAGE0\t" + wire_fields("qzxqqq", "靐", "qzx", "0", "0", "", "", "靐")),
                 ["qzxqqq"])
         with self.assertRaisesRegex(replay.ReplayError, "END outside RAW block"):
-            replay.parse_replay_output("PROTOCOL\tengine-replay-v1\nEND\n", ["qzxqqq"])
+            replay.parse_replay_output("PROTOCOL\tengine-replay-v2\nEND\n", ["qzxqqq"])
         with self.assertRaisesRegex(replay.ReplayError, "ended inside a RAW block"):
-            replay.parse_replay_output("PROTOCOL\tengine-replay-v1\n" + body.rsplit("END", 1)[0],
+            replay.parse_replay_output("PROTOCOL\tengine-replay-v2\n" + body.rsplit("END", 1)[0],
                                        ["qzxqqq"])
         with self.assertRaisesRegex(replay.ReplayError, "do not match requested raws"):
-            replay.parse_replay_output("PROTOCOL\tengine-replay-v1\n" + body, ["qzxqqq", "qzxqqw"])
+            replay.parse_replay_output("PROTOCOL\tengine-replay-v2\n" + body, ["qzxqqq", "qzxqqw"])
         with self.assertRaisesRegex(replay.ReplayError, "unexpected tag"):
-            replay.parse_replay_output("PROTOCOL\tengine-replay-v1\nBOGUS\t1\n", ["qzxqqq"])
+            replay.parse_replay_output("PROTOCOL\tengine-replay-v2\nBOGUS\t1\n", ["qzxqqq"])
         with self.assertRaisesRegex(replay.ReplayError, "duplicate RAW block"):
-            replay.parse_replay_output("PROTOCOL\tengine-replay-v1\n" + body + "\n" + body, ["qzxqqq"])
+            replay.parse_replay_output("PROTOCOL\tengine-replay-v2\n" + body + "\n" + body, ["qzxqqq"])
         with self.assertRaisesRegex(replay.ReplayError, "RAW needs 3 fields"):
-            replay.parse_replay_output("PROTOCOL\tengine-replay-v1\nRAW\tqzxqqq\n", ["qzxqqq"])
+            replay.parse_replay_output("PROTOCOL\tengine-replay-v2\nRAW\tqzxqqq\n", ["qzxqqq"])
         with self.assertRaisesRegex(replay.ReplayError, "STATE fields must be integers"):
             replay.parse_replay_output(
-                "PROTOCOL\tengine-replay-v1\n" + body.replace("STATE\t0\t1\t0\t2",
+                "PROTOCOL\tengine-replay-v2\n" + body.replace("STATE\t0\t1\t0\t2",
                                                               "STATE\t0\tx\t0\t2"),
                 ["qzxqqq"])
 
@@ -212,6 +244,36 @@ class ReplayProtocolTest(unittest.TestCase):
 
 
 class ReplayAlignmentTest(unittest.TestCase):
+    def test_prefix_penalty_changes_only_prefix_variant_costs(self):
+        variants = {
+            "qzxqqq": {"variants": [("qzxq", "1.5"), ("qzxx", "2.0")]},
+            "qbbz": {"variants": [("qbbz", "0")]},
+        }
+        text = replay.variants_to_replay_input(["qzxqqq", "qbbz"], variants, 0.75)
+        self.assertIn("qzxq\t2.25", text)
+        self.assertIn("qzxx\t2", text)
+        self.assertIn("qbbz\t0", text)
+
+    def test_prefix_penalty_reports_kept_and_accepted_first_screen_tradeoff(self):
+        rows = [
+            observation("qzxqqq", 4, True, "kept_original_over_correction", "靐", "龘", "qzxq", "靐"),
+            observation("qzxxxx", 2, True, "accepted_correction", "龘", "龘", "qzxx", "靐"),
+        ]
+        rows[1]["correctedPinyin"] = "qzxx"
+        baseline, _ = replay.parse_replay_output(
+            "PROTOCOL\tengine-replay-v2\n" + block(
+                "qzxqqq", menu=[("靐", ""), ("龘", "纠错 · qzxq")], top_pinyin="qzxq", top_text="龘")
+            + "\n" + block(
+                "qzxxxx", menu=[("龘", "纠错 · qzxx"), ("靐", "")], top_pinyin="qzxx", top_text="龘"),
+            ["qzxqqq", "qzxxxx"])
+        penalized, _ = replay.parse_replay_output(
+            "PROTOCOL\tengine-replay-v2\n" + block("qzxqqq", offered=False, menu=[("靐", ""), ("龘", "")])
+            + "\n" + block("qzxxxx", offered=False, menu=[("靐", ""), ("龘", "")]),
+            ["qzxqqq", "qzxxxx"])
+        summary = replay.prefix_penalty_summary(rows, baseline, penalized)
+        self.assertEqual(4, summary["kept_prefix_top"]["removed_from_first_screen"])
+        self.assertEqual(2, summary["accepted_prefix_target"]["lost_from_first_screen"])
+
     def test_alignment_summary_and_rendering(self):
         rows = [
             observation("qzxa", 2, True, "accepted_correction", "龘", "龘", "qzx", "靐", 1),
@@ -232,7 +294,7 @@ class ReplayAlignmentTest(unittest.TestCase):
             block("qzxe", offered=False, menu=[("麤", "")], orig_top="麤", action_ms=5.0),
         ]
         blocks, metadata = replay.parse_replay_output(
-            "MODEL_MAP\t(none)\nPROTOCOL\tengine-replay-v1\n" + "\n".join(text_blocks),
+            "MODEL_MAP\t(none)\nPROTOCOL\tengine-replay-v2\n" + "\n".join(text_blocks),
             [row["rawPinyin"] for row in rows])
         summary = replay.alignment_summary(rows, blocks)
         self.assertEqual([1, 2], summary["offered_matrix"]["both_true"])
@@ -339,7 +401,7 @@ class ReplayCliTest(unittest.TestCase):
         self.assertEqual(0, status, error)
         self.assertIn("Correction usage replay", output)
         self.assertIn("Replay alignment: profile=off", output)
-        self.assertIn("protocol: engine-replay-v1", output)
+        self.assertIn("protocol: engine-replay-v2", output)
         self.assertNotIn("Local per-example details", output)
         for private in ("qzxqqq", "qbbz", "qccz", "爨", "麤"):
             self.assertNotIn(private, output)

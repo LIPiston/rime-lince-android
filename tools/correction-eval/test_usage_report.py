@@ -31,6 +31,7 @@ def sample(**changes):
         "commitScope": "whole",
         "chosenScript": "cjk",
         "exactRawMatch": False,
+        "firstCorrectionPosition": None,
         "count": 1,
     }
     row.update(changes)
@@ -88,6 +89,30 @@ def cells(line):
 
 
 class UsageReportValidityTest(unittest.TestCase):
+    def test_v2_exports_remain_readable_without_inventing_first_screen_positions(self):
+        document = export(rows(), format=report.LEGACY_FORMAT)
+        for item in document["samples"]:
+            item.pop("firstCorrectionPosition")
+        header, normalized = report.validate_export(document)
+        self.assertEqual(report.LEGACY_FORMAT, header["format"])
+        self.assertTrue(all(row["firstCorrectionPosition"] is None for row in normalized))
+
+    def test_v3_positions_are_validated_and_grouped_by_outcome(self):
+        source_rows = [
+            sample(rawPinyin="qaaa", count=3, firstCorrectionPosition=0),
+            sample(rawPinyin="qbbb", count=2, correctionOutcome="kept_original_over_correction",
+                   correctedPinyin="", firstCorrectionPosition=3),
+            sample(rawPinyin="qccc", count=4, firstCorrectionPosition=None),
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "usage.json"
+            path.write_text(json.dumps(export(source_rows), ensure_ascii=False), encoding="utf-8")
+            summary = report.run(path)
+        self.assertIn("First correction position on page zero", summary)
+        self.assertRegex(summary, r"(?m)^0\s+1\s+3\s+3\s+0\s+0$")
+        self.assertRegex(summary, r"(?m)^3-5\s+1\s+2\s+0\s+2\s+0$")
+        self.assertRegex(summary, r"(?m)^not_in_first_screen\s+1\s+4\s+4\s+0\s+0$")
+
     def test_helpers_follow_production_field_semantics(self):
         self.assertEqual("accepted_correction", report.correction_outcome("candidate", True, "qzxq"))
         self.assertEqual("raw_enter_over_correction", report.correction_outcome("enter", True, ""))

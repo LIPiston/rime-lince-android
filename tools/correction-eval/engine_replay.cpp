@@ -8,7 +8,9 @@
 //   END
 //
 // stdout starts with optional MODEL_MAP lines and the mandatory
-// "PROTOCOL\tengine-replay-v1" marker. Every RAW block records the original
+// "PROTOCOL\tengine-replay-v2" marker. Every arbitrary UTF-8 text field is
+// hex-encoded so candidate text/comments cannot break the line/tab framing.
+// Every RAW block records the original
 // menu, the competed menu, candidateUsage for index 0, candidateUsageEnter and
 // per-candidate usage observations. Only disposable prepare_profile.py
 // directories carrying .correction-eval-profile.json are accepted.
@@ -29,6 +31,17 @@ using namespace direct_rime;
 
 static RimeApi* realApi;
 static const char* kModules[]{"default", "lua", "octagram", nullptr};
+
+static std::string hex(const std::string& value) {
+    static constexpr char digits[] = "0123456789abcdef";
+    std::string result;
+    result.reserve(value.size() * 2);
+    for (const unsigned char byte : value) {
+        result.push_back(digits[byte >> 4]);
+        result.push_back(digits[byte & 0x0f]);
+    }
+    return result;
+}
 
 static void setupWithModules(RimeTraits* traits) {
     traits->modules = kModules;
@@ -76,12 +89,13 @@ int main(int argc, char** argv) {
         bool reported = false;
         while (std::getline(maps, line)) {
             if (line.find(".gram") != std::string::npos) {
-                std::cout << "MODEL_MAP\t" << line << '\n';
+                std::cout << "MODEL_MAP\tloaded\n";
                 reported = true;
+                break;
             }
         }
         if (!reported) std::cout << "MODEL_MAP\t(none)\n";
-        std::cout << "PROTOCOL\tengine-replay-v1\n";
+        std::cout << "PROTOCOL\tengine-replay-v2\n";
     };
     int64_t generation = 0;
     std::string raw;
@@ -122,23 +136,23 @@ int main(int argc, char** argv) {
         auto observed = engine.candidateUsage(generation, s.revision, 0, false);
         auto observedEnter = engine.candidateUsageEnter(generation, s.revision, 0);
         std::ostringstream out;
-        out << "RAW\t" << raw << '\t' << actionMs << '\n';
+        out << "RAW\t" << hex(raw) << '\t' << actionMs << '\n';
         out << "STATE\t" << static_cast<int>(s.gate) << '\t' << s.revision << '\t'
             << s.page << '\t' << s.candidates.size() << '\n';
         for (size_t i = 0; i + 1 < original.size(); i += 2)
-            out << "ORIG\t" << original[i] << '\t' << original[i + 1] << '\n';
+            out << "ORIG\t" << hex(original[i]) << '\t' << hex(original[i + 1]) << '\n';
         for (size_t i = 0; i + 1 < menu.size(); i += 2)
-            out << "MENU\t" << menu[i] << '\t' << menu[i + 1] << '\n';
+            out << "MENU\t" << hex(menu[i]) << '\t' << hex(menu[i + 1]) << '\n';
         out << "USAGE0";
-        for (auto& item : observed) out << '\t' << item;
+        for (auto& item : observed) out << '\t' << hex(item);
         out << "\nENTERUSE";
-        for (auto& item : observedEnter) out << '\t' << item;
+        for (auto& item : observedEnter) out << '\t' << hex(item);
         out << '\n';
         const int usageLimit = std::min(static_cast<int>(menu.size() / 2), 64);
         for (int gi = 0; gi < usageLimit; ++gi) {
             auto usage = engine.candidateUsage(generation, s.revision, gi, false);
             out << "USAGE\t" << gi;
-            for (auto& item : usage) out << '\t' << item;
+            for (auto& item : usage) out << '\t' << hex(item);
             out << '\n';
         }
         out << "END\n";

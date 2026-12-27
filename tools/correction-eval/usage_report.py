@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: LGPL-2.1-or-later
-"""Read-only diagnostics for a lince-correction-usage-v2 JSON export.
+"""Read-only diagnostics for lince-correction-usage-v2/v3 JSON exports.
 
 The default output is aggregate only. Private text from individual selections
 appears only with --details; keep that output local and out of tracked files.
@@ -14,7 +14,8 @@ import re
 import sys
 from pathlib import Path
 
-FORMAT = "lince-correction-usage-v2"
+FORMAT = "lince-correction-usage-v3"
+LEGACY_FORMAT = "lince-correction-usage-v2"
 OUTCOMES = (
     "accepted_correction",
     "kept_original_over_correction",
@@ -31,8 +32,9 @@ SAMPLE_KEYS = frozenset({
     "schema", "rawPinyin", "chosenText", "correctedPinyin", "candidateIndex",
     "selectionMethod", "pinyinSyntax", "autoCorrectionEnabled", "correctionOffered",
     "correctionOutcome", "topCorrectionPinyin", "topCorrectionText", "originalTopText",
-    "commitScope", "chosenScript", "exactRawMatch", "count",
+    "commitScope", "chosenScript", "exactRawMatch", "firstCorrectionPosition", "count",
 })
+LEGACY_SAMPLE_KEYS = SAMPLE_KEYS - {"firstCorrectionPosition"}
 HEADER_KEYS = (
     "format", "exportAppVersion", "scope", "rowLimit", "droppedThisProcess",
     "totalSelections", "correctionSelections", "evictedSelections", "samples",
@@ -205,7 +207,8 @@ def validate_export(document) -> tuple[dict, list[dict]]:
     for key in HEADER_KEYS:
         _require(key in document, f"export: missing {key}")
     fmt = document["format"]
-    _require(fmt == FORMAT, f"export.format: unsupported format {fmt!r}; expected {FORMAT}")
+    _require(fmt in (LEGACY_FORMAT, FORMAT),
+             f"export.format: unsupported format {fmt!r}; expected {LEGACY_FORMAT} or {FORMAT}")
     _require(isinstance(document["exportAppVersion"], str) and document["exportAppVersion"],
              "export.exportAppVersion: expected non-empty string")
     _require(isinstance(document["scope"], str) and document["scope"],
@@ -225,11 +228,14 @@ def validate_export(document) -> tuple[dict, list[dict]]:
     unique_raw = set()
     for index, raw_row in enumerate(samples):
         _require(isinstance(raw_row, dict), f"samples[{index}]: expected object")
-        missing = SAMPLE_KEYS - raw_row.keys()
-        extra = raw_row.keys() - SAMPLE_KEYS
+        expected_sample_keys = LEGACY_SAMPLE_KEYS if fmt == LEGACY_FORMAT else SAMPLE_KEYS
+        missing = expected_sample_keys - raw_row.keys()
+        extra = raw_row.keys() - expected_sample_keys
         _require(not missing, f"samples[{index}]: missing fields {sorted(missing)}")
         _require(not extra, f"samples[{index}]: unexpected fields {sorted(extra)}")
         row = dict(raw_row)
+        if fmt == LEGACY_FORMAT:
+            row["firstCorrectionPosition"] = None
         raw = _check_string(row, "rawPinyin", index, allow_empty=False)
         _require(RAW_SPELLING.fullmatch(raw) is not None,
                  f"samples[{index}].rawPinyin: expected lowercase a-z/'/; spelling")
@@ -250,6 +256,11 @@ def validate_export(document) -> tuple[dict, list[dict]]:
                  f"samples[{index}].count: expected positive integer")
         _require(_is_int(row["candidateIndex"]) and -1 <= row["candidateIndex"] <= 10000,
                  f"samples[{index}].candidateIndex: expected integer in -1..10000")
+        position = row["firstCorrectionPosition"]
+        _require(position is None or (_is_int(position) and 0 <= position < 256),
+                 f"samples[{index}].firstCorrectionPosition: expected null or integer in 0..255")
+        _require(position is None or row["correctionOffered"],
+                 f"samples[{index}].firstCorrectionPosition: set without offered correction")
         chosen = _check_string(row, "chosenText", index, allow_empty=False)
         top_text = _check_string(row, "topCorrectionText", index, allow_empty=True)
         _check_string(row, "originalTopText", index, allow_empty=True)
@@ -482,6 +493,34 @@ def render_summary(header: dict, rows: list[dict], *, filter_note: str | None = 
     lines += _table(["position", "rows", "selections", "accepted", "kept", "reo", "raw_enter", "no_offered"], body)
     lines.append("")
 
+    first_screen_order = ("0", "1-2", "3-5", "6-9", "10+", "not_in_first_screen", "no_correction")
+    first_screen = collections.defaultdict(list)
+    for row in rows:
+        position = row["firstCorrectionPosition"]
+        bucket = (
+            "no_correction" if not row["correctionOffered"] else
+            "not_in_first_screen" if position is None else
+            "0" if position == 0 else
+            "1-2" if position <= 2 else
+            "3-5" if position <= 5 else
+            "6-9" if position <= 9 else "10+"
+        )
+        first_screen[bucket].append(row)
+    lines.append("First correction position on page zero (null v2 rows are not retrospectively known)")
+    body = []
+    for bucket in first_screen_order:
+        group = first_screen[bucket]
+        if not group:
+            continue
+        body.append([
+            bucket, str(len(group)), f"{sum(r['count'] for r in group):,}",
+            f"{sum(r['count'] for r in group if r['correctionOutcome'] == 'accepted_correction'):,}",
+            f"{sum(r['count'] for r in group if r['correctionOutcome'] == 'kept_original_over_correction'):,}",
+            f"{sum(r['count'] for r in group if r['correctionOutcome'] == 'raw_enter_over_correction'):,}",
+        ])
+    lines += _table(["position", "rows", "selections", "accepted", "kept", "raw_enter_over"], body)
+    lines.append("")
+
     lines.append("Diagnostic checks (rows / weighted selections)")
     checks = []
     def add_check(label: str, predicate) -> None:
@@ -556,7 +595,7 @@ def render_details(rows: list[dict], limit: int | None = None) -> str:
     headers = [
         "count", "outcome", "raw", "chosen", "index", "method", "syntax", "script",
         "offered", "auto", "exact", "corrected", "topCorrPinyin", "topCorrText",
-        "originalTop", "scope",
+        "originalTop", "firstCorrectionPosition", "scope",
     ]
     body = []
     for row in selected:
@@ -566,7 +605,8 @@ def render_details(rows: list[dict], limit: int | None = None) -> str:
             row["chosenScript"], "1" if row["correctionOffered"] else "0",
             "1" if row["autoCorrectionEnabled"] else "0", "1" if row["exactRawMatch"] else "0",
             row["correctedPinyin"], row["topCorrectionPinyin"], row["topCorrectionText"],
-            row["originalTopText"], row["commitScope"],
+            row["originalTopText"], "-" if row["firstCorrectionPosition"] is None
+            else str(row["firstCorrectionPosition"]), row["commitScope"],
         ])
     lines += _table(headers, body)
     return "\n".join(lines) + "\n"

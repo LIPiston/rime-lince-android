@@ -31,6 +31,7 @@ internal class CorrectionUsageRecorder private constructor(private val context: 
         val commitScope: String = "whole",
         val chosenScript: String = correctionUsageScript(chosen),
         val exactRawMatch: Boolean = chosen.equals(raw, ignoreCase = true),
+        val firstCorrectionPosition: Int = -1,
     )
     private sealed interface Command {
         data class Record(val observation: Observation) : Command
@@ -64,7 +65,8 @@ internal class CorrectionUsageRecorder private constructor(private val context: 
                                     else if (PinyinCorrection.fullySegmentable(value.raw)) "segmentable" else "not_segmentable",
                                     value.correctionEnabled, value.correctionOffered, value.correctionOutcome,
                                     value.topCorrectionPinyin, value.topCorrectionText, value.originalTopText,
-                                    value.commitScope, value.chosenScript, value.exactRawMatch))
+                                    value.commitScope, value.chosenScript, value.exactRawMatch,
+                                    value.firstCorrectionPosition))
                             } catch (_: Exception) { dropped.incrementAndGet() }
                         }
                     }
