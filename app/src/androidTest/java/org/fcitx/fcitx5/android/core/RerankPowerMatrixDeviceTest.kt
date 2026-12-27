@@ -257,14 +257,13 @@ class RerankPowerMatrixDeviceTest {
             connection.runOnReady {
                 sendKey(ch, KeyState.Virtual.state)
                 sendKey(ch, KeyState.Virtual.state, up = true)
-                getCandidates(0, 1)
             }
             val tk1 = SystemClock.elapsedRealtimeNanos()
             keyWallNs?.put(tk1 - tk0)
             if (paceMs > 0) delay(paceMs)
         }
-        // Small settle before Space on slower typing so async neural rerank can publish like real human reading
-        if (paceMs >= 50) delay(60)
+        // Let async neural inference finish before Space commits the currently displayed top candidate.
+        delay(350)
         connection.runOnReady {
             sendKey(32, KeyState.Virtual.state)
             sendKey(32, KeyState.Virtual.state, up = true)
@@ -501,6 +500,7 @@ class RerankPowerMatrixDeviceTest {
         var neuralRescued = 0
         var totalCompositions = 0
         var totalKeys = 0
+        val phraseResults = JSONArray()
 
         if (idleSeconds > 0) {
             phaseFile.writeText("IDLE_START ${SystemClock.elapsedRealtimeNanos()}\n")
@@ -516,6 +516,7 @@ class RerankPowerMatrixDeviceTest {
                     compWallNs.put(t1 - t0)
                     totalCompositions++
                     totalKeys += raw.length
+                    phraseResults.put(JSONObject().put("context", ctx).put("raw", raw).put("committed", committed))
                     if ((ctx == "不动产" && committed == "登记") ||
                         (ctx == "二十一" && committed == "世纪") ||
                         (ctx == "周边" && committed == "景点") ||
@@ -555,6 +556,7 @@ class RerankPowerMatrixDeviceTest {
             .put("totalKeys", totalKeys)
             .put("lcp1Rescued", lcp1Rescued)
             .put("neuralRescued", neuralRescued)
+            .put("phraseResults", phraseResults)
             .put("pssBeforeKb", pssBeforeKb)
             .put("pssAfterKb", pssAfterKb)
             .put("javaHeapBeforeBytes", javaHeapBefore)
