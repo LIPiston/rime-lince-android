@@ -601,14 +601,13 @@ class SettingsEntryNavigationTest {
             }
             awaitSelection("lince", "scheme:lince")
             assertFalse(fragment.findPreference<Preference>("rime_schema_selection") is ListPreference)
-            val previewKeyboard = root.allViews.filterIsInstance<org.fcitx.fcitx5.android.input.keyboard.TextKeyboard>().single()
-            val previewKeys = previewKeyboard.allViews.filterIsInstance<org.fcitx.fcitx5.android.input.keyboard.KeyView>().toList()
-            assertTrue("Scheme preview must contain real keyboard keys", previewKeys.isNotEmpty())
-            assertTrue("Scheme preview must use the user's active keyboard theme", previewKeys.all {
-                it.theme == org.fcitx.fcitx5.android.data.theme.ThemeManager.activeTheme })
+            assertTrue("Scheme page must not instantiate a real IME keyboard",
+                root.allViews.none { it is org.fcitx.fcitx5.android.input.keyboard.TextKeyboard })
             assertNull(root.findViewWithTag<View>("scheme:double_pinyin_mspy"))
             val carousel = root.findViewWithTag<RecyclerView>("scheme-mode-carousel")!!
             assertEquals(3, carousel.adapter!!.itemCount)
+            assertTrue(root.allViews.any { it.javaClass.simpleName == "KeyboardModeThumbnail" })
+            assertNotNull(root.findViewWithTag<View>("scheme-mode-pill:lince"))
             carousel.scrollToPosition(2)
             shadowOf(Looper.getMainLooper()).idle()
             val nineKeyMode = carousel.findViewHolderForAdapterPosition(2)?.itemView
