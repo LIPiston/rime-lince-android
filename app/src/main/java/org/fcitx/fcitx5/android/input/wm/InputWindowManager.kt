@@ -54,12 +54,41 @@ class InputWindowManager : UniqueViewComponent<InputWindowManager, FrameLayout>(
         }
         enterAnimation?.addTarget(add)
         exitAnimation?.addTarget(remove)
+        val oldRemoveLayer = remove.layerType
+        val oldAddLayer = add.layerType
+        var layersRestored = false
+        fun restoreLayers() {
+            if (layersRestored) return
+            layersRestored = true
+            remove.setLayerType(oldRemoveLayer, null)
+            add.setLayerType(oldAddLayer, null)
+        }
+        // Promote both transitioning windows to GPU hardware layers so Fade blends
+        // two cached textures instead of allocating full-screen offscreen alpha layers
+        // for every shadowed key/candidate child on every frame.
+        if (candidateExpandTransition) {
+            remove.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+            add.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+        }
         TransitionManager.beginDelayedTransition(view, TransitionSet().apply {
             enterAnimation?.let { addTransition(it) }
             exitAnimation?.let { addTransition(it) }
             duration = if (candidateExpandTransition) 200L else 100L
             if (candidateExpandTransition) {
-                interpolator = android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f)
+                interpolator = EXPAND_INTERPOLATOR
+                addListener(object : Transition.TransitionListener {
+                    override fun onTransitionStart(transition: Transition) = Unit
+                    override fun onTransitionEnd(transition: Transition) {
+                        transition.removeListener(this)
+                        restoreLayers()
+                    }
+                    override fun onTransitionCancel(transition: Transition) {
+                        transition.removeListener(this)
+                        restoreLayers()
+                    }
+                    override fun onTransitionPause(transition: Transition) = Unit
+                    override fun onTransitionResume(transition: Transition) = Unit
+                })
             }
         })
     }
@@ -198,4 +227,8 @@ class InputWindowManager : UniqueViewComponent<InputWindowManager, FrameLayout>(
     fun isAttached(window: InputWindow) = currentWindow === window
 
     fun currentWindowOrNull(): InputWindow? = currentWindow
+
+    private companion object {
+        val EXPAND_INTERPOLATOR = android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f)
+    }
 }

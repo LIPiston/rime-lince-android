@@ -13,8 +13,8 @@ import androidx.recyclerview.widget.RecyclerView
  *
  * No bitmap copies or host overlay layers are created: items stay clipped inside the panel
  * bounds so words can never stutter on first frame, drift mid-screen, or overlap the keyboard
- * on collapse. Only the first 2–4 visible rows animate; scrolling, input, or detach cancels
- * immediately and restores resting transforms.
+ * on collapse. Flat primitive arrays keep per-frame updates allocation-free, and temporary
+ * hardware layers turn alpha + translationX into pure GPU composition.
  */
 internal class CandidateRowAnimation(private val strip: RecyclerView, private val host: View) {
     private var animator: ValueAnimator? = null
@@ -44,46 +44,100 @@ internal class CandidateRowAnimation(private val strip: RecyclerView, private va
     fun start(panel: RecyclerView, expanding: Boolean, isCurrent: () -> Boolean) {
         cancel()
         // Never draw overlay ghosts over the keyboard during collapse; the panel's own
-        // Fade.OUT window transition handles collapse cleanly inside its departing bounds.
+        // hardware-layered Fade.OUT window transition handles collapse cleanly.
         if (!expanding || !host.isAttachedToWindow || panel.width <= 0 || !isCurrent()) return
-        val children = (0 until panel.childCount).map { panel.getChildAt(it) }
-            .filter { panel.getChildAdapterPosition(it) != RecyclerView.NO_POSITION && it.width > 0 && it.height > 0 }
-            .sortedBy { panel.getChildAdapterPosition(it) }
-        if (children.firstOrNull()?.let(panel::getChildAdapterPosition) != 0) return
+        val childCount = panel.childCount
+        if (childCount == 0) return
 
-        val rowTops = children.map { it.top }.distinct().take(ANIMATED_ROWS)
-        val moving = children.filter {
-            it.top in rowTops && it.bottom > panel.paddingTop && it.top < panel.height - panel.paddingBottom
+        val eligible = ArrayList<View>(childCount)
+        var firstAdapterPos = Int.MAX_VALUE
+        for (i in 0 until childCount) {
+            val child = panel.getChildAt(i)
+            val pos = panel.getChildAdapterPosition(child)
+            if (pos != RecyclerView.NO_POSITION && child.width > 0 && child.height > 0) {
+                if (pos < firstAdapterPos) firstAdapterPos = pos
+                eligible.add(child)
+            }
         }
-        if (moving.isEmpty()) return
+        if (eligible.isEmpty() || firstAdapterPos != 0) return
 
-        val rowOf = moving.associateWith { rowTops.indexOf(it.top).coerceAtLeast(0) }
-        val rtl = panel.layoutDirection == View.LAYOUT_DIRECTION_RTL
-        val direction = if (rtl) -1f else 1f
-        val baseOffsetPx = 14f * panel.resources.displayMetrics.density
+        val rowTops = IntArray(ANIMATED_ROWS)
+        var rowCount = 0
+        val padTop = panel.paddingTop
+        val padBottom = panel.height - panel.paddingBottom
+        for (i in 0 until eligible.size) {
+            val child = eligible[i]
+            if (child.bottom <= padTop || child.top >= padBottom) continue
+            val top = child.top
+            var seen = false
+            for (r in 0 until rowCount) {
+                if (rowTops[r] == top) { seen = true; break }
+            }
+            if (!seen && rowCount < ANIMATED_ROWS) {
+                rowTops[rowCount++] = top
+            }
+        }
+        if (rowCount == 0) return
+        // Keep row tops ordered top-to-bottom so stagger always flows downward.
+        if (rowCount > 1) rowTops.sort(0, rowCount)
 
-        val originalAlpha = moving.associateWith { it.alpha }
-        val originalTx = moving.associateWith { it.translationX }
-        val originalTy = moving.associateWith { it.translationY }
+        val movingList = ArrayList<View>(eligible.size)
+        for (i in 0 until eligible.size) {
+            val child = eligible[i]
+            if (child.bottom <= padTop || child.top >= padBottom) continue
+            for (r in 0 until rowCount) {
+                if (child.top == rowTops[r]) {
+                    movingList.add(child)
+                    break
+                }
+            }
+        }
+        val count = movingList.size
+        if (count == 0) return
 
-        moving.forEach { view ->
-            val row = rowOf[view] ?: 0
+        val density = panel.resources.displayMetrics.density
+        val direction = if (panel.layoutDirection == View.LAYOUT_DIRECTION_RTL) -1f else 1f
+        val baseOffsetPx = 14f * density
+        val rowStepPx = 4f * density
+        val staggerWindow = 0.24f
+        val invWindow = 1f / (1f - staggerWindow)
+
+        val views = movingList.toTypedArray()
+        val originalAlpha = FloatArray(count)
+        val originalTx = FloatArray(count)
+        val originalTy = FloatArray(count)
+        val originalLayers = IntArray(count)
+        val startTx = FloatArray(count)
+        val delays = FloatArray(count)
+
+        for (i in 0 until count) {
+            val view = views[i]
+            var row = 0
+            for (r in 0 until rowCount) {
+                if (view.top == rowTops[r]) { row = r; break }
+            }
+            originalAlpha[i] = view.alpha
+            originalTx[i] = view.translationX
+            originalTy[i] = view.translationY
+            originalLayers[i] = view.layerType
+            startTx[i] = direction * (baseOffsetPx + row * rowStepPx)
+            delays[i] = if (rowCount <= 1) 0f else (row.toFloat() / (rowCount - 1)) * staggerWindow
+            view.setLayerType(View.LAYER_TYPE_HARDWARE, null)
             view.alpha = 0f
-            view.translationX = direction * (baseOffsetPx + row * 4f * panel.resources.displayMetrics.density)
+            view.translationX = startTx[i]
             view.translationY = 0f
         }
 
         restore = {
-            moving.forEach { view ->
-                view.alpha = originalAlpha[view] ?: 1f
-                view.translationX = originalTx[view] ?: 0f
-                view.translationY = originalTy[view] ?: 0f
+            for (i in 0 until count) {
+                val view = views[i]
+                view.alpha = originalAlpha[i]
+                view.translationX = originalTx[i]
+                view.translationY = originalTy[i]
+                view.setLayerType(originalLayers[i], null)
             }
         }
 
-        val rowCount = rowTops.size.coerceAtLeast(1)
-        val staggerWindow = 0.24f
-        val interpolator = PathInterpolator(0.2f, 0f, 0f, 1f)
         animator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = 190L
             addUpdateListener {
@@ -92,14 +146,13 @@ internal class CandidateRowAnimation(private val strip: RecyclerView, private va
                     return@addUpdateListener
                 }
                 val t = it.animatedValue as Float
-                moving.forEach { view ->
-                    val row = rowOf[view] ?: 0
-                    val delay = if (rowCount <= 1) 0f else (row.toFloat() / (rowCount - 1)) * staggerWindow
-                    val local = ((t - delay) / (1f - staggerWindow)).coerceIn(0f, 1f)
-                    val eased = interpolator.getInterpolation(local)
-                    val startTx = direction * (baseOffsetPx + row * 4f * panel.resources.displayMetrics.density)
-                    view.translationX = startTx * (1f - eased)
-                    view.alpha = (originalAlpha[view] ?: 1f) * eased
+                for (i in 0 until count) {
+                    val raw = (t - delays[i]) * invWindow
+                    val local = if (raw <= 0f) 0f else if (raw >= 1f) 1f else raw
+                    val eased = EXPAND_INTERPOLATOR.getInterpolation(local)
+                    val view = views[i]
+                    view.translationX = startTx[i] * (1f - eased)
+                    view.alpha = originalAlpha[i] * eased
                 }
             }
             addListener(object : AnimatorListenerAdapter() {
@@ -113,5 +166,6 @@ internal class CandidateRowAnimation(private val strip: RecyclerView, private va
 
     private companion object {
         const val ANIMATED_ROWS = 3
+        val EXPAND_INTERPOLATOR = PathInterpolator(0.2f, 0f, 0f, 1f)
     }
 }

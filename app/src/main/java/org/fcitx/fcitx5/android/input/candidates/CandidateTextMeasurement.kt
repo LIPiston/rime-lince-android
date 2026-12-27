@@ -19,6 +19,9 @@ internal class CandidateTextMeasurement(private val context: Context) {
     private var font: Typeface? = null
     private var bodySize = -1f
     private var commentSize = -1
+    private var lastDensity = -1f
+    private var lastScaledDensity = -1f
+    private var lastFontScale = -1f
     private var revision = 0L
 
     val version: Long get() {
@@ -26,10 +29,21 @@ internal class CandidateTextMeasurement(private val context: Context) {
         return revision
     }
 
+    @Suppress("DEPRECATION")
     private fun updateMetrics() {
+        val dm = context.resources.displayMetrics
+        val fontScale = context.resources.configuration.fontScale
+        if (lastDensity == dm.density && lastScaledDensity == dm.scaledDensity &&
+            lastFontScale == fontScale && font === Typeface.DEFAULT && bodySize > 0f
+        ) {
+            return
+        }
+        lastDensity = dm.density
+        lastScaledDensity = dm.scaledDensity
+        lastFontScale = fontScale
         val nextFont = Typeface.DEFAULT
         val nextSize = TypedValue.applyDimension(
-            TypedValue.COMPLEX_UNIT_SP, DEFAULT_CANDIDATE_TEXT_SIZE_SP, context.resources.displayMetrics,
+            TypedValue.COMPLEX_UNIT_SP, DEFAULT_CANDIDATE_TEXT_SIZE_SP, dm,
         )
         val nextCommentSize = candidateCommentSizePx(context)
         if (font !== nextFont || bodySize != nextSize || commentSize != nextCommentSize) {
