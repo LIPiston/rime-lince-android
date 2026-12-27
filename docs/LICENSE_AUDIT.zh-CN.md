@@ -99,7 +99,7 @@ Emoji 和笔画数据的既有版权声明保持原样，未重复审核其数�
 
 ## 整段纠错研究的来源范围（2026-12-21）
 
-本轮 CHIME、KNPTC、ACL 2014 Joint Graph 与 libime 仅作研究思路参考，未复制其代码、论文正文、词库或模型，不新增这些项目的代码许可义务或发行阻塞。新增实现沿用现有文件许可；Android 新增 Lua 资源标注 GPL-3.0-only，由现有资源许可清单与 GPLv3 正文覆盖。研究出处、具体不自然案例、模型对照和验证身份见[纠错研究说明](CORRECTION_RESEARCH.zh-CN.md)。
+本轮 CHIME、KNPTC、ACL 2014 Joint Graph 与 libime 仅作研究思路参考，未复制其代码、论文正文、词库或模型，不新增这些项目的代码许可义务或发行阻塞。新增实现沿用现有文件许可；Android 新增 Lua 资源标注 GPL-3.0-only，由现有资源许可清单与 GPLv3 正文覆盖。实现契约与边界见[输入纠错](native/README.md#输入纠错)。
 
 本轮没有新增 Maven、原生 SDK、模型或语料依赖；既有可选模型的来源说明仍在[长句模型声明](notices/long-sentence-model/NOTICE.md)维护。本文历史分发待办不应被误读为本轮研究参考缺少许可；本次也没有重新验证全部历史组件的发行条件。
 
@@ -107,7 +107,7 @@ Emoji 和笔画数据的既有版权声明保持原样，未重复审核其数�
 
 范围为本次未提交纠错优化及现有 Debug APK，不重做全部历史组件的发行审查：
 
-- 新增 Kotlin、Python、宿主 C++ 工具及测试均有 LGPL-2.1-or-later 标识；Fcitx5 Android／libime、CJIME、CyIME、清简与论文仅用于设计参考，没有复制其代码、数据或模型。固定来源见[研究说明](CORRECTION_RESEARCH.zh-CN.md#研究来源)，未新增 Maven 或原生 SDK 依赖。
+- 新增 Kotlin、Python、宿主 C++ 工具及测试均有 LGPL-2.1-or-later 标识；Fcitx5 Android／libime、CJIME、CyIME、清简与论文仅用于设计参考，没有复制其代码、数据或模型。未新增 Maven 或原生 SDK 依赖。
 - 拼音搭配表由包内 `base.dict.yaml` 的拼音和词频派生，沿用基础词库的 GPLv3 与可识别第三方条款。现有 ARM64 Debug APK 的清单将其登记为 `lince` 许可类别，包含生成器路径、来源与摘要；资源 Credits 已附派生说明及原词库作者、来源和历史缺口，未将派生表改标为 LGPL。
 - 核对现有 APK 中的前端 LGPL 和资源 GPL 原文，均与仓库对应许可证逐字节一致；包内不含 `.gram`。可选模型继续适用[既有独立声明](notices/long-sentence-model/NOTICE.md)，本轮未新增模型或训练数据。
 

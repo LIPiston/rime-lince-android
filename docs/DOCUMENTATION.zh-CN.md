@@ -41,8 +41,6 @@
 
 [内置九键与 14 键实施计划](layout/BUILTIN_COMPACT_LAYOUTS_PLAN.zh-CN.md)记录已拉取的中州鹅／猞猁资源基线、CyIME 实现取材、现有接入差异、实施顺序和验收条件；范围为全拼 26／14／9 键、自然码与小鹤双拼 26／14 键，记录实现及未测边界。
 
-[双拼与紧凑布局兼容性评估](layout/DOUBLE_PINYIN_COMPACT_COMPATIBILITY.zh-CN.md)记录自然码／小鹤的真实规则、414 种读音静态采样、CyIME 双拼变体取材、各层改动面及分期门槛；自然码与小鹤双拼 14 键已接入，双拼九键仍不在本轮范围。
-
 ## 工具、素材与专项约定
 
 | 文件 | 状态与职责 |
@@ -64,9 +62,7 @@
 | [notices/okhttp/NOTICE.md](notices/okhttp/NOTICE.md) | OkHttp 内 Public Suffix List 的 MPL 2.0 范围及待办 |
 | [notices/long-sentence-model/NOTICE.md](notices/long-sentence-model/NOTICE.md) | Qwen 长句模型固定下载文件的来源、摘要、上游许可原文及教师／语料范围 |
 | [SOURCE_DELIVERY.md](notices/SOURCE_DELIVERY.md) | 本次 Android 修改及组件对应源码的交付状态、获取与核对说明 |
-| [CORRECTION_RESEARCH.zh-CN.md](CORRECTION_RESEARCH.zh-CN.md) | 当前纠错方案、候选竞争与模型取舍、质量结果、可选使用样本及研究来源 |
 | [tools/CORRECTION_EVALUATION.zh-CN.md](tools/CORRECTION_EVALUATION.zh-CN.md) | 纠错评测的语料、冻结门槛、隔离 profile、模型加载核验、只读使用样本诊断与宿主竞争重放入口 |
-| [CANDIDATE_RERANKING.zh-CN.md](CANDIDATE_RERANKING.zh-CN.md) | 候选重排现行文档：上下文许可管道、离线 `Qwen2.5-1.5B` 蒸馏 `LCP1`、个人偏好、可选端侧 ONNX 神经重排与多场景功耗实测 |
 | [tools/CANDIDATE_RERANKING_EVALUATION.zh-CN.md](tools/CANDIDATE_RERANKING_EVALUATION.zh-CN.md) | 候选重排配对捕获格式、质量指标、映射检查、本地比较器及公开语料只读计数审计入口 |
 | [development/PREDICTION.zh-CN.md](development/PREDICTION.zh-CN.md) | 方案“联想”开关的 Android 资源归属、行为验证和性能验收边界 |
 | [clearurls/NOTICE.md](notices/clearurls/NOTICE.md) | ClearURLs 随包数据来源与许可 |

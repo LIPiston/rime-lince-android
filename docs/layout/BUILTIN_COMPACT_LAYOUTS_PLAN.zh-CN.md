@@ -2,7 +2,7 @@
 
 导航：[布局说明](README.md) · [文档索引](../DOCUMENTATION.zh-CN.md) · [资源与构建](../native/README.md)
 
-更新日期：2026-12-23。本轮范围：全拼 26／14／9 键，自然码与小鹤双拼 26／14 键，共七个可选 schema。微软双拼已从 Android 适配和资源策略移除；五笔与双拼九键暂不加入。子模块清理由[交接计划](REMOVE_MICROSOFT_DOUBLE_PINYIN_PLAN.zh-CN.md)执行。
+更新日期：2026-12-23。本轮范围：全拼 26／14／9 键，自然码与小鹤双拼 26／14 键，共七个可选 schema。微软双拼已从 Android 适配和资源策略移除；五笔与双拼九键暂不加入。
 
 ## 来源与拉取结果
 
@@ -32,7 +32,7 @@ CyIME 的 14 键基础编码由 Rime 拼写代数处理：点击双字母组发�
 | `double_pinyin_flypy` | 小鹤 26 键 | `nihc` |
 | `double_pinyin_flypy_14` | 小鹤 14 键 | `BUGC` |
 
-每个紧凑方案使用独立 prism，主词典仍为 `lince`。双拼先应用原有转换，再对两个位置派生合并码；全拼保留简拼及 u/v 兼容，去除 QWERTY 换位纠错，再逐位置派生。九键保留字面拼音分支，以大写派生分支映射数字，供 SDK 音节筛选约束使用。两套双拼采样见[专项评估](DOUBLE_PINYIN_COMPACT_COMPATIBILITY.zh-CN.md)。
+每个紧凑方案使用独立 prism，主词典仍为 `lince`。双拼先应用原有转换，再对两个位置派生合并码；全拼保留简拼及 u/v 兼容，去除 QWERTY 换位纠错，再逐位置派生。九键保留字面拼音分支，以大写派生分支映射数字，供 SDK 音节筛选约束使用。当前方案与双拼适配入口见[方案与资源节点](../architecture/backend/schemas.md)。
 
 ## 键盘接入
 
