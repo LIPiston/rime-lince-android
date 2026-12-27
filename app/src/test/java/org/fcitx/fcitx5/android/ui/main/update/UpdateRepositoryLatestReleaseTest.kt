@@ -19,21 +19,21 @@ import org.robolectric.annotation.Config
 class UpdateRepositoryLatestReleaseTest {
 
     @Test
-    fun parsesStableLatestReleaseObject() {
+    fun parsesStableVersionManifestJson() {
         val json = """
             {
-              "tag_name": "v1.2.3",
-              "name": "Lince 1.2.3",
-              "body": "Release notes",
+              "tagName": "v1.2.3",
+              "releaseName": "Lince 1.2.3",
+              "releaseBody": "Release notes",
               "draft": false,
               "prerelease": false,
-              "published_at": "2026-12-27T00:00:00Z",
+              "publishedAt": 1798300000000,
               "assets": [
                 {
                   "name": "rime-lince-arm64-v8a-release.apk",
-                  "browser_download_url": "https://github.com/LIPiston/rime-lince-android/releases/download/v1.2.3/rime-lince-arm64-v8a-release.apk",
-                  "size": 123456,
-                  "digest": "sha256:AABBCC"
+                  "browserDownloadUrl": "https://github.com/LIPiston/rime-lince-android/releases/download/v1.2.3/rime-lince-arm64-v8a-release.apk",
+                  "sizeBytes": 123456,
+                  "sha256": "AABBCC"
                 }
               ]
             }
@@ -45,20 +45,33 @@ class UpdateRepositoryLatestReleaseTest {
         assertEquals(1, info.assets.size)
         assertEquals("aabbcc", info.assets[0].sha256)
         assertEquals(123456L, info.assets[0].sizeBytes)
-        assertTrue(info.publishedAt != null)
+        assertEquals(1798300000000L, info.publishedAt)
+    }
+
+    @Test
+    fun versionManifestUrlUsesFixedLatestDownloadPathAndMirrorsCleanly() {
+        val url = UpdateRepository.versionManifestUrl("https://github.com/LIPiston/rime-lince-android")
+        assertEquals(
+            "https://github.com/LIPiston/rime-lince-android/releases/latest/download/version.json",
+            url
+        )
+        assertEquals(
+            "https://gh-proxy.com/$url",
+            UpdateRepository.applyMirror(url, UpdatePrefs.DEFAULT_GH_PROXY_MIRROR)
+        )
     }
 
     @Test(expected = UpdateRepository.NoStableReleaseException::class)
     fun rejectsPrerelease() {
         UpdateRepository.parseLatestReleaseJson(
-            """{"tag_name":"v1.2.3-rc1","draft":false,"prerelease":true,"assets":[]}"""
+            """{"tagName":"v1.2.3-rc1","draft":false,"prerelease":true,"assets":[]}"""
         )
     }
 
     @Test(expected = UpdateRepository.NoStableReleaseException::class)
     fun rejectsDraft() {
         UpdateRepository.parseLatestReleaseJson(
-            """{"tag_name":"v1.2.3","draft":true,"prerelease":false,"assets":[]}"""
+            """{"tagName":"v1.2.3","draft":true,"prerelease":false,"assets":[]}"""
         )
     }
 

@@ -25,8 +25,12 @@ import timber.log.Timber
 
 object UpdateRepository {
     internal const val USER_AGENT = "rime-lince-android-update"
+    const val VERSION_MANIFEST_FILENAME = "version.json"
     private const val RELEASE_CACHE_TTL_MS = 2 * 60 * 1000L
     const val WEEKLY_CHECK_INTERVAL_MS = 7L * 24 * 60 * 60 * 1000L
+
+    fun versionManifestUrl(repoUrl: String = Const.githubRepo): String =
+        "${repoUrl.trimEnd('/')}/releases/latest/download/$VERSION_MANIFEST_FILENAME"
 
     fun shouldRunWeeklyCheck(lastCheckAtMs: Long, nowMs: Long = System.currentTimeMillis()): Boolean {
         if (lastCheckAtMs <= 0L) return true
@@ -59,15 +63,13 @@ object UpdateRepository {
         val assets = obj["assets"]?.jsonArray.orEmpty().mapNotNull { item ->
             val o = item.jsonObject
             val name = o["name"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
-            val link = o["browser_download_url"]?.jsonPrimitive?.contentOrNull
+            val link = o["browserDownloadUrl"]?.jsonPrimitive?.contentOrNull
                 ?: return@mapNotNull null
-            val size = o["size"]?.jsonPrimitive?.longOrNull ?: 0L
-            val digest = o["digest"]?.jsonPrimitive?.contentOrNull
-            val sha256 = digest
-                ?.takeIf { it.startsWith("sha256:", ignoreCase = true) }
-                ?.substringAfter(':')
+            val size = o["sizeBytes"]?.jsonPrimitive?.longOrNull ?: 0L
+            val sha256 = o["sha256"]?.jsonPrimitive?.contentOrNull
                 ?.trim()
                 ?.lowercase()
+                ?.takeIf { it.isNotEmpty() }
             ReleaseAsset(
                 name = name,
                 browserDownloadUrl = link,
@@ -75,13 +77,11 @@ object UpdateRepository {
                 sha256 = sha256
             )
         }
-        val publishedAt = obj["published_at"]?.jsonPrimitive?.contentOrNull?.let {
-            java.time.OffsetDateTime.parse(it).toInstant().toEpochMilli()
-        }
+        val publishedAt = obj["publishedAt"]?.jsonPrimitive?.longOrNull
         return ReleaseInfo(
-            tagName = obj["tag_name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-            releaseName = obj["name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-            releaseBody = obj["body"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            tagName = obj["tagName"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            releaseName = obj["releaseName"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            releaseBody = obj["releaseBody"]?.jsonPrimitive?.contentOrNull.orEmpty(),
             assets = assets,
             publishedAt = publishedAt
         )
@@ -98,18 +98,17 @@ object UpdateRepository {
         }
         return withContext(Dispatchers.IO) {
             val hosts = UpdatePrefs.loadHostsConfig(context)
-            val url = URL(Const.githubRepo)
-            val owner = url.path.trim('/').split('/').getOrNull(0)
-                ?: throw IOException("Invalid GitHub repo owner")
-            val repo = url.path.trim('/').split('/').getOrNull(1)
-                ?: throw IOException("Invalid GitHub repo name")
-            // /releases/latest returns only the latest published, non-draft, non-prerelease Release.
-            val apiUrl = "https://api.github.com/repos/$owner/$repo/releases/latest"
+            val rawUrl = versionManifestUrl(Const.githubRepo)
+            val selectedMirrorId = UpdatePrefs.loadSelectedMirrorId(context)
+            val selectedMirror = selectedMirrorId?.let { id ->
+                UpdatePrefs.loadMirrorRules(context).firstOrNull { it.id == id }
+            }
+            val manifestUrl = runCatching { applyMirror(rawUrl, selectedMirror) }.getOrDefault(rawUrl)
             val persistedCache = UpdatePrefs.loadReleaseCache(context)
             val etag = if (persistedCache != null) UpdatePrefs.loadReleaseEtag(context) else null
             val requestBuilder = Request.Builder()
-                .url(apiUrl)
-                .addHeader("Accept", "application/vnd.github+json")
+                .url(manifestUrl)
+                .addHeader("Accept", "application/json")
                 .addHeader("User-Agent", USER_AGENT)
             if (etag != null) {
                 requestBuilder.addHeader("If-None-Match", etag)
@@ -127,10 +126,10 @@ object UpdateRepository {
                         throw NoStableReleaseException()
                     }
                     if (!response.isSuccessful) {
-                        throw IOException("GitHub API request failed: ${response.code}")
+                        throw IOException("Version manifest request failed: ${response.code}")
                     }
                     val body = response.body?.string()
-                        ?: throw IOException("GitHub API response body is empty")
+                        ?: throw IOException("Version manifest response body is empty")
                     val release = parseLatestReleaseJson(body)
                     cachedReleaseInfo = release
                     cachedReleaseAt = System.currentTimeMillis()
@@ -143,7 +142,7 @@ object UpdateRepository {
             } catch (t: Throwable) {
                 val cached = persistedCache ?: UpdatePrefs.loadReleaseCache(context)
                 if (cached != null) {
-                    Timber.w(t, "Failed to fetch release, falling back to cached release info")
+                    Timber.w(t, "Failed to fetch version manifest, falling back to cached release info")
                     cachedReleaseInfo = cached
                     cachedReleaseAt = System.currentTimeMillis()
                     return@withContext cached

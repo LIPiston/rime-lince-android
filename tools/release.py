@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import time
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -450,6 +451,28 @@ def apk_downloads(tag, reports):
     return '\n'.join(rows)
 
 
+def version_manifest(directory, tag, reports, release_notes):
+    base = f'https://github.com/{github_repository()}/releases/download/{tag}'
+    assets = [
+        dict(
+            name=report['file'],
+            browserDownloadUrl=f'{base}/{report["file"]}',
+            sizeBytes=(directory / report['file']).stat().st_size,
+            sha256=report['sha256'],
+        )
+        for report in reports
+    ]
+    return dict(
+        tagName=tag,
+        releaseName=f'猞猁拼音 {tag}',
+        releaseBody=release_notes,
+        publishedAt=int(time.time() * 1000),
+        draft=False,
+        prerelease='-' in tag.lstrip('v'),
+        assets=assets,
+    )
+
+
 def finalize(directory, tag):
     commit = run('git', 'rev-parse', 'HEAD')
     reports, coverage = validate_assets(directory, tag, commit)
@@ -467,6 +490,7 @@ def finalize(directory, tag):
              '`docs/notices/SOURCE_DELIVERY.md`。自动构建不包含真实设备验收。\n\n'
              f'{credits}{apk_downloads(tag, reports)}\n')
     (directory / 'RELEASE_NOTES.md').write_text(notes, encoding='utf-8')
+    write(directory / 'version.json', version_manifest(directory, tag, reports, notes))
     assets = sorted(p for p in directory.iterdir() if p.name != 'SHA256SUMS')
     if any(not p.is_file() or p.is_symlink() or p.stat().st_size >= 2**31 for p in assets):
         raise ValueError('Release assets must be regular files smaller than 2 GiB')
