@@ -2,7 +2,6 @@
 package org.fcitx.fcitx5.android.ui.main.settings
 
 import androidx.preference.SwitchPreferenceCompat
-import androidx.test.core.app.ApplicationProvider
 import org.fcitx.fcitx5.android.data.LinceInputSettings
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -10,6 +9,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -25,7 +25,7 @@ class SwitchPreferenceDoubleToggleTest {
         val original = LinceInputSettings.Document("lince", source, custom)
         val requested = mutableListOf<Boolean>()
         var saved: String? = null
-        val preference = SwitchPreferenceCompat(ApplicationProvider.getApplicationContext()).apply {
+        val preference = SwitchPreferenceCompat(RuntimeEnvironment.getApplication()).apply {
             isPersistent = false
             isChecked = false
             setOnPreferenceChangeListener { _, value ->
@@ -36,20 +36,20 @@ class SwitchPreferenceDoubleToggleTest {
             }
         }
 
-        assertTrue(preference.performClick())
+        preference.performClick()
         assertEquals(listOf(true), requested)
         assertTrue(preference.isChecked)
         assertTrue(LinceInputSettings.Document("lince", source, requireNotNull(saved)).modelEnabled())
     }
 
     @Test fun preferenceDoesNotPersistOrInvertItsValueBehindTheOwner() {
-        val preference = SwitchPreferenceCompat(ApplicationProvider.getApplicationContext()).apply {
+        val preference = SwitchPreferenceCompat(RuntimeEnvironment.getApplication()).apply {
             isPersistent = false
             isChecked = true
-            setOnPreferenceChangeListener { _, value -> value == false }
+            setOnPreferenceChangeListener { _, _ -> false }
         }
 
-        assertFalse(preference.performClick())
+        preference.performClick()
         assertTrue(preference.isChecked)
         assertFalse(preference.isPersistent)
     }

@@ -524,7 +524,7 @@ internal class SchemeSelectionPreferences(
 
     private class KeyboardModeThumbnail(context: Context, private val schema: String) : View(context) {
         private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = context.settingsColor(com.google.android.material.R.attr.colorPrimary)
+            color = context.settingsColor(androidx.appcompat.R.attr.colorPrimary)
         }
         private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = context.settingsColor(com.google.android.material.R.attr.colorOnSurfaceVariant)
