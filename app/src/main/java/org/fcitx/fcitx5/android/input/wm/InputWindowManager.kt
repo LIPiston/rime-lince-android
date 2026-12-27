@@ -67,13 +67,13 @@ class InputWindowManager : UniqueViewComponent<InputWindowManager, FrameLayout>(
         // two cached textures instead of allocating full-screen offscreen alpha layers
         // for every shadowed key/candidate child on every frame.
         if (candidateExpandTransition) {
-            remove.setLayerType(View.LAYER_TYPE_HARDWARE, null)
-            add.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+            if (enterAnimation != null) add.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+            if (exitAnimation != null) remove.setLayerType(View.LAYER_TYPE_HARDWARE, null)
         }
         TransitionManager.beginDelayedTransition(view, TransitionSet().apply {
             enterAnimation?.let { addTransition(it) }
             exitAnimation?.let { addTransition(it) }
-            duration = if (candidateExpandTransition) 200L else 100L
+            duration = if (candidateExpandTransition) 190L else 100L
             if (candidateExpandTransition) {
                 interpolator = EXPAND_INTERPOLATOR
                 addListener(object : Transition.TransitionListener {

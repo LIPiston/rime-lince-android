@@ -84,16 +84,14 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(KeyboardWin
         get() = KeyboardWindow
 
     override fun enterAnimation(lastWindow: InputWindow) = when (lastWindow) {
-        is PickerWindow -> null
-        is org.fcitx.fcitx5.android.input.candidates.expanded.window.BaseExpandedCandidateWindow<*> ->
-            androidx.transition.Fade(androidx.transition.Fade.IN)
+        is PickerWindow,
+        is org.fcitx.fcitx5.android.input.candidates.expanded.window.BaseExpandedCandidateWindow<*> -> null
         else -> Slide().apply { slideEdge = Gravity.BOTTOM }
     }
 
     override fun exitAnimation(nextWindow: InputWindow) = when (nextWindow) {
-        is PickerWindow -> null
-        is org.fcitx.fcitx5.android.input.candidates.expanded.window.BaseExpandedCandidateWindow<*> ->
-            androidx.transition.Fade(androidx.transition.Fade.OUT)
+        is PickerWindow,
+        is org.fcitx.fcitx5.android.input.candidates.expanded.window.BaseExpandedCandidateWindow<*> -> null
         else -> super.exitAnimation(nextWindow)
     }
 

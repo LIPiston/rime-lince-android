@@ -86,17 +86,9 @@ abstract class BaseExpandedCandidateWindow<T : BaseExpandedCandidateWindow<T>>(t
         entranceReady = entrancePending
     }
     private val entrancePreDraw = ViewTreeObserver.OnPreDrawListener {
-        val request = displayedRequest
-        val first = if (adapter.itemCount > 0) adapter.peek(0) else null
-        if (attached && entrancePending && request != null && first != null &&
-            candidateLayout.recyclerView.findViewHolderForAdapterPosition(0) != null &&
-            (entranceReady || refreshNotLoading) &&
-            horizontalCandidate.isCurrentExpandedRequest(request) &&
-            horizontalCandidate.matchesExpandedCandidate(request, first)
-        ) {
-            entrancePending = false
-            horizontalCandidate.animateCandidateRows(candidateLayout.recyclerView, expanding = true)
-        }
+        // Drawer slides cleanly from the left as one hardware-composited surface;
+        // no per-row alpha/translation stagger needed.
+        entrancePending = false
         true
     }
     private var panel = FcitxEvent.InputPanelEvent.Data()
@@ -110,13 +102,13 @@ abstract class BaseExpandedCandidateWindow<T : BaseExpandedCandidateWindow<T>>(t
 
     override fun enterAnimation(lastWindow: org.fcitx.fcitx5.android.input.wm.InputWindow): androidx.transition.Transition? {
         if (disableAnimation) return null
-        return androidx.transition.Fade(androidx.transition.Fade.IN)
+        return androidx.transition.Slide(android.view.Gravity.START)
     }
 
     override fun exitAnimation(nextWindow: org.fcitx.fcitx5.android.input.wm.InputWindow): androidx.transition.Transition? {
         animateExit = nextWindow is KeyboardWindow
         if (disableAnimation || !animateExit) return null
-        return androidx.transition.Fade(androidx.transition.Fade.OUT)
+        return androidx.transition.Slide(android.view.Gravity.START)
     }
 
     protected val dividerDrawable by lazy {

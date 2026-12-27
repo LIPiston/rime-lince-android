@@ -971,7 +971,7 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
             service.restoreVirtualKeyboardForKawaiiBarAction()
             windowManager.attachWindow(KeyboardWindow)
         }
-        candidateUi.expandButton.setIcon(R.drawable.ic_baseline_expand_less_24)
+        candidateUi.expandButton.setIcon(R.drawable.ic_baseline_keyboard_arrow_left_24)
         candidateUi.expandButton.contentDescription = context.getString(R.string.hide_candidates_list)
     }
 
