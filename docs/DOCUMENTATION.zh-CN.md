@@ -1,6 +1,8 @@
 # 猞猁拼音 Android 文档索引
 
-更新日期：2026-12-26。专项自维护文档集中在本目录，随代码在 `main` 维护；根目录保留 [AGENTS.md](../AGENTS.md) 引导工作和 [README.md](../README.md) 项目入口。设备手测清单和临时记录属于本地材料，放在被忽略的 `docs/testing/`，不纳入本索引、提交或源码归档。没有独立的猞猁文档站或本地 `docs` 分支。中州鹅手册只供理解继承实现，现行功能以本仓库代码、规则和本次验证为准。
+导航：[工作入口](../AGENTS.md) · [项目说明](../README.md) · [架构总览](architecture/README.md) · [规则总表](RULES.zh-CN.md)
+
+更新日期：2026-12-27。专项自维护文档集中在本目录，随代码在 `main` 维护；根目录保留 [AGENTS.md](../AGENTS.md) 引导工作和 [README.md](../README.md) 项目入口。设备手测清单和临时记录属于本地材料，放在被忽略的 `docs/testing/`，不纳入本索引、提交或源码归档。没有独立的猞猁文档站或本地 `docs` 分支。中州鹅手册只供理解继承实现，现行功能以本仓库代码、规则和本次验证为准。
 
 ## 先读哪里
 
@@ -17,6 +19,21 @@
 | 查看本次许可审计 | [LICENSE_AUDIT.zh-CN.md](LICENSE_AUDIT.zh-CN.md) | 非词库组件的来源、APK 声明、当前修复及未解决的分发条件 |
 
 通用规则只在规则总表维护；UI、布局字段及协议继续在各自专项文件维护。README 介绍项目并可提供必要的快速开始，详细构建与维护说明放在本目录。
+
+## 架构与更新节点
+
+| 主题 | 入口 | 覆盖 |
+| --- | --- | --- |
+| 架构地图 | [architecture/README.md](architecture/README.md) | Kotlin 设置／输入前端、单一 owner、JNI、librime 和资源边界 |
+| 前端设置 | [frontend/settings.md](architecture/frontend/settings.md) | MD3E 设置首页、方案／开关、输入与纠错、智能增强、语音输入、搜索 |
+| 前端候选 | [frontend/candidates.md](architecture/frontend/candidates.md) | 候选抽屉、26 键／九键按钮、硬件层与动画偏好 |
+| 前端主题 | [frontend/themes.md](architecture/frontend/themes.md) | MaterialLight／MaterialDark 默认值及已保存选择 |
+| 后端运行时 | [backend/runtime.md](architecture/backend/runtime.md) | `DirectRimeBackend`、展示转换、宿主上下文和负光标保护 |
+| 后端重排 | [backend/rerank.md](architecture/backend/rerank.md) | ONNX 模型、tokenizer、直接 `LongBuffer` 和进程熔断 |
+| 后端方案 | [backend/schemas.md](architecture/backend/schemas.md) | 双拼预编辑、首道方案、资源 Gitlink 与 `resourceEpoch` |
+| 更新链路 | [architecture/updates.md](architecture/updates.md) | 固定 `version.json`、ETag／304、DownloadManager、镜像与校验和 |
+
+架构页面只写当前实现入口；行为规则、布局字段、发行授权和许可仍回到下方对应专项文档。
 
 ## 布局文档
 

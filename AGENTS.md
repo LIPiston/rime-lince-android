@@ -1,5 +1,7 @@
 # AGENTS.md — 猞猁拼音 Android
 
+导航：[文档索引](docs/DOCUMENTATION.zh-CN.md) · [架构节点](docs/architecture/README.md) · [规则总表](docs/RULES.zh-CN.md) · [项目说明](README.md)
+
 供本仓库及 fork 的 AI 编程助手使用。路径相对仓库根；遵循当前授权与目录指令。开始修改前必须阅读 [规则总表](docs/RULES.zh-CN.md)，全部现行文档及其职责见 [文档索引](docs/DOCUMENTATION.zh-CN.md)，产品介绍见 [项目说明](README.md)。事实以代码、构建和本次验证为先，历史报告不代表当前通过。
 
 本项目为中州鹅衍生的独立猞猁拼音 Android 应用；保留上游历史和组件许可。
@@ -17,6 +19,8 @@
 | `native/rime-sdk.lock.json`、`native/rime-prelude` | 固定引擎 SDK 来源及共享预设子模块 |
 
 直连后端位于 `app/src/main/java/org/fcitx/fcitx5/android/core/`。`DirectRimeBackend` 保留唯一 native owner、实时 Binding／Snapshot／started、输入 epoch、keyGate 与事件交付；展示缓存及发布版本由 `DirectRimePublicationState` 持有。
+
+前端／后端节点的当前入口、设置页、候选抽屉、双拼方案和更新链路见[架构节点](docs/architecture/README.md)，修改时先进入对应专题页再定位代码和测试。
 
 | 职责 | 当前入口 |
 | --- | --- |

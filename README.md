@@ -1,5 +1,7 @@
 # 猞猁拼音 Android
 
+导航：[文档索引](docs/DOCUMENTATION.zh-CN.md) · [架构节点](docs/architecture/README.md) · [构建指南](docs/native/README.md) · [隐私政策](docs/PRIVACY.zh-CN.md) · [致谢与许可](docs/CREDITS.zh-CN.md)
+
 <img src="branding/lince-icon.png" alt="猞猁拼音" width="96" height="96">
 
 猞猁拼音是一款 Android 中文输入法，基于[中州鹅](https://github.com/SandyYuR/Zhongzhou-Goose)与 [Fcitx5 Android](https://github.com/fcitx5-android/fcitx5-android)，内置 librime 引擎和[猞猁输入方案](https://github.com/LIPiston/rime-lince)，日常中文输入可离线使用。
@@ -20,7 +22,7 @@
 - “系统与数据 → 备份与同步 → 词库与同步”提供独立同步按钮和可设置的自动间隔，默认每 6 小时到期后，连续熄屏满 5 分钟再执行。
 - 提供词库导入与同步；备份软件设置、皮肤、布局和个人数据，不导出 Rime 方案配置。新旧备份导入时，Rime 仅恢复对应工作目录的 `userdb.txt` 同步快照，不混入旧方案或二进制数据库。升级统一部署新版内置方案。
 
-[文档](docs/DOCUMENTATION.zh-CN.md) · [构建指南](docs/native/README.md) · [隐私政策](docs/PRIVACY.zh-CN.md) · [致谢与许可](docs/CREDITS.zh-CN.md)
+[文档](docs/DOCUMENTATION.zh-CN.md) · [架构节点](docs/architecture/README.md) · [构建指南](docs/native/README.md) · [隐私政策](docs/PRIVACY.zh-CN.md) · [致谢与许可](docs/CREDITS.zh-CN.md)
 
 前端许可证见 [LICENSE](LICENSE)，输入方案与第三方组件遵循各自许可。应用图标由 Gemini 生成，来源见[图标说明](docs/branding/NOTICE.md)。
 
