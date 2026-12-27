@@ -167,13 +167,29 @@ internal class RimeSettingsState(
             try {
                 val result = connection.runOnReady { operation() }
                 // Status events may have already supplied a newer owner publication.
-                if (!suspended && requestedEpoch == invalidationEpoch &&
-                    (requestedVersion == version || newer(result.settings))) {
+                val sameEpoch = !suspended && requestedEpoch == invalidationEpoch
+                val canAdoptReadback = sameEpoch &&
+                    (requestedVersion == version || newer(result.settings))
+                if (canAdoptReadback) {
                     val settings = result.settings?.takeIf { isCurrent(it.inputSession) }
                     loaded = settings != null
-                    mutableState.value = state.value.copy(settings = settings ?: state.value.settings,
-                        available = settings != null, loading = false, rejected = !result.applied)
+                    mutableState.value = state.value.copy(
+                        settings = settings ?: state.value.settings,
+                        // A successful mutation without a current readback is still not safe
+                        // to render from the retained snapshot. Quarantine it until ensureLoaded
+                        // captures the owner's post-mutation state.
+                        loading = settings == null,
+                        available = settings != null,
+                        rejected = !result.applied,
+                    )
                     if (settings == null && !suspended) pendingRead = true
+                } else if (result.applied && sameEpoch) {
+                    // The owner applied the absolute target, but a concurrent status event
+                    // changed the request version before the readback returned. Keeping the
+                    // old action available here makes the next render undo the first click.
+                    loaded = false
+                    pendingRead = true
+                    mutableState.value = state.value.copy(loading = true, available = false)
                 } else if (!result.applied) {
                     mutableState.value = state.value.copy(rejected = true)
                 }

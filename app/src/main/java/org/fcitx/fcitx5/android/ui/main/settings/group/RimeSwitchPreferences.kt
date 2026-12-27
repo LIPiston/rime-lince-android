@@ -41,7 +41,7 @@ internal class RimeSwitchPreferences(
 
     private fun render(state: RimeSettingsState.State) {
         val error = state.error ?: if (state.rejected) context.getString(R.string.rime_switch_stale) else null
-        val enabled = state.available && !state.busy
+        val enabled = state.available && !state.loading && !state.busy
         val emptySummary = error ?: context.getString(if (state.loading)
             R.string.loading else R.string.rime_switch_unavailable)
         if (schemeOnly) {
@@ -101,14 +101,15 @@ internal class RimeSwitchPreferences(
                 if (this is SwitchPreferenceCompat) {
                     // Keep the submitted target visible while the owner applies it. A fresh
                     // owner readback replaces it when the operation finishes.
-                    if (!state.busy) isChecked = action.isChecked
+                    if (!state.busy && !state.loading && state.available) isChecked = action.isChecked
                     summary = action.shortText.substringBefore(" → ")
                     setOnPreferenceChangeListener { _, next ->
                         model.setSwitch(control.targets.single(), next as Boolean)
                     }
                 } else if (this is ListPreference) {
                     updateChoices(choices.map { it.shortText }, choices.map { it.name })
-                    if (!state.busy) value = choices.firstOrNull { it.isChecked }?.name
+                    if (!state.busy && !state.loading && state.available)
+                        value = choices.firstOrNull { it.isChecked }?.name
                     summary = choices.firstOrNull { it.isChecked }?.shortText.orEmpty()
                     setOnPreferenceChangeListener { _, next ->
                         val target = control.targets.firstOrNull { it.option == next }

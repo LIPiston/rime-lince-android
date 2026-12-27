@@ -200,6 +200,31 @@ class RimeSettingsStateTest {
         } finally { f.scope.cancel() }
     }
 
+    @Test fun appliedMutationWithConcurrentStatusQuarantinesOldValueUntilFreshReadback() = runBlocking {
+        val f = Fixture()
+        try {
+            f.model.start()
+            f.model.ensureLoaded()
+            val result = CompletableDeferred<RimeSwitchUpdate>()
+            val readback = CompletableDeferred<RimeSwitchSettings?>()
+            f.update = { _, _ -> result.await() }
+            f.read = { readback.await() }
+            val target = RimeSwitchTarget(f.session, "lince", "prediction")
+
+            assertTrue(f.model.setSwitch(target, false))
+            f.status(2) // Publishes a competing version while the absolute write is in flight.
+            result.complete(RimeSwitchUpdate(true, null))
+
+            assertFalse(f.model.state.value.busy)
+            assertTrue(f.model.state.value.loading)
+            assertFalse(f.model.state.value.available)
+
+            readback.complete(f.settings(6))
+            assertTrue(f.model.state.value.available)
+            assertEquals(6L, f.model.state.value.settings!!.displayRevision)
+        } finally { f.scope.cancel() }
+    }
+
     @Test fun switchAcceptsOneAbsoluteTargetAndRejectsAnotherWhileReadbackIsPending() = runBlocking {
         val f = Fixture()
         try {
