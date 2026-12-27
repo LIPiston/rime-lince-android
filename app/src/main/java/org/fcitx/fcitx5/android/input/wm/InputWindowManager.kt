@@ -77,7 +77,8 @@ class InputWindowManager : UniqueViewComponent<InputWindowManager, FrameLayout>(
     private fun runCandidateDrawerTransition(
         layout: ExpandedCandidateLayout,
         removeView: View,
-        expanding: Boolean
+        expanding: Boolean,
+        nineKeyMode: Boolean
     ) {
         val drawer = layout.drawerPanel
         val upRow = layout.pageUpRow
@@ -88,8 +89,10 @@ class InputWindowManager : UniqueViewComponent<InputWindowManager, FrameLayout>(
         val oldDrawerLayer = drawer.layerType
         val oldUpLayer = upRow?.layerType ?: View.LAYER_TYPE_NONE
         val oldDnLayer = dnRow?.layerType ?: View.LAYER_TYPE_NONE
+        val oldBsLayer = bsRow?.layerType ?: View.LAYER_TYPE_NONE
         val oldUpBg = upRow?.background
         val oldDnBg = dnRow?.background
+        val oldBsBg = bsRow?.background
         val oldUpZ = upRow?.translationZ ?: 0f
         val oldDnZ = dnRow?.translationZ ?: 0f
         val oldBsZ = bsRow?.translationZ ?: 0f
@@ -115,14 +118,27 @@ class InputWindowManager : UniqueViewComponent<InputWindowManager, FrameLayout>(
                     background = oldDnBg
                     setLayerType(oldDnLayer, null)
                 }
-                bsRow?.translationZ = oldBsZ
+                bsRow?.apply {
+                    translationY = 0f
+                    alpha = 1f
+                    translationZ = oldBsZ
+                    background = oldBsBg
+                    setLayerType(oldBsLayer, null)
+                }
                 retRow?.translationZ = oldRetZ
                 view.removeView(removeView)
             }
         }
         drawerCleanup = cleanup
 
-        fun resolveGeometry(): Triple<Float, Float, Float> {
+        data class DrawerGeometry(
+            val edgeX: Float,
+            val upOffset: Float,
+            val dnOffset: Float,
+            val bsOffset: Float
+        )
+
+        fun resolveGeometry(): DrawerGeometry {
             val isRtl = layout.layoutDirection == View.LAYOUT_DIRECTION_RTL
             val drawerWidth = (drawer.width.takeIf { it > 0 }
                 ?: (view.width * 0.85f).toInt().takeIf { it > 0 }
@@ -131,32 +147,53 @@ class InputWindowManager : UniqueViewComponent<InputWindowManager, FrameLayout>(
 
             val fallbackRowH = (layout.height.takeIf { it > 0 } ?: view.height) / 4f
             val anchorTop = bsRow?.top?.takeIf { it > 0 }?.toFloat()
-            val upOffset = if (upRow != null && anchorTop != null) {
-                (anchorTop - upRow.top).coerceAtLeast(0f)
+            return if (nineKeyMode) {
+                // Nine-key: Backspace starts at row 0 (top) and drops rigidly to row 2
+                // right above Return, carrying pageDn and pageUp directly above it.
+                val dropDistance = anchorTop ?: (fallbackRowH * 2f)
+                DrawerGeometry(
+                    edgeX = edgeX,
+                    upOffset = -dropDistance,
+                    dnOffset = -dropDistance,
+                    bsOffset = -dropDistance
+                )
             } else {
-                fallbackRowH * 2f
+                // 26-key: Backspace & Return stay anchored while pageUp/pageDn pop up
+                // from behind Backspace.
+                val upOffset = if (upRow != null && anchorTop != null) {
+                    (anchorTop - upRow.top).coerceAtLeast(0f)
+                } else {
+                    fallbackRowH * 2f
+                }
+                val dnOffset = if (dnRow != null && anchorTop != null) {
+                    (anchorTop - dnRow.top).coerceAtLeast(0f)
+                } else {
+                    fallbackRowH
+                }
+                DrawerGeometry(
+                    edgeX = edgeX,
+                    upOffset = upOffset,
+                    dnOffset = dnOffset,
+                    bsOffset = 0f
+                )
             }
-            val dnOffset = if (dnRow != null && anchorTop != null) {
-                (anchorTop - dnRow.top).coerceAtLeast(0f)
-            } else {
-                fallbackRowH
-            }
-            return Triple(edgeX, upOffset, dnOffset)
         }
 
-        fun applyFrame(progress: Float, edgeX: Float, upOffset: Float, dnOffset: Float) {
+        fun applyFrame(progress: Float, g: DrawerGeometry) {
             if (expanding) {
                 val inv = 1f - progress
-                drawer.translationX = edgeX * inv
-                upRow?.translationY = upOffset * inv
-                dnRow?.translationY = dnOffset * inv
+                drawer.translationX = g.edgeX * inv
+                upRow?.translationY = g.upOffset * inv
+                dnRow?.translationY = g.dnOffset * inv
+                bsRow?.translationY = g.bsOffset * inv
                 val btnAlpha = (progress * 2.2f).coerceIn(0f, 1f)
                 upRow?.alpha = btnAlpha
                 dnRow?.alpha = btnAlpha
             } else {
-                drawer.translationX = edgeX * progress
-                upRow?.translationY = upOffset * progress
-                dnRow?.translationY = dnOffset * progress
+                drawer.translationX = g.edgeX * progress
+                upRow?.translationY = g.upOffset * progress
+                dnRow?.translationY = g.dnOffset * progress
+                bsRow?.translationY = g.bsOffset * progress
                 val btnAlpha = (1f - progress * 2.0f).coerceIn(0f, 1f)
                 upRow?.alpha = btnAlpha
                 dnRow?.alpha = btnAlpha
@@ -176,7 +213,7 @@ class InputWindowManager : UniqueViewComponent<InputWindowManager, FrameLayout>(
             drawerPendingTimeout?.let { view.removeCallbacks(it) }
             drawerPendingTimeout = null
 
-            val (edgeX, upOffset, dnOffset) = resolveGeometry()
+            val geometry = resolveGeometry()
             val hasCandidates = layout.recyclerView.childCount > 0
 
             // Only promote drawer to a hardware layer when candidates are already laid out;
@@ -186,26 +223,32 @@ class InputWindowManager : UniqueViewComponent<InputWindowManager, FrameLayout>(
             }
             upRow?.setLayerType(View.LAYER_TYPE_HARDWARE, null)
             dnRow?.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+            if (nineKeyMode) {
+                bsRow?.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+            }
 
-            // Give popping page buttons an opaque backdrop matching the drawer so they
-            // cleanly cover right-edge keys as they rise without fading the keyboard.
+            // Give moving right-column buttons an opaque backdrop matching the drawer so they
+            // cleanly cover underlying keys without fading the keyboard.
             val bgColor = layout.drawerBackgroundColor
             if (oldUpBg == null) upRow?.setBackgroundColor(bgColor)
             if (oldDnBg == null) dnRow?.setBackgroundColor(bgColor)
+            if (nineKeyMode && oldBsBg == null) bsRow?.setBackgroundColor(bgColor)
 
-            // Ensure page buttons emerge from behind Backspace/Enter.
+            // Ensure proper stacking:
+            // - 26-key: page buttons emerge from behind Backspace/Enter.
+            // - nine-key: Backspace leads the drop from the top with pageDn/pageUp above it.
             upRow?.translationZ = 0f
             dnRow?.translationZ = 1f
             bsRow?.translationZ = 2f
-            retRow?.translationZ = 2f
+            retRow?.translationZ = if (nineKeyMode) 3f else 2f
 
-            applyFrame(0f, edgeX, upOffset, dnOffset)
+            applyFrame(0f, geometry)
 
             val anim = ValueAnimator.ofFloat(0f, 1f).apply {
                 duration = if (expanding) 240L else 210L
                 interpolator = if (expanding) EXPAND_INTERPOLATOR else COLLAPSE_INTERPOLATOR
                 addUpdateListener {
-                    applyFrame(it.animatedValue as Float, edgeX, upOffset, dnOffset)
+                    applyFrame(it.animatedValue as Float, geometry)
                 }
                 addListener(object : AnimatorListenerAdapter() {
                     override fun onAnimationEnd(animation: Animator) {
@@ -223,8 +266,7 @@ class InputWindowManager : UniqueViewComponent<InputWindowManager, FrameLayout>(
             // Keep the drawer offscreen and page buttons hidden while Paging3 binds the
             // first screen of candidates so the drawer slides in already populated instead
             // of sliding a blank panel and stalling mid-animation.
-            val (edgeX, upOffset, dnOffset) = resolveGeometry()
-            applyFrame(0f, edgeX, upOffset, dnOffset)
+            applyFrame(0f, resolveGeometry())
             val isReady = { layout.isLaidOut && layout.recyclerView.childCount > 0 }
             if (isReady()) {
                 startAnimator()
@@ -236,8 +278,7 @@ class InputWindowManager : UniqueViewComponent<InputWindowManager, FrameLayout>(
                             return true
                         }
                         // Keep initial offscreen state while waiting for first candidate page.
-                        val (cx, cu, cd) = resolveGeometry()
-                        applyFrame(0f, cx, cu, cd)
+                        applyFrame(0f, resolveGeometry())
                         return true
                     }
                 }
@@ -371,6 +412,10 @@ class InputWindowManager : UniqueViewComponent<InputWindowManager, FrameLayout>(
 
         if (useDrawerTransition && oldWindow != null) {
             val requiredOldView = oldView!!
+            val nineKeyMode = when {
+                expandingDrawer -> (oldWindow as KeyboardWindow).isNineKeyDrawerMode()
+                else -> (window as KeyboardWindow).isNineKeyDrawerMode()
+            }
             TransitionManager.endTransitions(view)
             oldWindow.onDetached()
             broadcaster.onWindowDetached(oldWindow)
@@ -395,7 +440,8 @@ class InputWindowManager : UniqueViewComponent<InputWindowManager, FrameLayout>(
             runCandidateDrawerTransition(
                 layout = drawerLayout,
                 removeView = requiredOldView,
-                expanding = expandingDrawer
+                expanding = expandingDrawer,
+                nineKeyMode = nineKeyMode
             )
             return
         }

@@ -200,6 +200,11 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(KeyboardWin
 
     internal val currentKeyboard: BaseKeyboard? get() = keyboards[currentKeyboardName]
 
+    internal fun isNineKeyDrawerMode(): Boolean {
+        val keyboard = currentKeyboard ?: return false
+        return keyboard.hasVerticalT9Bar && keyboard.hasTopRowBackspace()
+    }
+
     /**
      * Whether a numeric layout is on screen: either the built-in number keyboard, or the text
      * keyboard rendering a numeric override (session or manual) resolved from the

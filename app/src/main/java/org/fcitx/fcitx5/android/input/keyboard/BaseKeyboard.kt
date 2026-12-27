@@ -311,6 +311,18 @@ abstract class BaseKeyboard(
         get() = auxBarConfig?.let {
             it.pinLastKey && (it.position == AuxBarPosition.Left || it.position == AuxBarPosition.Right)
         } == true
+
+    internal fun hasTopRowBackspace(): Boolean {
+        if (!::keyRows.isInitialized) return false
+        val firstRow = keyRows.firstOrNull() ?: return false
+        for (i in 0 until firstRow.childCount) {
+            val child = firstRow.getChildAt(i)
+            if (child.id == R.id.button_backspace || (child as? KeyView)?.def?.viewId == R.id.button_backspace) {
+                return true
+            }
+        }
+        return false
+    }
     val showsStrokeControls: Boolean
         get() = !keepT9Symbols && shouldShowStrokeFilter(candidateFilterMode, strokeFilterState, strokeHasPreedit)
 

@@ -70,10 +70,15 @@ internal object BuiltinCompactLayouts {
             )
         )
         val groups = listOf("ABC", "DEF", "GHI", "JKL", "MNO", "PQRS", "TUV", "WXYZ")
+        // Main keyboard occupies 83% width (17% left sidebar), so 0.18f matches
+        // ExpandedCandidateLayout.embeddedKeyboard's 0.15f full-width column (0.18 * 0.83 = 0.1494).
+        val rightColWidth = 0.18f
+        val digitWidth = 0.2733f
+        val bottomSideWidth = 0.182f
         fun digit(n: Int, label: String = groups[n - 2], code: Char = '0' + n): KeyDef = KeyDef(
             KeyDef.Appearance.AltText(
                 displayText = label, altText = n.toString(), character = label,
-                textSize = COMPACT_TEXT_SIZE, percentWidth = 0.27f, keepDisplayTextCase = true
+                textSize = COMPACT_TEXT_SIZE, percentWidth = digitWidth, keepDisplayTextCase = true
             ),
             setOf(
                 KeyDef.Behavior.Press(exact(code)),
@@ -81,15 +86,16 @@ internal object BuiltinCompactLayouts {
             )
         )
         return listOf(
-            listOf(digit(1, "分词", '\''), digit(2), digit(3), BackspaceKey(percentWidth = 0.19f)),
+            listOf(digit(1, "分词", '\''), digit(2), digit(3), BackspaceKey(percentWidth = rightColWidth)),
             listOf(digit(4), digit(5), digit(6), KeyDef(
-                KeyDef.Appearance.Text("重输", COMPACT_TEXT_SIZE, percentWidth = 0.19f,
+                KeyDef.Appearance.Text("重输", COMPACT_TEXT_SIZE, percentWidth = rightColWidth,
                     variant = KeyDef.Appearance.Variant.Alternative),
                 setOf(KeyDef.Behavior.Press(KeyAction.ClearCompositionAction))
             )),
-            listOf(digit(7), digit(8), digit(9), key("0", '0', 0.19f, press = KeyAction.CommitAction("0"))),
-            listOf(LanguageKey(percentWidth = 0.18f), SpaceKey(), LayoutSwitchKey("?123", "", percentWidth = 0.18f),
-                ReturnKey(percentWidth = 0.19f))
+            listOf(digit(7), digit(8), digit(9), key("0", '0', rightColWidth, press = KeyAction.CommitAction("0"))),
+            listOf(LanguageKey(percentWidth = bottomSideWidth), SpaceKey(),
+                LayoutSwitchKey("?123", "", percentWidth = bottomSideWidth),
+                ReturnKey(percentWidth = rightColWidth))
         )
     }
 
