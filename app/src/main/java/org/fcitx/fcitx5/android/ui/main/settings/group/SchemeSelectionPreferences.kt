@@ -2,6 +2,9 @@
 package org.fcitx.fcitx5.android.ui.main.settings.group
 
 import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.drawable.GradientDrawable
 import android.view.View
 import android.view.ViewGroup
@@ -21,18 +24,13 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import kotlinx.coroutines.launch
 import org.fcitx.fcitx5.android.R
-import org.fcitx.fcitx5.android.core.InputMethodEntry
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
-import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.input.config.UserConfigFiles
-import org.fcitx.fcitx5.android.input.keyboard.TextKeyboard
 import org.fcitx.fcitx5.android.ui.main.settings.RimeSettingsState
-import org.fcitx.fcitx5.android.ui.main.settings.preview.PreviewInputMethodEntry
-import org.fcitx.fcitx5.android.ui.main.settings.theme.KeyboardPreviewUi
 import org.fcitx.fcitx5.android.utils.settingsColor
 import splitties.dimensions.dp
 
-/** One real keyboard preview, a native-owner-backed mode carousel, and concise scheme cards. */
+/** A lightweight mode carousel, native-owner-backed selection, and concise scheme cards. */
 internal class SchemeSelectionPreferences(
     private val category: PreferenceGroup,
     private val model: RimeSettingsState,
@@ -64,7 +62,6 @@ internal class SchemeSelectionPreferences(
     )
 
     private val context = category.context
-    private var preview: KeyboardPreviewUi? = null
     private var currentLabel: TextView? = null
     private var statusLabel: TextView? = null
     private var modeFallback: TextView? = null
@@ -156,9 +153,8 @@ internal class SchemeSelectionPreferences(
             addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
                 val width = right - left
                 if (width > 0) {
-                    val sideInset = (width - (width * .76f).toInt()) / 2
-                    setPadding(sideInset, 0, sideInset, 0)
-                    modeAdapter.setItemWidth((width * .76f).toInt())
+                    setPadding(0, 0, 0, 0)
+                    modeAdapter.setItemWidth((width * .44f).toInt())
                 }
             }
             modeSnapHelper = LinearSnapHelper().also { it.attachToRecyclerView(this) }
@@ -172,31 +168,16 @@ internal class SchemeSelectionPreferences(
                     }
                 }
             })
-        }.also { addView(it, LinearLayout.LayoutParams(-1, context.dp(60))) }
+        }.also {
+            it.background = roundedSurface(com.google.android.material.R.attr.colorSurfaceContainerHigh, 24)
+            it.setPadding(context.dp(8), context.dp(8), context.dp(8), context.dp(8))
+            addView(it, LinearLayout.LayoutParams(-1, context.dp(176)))
+        }
         modeFallback = label(13f).apply {
             tag = "scheme-mode-fallback"
             setPadding(0, context.dp(4), 0, context.dp(4))
             visibility = View.GONE
         }.also { addView(it) }
-
-        val selected = selectedSchema(state)
-        preview = KeyboardPreviewUi(
-            context,
-            ThemeManager.activeTheme,
-            previewInputMethod(selected),
-        ).also { keyboard ->
-            keyboard.root.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-            addView(keyboard.root, LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(8) })
-            val fullWidth = keyboard.intrinsicWidth.coerceAtLeast(1)
-            val fullHeight = keyboard.intrinsicHeight.coerceAtLeast(1)
-            addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
-                val width = (right - left - context.dp(32)).coerceAtLeast(1)
-                val heightLimit = context.dp((context.resources.configuration.screenHeightDp * .35f).toInt())
-                val scale = minOf(width.toFloat() / fullWidth,
-                    heightLimit.toFloat() / fullHeight, 1f)
-                keyboard.setSizeScale(scale)
-            }
-        }
 
         statusLabel = label(14f).also { addView(it) }
         retryButton = MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
@@ -220,18 +201,11 @@ internal class SchemeSelectionPreferences(
     private fun selectedSchema(snapshot: RimeSettingsState.State = state): String? =
         schemas(snapshot).firstOrNull { it.isChecked }?.name
 
-    private fun previewInputMethod(schema: String?): InputMethodEntry = if (schema == null) {
-        PreviewInputMethodEntry.createRealLayoutPreview(TextKeyboard.ime)
-    } else {
-        PreviewInputMethodEntry.createSchemaPreview(TextKeyboard.ime, schema)
-    }
-
     private fun renderLabels() {
         retryButton?.visibility = if (!state.available && !state.loading && !state.busy) View.VISIBLE else View.GONE
         val current = selectedSchema()
         currentLabel?.text = context.getString(R.string.ui_current_scheme,
             schemas().firstOrNull { it.name == current }?.shortText ?: context.getString(R.string.rime_switch_unavailable))
-        preview?.setInputMethod(previewInputMethod(current))
         val message = state.error ?: when {
             state.rejected -> context.getString(R.string.rime_switch_stale)
             state.busy -> context.getString(R.string.ui_scheme_switching)
@@ -431,8 +405,6 @@ internal class SchemeSelectionPreferences(
     }
 
     fun dispose() {
-        preview?.dispose()
-        preview = null
         currentLabel = null
         statusLabel = null
         modeFallback = null
@@ -456,9 +428,9 @@ internal class SchemeSelectionPreferences(
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ModeHolder {
             val card = MaterialCardView(context).apply {
-                radius = context.dp(16).toFloat()
+                radius = context.dp(20).toFloat()
                 cardElevation = 0f
-                strokeWidth = context.dp(1)
+                strokeWidth = 0
                 isFocusable = true
             }
             return ModeHolder(card)
@@ -471,12 +443,9 @@ internal class SchemeSelectionPreferences(
                 tag = "scheme-mode:${mode.schema}"
                 isSelected = checked
                 isEnabled = modeInputEnabled()
-                strokeColor = context.settingsColor(if (checked) android.R.attr.colorAccent
-                    else com.google.android.material.R.attr.colorOutlineVariant)
-                setCardBackgroundColor(context.settingsColor(if (checked)
-                    com.google.android.material.R.attr.colorSecondaryContainer
-                    else com.google.android.material.R.attr.colorSurfaceContainerHigh))
-                contentDescription = "${context.getString(mode.encoding)}, ${context.getString(mode.title)}"
+                strokeColor = context.settingsColor(com.google.android.material.R.attr.colorOutlineVariant)
+                setCardBackgroundColor(context.settingsColor(com.google.android.material.R.attr.colorSurfaceContainerHighest))
+                contentDescription = context.getString(mode.title)
                 ViewCompat.setStateDescription(this, if (checked) context.getString(R.string.ui_selected) else null)
                 setOnClickListener {
                     if (!modeInputEnabled()) return@setOnClickListener
@@ -486,17 +455,45 @@ internal class SchemeSelectionPreferences(
                     requestSchema(mode.schema)
                 }
                 removeAllViews()
-                addView(TextView(context).apply {
-                    text = context.getString(mode.title)
-                    textSize = 15f
+                addView(LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
                     gravity = android.view.Gravity.CENTER
-                    setTextColor(context.settingsColor(if (isSelected)
-                        com.google.android.material.R.attr.colorOnSecondaryContainer
-                        else com.google.android.material.R.attr.colorOnSurface))
+                    setPadding(context.dp(8), context.dp(8), context.dp(8), context.dp(8))
+                    addView(KeyboardModeThumbnail(context, mode.schema), LinearLayout.LayoutParams(-1, 0, 1f))
+                    addView(MaterialButton(context, null, if (checked)
+                        com.google.android.material.R.attr.materialButtonStyle
+                        else com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+                        tag = "scheme-mode-pill:${mode.schema}"
+                        text = if (checked) "✓  ${context.getString(mode.title)}" else context.getString(mode.title)
+                        isCheckable = true
+                        isChecked = checked
+                        minimumHeight = context.dp(40)
+                        insetTop = 0
+                        insetBottom = 0
+                        setPadding(context.dp(12), 0, context.dp(12), 0)
+                        setOnClickListener {
+                            if (!modeInputEnabled()) return@setOnClickListener
+                            val index = holder.bindingAdapterPosition
+                            if (index == RecyclerView.NO_POSITION) return@setOnClickListener
+                            modeRecycler?.smoothScrollToPosition(index)
+                            requestSchema(mode.schema)
+                        }
+                    }, LinearLayout.LayoutParams(-2, context.dp(40)).apply { topMargin = context.dp(6) })
                 }, FrameLayout.LayoutParams(-1, -1))
+                setOnClickListener {
+                    if (modeInputEnabled()) {
+                        val index = holder.bindingAdapterPosition
+                        if (index != RecyclerView.NO_POSITION) {
+                            modeRecycler?.smoothScrollToPosition(index)
+                            requestSchema(mode.schema)
+                        }
+                    }
+                }
             }
             holder.card.layoutParams = RecyclerView.LayoutParams(
-                if (itemWidth > 0) itemWidth else context.dp(220), context.dp(56))
+                if (itemWidth > 0) itemWidth else context.dp(156), context.dp(160)).apply {
+                marginEnd = context.dp(8)
+            }
         }
 
         override fun getItemCount() = modes.size
@@ -519,6 +516,52 @@ internal class SchemeSelectionPreferences(
     }
 
     private class ModeHolder(val card: MaterialCardView) : RecyclerView.ViewHolder(card)
+
+    private fun roundedSurface(colorAttr: Int, radiusDp: Int) = GradientDrawable().apply {
+        setColor(context.settingsColor(colorAttr))
+        cornerRadius = context.dp(radiusDp).toFloat()
+    }
+
+    private class KeyboardModeThumbnail(context: Context, private val schema: String) : View(context) {
+        private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = context.settingsColor(com.google.android.material.R.attr.colorPrimary)
+        }
+        private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = context.settingsColor(com.google.android.material.R.attr.colorOnSurfaceVariant)
+            style = Paint.Style.STROKE
+            strokeWidth = context.dp(1).toFloat()
+        }
+        private val keyFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = context.settingsColor(com.google.android.material.R.attr.colorSurfaceContainerHigh)
+        }
+        private val rows = when {
+            schema.endsWith("_9") -> listOf(3, 3, 3)
+            schema.endsWith("_14") -> listOf(4, 5, 5)
+            else -> listOf(10, 9, 7)
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val area = RectF(paddingLeft.toFloat(), paddingTop.toFloat(),
+                (width - paddingRight).toFloat(), (height - paddingBottom).toFloat())
+            val gap = context.dp(3).toFloat()
+            val keyHeight = ((area.height() - gap * (rows.size - 1)) / rows.size).coerceAtLeast(1f)
+            rows.forEachIndexed { rowIndex, count ->
+                val keyWidth = (area.width() - gap * (count - 1)) / count
+                val rowWidth = keyWidth * count + gap * (count - 1)
+                val left = area.left + (area.width() - rowWidth) / 2f
+                repeat(count) { column ->
+                    val top = area.top + rowIndex * (keyHeight + gap)
+                    val rect = RectF(left + column * (keyWidth + gap), top,
+                        left + column * (keyWidth + gap) + keyWidth, top + keyHeight)
+                    canvas.drawRoundRect(rect, context.dp(3).toFloat(), context.dp(3).toFloat(), keyFill)
+                    canvas.drawRoundRect(rect, context.dp(3).toFloat(), context.dp(3).toFloat(), ink)
+                    if (rowIndex == 0 && column == 0) canvas.drawCircle(rect.centerX(), rect.centerY(),
+                        context.dp(2).toFloat(), fill)
+                }
+            }
+        }
+    }
 
     private class ContentPreference(context: Context, key: String, val factory: () -> View) : Preference(context) {
         private var content: View? = null
