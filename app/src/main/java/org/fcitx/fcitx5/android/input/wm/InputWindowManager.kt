@@ -45,7 +45,8 @@ class InputWindowManager : UniqueViewComponent<InputWindowManager, FrameLayout>(
         exitAnimation: Transition?,
         enterAnimation: Transition?,
         remove: View,
-        add: View
+        add: View,
+        candidateExpandTransition: Boolean = false
     ) {
         if (disableAnimation || (exitAnimation == null && enterAnimation == null)) {
             TransitionManager.endTransitions(view)
@@ -56,7 +57,10 @@ class InputWindowManager : UniqueViewComponent<InputWindowManager, FrameLayout>(
         TransitionManager.beginDelayedTransition(view, TransitionSet().apply {
             enterAnimation?.let { addTransition(it) }
             exitAnimation?.let { addTransition(it) }
-            duration = 100
+            duration = if (candidateExpandTransition) 200L else 100L
+            if (candidateExpandTransition) {
+                interpolator = android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f)
+            }
         })
     }
 
@@ -149,11 +153,17 @@ class InputWindowManager : UniqueViewComponent<InputWindowManager, FrameLayout>(
         if (currentWindow != null) {
             val oldWindow = currentWindow!!
             val oldView = currentView!!
+            val isCandidateExpandTransition =
+                (oldWindow is org.fcitx.fcitx5.android.input.keyboard.KeyboardWindow &&
+                    window is org.fcitx.fcitx5.android.input.candidates.expanded.window.BaseExpandedCandidateWindow<*>) ||
+                (oldWindow is org.fcitx.fcitx5.android.input.candidates.expanded.window.BaseExpandedCandidateWindow<*> &&
+                    window is org.fcitx.fcitx5.android.input.keyboard.KeyboardWindow)
             prepareAnimation(
                 oldWindow.exitAnimation(window),
                 window.enterAnimation(oldWindow),
                 oldView,
-                newView
+                newView,
+                candidateExpandTransition = isCandidateExpandTransition
             )
             // notify the window that it will be detached
             oldWindow.onDetached()

@@ -83,18 +83,19 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(KeyboardWin
     override val key: EssentialWindow.Key
         get() = KeyboardWindow
 
-    override fun enterAnimation(lastWindow: InputWindow) = Slide().apply {
-        slideEdge = Gravity.BOTTOM
-    }.takeIf {
-        // disable animation switching between picker
-        lastWindow !is PickerWindow && lastWindow !is org.fcitx.fcitx5.android.input.candidates.expanded.window.BaseExpandedCandidateWindow<*>
+    override fun enterAnimation(lastWindow: InputWindow) = when (lastWindow) {
+        is PickerWindow -> null
+        is org.fcitx.fcitx5.android.input.candidates.expanded.window.BaseExpandedCandidateWindow<*> ->
+            androidx.transition.Fade(androidx.transition.Fade.IN)
+        else -> Slide().apply { slideEdge = Gravity.BOTTOM }
     }
 
-    override fun exitAnimation(nextWindow: InputWindow) =
-        super.exitAnimation(nextWindow).takeIf {
-            // disable animation switching between picker
-            nextWindow !is PickerWindow && nextWindow !is org.fcitx.fcitx5.android.input.candidates.expanded.window.BaseExpandedCandidateWindow<*>
-        }
+    override fun exitAnimation(nextWindow: InputWindow) = when (nextWindow) {
+        is PickerWindow -> null
+        is org.fcitx.fcitx5.android.input.candidates.expanded.window.BaseExpandedCandidateWindow<*> ->
+            androidx.transition.Fade(androidx.transition.Fade.OUT)
+        else -> super.exitAnimation(nextWindow)
+    }
 
     private lateinit var keyboardView: FrameLayout
     private var currentTextScale = 1.0f
