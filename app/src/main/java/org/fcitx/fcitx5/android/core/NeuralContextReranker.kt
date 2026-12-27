@@ -5,6 +5,8 @@ import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import timber.log.Timber
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.nio.LongBuffer
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
@@ -59,6 +61,8 @@ internal class NeuralContextReranker(
     private val latestToken = AtomicLong(0L)
     @Volatile
     private var loaded: LoadedEngine? = null
+    @Volatile
+    private var disabledForProcess = false
 
     fun cancelPending() {
         latestToken.incrementAndGet()
@@ -75,7 +79,9 @@ internal class NeuralContextReranker(
         candidates: Array<String>,
         onComplete: (Result) -> Unit,
     ) {
-        if (!isRuntimeSupported() || !ConservativePairReranker.isValidContext(context) || candidates.size < 2) return
+        if (disabledForProcess || !isRuntimeSupported() ||
+            !ConservativePairReranker.isValidContext(context) || candidates.size < 2
+        ) return
         val spec = NeuralRerankModelCatalog.byId(modelId)
         val token = latestToken.incrementAndGet()
         val req = Request(
@@ -91,14 +97,20 @@ internal class NeuralContextReranker(
             margin = spec.defaultMargin,
         )
         executor.execute {
-            if (latestToken.get() != token) return@execute
+            if (disabledForProcess || latestToken.get() != token) return@execute
             val perm = try {
                 computePermutation(req)
+            } catch (e: LinkageError) {
+                Timber.e(e, "Neural rerank runtime linkage error; disabling for this process")
+                disabledForProcess = true
+                unloadInternal()
+                null
             } catch (e: Exception) {
                 Timber.w("Neural rerank failed: %s", e.javaClass.simpleName)
                 null
             } catch (e: OutOfMemoryError) {
-                Timber.w("Neural rerank OOM; unloading session")
+                Timber.w("Neural rerank OOM; disabling for this process")
+                disabledForProcess = true
                 unloadInternal()
                 null
             }
@@ -163,9 +175,17 @@ internal class NeuralContextReranker(
 
         val batch = engine.tokenizer.encodeBatch(req.context, eligibleTexts)
         val shape = longArrayOf(batch.batchSize.toLong(), batch.seqLen.toLong())
-        val scores = OnnxTensor.createTensor(engine.env, LongBuffer.wrap(batch.inputIds), shape).use { inp ->
-            OnnxTensor.createTensor(engine.env, LongBuffer.wrap(batch.attentionMask), shape).use { msk ->
-                OnnxTensor.createTensor(engine.env, LongBuffer.wrap(batch.tokenTypeIds), shape).use { tt ->
+        fun toDirectLongBuffer(values: LongArray): LongBuffer =
+            ByteBuffer.allocateDirect(values.size * Long.SIZE_BYTES)
+                .order(ByteOrder.nativeOrder())
+                .asLongBuffer()
+                .apply {
+                    put(values)
+                    rewind()
+                }
+        val scores = OnnxTensor.createTensor(engine.env, toDirectLongBuffer(batch.inputIds), shape).use { inp ->
+            OnnxTensor.createTensor(engine.env, toDirectLongBuffer(batch.attentionMask), shape).use { msk ->
+                OnnxTensor.createTensor(engine.env, toDirectLongBuffer(batch.tokenTypeIds), shape).use { tt ->
                     engine.session.run(
                         mapOf(
                             "input_ids" to inp,

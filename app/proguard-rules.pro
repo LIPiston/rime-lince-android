@@ -29,3 +29,7 @@
 -keep class org.fcitx.directrime.Snapshot { *; }
 -keep class org.fcitx.directrime.RawInputState { *; }
 -keep class org.fcitx.directrime.Native { *; }
+
+# ONNX Runtime Java/JNI bridge (onnxruntime-android 1.22.0 ships no consumer proguard.txt).
+-keep class ai.onnxruntime.** { *; }
+-dontwarn ai.onnxruntime.**
