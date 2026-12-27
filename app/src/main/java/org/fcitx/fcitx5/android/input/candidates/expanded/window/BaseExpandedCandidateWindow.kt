@@ -83,15 +83,14 @@ abstract class BaseExpandedCandidateWindow<T : BaseExpandedCandidateWindow<T>>(t
         refreshNotLoading = it.refresh is LoadState.NotLoading
     }
     private val pagesUpdated: () -> Unit = {
-        horizontalCandidate.cancelCandidateAnimation()
         entranceReady = entrancePending
     }
     private val entrancePreDraw = ViewTreeObserver.OnPreDrawListener {
         val request = displayedRequest
         val first = if (adapter.itemCount > 0) adapter.peek(0) else null
-        if (attached && entrancePending && entranceReady && request != null && first != null &&
+        if (attached && entrancePending && request != null && first != null &&
             candidateLayout.recyclerView.findViewHolderForAdapterPosition(0) != null &&
-            refreshNotLoading &&
+            (entranceReady || refreshNotLoading) &&
             horizontalCandidate.isCurrentExpandedRequest(request) &&
             horizontalCandidate.matchesExpandedCandidate(request, first)
         ) {
@@ -109,10 +108,23 @@ abstract class BaseExpandedCandidateWindow<T : BaseExpandedCandidateWindow<T>>(t
 
 
 
-    override fun enterAnimation(lastWindow: org.fcitx.fcitx5.android.input.wm.InputWindow): androidx.transition.Transition? = null
+    override fun enterAnimation(lastWindow: org.fcitx.fcitx5.android.input.wm.InputWindow): androidx.transition.Transition? {
+        if (disableAnimation) return null
+        return androidx.transition.TransitionSet().apply {
+            ordering = androidx.transition.TransitionSet.ORDERING_TOGETHER
+            addTransition(androidx.transition.Slide(android.view.Gravity.TOP))
+            addTransition(androidx.transition.Fade(androidx.transition.Fade.IN))
+        }
+    }
+
     override fun exitAnimation(nextWindow: org.fcitx.fcitx5.android.input.wm.InputWindow): androidx.transition.Transition? {
         animateExit = nextWindow is KeyboardWindow
-        return null
+        if (disableAnimation || !animateExit) return null
+        return androidx.transition.TransitionSet().apply {
+            ordering = androidx.transition.TransitionSet.ORDERING_TOGETHER
+            addTransition(androidx.transition.Slide(android.view.Gravity.TOP))
+            addTransition(androidx.transition.Fade(androidx.transition.Fade.OUT))
+        }
     }
 
     protected val dividerDrawable by lazy {
@@ -128,9 +140,6 @@ abstract class BaseExpandedCandidateWindow<T : BaseExpandedCandidateWindow<T>>(t
 
     final override fun onCreateView(): View {
         candidateLayout = onCreateCandidateLayout().apply {
-            recyclerView.addOnLayoutChangeListener { _, l, t, r, b, oldL, oldT, oldR, oldB ->
-                if (l != oldL || t != oldT || r != oldR || b != oldB) horizontalCandidate.cancelCandidateAnimation()
-            }
             scrollableTabs.apply {
                 adapter = tabsAdapter
                 layoutManager = verticalLayoutManager()
@@ -342,7 +351,6 @@ abstract class BaseExpandedCandidateWindow<T : BaseExpandedCandidateWindow<T>>(t
     }
 
     fun bindCandidateUiViewHolder(holder: CandidateViewHolder) {
-        horizontalCandidate.cancelCandidateAnimation()
         holder.itemView.setOnClickListener {
             val position = holder.bindingAdapterPosition
             val candidate = if (position in 0 until adapter.itemCount) adapter.peek(position) else null
@@ -365,7 +373,6 @@ abstract class BaseExpandedCandidateWindow<T : BaseExpandedCandidateWindow<T>>(t
     }
 
     fun recycleCandidateViewHolder(holder: CandidateViewHolder) {
-        horizontalCandidate.cancelCandidateAnimation()
         holder.itemView.setOnClickListener(null)
         holder.itemView.setOnLongClickListener(null)
         inputView.unbindCandidateGesture(holder.ui.root)

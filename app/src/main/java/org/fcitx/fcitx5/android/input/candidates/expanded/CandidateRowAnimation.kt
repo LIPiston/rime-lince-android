@@ -13,7 +13,7 @@ import android.graphics.PixelFormat
 import android.graphics.RectF
 import android.graphics.drawable.Drawable
 import android.view.View
-import android.view.animation.DecelerateInterpolator
+import android.view.animation.PathInterpolator
 import androidx.recyclerview.widget.RecyclerView
 
 /**
@@ -32,7 +32,9 @@ internal class CandidateRowAnimation(private val strip: RecyclerView, private va
             override fun onViewDetachedFromWindow(v: View) = cancel()
         })
         host.addOnLayoutChangeListener { _, l, t, r, b, oldL, oldT, oldR, oldB ->
-            if (l != oldL || t != oldT || r != oldR || b != oldB) cancel()
+            val widthChanged = (r - l) != (oldR - oldL)
+            val heightChanged = (b - t) != (oldB - oldT)
+            if (oldR > oldL && (widthChanged || heightChanged)) cancel()
         }
     }
 
@@ -120,9 +122,11 @@ internal class CandidateRowAnimation(private val strip: RecyclerView, private va
             addRect(panelBounds, Path.Direction.CW)
         }
         var fraction = if (expanding) 1f else 0f
+        var layerAlpha = if (expanding) 0.15f else 1f
         val drawable = object : Drawable() {
             private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
             override fun draw(canvas: Canvas) {
+                paint.alpha = (layerAlpha * 255f).toInt().coerceIn(0, 255)
                 val save = canvas.save()
                 canvas.clipPath(clip)
                 motions.forEach { motion ->
@@ -143,14 +147,19 @@ internal class CandidateRowAnimation(private val strip: RecyclerView, private va
         layer = drawable
         host.overlay.add(drawable)
         animator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 180L
-            interpolator = DecelerateInterpolator()
+            duration = if (expanding) 200L else 160L
+            interpolator = if (expanding) {
+                PathInterpolator(0.2f, 0f, 0f, 1f)
+            } else {
+                PathInterpolator(0.3f, 0f, 0.8f, 0.15f)
+            }
             addUpdateListener {
                 if (!isCurrent()) {
                     this@CandidateRowAnimation.cancel()
                 } else {
                     val progress = it.animatedValue as Float
                     fraction = if (expanding) 1f - progress else progress
+                    layerAlpha = if (expanding) 0.15f + 0.85f * progress else 1f - progress
                     drawable.invalidateSelf()
                 }
             }
