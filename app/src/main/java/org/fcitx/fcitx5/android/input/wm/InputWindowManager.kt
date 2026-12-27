@@ -4,7 +4,11 @@
  */
 package org.fcitx.fcitx5.android.input.wm
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.view.View
+import android.view.ViewTreeObserver
 import android.widget.FrameLayout
 import androidx.transition.Transition
 import androidx.transition.TransitionManager
@@ -13,8 +17,11 @@ import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.input.broadcast.InputBroadcastReceiver
 import org.fcitx.fcitx5.android.input.broadcast.InputBroadcaster
+import org.fcitx.fcitx5.android.input.candidates.expanded.ExpandedCandidateLayout
+import org.fcitx.fcitx5.android.input.candidates.expanded.window.BaseExpandedCandidateWindow
 import org.fcitx.fcitx5.android.input.dependency.UniqueViewComponent
 import org.fcitx.fcitx5.android.input.dependency.context
+import org.fcitx.fcitx5.android.input.keyboard.KeyboardWindow
 import org.mechdancer.dependency.DynamicScope
 import org.mechdancer.dependency.manager.must
 import org.mechdancer.dependency.minusAssign
@@ -41,12 +48,216 @@ class InputWindowManager : UniqueViewComponent<InputWindowManager, FrameLayout>(
 
     private val disableAnimation by AppPrefs.getInstance().advanced.disableAnimation
 
+    private var drawerAnimator: ValueAnimator? = null
+    private var drawerPendingPreDraw: Pair<View, ViewTreeObserver.OnPreDrawListener>? = null
+    private var drawerPendingTimeout: Runnable? = null
+    private var drawerCleanup: (() -> Unit)? = null
+
+    private fun cancelCandidateDrawerTransition() {
+        drawerPendingPreDraw?.let { (target, listener) ->
+            if (target.viewTreeObserver.isAlive) {
+                target.viewTreeObserver.removeOnPreDrawListener(listener)
+            }
+        }
+        drawerPendingPreDraw = null
+        drawerPendingTimeout?.let { timeout ->
+            view.removeCallbacks(timeout)
+        }
+        drawerPendingTimeout = null
+        drawerAnimator?.let { anim ->
+            drawerAnimator = null
+            anim.cancel()
+        }
+        drawerCleanup?.let { cleanup ->
+            drawerCleanup = null
+            cleanup()
+        }
+    }
+
+    private fun runCandidateDrawerTransition(
+        layout: ExpandedCandidateLayout,
+        removeView: View,
+        expanding: Boolean
+    ) {
+        val drawer = layout.drawerPanel
+        val upRow = layout.pageUpRow
+        val dnRow = layout.pageDnRow
+        val bsRow = layout.backspaceRow
+        val retRow = layout.returnRow
+
+        val oldDrawerLayer = drawer.layerType
+        val oldUpLayer = upRow?.layerType ?: View.LAYER_TYPE_NONE
+        val oldDnLayer = dnRow?.layerType ?: View.LAYER_TYPE_NONE
+        val oldUpBg = upRow?.background
+        val oldDnBg = dnRow?.background
+        val oldUpZ = upRow?.translationZ ?: 0f
+        val oldDnZ = dnRow?.translationZ ?: 0f
+        val oldBsZ = bsRow?.translationZ ?: 0f
+        val oldRetZ = retRow?.translationZ ?: 0f
+
+        var cleaned = false
+        val cleanup = {
+            if (!cleaned) {
+                cleaned = true
+                drawer.translationX = 0f
+                drawer.setLayerType(oldDrawerLayer, null)
+                upRow?.apply {
+                    translationY = 0f
+                    alpha = 1f
+                    translationZ = oldUpZ
+                    background = oldUpBg
+                    setLayerType(oldUpLayer, null)
+                }
+                dnRow?.apply {
+                    translationY = 0f
+                    alpha = 1f
+                    translationZ = oldDnZ
+                    background = oldDnBg
+                    setLayerType(oldDnLayer, null)
+                }
+                bsRow?.translationZ = oldBsZ
+                retRow?.translationZ = oldRetZ
+                view.removeView(removeView)
+            }
+        }
+        drawerCleanup = cleanup
+
+        fun resolveGeometry(): Triple<Float, Float, Float> {
+            val isRtl = layout.layoutDirection == View.LAYOUT_DIRECTION_RTL
+            val drawerWidth = (drawer.width.takeIf { it > 0 }
+                ?: (view.width * 0.85f).toInt().takeIf { it > 0 }
+                ?: 1).toFloat()
+            val edgeX = if (isRtl) drawerWidth else -drawerWidth
+
+            val fallbackRowH = (layout.height.takeIf { it > 0 } ?: view.height) / 4f
+            val anchorTop = bsRow?.top?.takeIf { it > 0 }?.toFloat()
+            val upOffset = if (upRow != null && anchorTop != null) {
+                (anchorTop - upRow.top).coerceAtLeast(0f)
+            } else {
+                fallbackRowH * 2f
+            }
+            val dnOffset = if (dnRow != null && anchorTop != null) {
+                (anchorTop - dnRow.top).coerceAtLeast(0f)
+            } else {
+                fallbackRowH
+            }
+            return Triple(edgeX, upOffset, dnOffset)
+        }
+
+        fun applyFrame(progress: Float, edgeX: Float, upOffset: Float, dnOffset: Float) {
+            if (expanding) {
+                val inv = 1f - progress
+                drawer.translationX = edgeX * inv
+                upRow?.translationY = upOffset * inv
+                dnRow?.translationY = dnOffset * inv
+                val btnAlpha = (progress * 2.2f).coerceIn(0f, 1f)
+                upRow?.alpha = btnAlpha
+                dnRow?.alpha = btnAlpha
+            } else {
+                drawer.translationX = edgeX * progress
+                upRow?.translationY = upOffset * progress
+                dnRow?.translationY = dnOffset * progress
+                val btnAlpha = (1f - progress * 2.0f).coerceIn(0f, 1f)
+                upRow?.alpha = btnAlpha
+                dnRow?.alpha = btnAlpha
+            }
+        }
+
+        var started = false
+        fun startAnimator() {
+            if (started || cleaned) return
+            started = true
+            drawerPendingPreDraw?.let { (target, listener) ->
+                if (target.viewTreeObserver.isAlive) {
+                    target.viewTreeObserver.removeOnPreDrawListener(listener)
+                }
+            }
+            drawerPendingPreDraw = null
+            drawerPendingTimeout?.let { view.removeCallbacks(it) }
+            drawerPendingTimeout = null
+
+            val (edgeX, upOffset, dnOffset) = resolveGeometry()
+            val hasCandidates = layout.recyclerView.childCount > 0
+
+            // Only promote drawer to a hardware layer when candidates are already laid out;
+            // caching an empty RecyclerView hides newly bound items until the layer is cleared.
+            if (hasCandidates) {
+                drawer.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+            }
+            upRow?.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+            dnRow?.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+
+            // Give popping page buttons an opaque backdrop matching the drawer so they
+            // cleanly cover right-edge keys as they rise without fading the keyboard.
+            val bgColor = layout.drawerBackgroundColor
+            if (oldUpBg == null) upRow?.setBackgroundColor(bgColor)
+            if (oldDnBg == null) dnRow?.setBackgroundColor(bgColor)
+
+            // Ensure page buttons emerge from behind Backspace/Enter.
+            upRow?.translationZ = 0f
+            dnRow?.translationZ = 1f
+            bsRow?.translationZ = 2f
+            retRow?.translationZ = 2f
+
+            applyFrame(0f, edgeX, upOffset, dnOffset)
+
+            val anim = ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = if (expanding) 240L else 210L
+                interpolator = if (expanding) EXPAND_INTERPOLATOR else COLLAPSE_INTERPOLATOR
+                addUpdateListener {
+                    applyFrame(it.animatedValue as Float, edgeX, upOffset, dnOffset)
+                }
+                addListener(object : AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(animation: Animator) {
+                        if (drawerAnimator === animation) drawerAnimator = null
+                        if (drawerCleanup === cleanup) drawerCleanup = null
+                        cleanup()
+                    }
+                })
+            }
+            drawerAnimator = anim
+            anim.start()
+        }
+
+        if (expanding) {
+            // Keep the drawer offscreen and page buttons hidden while Paging3 binds the
+            // first screen of candidates so the drawer slides in already populated instead
+            // of sliding a blank panel and stalling mid-animation.
+            val (edgeX, upOffset, dnOffset) = resolveGeometry()
+            applyFrame(0f, edgeX, upOffset, dnOffset)
+            val isReady = { layout.isLaidOut && layout.recyclerView.childCount > 0 }
+            if (isReady()) {
+                startAnimator()
+            } else {
+                val preDraw = object : ViewTreeObserver.OnPreDrawListener {
+                    override fun onPreDraw(): Boolean {
+                        if (isReady()) {
+                            startAnimator()
+                            return true
+                        }
+                        // Keep initial offscreen state while waiting for first candidate page.
+                        val (cx, cu, cd) = resolveGeometry()
+                        applyFrame(0f, cx, cu, cd)
+                        return true
+                    }
+                }
+                drawerPendingPreDraw = layout to preDraw
+                layout.viewTreeObserver.addOnPreDrawListener(preDraw)
+                // Safety fallback if the expanded list stays empty (e.g. stroke filter only).
+                val timeout = Runnable { startAnimator() }
+                drawerPendingTimeout = timeout
+                view.postDelayed(timeout, DRAWER_READY_TIMEOUT_MS)
+            }
+        } else {
+            startAnimator()
+        }
+    }
+
     private fun prepareAnimation(
         exitAnimation: Transition?,
         enterAnimation: Transition?,
         remove: View,
-        add: View,
-        candidateExpandTransition: Boolean = false
+        add: View
     ) {
         if (disableAnimation || (exitAnimation == null && enterAnimation == null)) {
             TransitionManager.endTransitions(view)
@@ -54,42 +265,10 @@ class InputWindowManager : UniqueViewComponent<InputWindowManager, FrameLayout>(
         }
         enterAnimation?.addTarget(add)
         exitAnimation?.addTarget(remove)
-        val oldRemoveLayer = remove.layerType
-        val oldAddLayer = add.layerType
-        var layersRestored = false
-        fun restoreLayers() {
-            if (layersRestored) return
-            layersRestored = true
-            remove.setLayerType(oldRemoveLayer, null)
-            add.setLayerType(oldAddLayer, null)
-        }
-        // Promote both transitioning windows to GPU hardware layers so Fade blends
-        // two cached textures instead of allocating full-screen offscreen alpha layers
-        // for every shadowed key/candidate child on every frame.
-        if (candidateExpandTransition) {
-            if (enterAnimation != null) add.setLayerType(View.LAYER_TYPE_HARDWARE, null)
-            if (exitAnimation != null) remove.setLayerType(View.LAYER_TYPE_HARDWARE, null)
-        }
         TransitionManager.beginDelayedTransition(view, TransitionSet().apply {
             enterAnimation?.let { addTransition(it) }
             exitAnimation?.let { addTransition(it) }
-            duration = if (candidateExpandTransition) 190L else 100L
-            if (candidateExpandTransition) {
-                interpolator = EXPAND_INTERPOLATOR
-                addListener(object : Transition.TransitionListener {
-                    override fun onTransitionStart(transition: Transition) = Unit
-                    override fun onTransitionEnd(transition: Transition) {
-                        transition.removeListener(this)
-                        restoreLayers()
-                    }
-                    override fun onTransitionCancel(transition: Transition) {
-                        transition.removeListener(this)
-                        restoreLayers()
-                    }
-                    override fun onTransitionPause(transition: Transition) = Unit
-                    override fun onTransitionResume(transition: Transition) = Unit
-                })
-            }
+            duration = 100L
         })
     }
 
@@ -166,6 +345,7 @@ class InputWindowManager : UniqueViewComponent<InputWindowManager, FrameLayout>(
             Timber.d("Skip attaching $window")
             return
         }
+        cancelCandidateDrawerTransition()
         val newView = if (window is EssentialWindow) {
             // keep the view for essential windows
             if (window.key !in essentialWindows) essentialWindows[window.key] = window to null
@@ -179,20 +359,53 @@ class InputWindowManager : UniqueViewComponent<InputWindowManager, FrameLayout>(
         // so switches that depend on external layout changes can land in the final position directly.
         if (window is EssentialWindow)
             window.beforeAttached()
-        if (currentWindow != null) {
-            val oldWindow = currentWindow!!
-            val oldView = currentView!!
-            val isCandidateExpandTransition =
-                (oldWindow is org.fcitx.fcitx5.android.input.keyboard.KeyboardWindow &&
-                    window is org.fcitx.fcitx5.android.input.candidates.expanded.window.BaseExpandedCandidateWindow<*>) ||
-                (oldWindow is org.fcitx.fcitx5.android.input.candidates.expanded.window.BaseExpandedCandidateWindow<*> &&
-                    window is org.fcitx.fcitx5.android.input.keyboard.KeyboardWindow)
+        val oldWindow = currentWindow
+        val oldView = currentView
+        val expandingDrawer = oldWindow is KeyboardWindow &&
+            window is BaseExpandedCandidateWindow<*> &&
+            newView is ExpandedCandidateLayout
+        val collapsingDrawer = oldWindow is BaseExpandedCandidateWindow<*> &&
+            window is KeyboardWindow &&
+            oldView is ExpandedCandidateLayout
+        val useDrawerTransition = !disableAnimation && (expandingDrawer || collapsingDrawer)
+
+        if (useDrawerTransition && oldWindow != null) {
+            val requiredOldView = oldView!!
+            TransitionManager.endTransitions(view)
+            oldWindow.onDetached()
+            broadcaster.onWindowDetached(oldWindow)
+            Timber.d("Detach $oldWindow (drawer transition)")
+            if (oldWindow !is EssentialWindow)
+                scope -= oldWindow
+            if (expandingDrawer) {
+                // Keep KeyboardWindow visible at index 0 with zero fade underneath.
+                view.apply { add(newView, lParams(matchParent, matchParent)) }
+            } else {
+                // Place KeyboardWindow underneath the departing drawer at alpha 1.
+                view.apply { addView(newView, 0, lParams(matchParent, matchParent)) }
+            }
+            currentView = newView
+            Timber.d("Attach $window (drawer transition)")
+            currentWindow = window
+            window.onAttached()
+            if (currentWindow !== window) return
+            onWindowChanged?.invoke(window)
+            broadcaster.onWindowAttached(window)
+            val drawerLayout = if (expandingDrawer) newView as ExpandedCandidateLayout else requiredOldView as ExpandedCandidateLayout
+            runCandidateDrawerTransition(
+                layout = drawerLayout,
+                removeView = requiredOldView,
+                expanding = expandingDrawer
+            )
+            return
+        }
+
+        if (oldWindow != null && oldView != null) {
             prepareAnimation(
                 oldWindow.exitAnimation(window),
                 window.enterAnimation(oldWindow),
                 oldView,
-                newView,
-                candidateExpandTransition = isCandidateExpandTransition
+                newView
             )
             // notify the window that it will be detached
             oldWindow.onDetached()
@@ -230,5 +443,7 @@ class InputWindowManager : UniqueViewComponent<InputWindowManager, FrameLayout>(
 
     private companion object {
         val EXPAND_INTERPOLATOR = android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f)
+        val COLLAPSE_INTERPOLATOR = android.view.animation.PathInterpolator(0.4f, 0f, 0.2f, 1f)
+        const val DRAWER_READY_TIMEOUT_MS = 160L
     }
 }

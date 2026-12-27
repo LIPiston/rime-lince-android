@@ -155,25 +155,52 @@ class ExpandedCandidateLayout(context: Context, theme: Theme) : ConstraintLayout
         pageDnBtn = it.pageDnBtn
     }
 
+    val drawerPanel = constraintLayout {
+        id = android.view.View.generateViewId()
+    }
+
+    val drawerBackgroundColor: Int =
+        if (!keyBorder) theme.barColor else theme.backgroundColor
+
+    val pageUpRow: android.view.View? get() = pageUpBtn?.parent as? android.view.View
+    val pageDnRow: android.view.View? get() = pageDnBtn?.parent as? android.view.View
+    val backspaceRow: android.view.View? get() = embeddedKeyboard.backspace?.parent as? android.view.View
+    val returnRow: android.view.View? get() = embeddedKeyboard.`return`?.parent as? android.view.View
+
     init {
         id = R.id.expanded_candidate_view
 
         val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         val inset = dp(if (landscape) keyVerticalMarginLandscape else keyVerticalMargin)
+        drawerPanel.backgroundColor = drawerBackgroundColor
         tabsContainer.background =
             singleSideBorderDrawable(dp(1), theme.dividerColor, Gravity.RIGHT, inset)
         if (!keyBorder) {
-            backgroundColor = theme.barColor
             embeddedKeyboard.background =
                 singleSideBorderDrawable(dp(1), theme.dividerColor, Gravity.LEFT, inset)
         }
 
-        add(tabsContainer, lParams {
-            matchConstraintPercentWidth = 0.15f
+        add(drawerPanel, lParams(0, matchParent) {
             topOfParent()
             leftOfParent()
+            rightToLeftOf(embeddedKeyboard)
             bottomOfParent()
         })
+        drawerPanel.apply {
+            add(tabsContainer, lParams {
+                // 0.15 of the full width inside the 0.85 drawer panel
+                matchConstraintPercentWidth = 0.1765f
+                topOfParent()
+                leftOfParent()
+                bottomOfParent()
+            })
+            add(recyclerView, lParams(0, matchParent) {
+                topOfParent()
+                leftToRightOf(tabsContainer)
+                rightOfParent()
+                bottomOfParent()
+            })
+        }
         tabsContainer.apply {
             add(strokeScroll, lParams(matchParent, matchParent))
             add(scrollableTabs, lParams(matchParent, 0) {
@@ -186,16 +213,10 @@ class ExpandedCandidateLayout(context: Context, theme: Theme) : ConstraintLayout
                 centerHorizontally()
             })
         }
-        add(recyclerView, lParams {
-            topOfParent()
-            leftToRightOf(tabsContainer)
-            rightToLeftOf(embeddedKeyboard)
-            bottomOfParent()
-        })
         add(embeddedKeyboard, lParams {
             matchConstraintPercentWidth = 0.15f
             topOfParent()
-            leftToRightOf(recyclerView)
+            leftToRightOf(drawerPanel)
             rightOfParent()
             bottomOfParent()
         })
