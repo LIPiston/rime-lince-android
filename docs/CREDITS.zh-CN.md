@@ -12,7 +12,7 @@
 
 本项目从 [SandyYuR/Zhongzhou-Goose](https://github.com/SandyYuR/Zhongzhou-Goose) 衍生，继承 [Fcitx5 Android](https://github.com/fcitx5-android/fcitx5-android) 及 [fxliang 的实现](https://github.com/fxliang/fcitx5-android)。感谢原作者及全部贡献者；保留原始历史、版权头及组件声明。
 
-感谢 [CyIME](https://github.com/Cyletix/CyIME) 的作者与贡献者，本项目输入法层的自动纠错参考了 CyIME 的全拼纠错思路；内置 14 键参考其大写合并码、小写精确字母与左右滑动约定，来源与实现范围见[实施说明](layout/BUILTIN_COMPACT_LAYOUTS_PLAN.zh-CN.md)。
+感谢 [CyIME](https://github.com/Cyletix/CyIME) 的作者与贡献者，本项目输入法层的自动纠错参考了 CyIME 的全拼纠错思路；内置 14 键参考其大写合并码、小写精确字母与左右滑动约定。
 
 整段纠错的设计参考如下；该纠错实现未复制这些项目的代码、词库或模型，仅参考公开研究思路。
 

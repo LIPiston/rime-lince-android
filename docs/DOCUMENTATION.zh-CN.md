@@ -39,8 +39,6 @@
 
 [布局说明](layout/README.md)集中维护本地编辑、JSON 格式、键型、动作、导入保存、网页差异和验证入口，示例位于 `docs/layout/examples/`。这些是仓库内的格式说明，不随 APK 打包为模型提示词或技能。
 
-[内置九键与 14 键实施计划](layout/BUILTIN_COMPACT_LAYOUTS_PLAN.zh-CN.md)记录已拉取的中州鹅／猞猁资源基线、CyIME 实现取材、现有接入差异、实施顺序和验收条件；范围为全拼 26／14／9 键、自然码与小鹤双拼 26／14 键，记录实现及未测边界。
-
 ## 工具、素材与专项约定
 
 | 文件 | 状态与职责 |
@@ -67,7 +65,6 @@
 | [development/PREDICTION.zh-CN.md](development/PREDICTION.zh-CN.md) | 方案“联想”开关的 Android 资源归属、行为验证和性能验收边界 |
 | [clearurls/NOTICE.md](notices/clearurls/NOTICE.md) | ClearURLs 随包数据来源与许可 |
 | [development/BUNDLED_FIXTURES.md](development/BUNDLED_FIXTURES.md) | 历史随包资源夹具的来源、固定字节、摘要及当前使用状态 |
-| [development/UI_IMPROVEMENT_PLAN.zh-CN.md](development/UI_IMPROVEMENT_PLAN.zh-CN.md) | Gboard 主题／方案页面参考下的 UI 改进实施设计：入口、页面组织、代码落点与分阶段验收 |
 
 ## 可执行配置与第三方资料
 

@@ -17,6 +17,4 @@
 
 示例见 [最小布局](examples/00-minimal.json)、[QWERTY](examples/01-qwerty.json)、[层与分体](examples/02-layers-split.json)、[按键字段](examples/03-key-features.json)和[编辑网格](examples/04-editing-grid.json)。普通编辑器保存和撤销重做均在本机完成。
 
-实现与后续验收见[内置九键与 14 键实施计划](BUILTIN_COMPACT_LAYOUTS_PLAN.zh-CN.md)，包含固定上游来源、CyIME 实现取材、资源／键位适配及验证安排。
-
 当前方案与双拼预编辑适配节点见[方案与资源节点](../architecture/backend/schemas.md)。

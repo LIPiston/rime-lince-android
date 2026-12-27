@@ -63,7 +63,7 @@ Rows    := [ [ Key, Key, ... ], ... ]
 
 基础 split 优先于方案普通项：如果给默认配置了一套 split，而某方案只有普通排列，分体时会选默认 split。这是有意的选择规则，不是编辑器丢了方案。坏的 split 值不当作可用排列，但“空数组存在”也不等于一个完整可用键盘；生成时必须补齐有效行与按键。
 
-内置紧凑方案见[实施说明](../BUILTIN_COMPACT_LAYOUTS_PLAN.zh-CN.md)。已配置的 `rime` 普通 Rows 仍优先于紧凑回退；内置紧凑键目前不提供保留左右动作的 JSON 编辑副本。英文模式回到普通 QWERTY 选择链。
+已配置的 `rime` 普通 Rows 仍优先于紧凑回退；内置紧凑键目前不提供保留左右动作的 JSON 编辑副本。英文模式回到普通 QWERTY 选择链。
 
 当前运行形态仅 **Docked / Split**。横屏不另选 `landscape` 或 `split_landscape` 行集合；横屏高度使用元数据。分体 JSON 不负责开启全局自动分体设置。([P3](<sources.md#p3>))
 
