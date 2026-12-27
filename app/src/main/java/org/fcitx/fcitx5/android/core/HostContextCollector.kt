@@ -123,7 +123,7 @@ internal class HostContextCollector {
         permissionRevision: Long = 0L,
         readBeforeCursor: () -> CharSequence?,
     ): HostContextSnapshot? {
-        require(cursorStart >= 0 && cursorEnd >= 0) { "cursor positions must be non-negative" }
+        if (cursorStart < 0 || cursorEnd < 0) return null
         if (compositionExcluded) return null
         val key = CaptureKey(inputSession, editorSession, connection, cursorStart, cursorEnd, permissionRevision)
         if (captureKey?.matches(inputSession, editorSession, connection, cursorStart, cursorEnd,

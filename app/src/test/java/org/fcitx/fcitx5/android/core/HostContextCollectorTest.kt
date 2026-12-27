@@ -128,4 +128,25 @@ class HostContextCollectorTest {
         assertEquals("", changed?.text)
         assertNull(collector.capture(7, 3, connection, 8, 8, false, false, 11) { "不应读取" })
     }
+
+    @Test fun `negative selection cursor returns null without throwing or reading editor`() {
+        val collector = HostContextCollector()
+        var reads = 0
+        assertNull(collector.capture(7, 3, connection, -1, 0, false, false) {
+            reads++
+            "不应读取"
+        })
+        assertNull(collector.capture(7, 3, connection, 0, -1, false, false) {
+            reads++
+            "不应读取"
+        })
+        assertNull(collector.capture(7, 3, connection, -1, -1, false, false) {
+            reads++
+            "不应读取"
+        })
+        assertEquals(0, reads)
+        assertFalse(collector.captured)
+        // A later valid cursor still captures normally.
+        assertEquals("有效", capture(collector, "有效", start = 2, end = 2)?.text)
+    }
 }
