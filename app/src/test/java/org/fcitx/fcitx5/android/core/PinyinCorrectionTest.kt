@@ -24,7 +24,7 @@ class PinyinCorrectionTest {
     @Test fun `full pinyin produces bounded spelling variants`() {
         val variants = PinyinCorrection.variants("nihao", "lince")
         assertTrue(variants.isNotEmpty())
-        assertTrue(variants.size <= PinyinCorrection.MAX_VARIANTS)
+        assertEquals(PinyinCorrection.MAX_FULL_PINYIN_VARIANTS, variants.size)
         assertEquals(variants.size, variants.toSet().size)
         assertTrue(variants.all { it.length in 2..25 })
         assertFalse(variants.contains("nihao"))
@@ -121,6 +121,11 @@ class PinyinCorrectionTest {
         val variants = PinyinCorrection.variants("nh", "double_pinyin_flypy")
         assertTrue(variants.isNotEmpty())
         assertTrue(variants.all { it.split('\'').all { part -> part.length % 2 == 0 } })
+    }
+
+    @Test fun `full pinyin cap leaves double pinyin search limit unchanged`() {
+        val variants = PinyinCorrection.variants("qwertyuiopasdfghjklzxcvb", "double_pinyin_flypy")
+        assertEquals(PinyinCorrection.MAX_VARIANTS, variants.size)
     }
 
     @Test fun `unsupported schema and partial cursor input are ignored`() {

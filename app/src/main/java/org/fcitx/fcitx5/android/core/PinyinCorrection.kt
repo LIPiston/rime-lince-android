@@ -4,6 +4,7 @@ package org.fcitx.fcitx5.android.core
 /** Frontend spelling edits. The active schema, not a hardcoded double-pinyin table, decodes them. */
 internal object PinyinCorrection {
     const val MAX_VARIANTS = 96
+    const val MAX_FULL_PINYIN_VARIANTS = 32
     private const val MAX_EDITS = 3
     // Prefer a nearby key completing one syllable over splitting it into several fragments.
     private const val SYLLABLE_COST = 1.25
@@ -194,7 +195,8 @@ internal object PinyinCorrection {
             }
             for (used in 0..MAX_EDITS) {
                 checkActive()
-                val best = paths[start][used].entries.sortedWith(compareBy({ it.value }, { it.key })).take(MAX_VARIANTS)
+                val best = paths[start][used].entries.sortedWith(compareBy({ it.value }, { it.key }))
+                    .take(MAX_FULL_PINYIN_VARIANTS)
                 for ((prefix, cost) in best) for (match in matches) {
                     if (used + match.edits > MAX_EDITS || prefix.length + match.text.length > 25) continue
                     val bucket = paths[match.end][used + match.edits]
@@ -208,7 +210,7 @@ internal object PinyinCorrection {
         paths.last().forEach { bucket -> bucket.forEach { (value, cost) ->
             if (value != raw && value.length in 2..25) results[value] = minOf(results[value] ?: Double.POSITIVE_INFINITY, cost)
         } }
-        return results.entries.sortedWith(compareBy({ it.value }, { it.key })).take(MAX_VARIANTS)
+        return results.entries.sortedWith(compareBy({ it.value }, { it.key })).take(MAX_FULL_PINYIN_VARIANTS)
             .map { Variant(it.key, it.value, keyboardEditCost(raw, it.key)) }
     }
 
