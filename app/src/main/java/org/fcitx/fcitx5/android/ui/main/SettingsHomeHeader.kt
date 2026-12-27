@@ -34,7 +34,23 @@ internal class SettingsHomeHeader(context: Context) : FrameLayout(context) {
     }
     private val icon = FrameLayout(context).apply {
         id = R.id.settings_home_icon
-        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+        contentDescription = context.getString(R.string.about_check_updates)
+        isClickable = true
+        isFocusable = true
+        setOnClickListener {
+            if (org.fcitx.fcitx5.android.utils.Const.appUpdatesEnabled) {
+                context.startActivity(
+                    android.content.Intent(
+                        context,
+                        org.fcitx.fcitx5.android.ui.main.update.UpdateCheckActivity::class.java
+                    ).putExtra(
+                        org.fcitx.fcitx5.android.ui.main.update.UpdateCheckActivity.EXTRA_FORCE_REFRESH,
+                        true
+                    )
+                )
+            }
+        }
         addView(burst, LayoutParams(-1, -1))
         addView(ImageView(context).apply {
             setImageResource(if (BuildConfig.DEBUG) R.drawable.ic_launcher_foreground_debug

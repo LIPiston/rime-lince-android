@@ -17,6 +17,15 @@ object UpdatePrefs {
     private const val KEY_SELECTED_MIRROR = "update_selected_mirror_v1"
     private const val KEY_HOSTS_CONFIG = "update_hosts_config_v1"
     private const val KEY_RELEASE_CACHE = "update_release_cache_v1"
+    private const val KEY_RELEASE_ETAG = "update_release_etag_v1"
+    private const val KEY_LAST_AUTO_CHECK_AT = "update_last_auto_check_at_v1"
+
+    val DEFAULT_GH_PROXY_MIRROR = MirrorRule(
+        id = "builtin_gh_proxy_com",
+        name = "gh-proxy.com",
+        pattern = """^https://github\.com/""",
+        replacement = "https://gh-proxy.com/https://github.com/"
+    )
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -25,6 +34,9 @@ object UpdatePrefs {
 
     fun loadMirrorRules(context: Context): MutableList<MirrorRule> {
         val sp = PreferenceManager.getDefaultSharedPreferences(context)
+        if (!sp.contains(KEY_MIRROR_RULES)) {
+            return mutableListOf(DEFAULT_GH_PROXY_MIRROR)
+        }
         val raw = sp.getString(KEY_MIRROR_RULES, null).orEmpty()
         if (raw.isBlank()) return mutableListOf()
         return try {
@@ -123,6 +135,31 @@ object UpdatePrefs {
         val sp = PreferenceManager.getDefaultSharedPreferences(context)
         sp.edit {
             putString(KEY_RELEASE_CACHE, json.encodeToString(release))
+        }
+    }
+
+    fun loadReleaseEtag(context: Context): String? {
+        val sp = PreferenceManager.getDefaultSharedPreferences(context)
+        return sp.getString(KEY_RELEASE_ETAG, null)?.takeIf { it.isNotBlank() }
+    }
+
+    fun saveReleaseEtag(context: Context, etag: String?) {
+        val sp = PreferenceManager.getDefaultSharedPreferences(context)
+        sp.edit {
+            if (etag.isNullOrBlank()) remove(KEY_RELEASE_ETAG)
+            else putString(KEY_RELEASE_ETAG, etag.trim())
+        }
+    }
+
+    fun loadLastAutoCheckAt(context: Context): Long {
+        val sp = PreferenceManager.getDefaultSharedPreferences(context)
+        return sp.getLong(KEY_LAST_AUTO_CHECK_AT, 0L)
+    }
+
+    fun saveLastAutoCheckAt(context: Context, timestampMs: Long) {
+        val sp = PreferenceManager.getDefaultSharedPreferences(context)
+        sp.edit {
+            putLong(KEY_LAST_AUTO_CHECK_AT, timestampMs)
         }
     }
 }

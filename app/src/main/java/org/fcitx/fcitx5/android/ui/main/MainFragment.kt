@@ -157,6 +157,52 @@ class MainFragment : PaddingPreferenceFragment() {
         super.onResume()
         syncSearchBackCallback()
         refreshAppearanceSummary()
+        maybeRunWeeklyUpdateCheck()
+    }
+
+    private fun maybeRunWeeklyUpdateCheck() {
+        if (!org.fcitx.fcitx5.android.utils.Const.appUpdatesEnabled) return
+        val ctx = context ?: return
+        val now = System.currentTimeMillis()
+        val lastCheck = org.fcitx.fcitx5.android.ui.main.update.UpdatePrefs.loadLastAutoCheckAt(ctx)
+        if (!org.fcitx.fcitx5.android.ui.main.update.UpdateRepository.shouldRunWeeklyCheck(lastCheck, now)) {
+            return
+        }
+        // Record attempt immediately so offline / rate-limited resumes do not retry in a loop.
+        org.fcitx.fcitx5.android.ui.main.update.UpdatePrefs.saveLastAutoCheckAt(ctx, now)
+        viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                val latest = org.fcitx.fcitx5.android.ui.main.update.UpdateRepository.fetchLatestRelease(ctx)
+                val versionFallback = latest.assets.firstOrNull()?.name ?: latest.releaseName
+                val hasNewer = org.fcitx.fcitx5.android.ui.main.update.UpdateRepository.isNewerVersion(
+                    latest.tagName,
+                    org.fcitx.fcitx5.android.utils.Const.versionName,
+                    latest.publishedAt,
+                    org.fcitx.fcitx5.android.BuildConfig.BUILD_TIME,
+                    versionFallback
+                )
+                if (!hasNewer || !isAdded) return@launch
+                val displayVersion = latest.tagName.ifBlank { latest.releaseName }
+                com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
+                    .setTitle(R.string.about_check_updates)
+                    .setMessage(getString(R.string.about_current_version_new_available,
+                        org.fcitx.fcitx5.android.utils.Const.versionName, displayVersion))
+                    .setPositiveButton(android.R.string.ok) { _, _ ->
+                        startActivity(
+                            android.content.Intent(
+                                requireContext(),
+                                org.fcitx.fcitx5.android.ui.main.update.UpdateCheckActivity::class.java
+                            )
+                        )
+                    }
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                timber.log.Timber.w(e, "Weekly update check skipped")
+            }
+        }
     }
 
     override fun onDestroyView() {

@@ -30,7 +30,10 @@ import timber.log.Timber
 class AboutFragment : PaddingPreferenceFragment() {
     private fun open(url: String) = startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
 
-    private fun openUpdater() = startActivity(Intent(requireContext(), UpdateCheckActivity::class.java))
+    private fun openUpdater() = startActivity(
+        Intent(requireContext(), UpdateCheckActivity::class.java)
+            .putExtra(UpdateCheckActivity.EXTRA_FORCE_REFRESH, true)
+    )
 
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         preferenceScreen = preferenceManager.createPreferenceScreen(requireContext()).apply {
@@ -186,27 +189,24 @@ class AboutFragment : PaddingPreferenceFragment() {
         if (!Const.appUpdatesEnabled) return
         val versionPreference = findPreference<Preference>("current_version") ?: return
         val context = requireContext()
-        viewLifecycleOwner.lifecycleScope.launch {
-            try {
-                val latest = UpdateRepository.fetchLatestRelease(context)
-                val versionFallback = latest.assets.firstOrNull()?.name ?: latest.releaseName
-                versionPreference.summary = if (UpdateRepository.isNewerVersion(
-                        latest.tagName, Const.versionName, latest.publishedAt,
-                        BuildConfig.BUILD_TIME, versionFallback
-                    )) {
-                    val versionFromAsset = Regex("""([\w.]+-\d+-g[0-9a-fA-F]+)""")
-                        .find(versionFallback)?.value
-                    context.getString(R.string.about_current_version_new_available,
-                        Const.versionName, versionFromAsset ?: latest.tagName)
-                } else {
-                    Const.versionName
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Timber.w(e, "Failed to check latest version on About page")
-                versionPreference.summary = Const.versionName
+        // Respect weekly auto-check cadence: show cached release info on About resume;
+        // tapping "检查更新" opens UpdateCheckActivity with forceRefresh = true.
+        val cached = org.fcitx.fcitx5.android.ui.main.update.UpdatePrefs.loadReleaseCache(context)
+        if (cached != null) {
+            val versionFallback = cached.assets.firstOrNull()?.name ?: cached.releaseName
+            versionPreference.summary = if (UpdateRepository.isNewerVersion(
+                    cached.tagName, Const.versionName, cached.publishedAt,
+                    BuildConfig.BUILD_TIME, versionFallback
+                )) {
+                val versionFromAsset = Regex("""([\w.]+-\d+-g[0-9a-fA-F]+)""")
+                    .find(versionFallback)?.value
+                context.getString(R.string.about_current_version_new_available,
+                    Const.versionName, versionFromAsset ?: cached.tagName)
+            } else {
+                Const.versionName
             }
+        } else {
+            versionPreference.summary = Const.versionName
         }
     }
 }

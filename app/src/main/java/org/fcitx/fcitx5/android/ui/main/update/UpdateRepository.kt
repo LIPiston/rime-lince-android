@@ -8,6 +8,7 @@ import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -25,6 +26,15 @@ import timber.log.Timber
 object UpdateRepository {
     internal const val USER_AGENT = "rime-lince-android-update"
     private const val RELEASE_CACHE_TTL_MS = 2 * 60 * 1000L
+    const val WEEKLY_CHECK_INTERVAL_MS = 7L * 24 * 60 * 60 * 1000L
+
+    fun shouldRunWeeklyCheck(lastCheckAtMs: Long, nowMs: Long = System.currentTimeMillis()): Boolean {
+        if (lastCheckAtMs <= 0L) return true
+        val elapsed = nowMs - lastCheckAtMs
+        return elapsed < 0L || elapsed >= WEEKLY_CHECK_INTERVAL_MS
+    }
+
+    class NoStableReleaseException : IOException("No stable release published yet")
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -37,6 +47,44 @@ object UpdateRepository {
     private fun invalidateReleaseCache() {
         cachedReleaseInfo = null
         cachedReleaseAt = 0L
+    }
+
+    internal fun parseLatestReleaseJson(body: String): ReleaseInfo {
+        val obj = json.parseToJsonElement(body).jsonObject
+        if (obj["draft"]?.jsonPrimitive?.booleanOrNull == true ||
+            obj["prerelease"]?.jsonPrimitive?.booleanOrNull == true
+        ) {
+            throw NoStableReleaseException()
+        }
+        val assets = obj["assets"]?.jsonArray.orEmpty().mapNotNull { item ->
+            val o = item.jsonObject
+            val name = o["name"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+            val link = o["browser_download_url"]?.jsonPrimitive?.contentOrNull
+                ?: return@mapNotNull null
+            val size = o["size"]?.jsonPrimitive?.longOrNull ?: 0L
+            val digest = o["digest"]?.jsonPrimitive?.contentOrNull
+            val sha256 = digest
+                ?.takeIf { it.startsWith("sha256:", ignoreCase = true) }
+                ?.substringAfter(':')
+                ?.trim()
+                ?.lowercase()
+            ReleaseAsset(
+                name = name,
+                browserDownloadUrl = link,
+                sizeBytes = size,
+                sha256 = sha256
+            )
+        }
+        val publishedAt = obj["published_at"]?.jsonPrimitive?.contentOrNull?.let {
+            java.time.OffsetDateTime.parse(it).toInstant().toEpochMilli()
+        }
+        return ReleaseInfo(
+            tagName = obj["tag_name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            releaseName = obj["name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            releaseBody = obj["body"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            assets = assets,
+            publishedAt = publishedAt
+        )
     }
 
     suspend fun fetchLatestRelease(context: Context, forceRefresh: Boolean = false): ReleaseInfo {
@@ -55,59 +103,45 @@ object UpdateRepository {
                 ?: throw IOException("Invalid GitHub repo owner")
             val repo = url.path.trim('/').split('/').getOrNull(1)
                 ?: throw IOException("Invalid GitHub repo name")
-            val apiUrl = "https://api.github.com/repos/$owner/$repo/releases?per_page=1"
-            val request = Request.Builder()
+            // /releases/latest returns only the latest published, non-draft, non-prerelease Release.
+            val apiUrl = "https://api.github.com/repos/$owner/$repo/releases/latest"
+            val persistedCache = UpdatePrefs.loadReleaseCache(context)
+            val etag = if (persistedCache != null) UpdatePrefs.loadReleaseEtag(context) else null
+            val requestBuilder = Request.Builder()
                 .url(apiUrl)
                 .addHeader("Accept", "application/vnd.github+json")
                 .addHeader("User-Agent", USER_AGENT)
-                .build()
+            if (etag != null) {
+                requestBuilder.addHeader("If-None-Match", etag)
+            }
+            val request = requestBuilder.build()
             val mapping = if (hosts.enabled) hosts.mapping else emptyMap()
             try {
                 clientWithHosts(mapping).newCall(request).execute().use { response ->
+                    if (response.code == 304 && persistedCache != null) {
+                        cachedReleaseInfo = persistedCache
+                        cachedReleaseAt = System.currentTimeMillis()
+                        return@withContext persistedCache
+                    }
+                    if (response.code == 404) {
+                        throw NoStableReleaseException()
+                    }
                     if (!response.isSuccessful) {
                         throw IOException("GitHub API request failed: ${response.code}")
                     }
                     val body = response.body?.string()
                         ?: throw IOException("GitHub API response body is empty")
-                    val obj = json.parseToJsonElement(body).jsonArray.firstOrNull()?.jsonObject
-                        ?: throw IOException("No release found")
-                    val assets = obj["assets"]?.jsonArray.orEmpty().mapNotNull { item ->
-                        val o = item.jsonObject
-                        val name = o["name"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
-                        val link = o["browser_download_url"]?.jsonPrimitive?.contentOrNull
-                            ?: return@mapNotNull null
-                        val size = o["size"]?.jsonPrimitive?.longOrNull ?: 0L
-                        val digest = o["digest"]?.jsonPrimitive?.contentOrNull
-                        val sha256 = digest
-                            ?.takeIf { it.startsWith("sha256:", ignoreCase = true) }
-                            ?.substringAfter(':')
-                            ?.trim()
-                            ?.lowercase()
-                        ReleaseAsset(
-                            name = name,
-                            browserDownloadUrl = link,
-                            sizeBytes = size,
-                            sha256 = sha256
-                        )
-                    }
-                    val publishedAt = obj["published_at"]?.jsonPrimitive?.contentOrNull?.let {
-                        // Parse ISO 8601 time to milliseconds
-                        java.time.OffsetDateTime.parse(it).toInstant().toEpochMilli()
-                    }
-                    val release = ReleaseInfo(
-                        tagName = obj["tag_name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                        releaseName = obj["name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                        releaseBody = obj["body"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                        assets = assets,
-                        publishedAt = publishedAt
-                    )
+                    val release = parseLatestReleaseJson(body)
                     cachedReleaseInfo = release
                     cachedReleaseAt = System.currentTimeMillis()
                     UpdatePrefs.saveReleaseCache(context, release)
+                    UpdatePrefs.saveReleaseEtag(context, response.header("ETag"))
                     return@withContext release
                 }
+            } catch (e: NoStableReleaseException) {
+                throw e
             } catch (t: Throwable) {
-                val cached = UpdatePrefs.loadReleaseCache(context)
+                val cached = persistedCache ?: UpdatePrefs.loadReleaseCache(context)
                 if (cached != null) {
                     Timber.w(t, "Failed to fetch release, falling back to cached release info")
                     cachedReleaseInfo = cached

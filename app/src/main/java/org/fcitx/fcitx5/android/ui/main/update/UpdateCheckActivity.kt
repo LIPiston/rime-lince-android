@@ -244,7 +244,12 @@ class UpdateCheckActivity : SettingsUiActivity() {
         latestVersionText.text = getString(R.string.update_checking)
         releaseRefreshJob = lifecycleScope.launch {
             try {
-                val release = UpdateRepository.fetchLatestRelease(this@UpdateCheckActivity)
+                val forceRefresh = intent?.getBooleanExtra(EXTRA_FORCE_REFRESH, false) == true
+                intent?.removeExtra(EXTRA_FORCE_REFRESH)
+                val release = UpdateRepository.fetchLatestRelease(
+                    this@UpdateCheckActivity,
+                    forceRefresh = forceRefresh
+                )
                 val versionFallback = release.assets.firstOrNull()?.name ?: release.releaseName
                 val newBadge = if (UpdateRepository.isNewerVersion(
                         release.tagName,
@@ -287,6 +292,13 @@ class UpdateCheckActivity : SettingsUiActivity() {
                 adapter.setReleaseNotes(notes)
                 observeHostsDownloads()
             } catch (e: CancellationException) { throw e }
+            catch (_: UpdateRepository.NoStableReleaseException) {
+                latestVersionText.text = getString(R.string.update_no_stable_release)
+                retryButton.visibility = View.VISIBLE
+                downloadStates.clear()
+                submitAssets()
+                adapter.setReleaseNotes("")
+            }
             catch (t: Throwable) {
                 Timber.w(t, "Failed to fetch release")
                 latestVersionText.text = getString(R.string.update_failed_to_fetch)
@@ -1164,5 +1176,9 @@ class UpdateCheckActivity : SettingsUiActivity() {
             i++
         }
         return String.format(Locale.US, "%.1f %s", value, units[i])
+    }
+
+    companion object {
+        const val EXTRA_FORCE_REFRESH = "force_refresh"
     }
 }

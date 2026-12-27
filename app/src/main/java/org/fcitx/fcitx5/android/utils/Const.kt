@@ -8,10 +8,9 @@ import org.fcitx.fcitx5.android.BuildConfig
 
 object Const {
     const val versionName = "${BuildConfig.VERSION_NAME}-${BuildConfig.BUILD_TYPE}"
-    // Android source and release repository. Automatic update discovery remains
-    // disabled until a real signed release workflow is configured.
+    // Android source and release repository. Checks GitHub /releases/latest (stable only).
     const val githubRepo = "https://github.com/LIPiston/rime-lince-android"
-    const val appUpdatesEnabled = false
+    const val appUpdatesEnabled = true
     const val upstreamRepo = "https://github.com/SandyYuR/Zhongzhou-Goose"
     const val licenseSpdxId = "LGPL-2.1-or-later"
     const val licenseUrl = "https://www.gnu.org/licenses/old-licenses/lgpl-2.1"
