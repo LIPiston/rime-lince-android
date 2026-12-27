@@ -218,6 +218,7 @@ def credits_notice(source, commit):
     return (f'> Android 生成副本；资源提交 `{commit}`。原文：{base}others/docs/Credits.md\n'
             '> 仅调整链接以适配 APK：许可正文指向同目录，源文件指向固定提交。\n'
             '> Android 修改：限制默认方案列表；为统计 Lua 添加敏感输入保护和按需只读快照；追加仅供不学习纠错探测使用的词句权重滤镜。\n'
+            '> Android 双拼显示：默认按真实音节边界显示按键原码；共享的“双拼显示拼音编码”开关使用当前候选的词典编码显示全拼，覆盖自然码／小鹤 26／14 键；仅修改展示，不替换真实候选。\n'
             '> Android 纠错搜索表：lince-correction-prior.bin 由 tools/lince/correction_prior.py 从本提交 cn_dicts/base.dict.yaml 的拼音及词频生成，仅含音节搭配统计；沿用下方基础词库来源及许可。\n'
             '> Android 声明补充：萌娘和 Minecraft 词库头加入非商业用途、数据许可、修改说明和页面链接示例；示例不表示完整原页面映射。\n'
             '> Android 排除：搜狗热词 cn_dicts/hotwords.dict.yaml 及其主词典引用；下方原始来源表仍保留上游记录，不表示 Android 包含该词库。\n'
@@ -300,6 +301,26 @@ def correction_assets(data, schemas):
     data[prior] = generate(data['cn_dicts/base.dict.yaml'])
 
 
+def double_pinyin_preedit_assets(data, schemas):
+    path = 'lua/double_pinyin_preedit.lua'
+    if path in data:
+        raise ValueError('Double-pinyin preedit overlay collides with upstream resource')
+    data[path] = (ROOT / 'rime/android/double_pinyin_preedit.lua').read_bytes()
+    for schema in ('double_pinyin', 'double_pinyin_14', 'double_pinyin_flypy', 'double_pinyin_flypy_14'):
+        if schema not in schemas:
+            raise ValueError('Double-pinyin preedit schema missing from resource policy: ' + schema)
+        path = schema + '.schema.yaml'
+        text = data[path].decode('utf-8')
+        text, switches = re.subn(r'(?m)(  - name: ascii_mode\n    states:[^\n]*\n)',
+            r'\1' + '  # Android: shared saved option; unset means literal pressed codes.\n'
+            '  - name: double_pinyin_preedit\n    states: [原码, 拼音]\n', text)
+        text, filters = re.subn(r'(?m)^(    - lua_filter@\*lince_correction_score\n)',
+            r'\1    - lua_filter@*double_pinyin_preedit\n', text)
+        if switches != 1 or filters != 1:
+            raise ValueError('Double-pinyin preedit overlay target changed: ' + schema)
+        data[path] = text.encode('utf-8')
+
+
 def generate(destination, release=False):
     from update_source import build_policy
     source, head, dirty = provenance(release)
@@ -336,12 +357,13 @@ def generate(destination, release=False):
     default = default.replace('  save_options:\n',
         '  # Android: seed defaults once; saved user choices take precedence.\n'
         '  initial_options:\n    prediction: true\n    emoji: true\n'
-        '  save_options:\n    - ascii_mode\n    - prediction\n')
+        '  save_options:\n    - ascii_mode\n    - prediction\n    - double_pinyin_preedit\n')
     data['default.yaml'] = default.encode()
     data['lince.dict.yaml'] = without_sogou_hotwords(data['lince.dict.yaml'])
     data['lua/input_statistics.lua'] = statistics_privacy(data['lua/input_statistics.lua'])
     prediction_notices = prediction_assets(data, policy['schemas'])
     correction_assets(data, policy['schemas'])
+    double_pinyin_preedit_assets(data, policy['schemas'])
     for path in ('cn_dicts/moegirl.dict.yaml', 'cn_dicts/minecraft-cn.dict.yaml'):
         data[path] = wiki_dictionary_notice(path, data[path])
     validate(data, policy)
@@ -355,6 +377,7 @@ def generate(destination, release=False):
                 if path == 'lua/select_character.lua' else
                 'tools/lince/correction_prior.py:cn_dicts/base.dict.yaml' if path == 'lince-correction-prior.bin' else
                 'rime/android/lince_correction_score.lua' if path == 'lua/lince_correction_score.lua' else
+                'rime/android/double_pinyin_preedit.lua' if path == 'lua/double_pinyin_preedit.lua' else
                 'tools/lince/compact_schemas.py:' + path if path in compact else path,
             install='seed' if path in policy['seedOnly'] else 'managed',
             licenses=[r['id'] for r in policy['licenses'] if any(fnmatch.fnmatch(path, p) for p in r['patterns'])]))

@@ -13,6 +13,8 @@
     <string name="rime_switch_full_shape">全角字符</string>
     <string name="rime_switch_single_char">辅码单字优先</string>
     <string name="rime_switch_prediction">联想</string>
+    <string name="rime_switch_double_pinyin_preedit">双拼显示拼音编码</string>
+    <string name="rime_switch_double_pinyin_preedit_summary">默认关闭，显示实际按键编码；开启后显示对应全拼。自然码、小鹤双拼的 26 键和 14 键共用此选择。</string>
     <string name="lince_input_correction">纠错与模糊音</string>
     <string name="lince_fuzzy_settings">模糊音与旧时拼写</string>
     <string name="lince_fuzzy_settings_summary">声母、韵母、音节模糊音与旧时拼写</string>

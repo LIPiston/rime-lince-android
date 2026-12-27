@@ -1013,6 +1013,9 @@ object SettingsSearchIndex {
         SettingsSearchEntry(R.string.rime_switch_prediction, P_SWITCHES,
             listOf("联想", "预测", "prediction", "方案开关"), route = groupRoute(SettingsGroupSpecs.ID_SCHEME),
             preferenceKey = "rime_switches"),
+        SettingsSearchEntry(R.string.rime_switch_double_pinyin_preedit, P_SWITCHES,
+            listOf("双拼", "小鹤", "自然码", "原始编码", "原码", "全拼", "预编辑", "preedit", "raw"),
+            route = groupRoute(SettingsGroupSpecs.ID_SCHEME), preferenceKey = "rime_switches"),
 
         SettingsSearchEntry(
             R.string.lince_model_title, P_AI,

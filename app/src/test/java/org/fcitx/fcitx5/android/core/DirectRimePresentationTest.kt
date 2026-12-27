@@ -85,6 +85,19 @@ class DirectRimePresentationTest {
         assertSame(FormattedText.Empty, DirectRimePresentation.clientPreedit(value, "unknown"))
     }
 
+    @Test fun flypyRawCodesReachPanelAndEditorWithoutChangingPreviewOrCursor() {
+        for (schema in listOf("double_pinyin_flypy", "double_pinyin_flypy_14")) {
+            val value = snapshot(schema = schema, preedit = "yr ui bm ma", cursorBytes = 5, preview = "原始编码")
+            val panel = DirectRimePresentation.inputPanel(value, "No", false, true, "", "", 0)
+            assertEquals("yr ui bm ma", panel.preedit.toString())
+            assertEquals(5, panel.preedit.cursor)
+            val client = DirectRimePresentation.clientPreedit(value, "ComposingText")
+            assertEquals("yr ui bm ma", client.toString())
+            assertEquals(5, client.cursor)
+            assertEquals("原始编码", DirectRimePresentation.clientPreedit(value, "CommitPreview").toString())
+        }
+    }
+
     @Test fun mapsPanelTextAndVersionedTabTargets() {
         val value = snapshot()
         val panel = DirectRimePresentation.inputPanel(

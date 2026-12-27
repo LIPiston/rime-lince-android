@@ -636,6 +636,53 @@ class SettingsEntryNavigationTest {
         }
     }
 
+    @Test fun doublePinyinPreeditSwitchDefaultsOffAndUsesTheExistingOwnerAndSearchDestination() {
+        var expanded = false
+        val flow = MutableSharedFlow<FcitxEvent<*>>(extraBufferCapacity = 8)
+        val changes = mutableListOf<Pair<RimeSwitchTarget, Boolean>>()
+        fun settings() = RimeSwitchSettings(8, DirectRimeStatusMenu.build(
+            DirectRimeStatusMenu.State("double_pinyin_flypy", "小鹤双拼", false),
+            listOf("double_pinyin_flypy" to "小鹤双拼"),
+            listOf(listOf("double_pinyin_preedit", if (expanded) "拼音 → 原码" else "原码 → 拼音",
+                if (expanded) "1" else "0", "")), DirectRimeStatusMenu.Labels("英文", "中文", "猞猁拼音")))
+        val api = Proxy.newProxyInstance(FcitxAPI::class.java.classLoader, arrayOf(FcitxAPI::class.java)) { _, method, args ->
+            when (method.name) {
+                "getEventFlow" -> flow
+                "getInputSession" -> 8L
+                "rimeSwitchSettings" -> settings()
+                "updateRimeSwitch" -> {
+                    changes += (args!![0] as RimeSwitchTarget) to (args[1] as Boolean)
+                    expanded = args[1] as Boolean
+                    RimeSwitchUpdate(true, settings())
+                }
+                else -> error("Unexpected engine operation: ${method.name}")
+            }
+        } as FcitxAPI
+        FcitxDaemonTestShadow.install(SettingsNavigationDaemonDelegate(api))
+        page { activity, current ->
+            val host = activity.supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as NavHostFragment
+            host.navController.navigate(SettingsRoute.SettingsGroup(SettingsGroupSpecs.ID_SCHEME))
+            val fragment = current()
+            shadowOf(Looper.getMainLooper()).idle()
+            val toggle = fragment.findPreference<SwitchPreferenceCompat>("rime_switch_option:double_pinyin_preedit")!!
+            assertEquals(activity.getString(R.string.rime_switch_double_pinyin_preedit), toggle.title)
+            assertEquals(activity.getString(R.string.rime_switch_double_pinyin_preedit_summary), toggle.summary)
+            assertFalse(toggle.isChecked)
+            assertTrue(toggle.callChangeListener(true))
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            while (!toggle.isChecked && System.nanoTime() < deadline) {
+                shadowOf(Looper.getMainLooper()).idle()
+                Thread.sleep(10)
+            }
+            assertTrue(toggle.isChecked)
+            assertEquals(listOf(RimeSwitchTarget(8, "double_pinyin_flypy", "double_pinyin_preedit") to true), changes)
+            val entry = SettingsSearchIndex.entries(activity).single { it.titleRes == R.string.rime_switch_double_pinyin_preedit }
+            assertEquals(SettingsRoute.SettingsGroup(SettingsGroupSpecs.ID_SCHEME), entry.route)
+            assertEquals("rime_switches", entry.preferenceKey)
+            assertTrue(entry.keywords.contains("原始编码"))
+        }
+    }
+
     @Test fun fuzzyPageUsesPreparedYamlAndRetainsWidgetsAcrossMaintenance() {
         val user = temp.newFolder()
         val source = File(user, "lince.schema.yaml").apply {

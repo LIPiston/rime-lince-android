@@ -114,6 +114,8 @@ internal class RimeSwitchPreferences(
                     // owner readback replaces it when the operation finishes.
                     if (!state.busy && !state.loading && state.available) isChecked = action.isChecked
                     summary = action.shortText.substringBefore(" → ")
+                    if (action.name == "double_pinyin_preedit")
+                        setSummary(R.string.rime_switch_double_pinyin_preedit_summary)
                     setOnPreferenceChangeListener { _, next ->
                         model.setSwitch(control.targets.single(), next as Boolean)
                     }
@@ -158,6 +160,7 @@ internal class RimeSwitchPreferences(
         "full_shape" -> context.getString(R.string.rime_switch_full_shape)
         "search_single_char" -> context.getString(R.string.rime_switch_single_char)
         "prediction" -> context.getString(R.string.rime_switch_prediction)
+        "double_pinyin_preedit" -> context.getString(R.string.rime_switch_double_pinyin_preedit)
         else -> control.action.menu?.joinToString(" / ") { it.shortText }
             ?: control.action.shortText.let { if (" → " in it) {
                 val states = it.split(" → ", limit = 2)

@@ -110,6 +110,32 @@ class BundleTest(unittest.TestCase):
         self.assertTrue(all(r['licenses'] for r in self.manifest['files']))
         self.assertNotIn('custom_phrase_double.txt', self.data)
 
+    def test_double_pinyin_preedit_defaults_to_raw_and_shares_one_saved_switch(self):
+        script = 'lua/double_pinyin_preedit.lua'
+        subprocess.run([shutil.which('lua'), str(bundle.ROOT / 'tools/lince/test_double_pinyin_preedit.lua'),
+                        str(self.output / 'data' / script)], check=True)
+        record = next(r for r in self.manifest['files'] if r['path'] == script)
+        self.assertEqual('rime/android/double_pinyin_preedit.lua', record['source'])
+        self.assertEqual('managed', record['install'])
+        self.assertIn(b'    - double_pinyin_preedit\n', self.data['default.yaml'])
+        for schema in self.manifest['schemas']:
+            text = self.data[schema + '.schema.yaml']
+            if schema.startswith('double_pinyin'):
+                self.assertIn('  - name: double_pinyin_preedit\n    states: [原码, 拼音]\n'.encode(), text)
+                self.assertNotRegex(text, rb'name: double_pinyin_preedit\n(?:    [^\n]*\n)*    reset:')
+                self.assertIn(b'    - lua_filter@*lince_correction_score\n    - lua_filter@*double_pinyin_preedit\n', text)
+                if schema.endswith('_14'):
+                    self.assertNotIn(b'preedit_format:', text)
+                else:
+                    # Preserve upstream formats and every earlier filter's input semantics.
+                    self.assertIn(b'  preedit_format:', text)
+            else:
+                self.assertNotIn(b'double_pinyin_preedit', text)
+        with self.assertRaisesRegex(ValueError, 'collides'):
+            bundle.double_pinyin_preedit_assets({script: b'upstream'}, [])
+        with self.assertRaisesRegex(ValueError, 'overlay target changed'):
+            bundle.double_pinyin_preedit_assets({'double_pinyin.schema.yaml': b'engine:\n'}, ['double_pinyin'])
+
     def test_prediction_has_both_native_data_and_active_schema_references(self):
         self.assertIn('predict.db', self.data)
         self.assertIn('lince-prediction-resources/keys.bin', self.data)

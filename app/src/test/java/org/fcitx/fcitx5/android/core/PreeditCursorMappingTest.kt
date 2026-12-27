@@ -11,6 +11,12 @@ class PreeditCursorMappingTest {
             assertEquals(expected[position], preeditCursorToRawBytes("ni hao", 4, "nihao", 3, position))
     }
 
+    @Test fun flypyRawSyllablesMapEveryDisplayedBoundaryToThePressedKeys() {
+        val expected = listOf(0, 1, 2, 2, 3, 4, 4, 5, 6, 6, 7, 8)
+        for (position in expected.indices)
+            assertEquals(expected[position], preeditCursorToRawBytes("yr ui bm ma", 5, "yruibmma", 4, position))
+    }
+
     @Test fun supplementaryCharactersUseCodePointsThenUtf8Bytes() {
         val expected = listOf(0, 3, 7, 8)
         for (position in expected.indices)
