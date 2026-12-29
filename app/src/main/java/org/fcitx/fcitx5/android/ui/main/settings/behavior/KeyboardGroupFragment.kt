@@ -24,6 +24,7 @@ import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.prefs.ManagedPreferenceFragment
 import org.fcitx.fcitx5.android.data.prefs.ManagedPreferenceUi
+import org.fcitx.fcitx5.android.input.FirstKeyboardGuide
 import org.fcitx.fcitx5.android.input.config.ConfigProviders
 import org.fcitx.fcitx5.android.input.keyboard.NumericLayoutResolver
 import org.fcitx.fcitx5.android.input.config.UserConfigFiles
@@ -112,6 +113,20 @@ class KeyboardGroupFragment : ManagedPreferenceFragment(AppPrefs.getInstance().k
                 R.string.custom_key_sound,
                 buildCustomKeySoundSummary()
             ) { showCustomKeySoundDialog() }
+        }
+
+        if (group == GROUP_TOOLBAR) {
+            findPreference<Preference>("toolbar_swipe_down_hide_keyboard")
+                ?.setOnPreferenceChangeListener { _, nextValue ->
+                    val oldValue = AppPrefs.getInstance().keyboard
+                        .toolbarSwipeDownToHideKeyboard.getValue()
+                    if (FirstKeyboardGuide.shouldRearm(oldValue, nextValue as? Boolean == true)) {
+                        val internal = AppPrefs.getInstance().internal
+                        internal.hideKeyboardGuideDismissed.setValue(false)
+                        internal.hideKeyboardGuideAcknowledgedVersion.setValue(0)
+                    }
+                    true
+                }
         }
 
 

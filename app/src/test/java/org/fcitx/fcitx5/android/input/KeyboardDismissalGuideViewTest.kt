@@ -33,6 +33,7 @@ class KeyboardDismissalGuideViewTest {
 
     private fun guide(animate: Boolean = true): KeyboardDismissalGuideView =
         KeyboardDismissalGuideView(activity, ThemePreset.PixelLight, animate) {
+            prefs.internal.hideKeyboardGuideDismissed.setValue(true)
             prefs.internal.hideKeyboardGuideAcknowledgedVersion.setValue(242)
             host.removeAllViews()
         }.also {
@@ -63,8 +64,14 @@ class KeyboardDismissalGuideViewTest {
         val guide = guide()
         guide.closeButton.performClick()
         assertEquals(242, prefs.internal.hideKeyboardGuideAcknowledgedVersion.getValue())
-        assertFalse(FirstKeyboardGuide.shouldShow(prefs.internal.hideKeyboardGuideAcknowledgedVersion.getValue(), 242))
-        assertTrue(FirstKeyboardGuide.shouldShow(prefs.internal.hideKeyboardGuideAcknowledgedVersion.getValue(), 243))
+        assertFalse(FirstKeyboardGuide.shouldShow(
+            prefs.internal.hideKeyboardGuideDismissed.getValue(),
+            prefs.internal.hideKeyboardGuideAcknowledgedVersion.getValue(), 242, toolbarEnabled = true
+        ))
+        assertFalse(FirstKeyboardGuide.shouldShow(
+            prefs.internal.hideKeyboardGuideDismissed.getValue(),
+            prefs.internal.hideKeyboardGuideAcknowledgedVersion.getValue(), 243, toolbarEnabled = true
+        ))
         assertNull(guide.parent)
     }
 
@@ -75,7 +82,10 @@ class KeyboardDismissalGuideViewTest {
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(5))
         assertEquals(0, prefs.internal.hideKeyboardGuideAcknowledgedVersion.getValue())
         assertEquals(0f, interrupted.arrow.translationY)
-        assertTrue(FirstKeyboardGuide.shouldShow(prefs.internal.hideKeyboardGuideAcknowledgedVersion.getValue(), 242))
+        assertTrue(FirstKeyboardGuide.shouldShow(
+            prefs.internal.hideKeyboardGuideDismissed.getValue(),
+            prefs.internal.hideKeyboardGuideAcknowledgedVersion.getValue(), 242, toolbarEnabled = true
+        ))
         guide(animate = false).closeButton.performClick()
         assertEquals(242, prefs.internal.hideKeyboardGuideAcknowledgedVersion.getValue())
     }
@@ -106,7 +116,10 @@ class KeyboardDismissalGuideViewTest {
     @Test fun legacyAutomaticDisplayRecordDoesNotCountAsExplicitAcknowledgement() {
         activity.getSharedPreferences("dismissal-guide", Context.MODE_PRIVATE).edit()
             .putInt("hide_keyboard_guide_version", 242).commit()
-        assertTrue(FirstKeyboardGuide.shouldShow(prefs.internal.hideKeyboardGuideAcknowledgedVersion.getValue(), 242))
+        assertTrue(FirstKeyboardGuide.shouldShow(
+            prefs.internal.hideKeyboardGuideDismissed.getValue(),
+            prefs.internal.hideKeyboardGuideAcknowledgedVersion.getValue(), 242, toolbarEnabled = true
+        ))
     }
 
     @Test fun narrowRtlAndLargeTextKeepCloseReachableWithoutEditorFocus() {

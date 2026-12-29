@@ -1547,9 +1547,20 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
             !prefs.keyboard.toolbarSwipeDownToHideKeyboard.getValue()
         ) return
         val guideVersion = BuildConfig.VERSION_CODE
-        if (FirstKeyboardGuide.shouldShow(prefs.internal.hideKeyboardGuideAcknowledgedVersion.getValue(), guideVersion)
+        val dismissed = FirstKeyboardGuide.isDismissed(
+            prefs.internal.hideKeyboardGuideDismissed.getValue(),
+            prefs.internal.hideKeyboardGuideAcknowledgedVersion.getValue()
+        )
+        if (dismissed) prefs.internal.hideKeyboardGuideDismissed.setValue(true)
+        if (FirstKeyboardGuide.shouldShow(
+                prefs.internal.hideKeyboardGuideDismissed.getValue(),
+                prefs.internal.hideKeyboardGuideAcknowledgedVersion.getValue(),
+                guideVersion,
+                prefs.keyboard.toolbarSwipeDownToHideKeyboard.getValue()
+            )
         ) {
             shownInputView.showHideKeyboardGuide {
+                prefs.internal.hideKeyboardGuideDismissed.setValue(true)
                 prefs.internal.hideKeyboardGuideAcknowledgedVersion.setValue(guideVersion)
             }
         }

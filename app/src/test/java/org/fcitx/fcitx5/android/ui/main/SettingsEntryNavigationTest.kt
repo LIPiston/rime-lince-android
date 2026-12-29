@@ -897,6 +897,9 @@ class SettingsEntryNavigationTest {
 
     @Test fun homeSearchKeepsFocusAndBackRestoresAllThreeGroups() = page(resumed = true) { activity, current ->
         val home = current() as MainFragment
+        assertEquals("settings_search", home.preferenceScreen.getPreference(0).key)
+        assertEquals(NotificationPermissionCardPreference.KEY, home.preferenceScreen.getPreference(1).key)
+        assertTrue(home.preferenceScreen.getPreference(2) is PreferenceCategory)
         val search = home.findPreference<org.fcitx.fcitx5.android.ui.main.settings.search.SettingsSearchPreference>(
             "settings_search")!!
         val adapter = PreferenceGroupAdapter(home.preferenceScreen)
@@ -906,6 +909,7 @@ class SettingsEntryNavigationTest {
         input.requestFocus()
         input.setText("候选")
         shadowOf(Looper.getMainLooper()).idle()
+        assertFalse(home.findPreference<Preference>(NotificationPermissionCardPreference.KEY)!!.isVisible)
         adapter.onBindViewHolder(holder, 0)
         assertEquals("候选", input.text.toString())
         assertTrue(input.hasFocus())

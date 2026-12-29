@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notification_permission_card_title">开启通知权限</string>
+    <string name="notification_permission_card_message">通知可用于提示更新下载完成、剪贴板与同步状态。</string>
+    <string name="notification_permission_card_enable">开启通知</string>
+    <string name="notification_permission_card_dismiss">暂不需要</string>
+</resources>

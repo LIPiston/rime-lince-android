@@ -4,21 +4,16 @@
  */
 package org.fcitx.fcitx5.android.ui.main
 
-import android.Manifest
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.os.Build
 import android.os.Bundle
 import androidx.activity.viewModels
 import androidx.annotation.Keep
 import androidx.lifecycle.Lifecycle
 import androidx.navigation.NavController
 import androidx.navigation.fragment.NavHostFragment
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.snackbar.Snackbar
 import org.fcitx.fcitx5.android.BuildConfig
 import org.fcitx.fcitx5.android.R
-import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.databinding.ActivityMainBinding
 import org.fcitx.fcitx5.android.ui.common.SettingsUiActivity
@@ -63,7 +58,6 @@ class MainActivity : SettingsUiActivity() {
             }.show()
         }
         processIntent(intent, savedInstanceState)
-        checkNotificationPermission()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -113,44 +107,6 @@ class MainActivity : SettingsUiActivity() {
                 shareReceiveManager.handle(intent, savedInstanceState)
             }
         }
-    }
-
-    private var needNotifications by AppPrefs.getInstance().internal.needNotifications
-
-    private fun checkNotificationPermission() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
-                needNotifications = true
-                return
-            }
-            // do not ask again if user denied the request
-            if (!needNotifications) return
-            // always show a dialog to explain why we need notification permission,
-            // regardless of `shouldShowRequestPermissionRationale(...)`
-            MaterialAlertDialogBuilder(this)
-                .setIconAttribute(android.R.attr.alertDialogIcon)
-                .setTitle(R.string.notification_permission_title)
-                .setMessage(R.string.notification_permission_message)
-                .setNegativeButton(R.string.i_do_not_need_it) { _, _ ->
-                    // do not ask again if user denied the request
-                    needNotifications = false
-                }
-                .setPositiveButton(R.string.grant_permission) { _, _ ->
-                    requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
-                }
-                .show()
-        }
-    }
-
-    override fun onRequestPermissionsResult(
-        requestCode: Int,
-        permissions: Array<out String>,
-        grantResults: IntArray
-    ) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode != 0) return
-        // do not ask again if user denied the request
-        needNotifications = grantResults.getOrNull(0) == PackageManager.PERMISSION_GRANTED
     }
 
     override fun onStop() {

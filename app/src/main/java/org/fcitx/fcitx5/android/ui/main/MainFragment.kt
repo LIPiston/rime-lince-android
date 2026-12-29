@@ -6,9 +6,14 @@ package org.fcitx.fcitx5.android.ui.main
 
 import android.content.Context
 import android.content.Intent
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.view.View
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.fragment.app.activityViewModels
@@ -73,6 +78,17 @@ class MainFragment : PaddingPreferenceFragment() {
 
     /** 常驻列表首项的搜索输入框。 */
     private lateinit var searchPreference: SettingsSearchPreference
+    private lateinit var notificationPermissionCard: NotificationPermissionCardPreference
+
+    private var needNotifications by AppPrefs.getInstance().internal.needNotifications
+    private var notificationPermissionRequested by AppPrefs.getInstance().internal.notificationPermissionRequested
+
+    private val notificationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) needNotifications = true
+        refreshNotificationPermissionCard()
+    }
 
     /**
      * 常规条目（含分类本身与其全部子项）。
@@ -105,6 +121,7 @@ class MainFragment : PaddingPreferenceFragment() {
         refreshAppearanceSummary()
         viewModel.rimeSettings.start()
         viewModel.rimeSettings.ensureLoaded()
+        refreshNotificationPermissionCard()
         viewLifecycleOwner.lifecycleScope.launch {
             viewModel.rimeSettings.state.collect { state ->
                 val schema = state.settings?.actions?.firstOrNull { it.name == "rime" }?.menu
@@ -157,52 +174,46 @@ class MainFragment : PaddingPreferenceFragment() {
         super.onResume()
         syncSearchBackCallback()
         refreshAppearanceSummary()
-        maybeRunWeeklyUpdateCheck()
+        refreshNotificationPermissionCard()
+        org.fcitx.fcitx5.android.ui.main.update.AppUpdateCoordinator.maybeRunWeeklyCheck(this)
     }
 
-    private fun maybeRunWeeklyUpdateCheck() {
-        if (!org.fcitx.fcitx5.android.utils.Const.appUpdatesEnabled) return
-        val ctx = context ?: return
-        val now = System.currentTimeMillis()
-        val lastCheck = org.fcitx.fcitx5.android.ui.main.update.UpdatePrefs.loadLastAutoCheckAt(ctx)
-        if (!org.fcitx.fcitx5.android.ui.main.update.UpdateRepository.shouldRunWeeklyCheck(lastCheck, now)) {
+    private fun refreshNotificationPermissionCard() {
+        if (!::notificationPermissionCard.isInitialized) return
+        val granted = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            requireContext().checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+        if (granted) needNotifications = true
+        notificationPermissionCard.isVisible = NotificationPermissionCardState.shouldShow(
+            Build.VERSION.SDK_INT,
+            granted,
+            userDismissed = !needNotifications,
+            hasQuery = searchPreference.hasQuery
+        )
+    }
+
+    private fun requestOrOpenNotificationSettings() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        val activity = requireActivity()
+        if (activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            needNotifications = true
+            refreshNotificationPermissionCard()
             return
         }
-        // Record attempt immediately so offline / rate-limited resumes do not retry in a loop.
-        org.fcitx.fcitx5.android.ui.main.update.UpdatePrefs.saveLastAutoCheckAt(ctx, now)
-        viewLifecycleOwner.lifecycleScope.launch {
-            try {
-                val latest = org.fcitx.fcitx5.android.ui.main.update.UpdateRepository.fetchLatestRelease(ctx)
-                val versionFallback = latest.assets.firstOrNull()?.name ?: latest.releaseName
-                val hasNewer = org.fcitx.fcitx5.android.ui.main.update.UpdateRepository.isNewerVersion(
-                    latest.tagName,
-                    org.fcitx.fcitx5.android.utils.Const.versionName,
-                    latest.publishedAt,
-                    org.fcitx.fcitx5.android.BuildConfig.BUILD_TIME,
-                    versionFallback
-                )
-                if (!hasNewer || !isAdded) return@launch
-                val displayVersion = latest.tagName.ifBlank { latest.releaseName }
-                com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
-                    .setTitle(R.string.about_check_updates)
-                    .setMessage(getString(R.string.about_current_version_new_available,
-                        org.fcitx.fcitx5.android.utils.Const.versionName, displayVersion))
-                    .setPositiveButton(android.R.string.ok) { _, _ ->
-                        startActivity(
-                            android.content.Intent(
-                                requireContext(),
-                                org.fcitx.fcitx5.android.ui.main.update.UpdateCheckActivity::class.java
-                            )
-                        )
-                    }
-                    .setNegativeButton(android.R.string.cancel, null)
-                    .show()
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Throwable) {
-                timber.log.Timber.w(e, "Weekly update check skipped")
-            }
+        if (!notificationPermissionRequested || activity.shouldShowRequestPermissionRationale(
+                Manifest.permission.POST_NOTIFICATIONS
+            )
+        ) {
+            notificationPermissionRequested = true
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            return
         }
+        startActivity(
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, activity.packageName)
+        )
     }
 
     override fun onDestroyView() {
@@ -248,6 +259,15 @@ class MainFragment : PaddingPreferenceFragment() {
                 onQueryChanged = ::onSearchQueryChanged
             }
             addPreference(searchPreference)
+
+            notificationPermissionCard = NotificationPermissionCardPreference(context).apply {
+                onEnableNotifications = ::requestOrOpenNotificationSettings
+                onDismiss = {
+                    needNotifications = false
+                    refreshNotificationPermissionCard()
+                }
+            }
+            addPreference(notificationPermissionCard)
 
             addCategory(getString(R.string.settings_home_category_daily)) {
                 addDestinationPreference(
@@ -361,6 +381,7 @@ class MainFragment : PaddingPreferenceFragment() {
 
         normalPreferences.forEach { it.isVisible = !searching }
         resultCategory.isVisible = searching
+        refreshNotificationPermissionCard()
         if (!searching) return
 
         val results = SettingsSearchIndex.filter(ctx, searchEntries, query)
