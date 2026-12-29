@@ -2,11 +2,14 @@
 package org.fcitx.fcitx5.android.ui.main.settings.behavior
 
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.View
+import android.widget.Toast
 import androidx.fragment.app.activityViewModels
 import androidx.lifecycle.lifecycleScope
 import androidx.preference.ListPreference
 import androidx.preference.Preference
+import androidx.preference.PreferenceViewHolder
 import androidx.preference.SwitchPreferenceCompat
 import androidx.work.WorkManager
 import androidx.work.WorkInfo
@@ -66,6 +69,7 @@ class LinceInputSettingsFragment : PaddingPreferenceFragment() {
     private var modelEnabledPreference: SwitchPreferenceCompat? = null
     private var target: WanxiangTarget? = null
     private var downloaded = false
+    private val modelOverwriteTapCounter = ModelOverwriteTapCounter()
 
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         schema = savedInstanceState?.getString("schema") ?: "lince"
@@ -137,13 +141,22 @@ class LinceInputSettingsFragment : PaddingPreferenceFragment() {
         modelCancelPreference = null
         modelEnabledPreference = null
         preferenceScreen = (preferenceScreen ?: preferenceManager.createPreferenceScreen(ctx)).apply {
-            addPreference(widget("lince_scope") { Preference(ctx) }.apply {
-                title = getString(R.string.lince_input_scope)
-                summary = status.ifBlank { if (snapshot == null && busy) getString(R.string.loading)
-                    else getString(R.string.lince_input_scope_summary, target?.profile.orEmpty()) }
-                isIconSpaceReserved = false
-                isSelectable = false
-            })
+            if (args.section != "grammar" || status.isNotBlank()) {
+                addPreference(widget("lince_scope") { Preference(ctx) }.apply {
+                    if (args.section == "grammar") {
+                        title = status
+                        summary = null
+                    } else {
+                        title = getString(R.string.lince_input_scope)
+                        summary = status.ifBlank {
+                            if (snapshot == null && busy) getString(R.string.loading)
+                            else getString(R.string.lince_input_scope_summary, target?.profile.orEmpty())
+                        }
+                    }
+                    isIconSpaceReserved = false
+                    isSelectable = false
+                })
+            }
             val source = snapshot
             val available = LinceInputSettings.schemas.filterKeys { source?.files?.containsKey("$it.schema.yaml") == true }
             addPreference(widget("lince_schema") { ListPreference(ctx) }.apply {
@@ -159,11 +172,32 @@ class LinceInputSettingsFragment : PaddingPreferenceFragment() {
             })
             val document = source?.let { runCatching { LinceInputSettings.document(it, schema) }.getOrNull() }
             if (args.section == "grammar") {
-                addPreference(widget("lince_model_download") { Preference(ctx) }.apply {
+                addPreference(widget("lince_model_download") {
+                    object : Preference(ctx) {
+                        override fun onBindViewHolder(holder: PreferenceViewHolder) {
+                            super.onBindViewHolder(holder)
+                            holder.itemView.alpha = if (downloaded) 0.55f else 1f
+                        }
+                    }
+                }.apply {
                     setTitle(R.string.lince_model_download)
                     isIconSpaceReserved = false
                     modelDownloadPreference = this
-                    setOnPreferenceClickListener { chooseDownload(); true }
+                    setOnPreferenceClickListener {
+                        when (modelOverwriteTapCounter.tap(downloaded, SystemClock.elapsedRealtime())) {
+                            ModelOverwriteTapCounter.TapResult.DIRECT_DOWNLOAD,
+                            ModelOverwriteTapCounter.TapResult.FORCE_DOWNLOAD -> chooseDownload()
+                            ModelOverwriteTapCounter.TapResult.COUNTING -> {
+                                val remaining = modelOverwriteTapCounter.remainingTaps
+                                if (remaining < modelOverwriteTapCounter.requiredTaps - 1) {
+                                    Toast.makeText(ctx,
+                                        getString(R.string.lince_model_overwrite_remaining, remaining),
+                                        Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        }
+                        true
+                    }
                 })
                 addPreference(widget("lince_model_cancel") { Preference(ctx) }.apply {
                     setTitle(R.string.lince_model_cancel)
@@ -247,8 +281,10 @@ class LinceInputSettingsFragment : PaddingPreferenceFragment() {
         if (!isAdded) return
         modelDownloadPreference?.apply {
             summary = when {
+                downloading -> downloadStatus.ifBlank { getString(R.string.lince_model_download_summary) }
+                updateQueueBusy -> getString(R.string.lince_model_waiting_other_download)
+                downloaded -> getString(R.string.lince_model_downloaded_summary)
                 downloadStatus.isNotBlank() -> downloadStatus
-                updateQueueBusy && !downloading -> getString(R.string.lince_model_waiting_other_download)
                 else -> getString(R.string.lince_model_download_summary)
             }
             isEnabled = !busy && validated && !updateQueueBusy && target != null

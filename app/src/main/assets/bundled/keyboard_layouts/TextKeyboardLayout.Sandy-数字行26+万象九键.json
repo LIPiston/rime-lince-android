@@ -51,7 +51,7 @@
     [
       {"type":"LayoutSwitchKey","label":"?123","subLabel":"Number","weight":0.15,"rowHeightPercent":21.1,"composeOverride":{"tap":{"macro":[{"type":"tap","keys":[{"fcitx":"Tab"}]}]},"label":"↹","type":"MacroKey","independentColor":false},"textColorMonet":"theme:accentKeyTextColor","backgroundColorMonet":"theme:accentKeyBackgroundColor"},
       {"type":"MacroKey","label":",","swipeDownLabel":"Emoji","tap":{"macro":[{"type":"tap","keys":[{"fcitx":"comma"}]}]},"swipeDown":{"macro":[{"type":"layer","mode":"to","target":"Emoji"}]},"longPress":{"macro":[{"type":"layer","mode":"to","target":"Kaomoji"}]},"backgroundColorMonet":"theme:altKeyBackgroundColor","longPressLabel":"Kaomoji"},
-      {"type":"MacroKey","label":"⌨","swipeDownLabel":"A","tap":{"macro":[{"type":"tap","keys":[{"fcitx":"Shift_L"}]}]},"longPress":{"macro":[{"type":"app","id":"rime_schema_menu"}]},"composeOverride":{"tap":{"macro":[{"type":"tap","keys":[{"fcitx":"Escape"}]}]},"label":"⎋","type":"MacroKey","backgroundColorMonet":"theme:altKeyBackgroundColor","independentColor":true,"swipeDownLabel":"Esc"},"backgroundColorMonet":"theme:barColor","longPressLabel":"㞢"},
+      {"type":"MacroKey","label":"⌨","swipeDownLabel":"A","tap":{"macro":[{"type":"tap","keys":[{"fcitx":"Shift_L"}]}]},"composeOverride":{"tap":{"macro":[{"type":"tap","keys":[{"fcitx":"Escape"}]}]},"label":"⎋","type":"MacroKey","backgroundColorMonet":"theme:altKeyBackgroundColor","independentColor":true,"swipeDownLabel":"Esc"},"backgroundColorMonet":"theme:barColor"},
       {"type":"SpaceKey","weight":0.0},
       {"type":"SymbolKey","label":".","swipeDownLabel":"Sym.","swipeDown":{"macro":[{"type":"layer","mode":"to","target":"Symbol"}]}},
       {"type":"ReturnKey","weight":0.15}
@@ -110,7 +110,7 @@
       [
         {"type":"LayoutSwitchKey","label":"?123","subLabel":"Number","weight":0.15,"rowHeightPercent":21.1,"composeOverride":{"tap":{"macro":[{"type":"tap","keys":[{"fcitx":"Tab"}]}]},"label":"↹","type":"MacroKey","independentColor":false},"textColorMonet":"theme:accentKeyTextColor","backgroundColorMonet":"theme:accentKeyBackgroundColor"},
         {"type":"MacroKey","label":",","swipeDownLabel":"Emoji","tap":{"macro":[{"type":"tap","keys":[{"fcitx":"comma"}]}]},"swipeDown":{"macro":[{"type":"layer","mode":"to","target":"Emoji"}]},"longPress":{"macro":[{"type":"layer","mode":"to","target":"Kaomoji"}]},"backgroundColorMonet":"theme:altKeyBackgroundColor","longPressLabel":"Kaomoji"},
-        {"type":"MacroKey","label":"⌨","swipeDownLabel":"A","tap":{"macro":[{"type":"tap","keys":[{"fcitx":"Shift_L"}]}]},"longPress":{"macro":[{"type":"app","id":"rime_schema_menu"}]},"composeOverride":{"tap":{"macro":[{"type":"tap","keys":[{"fcitx":"Escape"}]}]},"label":"⎋","type":"MacroKey","backgroundColorMonet":"theme:altKeyBackgroundColor","independentColor":true,"swipeDownLabel":"Esc"},"backgroundColorMonet":"theme:barColor","longPressLabel":"㞢"},
+        {"type":"MacroKey","label":"⌨","swipeDownLabel":"A","tap":{"macro":[{"type":"tap","keys":[{"fcitx":"Shift_L"}]}]},"composeOverride":{"tap":{"macro":[{"type":"tap","keys":[{"fcitx":"Escape"}]}]},"label":"⎋","type":"MacroKey","backgroundColorMonet":"theme:altKeyBackgroundColor","independentColor":true,"swipeDownLabel":"Esc"},"backgroundColorMonet":"theme:barColor"},
         {"type":"SpaceKey","weight":0.0},
         {"type":"SymbolKey","label":".","swipeDownLabel":"Sym.","swipeDown":{"macro":[{"type":"layer","mode":"to","target":"Symbol"}]}},
         {"type":"ReturnKey","weight":0.15}
@@ -168,7 +168,7 @@
       [
         {"type":"LayoutSwitchKey","label":"?123","subLabel":"Number","weight":0.15,"rowHeightPercent":21.1,"composeOverride":{"tap":{"macro":[{"type":"tap","keys":[{"fcitx":"Tab"}]}]},"label":"↹","type":"MacroKey","independentColor":false},"textColorMonet":"theme:accentKeyTextColor","backgroundColorMonet":"theme:accentKeyBackgroundColor"},
         {"type":"MacroKey","label":",","swipeDownLabel":"表情","tap":{"macro":[{"type":"tap","keys":[{"fcitx":"comma"}]}]},"swipeDown":{"macro":[{"type":"layer","mode":"to","target":"Emoji"}]},"longPress":{"macro":[{"type":"layer","mode":"to","target":"Kaomoji"}]},"backgroundColorMonet":"theme:altKeyBackgroundColor","longPressLabel":"颜文字"},
-        {"type":"MacroKey","label":"⌨","swipeDownLabel":"中","tap":{"macro":[{"type":"tap","keys":[{"fcitx":"Shift_L"}]}]},"longPress":{"macro":[{"type":"app","id":"rime_schema_menu"}]},"composeOverride":{"tap":{"macro":[{"type":"tap","keys":[{"fcitx":"Escape"}]}]},"label":"⎋","type":"MacroKey","backgroundColorMonet":"theme:altKeyBackgroundColor","independentColor":true,"swipeDownLabel":"Esc"},"backgroundColorMonet":"theme:barColor","longPressLabel":"㞢"},
+        {"type":"MacroKey","label":"⌨","swipeDownLabel":"中","tap":{"macro":[{"type":"tap","keys":[{"fcitx":"Shift_L"}]}]},"composeOverride":{"tap":{"macro":[{"type":"tap","keys":[{"fcitx":"Escape"}]}]},"label":"⎋","type":"MacroKey","backgroundColorMonet":"theme:altKeyBackgroundColor","independentColor":true,"swipeDownLabel":"Esc"},"backgroundColorMonet":"theme:barColor"},
         {"type":"SpaceKey","weight":0.0},
         {"type":"SymbolKey","label":".","swipeDownLabel":"符号","swipeDown":{"macro":[{"type":"layer","mode":"to","target":"Symbol"}]}},
         {"type":"ReturnKey","weight":0.15}
@@ -226,7 +226,7 @@
       [
         {"type":"LayoutSwitchKey","label":"?123","subLabel":"Number","weight":0.15,"rowHeightPercent":21.1,"composeOverride":{"tap":{"macro":[{"type":"tap","keys":[{"fcitx":"Tab"}]}]},"label":"↹","type":"MacroKey","independentColor":false},"textColorMonet":"theme:accentKeyTextColor","backgroundColorMonet":"theme:accentKeyBackgroundColor"},
         {"type":"MacroKey","label":",","swipeDownLabel":"Emoji","tap":{"macro":[{"type":"tap","keys":[{"fcitx":"comma"}]}]},"swipeDown":{"macro":[{"type":"layer","mode":"to","target":"Emoji"}]},"longPress":{"macro":[{"type":"layer","mode":"to","target":"Kaomoji"}]},"backgroundColorMonet":"theme:altKeyBackgroundColor","longPressLabel":"Kaomoji"},
-        {"type":"MacroKey","label":"⌨","swipeDownLabel":"En~","tap":{"macro":[{"type":"tap","keys":[{"fcitx":"Shift_L"}]}]},"longPress":{"macro":[{"type":"app","id":"rime_schema_menu"}]},"composeOverride":{"tap":{"macro":[{"type":"tap","keys":[{"fcitx":"Escape"}]}]},"label":"⎋","type":"MacroKey","backgroundColorMonet":"theme:altKeyBackgroundColor","independentColor":true,"swipeDownLabel":"Esc"},"backgroundColorMonet":"theme:barColor","longPressLabel":"㞢"},
+        {"type":"MacroKey","label":"⌨","swipeDownLabel":"En~","tap":{"macro":[{"type":"tap","keys":[{"fcitx":"Shift_L"}]}]},"composeOverride":{"tap":{"macro":[{"type":"tap","keys":[{"fcitx":"Escape"}]}]},"label":"⎋","type":"MacroKey","backgroundColorMonet":"theme:altKeyBackgroundColor","independentColor":true,"swipeDownLabel":"Esc"},"backgroundColorMonet":"theme:barColor"},
         {"type":"SpaceKey","weight":0.0},
         {"type":"SymbolKey","label":".","swipeDownLabel":"Sym.","swipeDown":{"macro":[{"type":"layer","mode":"to","target":"Symbol"}]}},
         {"type":"ReturnKey","weight":0.15}
@@ -267,7 +267,7 @@
         ],
         [
           {"type":"MacroKey","label":",","weight":0.1372549,"tap":{"macro":[{"type":"tap","keys":[{"fcitx":"comma"}]}]}},
-          {"type":"MacroKey","label":"⌨","swipeDownLabel":"T9","weight":0.1372549,"rowHeightPercent":21.1,"tap":{"macro":[{"type":"tap","keys":[{"fcitx":"Shift_L"}]}]},"longPress":{"macro":[{"type":"app","id":"rime_schema_menu"}]},"composeOverride":{"tap":{"macro":[{"type":"tap","keys":[{"fcitx":"Tab"}]}]},"label":"↹","type":"MacroKey","altTextColorMonet":"theme:accentKeyTextColor","textColorMonet":"theme:accentKeyTextColor","backgroundColorMonet":"theme:accentKeyBackgroundColor","independentColor":true},"backgroundColorMonet":"theme:barColor","longPressLabel":"㞢"},
+          {"type":"MacroKey","label":"⌨","swipeDownLabel":"T9","weight":0.1372549,"rowHeightPercent":21.1,"tap":{"macro":[{"type":"tap","keys":[{"fcitx":"Shift_L"}]}]},"composeOverride":{"tap":{"macro":[{"type":"tap","keys":[{"fcitx":"Tab"}]}]},"label":"↹","type":"MacroKey","altTextColorMonet":"theme:accentKeyTextColor","textColorMonet":"theme:accentKeyTextColor","backgroundColorMonet":"theme:accentKeyBackgroundColor","independentColor":true},"backgroundColorMonet":"theme:barColor"},
           {"type":"SpaceKey"},
           {"type":"SymbolKey","label":"。","swipeDownLabel":"符号","weight":0.1372549,"swipeDown":{"macro":[{"type":"layer","mode":"to","target":"Symbol"}]},"composeOverride":{"tap":{"macro":[{"type":"tap","keys":[{"fcitx":"asciicircum"}]}]},"label":"……","type":"MacroKey","independentColor":false,"swipeDown":{"macro":[{"type":"tap","keys":[{"fcitx":"asciitilde"}]}]},"swipeDownLabel":"~"},"backgroundColorMonet":"theme:altKeyBackgroundColor"},
           {"type":"ReturnKey","weight":0.17647}
@@ -303,7 +303,7 @@
         ],
         [
           {"type":"MacroKey","label":",","weight":0.1372549,"tap":{"macro":[{"type":"tap","keys":[{"fcitx":"comma"}]}]}},
-          {"type":"MacroKey","label":"⌨","swipeDownLabel":"T9","weight":0.1372549,"rowHeightPercent":21.1,"tap":{"macro":[{"type":"tap","keys":[{"fcitx":"Shift_L"}]}]},"longPress":{"macro":[{"type":"app","id":"rime_schema_menu"}]},"composeOverride":{"tap":{"macro":[{"type":"tap","keys":[{"fcitx":"Tab"}]}]},"label":"↹","type":"MacroKey","altTextColorMonet":"theme:accentKeyTextColor","textColorMonet":"theme:accentKeyTextColor","backgroundColorMonet":"theme:accentKeyBackgroundColor","independentColor":true},"backgroundColorMonet":"theme:barColor","longPressLabel":"㞢"},
+          {"type":"MacroKey","label":"⌨","swipeDownLabel":"T9","weight":0.1372549,"rowHeightPercent":21.1,"tap":{"macro":[{"type":"tap","keys":[{"fcitx":"Shift_L"}]}]},"composeOverride":{"tap":{"macro":[{"type":"tap","keys":[{"fcitx":"Tab"}]}]},"label":"↹","type":"MacroKey","altTextColorMonet":"theme:accentKeyTextColor","textColorMonet":"theme:accentKeyTextColor","backgroundColorMonet":"theme:accentKeyBackgroundColor","independentColor":true},"backgroundColorMonet":"theme:barColor"},
           {"type":"SpaceKey"},
           {"type":"SymbolKey","label":"。","swipeDownLabel":"符号","weight":0.1372549,"swipeDown":{"macro":[{"type":"layer","mode":"to","target":"Symbol"}]},"composeOverride":{"tap":{"macro":[{"type":"tap","keys":[{"fcitx":"asciicircum"}]}]},"label":"……","type":"MacroKey","independentColor":false,"swipeDown":{"macro":[{"type":"tap","keys":[{"fcitx":"asciitilde"}]}]},"swipeDownLabel":"~"},"backgroundColorMonet":"theme:altKeyBackgroundColor"},
           {"type":"ReturnKey","weight":0.17647}

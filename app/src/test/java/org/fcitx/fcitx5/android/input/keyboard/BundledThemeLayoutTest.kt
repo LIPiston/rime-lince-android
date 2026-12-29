@@ -23,6 +23,12 @@ class BundledThemeLayoutTest {
     private fun rows() = layout("水彩")["rime"]!!.jsonObject["default"]!!.jsonArray
     private fun JsonObject.text(key: String) = get(key)?.jsonPrimitive?.content
 
+    @Test fun sandyWanxiangLayoutParsesWithoutRimeSchemaMenuLongPresses() {
+        val source = layout("Sandy-数字行26+万象九键")
+
+        assertFalse(source.toString().contains("rime_schema_menu"))
+    }
+
     @Test fun watercolorBottomRowKeepsIndependentSymbolsBeforeSpaceAndLanguageAfterIt() {
         val bottom = rows()[3].jsonArray.map { it.jsonObject }
         assertEquals(7, bottom.size)

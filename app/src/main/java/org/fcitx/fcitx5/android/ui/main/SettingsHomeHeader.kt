@@ -33,7 +33,10 @@ import kotlin.math.pow
 import kotlin.math.sin
 
 /** Scroll-driven geometry only; palette, schema and keyboard theme remain owned by their sources. */
-internal class SettingsHomeHeader(context: Context) : FrameLayout(context) {
+internal class SettingsHomeHeader(
+    context: Context,
+    private val checkForUpdates: (Context) -> Unit = { AppUpdateCoordinator.checkNow(it) },
+) : FrameLayout(context) {
     private val burst = ImageView(context).apply {
         id = R.id.settings_home_burst
         setImageDrawable(SoftBurstDrawable(requireNotNull(context.getDrawable(
@@ -48,10 +51,13 @@ internal class SettingsHomeHeader(context: Context) : FrameLayout(context) {
         isFocusable = true
         setOnClickListener {
             if (Const.appUpdatesEnabled) {
-                AppUpdateCoordinator.checkNow(context)
+                checkForUpdates(context)
                 animateIconRotation()
             }
         }
+    }
+    private val iconContent = FrameLayout(context).apply {
+        id = R.id.settings_home_icon_content
         addView(burst, LayoutParams(-1, -1))
         addView(ImageView(context).apply {
             setImageResource(if (BuildConfig.DEBUG) R.drawable.ic_launcher_foreground_debug
@@ -100,6 +106,7 @@ internal class SettingsHomeHeader(context: Context) : FrameLayout(context) {
     init {
         id = R.id.settings_home_header
         clipChildren = false
+        icon.addView(iconContent, LayoutParams(-1, -1))
         addView(icon)
         addView(title)
         addView(subtitle)
@@ -179,8 +186,11 @@ internal class SettingsHomeHeader(context: Context) : FrameLayout(context) {
         val p = progress
         val eased = 1f - (1f - p).pow(3)
         val iconScale = 1f + (36f / 104f - 1f) * eased
+        iconContent.pivotX = iconContent.width / 2f
+        iconContent.pivotY = iconContent.height / 2f
         icon.pivotX = 0f
         icon.pivotY = 0f
+        icon.rotation = 0f
         icon.scaleX = iconScale
         icon.scaleY = iconScale
         val iconSize = dp(104f) * iconScale
@@ -242,11 +252,11 @@ internal class SettingsHomeHeader(context: Context) : FrameLayout(context) {
         rotationAnimator = ValueAnimator.ofFloat(0f, 360f).apply {
             duration = ICON_ROTATION_DURATION_MS
             interpolator = PathInterpolator(0.22f, 1f, 0.36f, 1f)
-            addUpdateListener { icon.rotation = it.animatedValue as Float }
+            addUpdateListener { iconContent.rotation = it.animatedValue as Float }
             addListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: Animator) {
                     if (rotationAnimator === animation) {
-                        icon.rotation = 0f
+                        iconContent.rotation = 0f
                         rotationAnimator = null
                     }
                 }
@@ -258,7 +268,7 @@ internal class SettingsHomeHeader(context: Context) : FrameLayout(context) {
     private fun stopIconRotation() {
         rotationAnimator?.cancel()
         rotationAnimator = null
-        icon.rotation = 0f
+        iconContent.rotation = 0f
     }
 
     private fun dp(value: Float) = (resources.displayMetrics.density * value + 0.5f).toInt()

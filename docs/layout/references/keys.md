@@ -14,7 +14,7 @@
 | CapsKey | 可选物理双向滑动宏和标签 | 0.15 | 点击切临时大写，长按/双击锁定；不是任意 tap 容器 |
 | LayoutSwitchKey | label 非空；subLabel 是目标字符串 | 0.15 | 内置切层/窗口，长按有符号/数字菜单；空 subLabel 有内置默认行为 |
 | CommaKey | 无专属必填字段 | 0.1 | 固定逗号，带表情入口 |
-| LanguageKey | 无专属必填字段 | 0.1 | 切 Rime 中英/ASCII，长按方案菜单；受显示语言键设置过滤 |
+| LanguageKey | 无专属必填字段 | 0.1 | 短按切 Rime 中英/ASCII；预设长按打开 Android 系统输入法选单，已保存布局可继续使用方案菜单动作；受显示语言键设置过滤 |
 | SpaceKey | 可选 label、旧 swipe/swipeLabel | 0（弹性） | 空格、专用长按/滑动路径；label 非空白才覆盖显示 |
 | SymbolKey | label 非空；可选物理双向滑动宏和标签 | 0.1 | **点击发标准句点**；label 仅键面，不是提交任意符号的方法 |
 | ReturnKey | 可选物理双向滑动宏和标签 | 0.15 | 回车或编辑器动作 |

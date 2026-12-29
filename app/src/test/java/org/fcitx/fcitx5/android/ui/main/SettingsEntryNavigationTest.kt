@@ -1159,6 +1159,7 @@ class SettingsEntryNavigationTest {
         shortConsent.getButton(AlertDialog.BUTTON_NEGATIVE).performClick()
         assertFalse(shortEnabled.isChecked)
         shortExport.performClick()
+        shadowOf(Looper.getMainLooper()).idle()
         val exportWarning = requireNotNull(ShadowDialog.getLatestDialog()) as AlertDialog
         assertTrue(exportWarning.findViewById<TextView>(android.R.id.message)!!.text.contains("个人聊天"))
         exportWarning.getButton(AlertDialog.BUTTON_NEGATIVE).performClick()

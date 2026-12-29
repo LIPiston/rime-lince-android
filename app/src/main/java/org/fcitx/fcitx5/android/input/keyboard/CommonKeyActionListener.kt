@@ -123,7 +123,7 @@ class CommonKeyActionListener :
     }
 
     /**
-     * Rime 专版：语言键或空格键长按弹出 Rime 方案切换菜单。
+     * Rime 专版的方案切换动作处理器，供已保存的自定义布局及空格键长按绑定使用。
      * 方案名/id 从 SubModeManager 的状态区方案菜单解析（与「不同方案不同布局」共用
      * 同一 selector 语义），点选后走 activateAction 写回引擎。
      */

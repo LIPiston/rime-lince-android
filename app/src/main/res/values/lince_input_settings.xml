@@ -39,6 +39,8 @@
     <string name="lince_model_title">Qwen 长句模型</string>
     <string name="lince_model_download">下载 Qwen 蒸馏模型</string>
     <string name="lince_model_download_summary">qwen-zh-hans.gram（约20.45 MiB）。离线搭配模型，单独下载，不随应用打包；下载后会校验文件大小和 SHA-256。</string>
+    <string name="lince_model_downloaded_summary">已检测到本机模型，无需重复下载；连续点击 5 次可强制覆盖下载</string>
+    <string name="lince_model_overwrite_remaining">再点 %1$d 次强制覆盖下载</string>
     <string name="lince_model_downloaded">下载任务已完成，可在模型就绪后为所选方案启用。</string>
     <string name="lince_model_waiting_other_download">另一个方案更新任务正在使用下载队列，请完成后再下载。</string>
     <string name="lince_model_cancel">取消当前下载任务</string>

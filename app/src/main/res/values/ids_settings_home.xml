@@ -2,6 +2,7 @@
 <resources>
     <item name="settings_home_header" type="id" />
     <item name="settings_home_icon" type="id" />
+    <item name="settings_home_icon_content" type="id" />
     <item name="settings_home_burst" type="id" />
     <item name="settings_home_title" type="id" />
     <item name="settings_home_subtitle" type="id" />
