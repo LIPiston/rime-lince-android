@@ -36,7 +36,7 @@ internal object LinceInputSettings {
         "legacy" to listOf("un" to "uen", "ui" to "uei", "iu" to "iou")
             .map { (a, b) -> Rule("${a}_$b", "$a → $b", "derive/$a$/$b/") }
     )
-    // Recommended parameters from helper.ps1 in the pinned rime-lince resource commit.
+    // Recommended parameters and contextual suggestions from upstream helper.sh.
     private val modelNumbers = linkedMapOf("grammar/collocation_max_length" to 6,
         "grammar/collocation_min_length" to 3, "grammar/collocation_penalty" to -14,
         "grammar/non_collocation_penalty" to -6, "grammar/weak_collocation_penalty" to -100,
@@ -122,7 +122,7 @@ internal object LinceInputSettings {
                     set(path, yaml.scalar(value))
                 }
                 set("grammar/language", yaml.string(MODEL))
-                set("translator/contextual_suggestions", yaml.scalar(false))
+                set("translator/contextual_suggestions", yaml.scalar(true))
             } else {
                 val restore = if (yaml.boolean(yaml.member(custom, MODEL_RESTORE_DEFAULTS))) emptyMap() else baseline
                 modelNumbers.forEach { (path, value) ->
@@ -131,7 +131,7 @@ internal object LinceInputSettings {
                         set(path, restore[path]?.let(yaml::parse))
                 }
                 val contextValue = (yaml.get(effective, "translator/contextual_suggestions") as? ScalarNode)?.value
-                if (restore != null && contextValue == "false")
+                if (restore != null && contextValue == "true")
                     set("translator/contextual_suggestions",
                         restore["translator/contextual_suggestions"]?.let(yaml::parse))
                 if ((yaml.get(effective, "grammar/language") as? ScalarNode)?.value == MODEL) {

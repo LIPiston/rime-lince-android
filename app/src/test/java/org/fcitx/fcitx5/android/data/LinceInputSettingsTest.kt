@@ -92,7 +92,7 @@ class LinceInputSettingsTest {
         assertEquals("8", effectiveValue(enabledText, "translator/max_homophones"))
         assertEquals("true", effectiveValue(enabledText, "translator/enable_correction"))
         assertEquals("6", effectiveValue(enabledText, "grammar/collocation_max_length"))
-        assertEquals("false", effectiveValue(enabledText, "translator/contextual_suggestions"))
+        assertEquals("true", effectiveValue(enabledText, "translator/contextual_suggestions"))
 
         val disabledText = enabled.model(false, baseline)
         val disabled = document(disabledText)
@@ -107,7 +107,7 @@ class LinceInputSettingsTest {
         val withoutSavedBaseline = document(enabledText).model(false)
         assertFalse(document(withoutSavedBaseline).modelEnabled())
         assertEquals("6", effectiveValue(withoutSavedBaseline, "grammar/collocation_max_length"))
-        assertEquals("false", effectiveValue(withoutSavedBaseline, "translator/contextual_suggestions"))
+        assertEquals("true", effectiveValue(withoutSavedBaseline, "translator/contextual_suggestions"))
     }
 
     @Test fun modelToggleUsesAbsoluteTargetsAndRepeatedReadbackDoesNotInvertThem() {
