@@ -86,6 +86,7 @@ class UpdateCheckActivity : SettingsUiActivity() {
     private val cancellingDownloads = mutableSetOf<String>()
     private var selectedMirrorId: String? = null
     private var mirrors: List<MirrorRule> = emptyList()
+    private var installedApkAbis: List<String> = emptyList()
 
     // Per-download speed sampling for the DownloadManager polling path:
     // actual elapsed time + EMA smoothing, so the displayed rate doesn't
@@ -118,22 +119,19 @@ class UpdateCheckActivity : SettingsUiActivity() {
             }
         }
 
-    private var pendingLegacyDownloadState: AssetUiState? = null
-
-    private val legacyStoragePermissionLauncher =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            val pending = pendingLegacyDownloadState
-            pendingLegacyDownloadState = null
-            if (granted && pending != null) {
-                beginDownload(pending)
-            } else if (pending != null) {
-                Toast.makeText(
-                    this,
-                    getString(R.string.update_storage_permission_denied),
-                    Toast.LENGTH_SHORT
-                ).show()
-            }
+    private var installPermissionPendingFile: File? = null
+    private var installRouteJob: Job? = null
+    private var waitingForInstallPermission = false
+    private val installPermissionLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        waitingForInstallPermission = false
+        val file = installPermissionPendingFile
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls()) {
+            if (file != null) launchPreparedInstall(file)
+        } else {
+            intent.removeExtra(EXTRA_INSTALL_DOWNLOAD_ID)
+            Toast.makeText(this, R.string.update_auto_unknown_sources, Toast.LENGTH_LONG).show()
         }
+    }
 
     private val pollRunnable = object : Runnable {
         override fun run() {
@@ -178,7 +176,9 @@ class UpdateCheckActivity : SettingsUiActivity() {
         (assetsView.itemAnimator as? SimpleItemAnimator)?.supportsChangeAnimations = false
         assetsView.adapter = adapter
 
-        if (requiresSharedReadPermission() && !hasSharedReadPermission()) {
+        if (intent.getLongExtra(EXTRA_INSTALL_DOWNLOAD_ID, -1L) < 0L &&
+            requiresSharedReadPermission() && !hasSharedReadPermission()
+        ) {
             sharedReadPermissionLauncher.launch(Manifest.permission.READ_EXTERNAL_STORAGE)
         }
         reloadMirrors()
@@ -188,6 +188,7 @@ class UpdateCheckActivity : SettingsUiActivity() {
 
     override fun onResume() {
         super.onResume()
+        routeNotificationInstall()
         validateFinishedDownloads()
         pollDownloadProgress()
         // onPause stopped the poll loop; restart it when something is still downloading.
@@ -279,6 +280,10 @@ class UpdateCheckActivity : SettingsUiActivity() {
                     renderReleaseNotes(release.releaseBody.trim())
                 }
                 val previous = downloadStates.toMap()
+                val detectedInstalledAbis = withContext(Dispatchers.IO) {
+                    InstalledApkAbiResolver.installedAbis(applicationInfo, Build.SUPPORTED_ABIS.toList())
+                }
+                installedApkAbis = detectedInstalledAbis
                 val list = withContext(Dispatchers.IO) {
                     release.assets.map { asset ->
                         detectExistingCompletedState(asset)
@@ -551,11 +556,6 @@ class UpdateCheckActivity : SettingsUiActivity() {
     }
 
     private fun startDownload(state: AssetUiState) {
-        if (requiresLegacyWritePermission() && !hasLegacyWritePermission()) {
-            pendingLegacyDownloadState = state
-            legacyStoragePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
-            return
-        }
         beginDownload(state)
     }
 
@@ -608,19 +608,15 @@ class UpdateCheckActivity : SettingsUiActivity() {
             return
         }
         try {
-            val request = DownloadManager.Request(Uri.parse(downloadUrl))
-                .setTitle(state.asset.name)
-                .setDescription(getString(R.string.update_downloading))
-                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                .setAllowedOverMetered(true)
-                .setAllowedOverRoaming(true)
-                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, UpdateDownloadStore.destinationName(state.asset.name))
-            val id = withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) {
-                val id = downloadManager.enqueue(request)
-                runCatching { UpdateDownloadStore.remember(applicationContext,
-                    UpdateDownloadStore.Record(state.asset, downloadId = id, release = UpdateDownloadStore.releaseIdentity(applicationContext, state.asset))) }
-                    .onFailure { Timber.w(it, "Could not persist update download identity") }
-                id
+            val result = withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) {
+                AppUpdateDownloader.enqueue(applicationContext, state.asset, mirror)
+            }
+            val id = when (result) {
+                is AppUpdateDownloader.EnqueueResult.Queued -> result.downloadId
+                is AppUpdateDownloader.EnqueueResult.AlreadyDownloading -> result.downloadId
+            }
+            if (result is AppUpdateDownloader.EnqueueResult.AlreadyDownloading) {
+                Toast.makeText(this, R.string.update_auto_download_already_running, Toast.LENGTH_LONG).show()
             }
             speedSamples.remove(state.asset.browserDownloadUrl)
             val updated = state.copy(
@@ -636,26 +632,25 @@ class UpdateCheckActivity : SettingsUiActivity() {
             downloadStates[state.asset.browserDownloadUrl] = updated
             submitAssets()
             startPolling()
-        } catch (e: IllegalArgumentException) {
-            showUrlDialog(getString(R.string.update_invalid_download_url), downloadUrl)
         } catch (e: Exception) {
-            showUrlDialog(getString(R.string.update_failed_to_fetch), downloadUrl)
+            Timber.w(e, "Could not enqueue update download")
+            Toast.makeText(this, R.string.update_auto_download_failed, Toast.LENGTH_LONG).show()
         }
-    }
-
-    private fun requiresLegacyWritePermission(): Boolean {
-        return Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
-    }
-
-    private fun hasLegacyWritePermission(): Boolean {
-        return checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) ==
-            PackageManager.PERMISSION_GRANTED
     }
 
     /** 默认只列出与本机 ABI 匹配的 APK；「显示全部」切换完整列表。 */
     private fun submitAssets() {
         val all = downloadStates.values.toList()
-        val matched = UpdateAbiFilter.filter(all, Build.SUPPORTED_ABIS.toList()) { it.asset.name }
+        val selected = InstalledApkAbiResolver.selectAssetForInstalledAbis(
+            all.map { it.asset },
+            installedApkAbis,
+            Build.SUPPORTED_ABIS.toList()
+        )?.asset
+        val matched = if (selected == null) {
+            UpdateAbiFilter.filter(all, Build.SUPPORTED_ABIS.toList()) { it.asset.name }
+        } else {
+            all.filter { !it.asset.name.endsWith(".apk", true) || it.asset == selected }
+        }
         val hidden = all.size - matched.size
         showAllAssetsButton.visibility = if (hidden > 0) View.VISIBLE else View.GONE
         if (hidden > 0) {
@@ -759,15 +754,64 @@ class UpdateCheckActivity : SettingsUiActivity() {
             Toast.makeText(this, getString(R.string.update_install_not_found), Toast.LENGTH_SHORT).show()
             return
         }
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, "application/vnd.android.package-archive")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        lifecycleScope.launch {
+            try {
+                val file = withContext(Dispatchers.IO) {
+                    AppUpdateDownloader.prepareForInstall(applicationContext, state.asset, state.downloadId, uri)
+                }
+                launchPreparedInstall(file)
+            } catch (failure: Throwable) {
+                if (failure is kotlinx.coroutines.CancellationException) throw failure
+                Timber.w(failure, "Could not prepare update installer")
+                Toast.makeText(this@UpdateCheckActivity, R.string.update_auto_install_missing, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun launchPreparedInstall(file: File) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+            installPermissionPendingFile = file
+            if (waitingForInstallPermission) return
+            waitingForInstallPermission = true
+            Toast.makeText(this, R.string.update_auto_unknown_sources, Toast.LENGTH_LONG).show()
+            try {
+                installPermissionLauncher.launch(Intent(
+                    android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:$packageName")
+                ))
+            } catch (failure: ActivityNotFoundException) {
+                waitingForInstallPermission = false
+                Toast.makeText(this, R.string.update_auto_install_missing, Toast.LENGTH_LONG).show()
+            }
+            return
         }
         try {
-            startActivity(intent)
-        } catch (_: ActivityNotFoundException) {
-            Toast.makeText(this, getString(R.string.update_install_not_found), Toast.LENGTH_SHORT).show()
+            startActivity(AppUpdateDownloader.installerIntent(this, file))
+            intent.removeExtra(EXTRA_INSTALL_DOWNLOAD_ID)
+        } catch (failure: ActivityNotFoundException) {
+            Toast.makeText(this, R.string.update_auto_install_missing, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun routeNotificationInstall() {
+        val id = intent.getLongExtra(EXTRA_INSTALL_DOWNLOAD_ID, -1L)
+        if (id < 0L || installRouteJob?.isActive == true || waitingForInstallPermission) return
+        installRouteJob = lifecycleScope.launch {
+            try {
+                val record = withContext(Dispatchers.IO) {
+                    UpdateDownloadStore.recordForDownloadId(applicationContext, id)
+                } ?: throw java.io.IOException("Update download record is missing")
+                val file = withContext(Dispatchers.IO) {
+                    AppUpdateDownloader.prepareForInstall(applicationContext, record.asset, id)
+                }
+                launchPreparedInstall(file)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Throwable) {
+                Timber.w(failure, "Could not route notification to update installer")
+                intent.removeExtra(EXTRA_INSTALL_DOWNLOAD_ID)
+                Toast.makeText(this@UpdateCheckActivity, R.string.update_auto_install_missing, Toast.LENGTH_LONG).show()
+            }
         }
     }
 
@@ -1180,5 +1224,6 @@ class UpdateCheckActivity : SettingsUiActivity() {
 
     companion object {
         const val EXTRA_FORCE_REFRESH = "force_refresh"
+        const val EXTRA_INSTALL_DOWNLOAD_ID = "install_update_download_id"
     }
 }

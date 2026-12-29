@@ -19,6 +19,8 @@ object UpdatePrefs {
     private const val KEY_RELEASE_CACHE = "update_release_cache_v1"
     private const val KEY_RELEASE_ETAG = "update_release_etag_v1"
     private const val KEY_LAST_AUTO_CHECK_AT = "update_last_auto_check_at_v1"
+    private const val KEY_LAST_AUTO_CHECK_ATTEMPT_AT = "update_last_auto_check_attempt_at_v1"
+    private const val KEY_IGNORED_RELEASE = "update_ignored_release_v1"
 
     val DEFAULT_GH_PROXY_MIRROR = MirrorRule(
         id = "builtin_gh_proxy_com",
@@ -160,6 +162,34 @@ object UpdatePrefs {
         val sp = PreferenceManager.getDefaultSharedPreferences(context)
         sp.edit {
             putLong(KEY_LAST_AUTO_CHECK_AT, timestampMs)
+        }
+    }
+
+    fun loadLastAutoCheckAttemptAt(context: Context): Long {
+        return PreferenceManager.getDefaultSharedPreferences(context)
+            .getLong(KEY_LAST_AUTO_CHECK_ATTEMPT_AT, 0L)
+    }
+
+    fun saveLastAutoCheckAttemptAt(context: Context, timestampMs: Long) {
+        PreferenceManager.getDefaultSharedPreferences(context).edit {
+            putLong(KEY_LAST_AUTO_CHECK_ATTEMPT_AT, timestampMs)
+        }
+    }
+
+    fun clearLastAutoCheckAttemptAt(context: Context, expectedTimestampMs: Long) {
+        val preferences = PreferenceManager.getDefaultSharedPreferences(context)
+        if (preferences.getLong(KEY_LAST_AUTO_CHECK_ATTEMPT_AT, 0L) != expectedTimestampMs) return
+        preferences.edit { remove(KEY_LAST_AUTO_CHECK_ATTEMPT_AT) }
+    }
+
+    fun loadIgnoredRelease(context: Context): String? =
+        PreferenceManager.getDefaultSharedPreferences(context)
+            .getString(KEY_IGNORED_RELEASE, null)?.takeIf { it.isNotBlank() }
+
+    fun saveIgnoredRelease(context: Context, tagName: String?) {
+        PreferenceManager.getDefaultSharedPreferences(context).edit {
+            if (tagName.isNullOrBlank()) remove(KEY_IGNORED_RELEASE)
+            else putString(KEY_IGNORED_RELEASE, tagName)
         }
     }
 }

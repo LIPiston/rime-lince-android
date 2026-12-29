@@ -75,6 +75,23 @@ class UpdateRepositoryLatestReleaseTest {
         )
     }
 
+    @Test(expected = UpdateRepository.NoStableReleaseException::class)
+    fun rejectsPrereleaseTagEvenWhenManifestFlagIsIncorrect() {
+        UpdateRepository.parseLatestReleaseJson(
+            """{"tagName":"v1.2.3-rc.1","draft":false,"prerelease":false,"assets":[]}"""
+        )
+    }
+
+    @Test
+    fun versionComparisonRequiresStableTagAndTreatsStableAsNewerThanSamePrerelease() {
+        assertTrue(UpdateRepository.isNewerVersion("v1.2.4", "1.2.3-debug"))
+        assertTrue(UpdateRepository.isNewerVersion("v1.2.3", "1.2.3-rc.1-debug"))
+        assertTrue(UpdateRepository.isNewerVersion("v1.2.3-hotfix.1", "1.2.3-debug"))
+        assertTrue(!UpdateRepository.isNewerVersion("v1.2.4-rc.1", "1.2.3-debug", 9_999L, 1L,
+            "app-v1.2.4.apk"))
+        assertTrue(!UpdateRepository.isNewerVersion("unknown", "1.2.3-debug", 9_999L, 1L))
+    }
+
     @Test
     fun defaultGhProxyMirrorTransformsGithubUrlAndIsValid() {
         val rule = UpdatePrefs.DEFAULT_GH_PROXY_MIRROR

@@ -21,8 +21,10 @@ internal object UpdateDownloadStore {
         val uri: String? = null,
         val sha256: String? = null,
         val release: String? = null,
+        val installPath: String? = null,
     )
     internal data class Match(val uri: Uri, val downloadId: Long?, val size: Long)
+    internal data class OwnedDownload(val record: Record, val uri: Uri, val size: Long)
     private val json = Json { ignoreUnknownKeys = true }
     private val lock = Any()
     private fun file(context: Context) = File(context.noBackupFilesDir, "update-downloads.json")
@@ -39,6 +41,70 @@ internal object UpdateDownloadStore {
         require(record.downloadId != null || record.uri != null)
         val previous = read(context)
         write(context, previous.filterNot { identity(it) == identity(record) } + record)
+    }
+
+    fun recordForDownloadId(context: Context, downloadId: Long): Record? = synchronized(lock) {
+        read(context).lastOrNull { it.downloadId == downloadId }
+    }
+
+    /** Only IDs in this app's ledger can be treated as update downloads. */
+    fun findInProgress(context: Context, asset: ReleaseAsset): Long? {
+        val records = synchronized(lock) { read(context) }.asReversed()
+        val manager = context.getSystemService(DownloadManager::class.java)
+        for (record in records) {
+            if (record.asset != asset || record.downloadId == null) continue
+            runCatching {
+                manager.query(DownloadManager.Query().setFilterById(record.downloadId))?.use { cursor ->
+                    if (!cursor.moveToFirst()) return@use
+                    if (cursor.getString(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TITLE)) != asset.name) return@use
+                    val status = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+                    if (status == DownloadManager.STATUS_PENDING || status == DownloadManager.STATUS_RUNNING ||
+                        status == DownloadManager.STATUS_PAUSED
+                    ) return record.downloadId
+                }
+            }
+        }
+        return null
+    }
+
+    /** Returns a completed DownloadManager row only when its ID is in our private ledger. */
+    fun completedDownload(context: Context, downloadId: Long): OwnedDownload? {
+        val record = recordForDownloadId(context, downloadId) ?: return null
+        val manager = context.getSystemService(DownloadManager::class.java)
+        return runCatching {
+            manager.query(DownloadManager.Query().setFilterById(downloadId))?.use { cursor ->
+                if (!cursor.moveToFirst()) return@use null
+                if (cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)) != DownloadManager.STATUS_SUCCESSFUL) return@use null
+                if (cursor.getString(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TITLE)) != record.asset.name) return@use null
+                val uri = manager.getUriForDownloadedFile(downloadId) ?: return@use null
+                val sizeIndex = cursor.getColumnIndex(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
+                val size = if (sizeIndex >= 0) cursor.getLong(sizeIndex) else 0L
+                OwnedDownload(record, uri, size)
+            }
+        }.getOrNull()
+    }
+
+    fun removeRecord(context: Context, downloadId: Long) = synchronized(lock) {
+        write(context, read(context).filterNot { it.downloadId == downloadId })
+    }
+
+    fun rememberVerified(
+        context: Context,
+        record: Record,
+        uri: Uri,
+        sha256: String,
+        installFile: File
+    ) {
+        remember(context, record.copy(uri = uri.toString(), sha256 = sha256, installPath = installFile.absolutePath))
+    }
+
+    fun verifiedInstallFile(context: Context, downloadId: Long): File? {
+        val record = recordForDownloadId(context, downloadId) ?: return null
+        val path = record.installPath ?: return null
+        val base = File(context.filesDir, "update_packages").canonicalFile
+        val file = runCatching { File(path).canonicalFile }.getOrNull() ?: return null
+        if (!file.path.startsWith(base.path + File.separator) || !file.isFile) return null
+        return file
     }
     fun releaseIdentity(context: Context, asset: ReleaseAsset): String? = UpdatePrefs.loadReleaseCache(context)?.let {
         if (asset !in it.assets) null else it.publishedAt?.let { time -> "${it.tagName}:$time" }
@@ -161,7 +227,8 @@ internal object UpdateDownloadStore {
         if (record.asset.sha256?.takeIf { it.isNotBlank() }?.equals(actual, true) == false) return
         val original = synchronized(lock) { read(context).firstOrNull { identity(it) == identity(record) } }
         remember(context, record.copy(uri = uri.toString(), sha256 = actual,
-            release = original?.takeIf { it.asset == record.asset }?.release ?: record.release))
+            release = original?.takeIf { it.asset == record.asset }?.release ?: record.release,
+            installPath = record.installPath ?: original?.takeIf { it.asset == record.asset }?.installPath))
     }
 }
 

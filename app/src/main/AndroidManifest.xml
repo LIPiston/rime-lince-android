@@ -170,6 +170,14 @@
             android:name=".ui.main.update.UpdateCheckActivity"
             android:exported="false"
             android:label="@string/update_page_title" />
+        <receiver
+            android:name=".ui.main.update.UpdateDownloadReceiver"
+            android:exported="true"
+            android:permission="android.permission.SEND_DOWNLOAD_COMPLETED_INTENTS">
+            <intent-filter>
+                <action android:name="android.intent.action.DOWNLOAD_COMPLETE" />
+            </intent-filter>
+        </receiver>
         <activity
             android:name=".ui.main.update.UpdateHostsSettingsActivity"
             android:exported="false"

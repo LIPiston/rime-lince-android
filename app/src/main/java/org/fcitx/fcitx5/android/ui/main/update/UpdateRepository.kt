@@ -6,6 +6,7 @@ package org.fcitx.fcitx5.android.ui.main.update
 
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.booleanOrNull
@@ -55,8 +56,10 @@ object UpdateRepository {
 
     internal fun parseLatestReleaseJson(body: String): ReleaseInfo {
         val obj = json.parseToJsonElement(body).jsonObject
+        val tagName = obj["tagName"]?.jsonPrimitive?.contentOrNull.orEmpty()
         if (obj["draft"]?.jsonPrimitive?.booleanOrNull == true ||
-            obj["prerelease"]?.jsonPrimitive?.booleanOrNull == true
+            obj["prerelease"]?.jsonPrimitive?.booleanOrNull == true ||
+            !isStableReleaseTag(tagName)
         ) {
             throw NoStableReleaseException()
         }
@@ -79,7 +82,7 @@ object UpdateRepository {
         }
         val publishedAt = obj["publishedAt"]?.jsonPrimitive?.longOrNull
         return ReleaseInfo(
-            tagName = obj["tagName"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            tagName = tagName,
             releaseName = obj["releaseName"]?.jsonPrimitive?.contentOrNull.orEmpty(),
             releaseBody = obj["releaseBody"]?.jsonPrimitive?.contentOrNull.orEmpty(),
             assets = assets,
@@ -87,7 +90,11 @@ object UpdateRepository {
         )
     }
 
-    suspend fun fetchLatestRelease(context: Context, forceRefresh: Boolean = false): ReleaseInfo {
+    suspend fun fetchLatestRelease(
+        context: Context,
+        forceRefresh: Boolean = false,
+        allowStaleCache: Boolean = true
+    ): ReleaseInfo {
         check(Const.appUpdatesEnabled) { "此本地版本尚未配置 Android 发行仓库，请通过维护者提供的同签名安装包升级" }
         if (!forceRefresh) {
             val cached = cachedReleaseInfo
@@ -139,9 +146,11 @@ object UpdateRepository {
                 }
             } catch (e: NoStableReleaseException) {
                 throw e
+            } catch (e: CancellationException) {
+                throw e
             } catch (t: Throwable) {
                 val cached = persistedCache ?: UpdatePrefs.loadReleaseCache(context)
-                if (cached != null) {
+                if (allowStaleCache && cached != null) {
                     Timber.w(t, "Failed to fetch version manifest, falling back to cached release info")
                     cachedReleaseInfo = cached
                     cachedReleaseAt = System.currentTimeMillis()
@@ -277,11 +286,8 @@ object UpdateRepository {
         return clientWithHosts(mapping)
     }
 
-    /**
-     * Add publishedAtMs parameter for comparison.
-     * If tag version is not comparable, try fallbackVersionSource first, then fallback to
-     * publish time and local build time (ms).
-     */
+    /** Compare stable semantic versions only; timestamps cannot promote an unknown tag. */
+    @Suppress("UNUSED_PARAMETER")
     fun isNewerVersion(
         latestTag: String,
         currentVersion: String,
@@ -289,34 +295,50 @@ object UpdateRepository {
         buildTimeMs: Long? = null,
         fallbackVersionSource: String? = null
     ): Boolean {
-        val latest = extractVersionNumbers(latestTag).ifEmpty {
-            extractVersionNumbers(fallbackVersionSource.orEmpty())
-        }
-        val current = extractVersionNumbers(currentVersion)
-        if (latest.isEmpty() || current.isEmpty()) {
-            // Version numbers not comparable, fallback to timestamp
-            if (publishedAtMs != null && buildTimeMs != null) {
-                return publishedAtMs > buildTimeMs
-            }
-            return false
-        }
-        val maxSize = maxOf(latest.size, current.size)
+        val latest = if (latestTag.isBlank()) parseStableVersion(fallbackVersionSource.orEmpty())
+        else parseStableTag(latestTag)
+        val current = parseCurrentVersion(currentVersion) ?: return false
+        latest ?: return false
+        val maxSize = maxOf(latest.size, current.numbers.size)
         for (i in 0 until maxSize) {
             val l = latest.getOrElse(i) { 0 }
-            val c = current.getOrElse(i) { 0 }
+            val c = current.numbers.getOrElse(i) { 0 }
             if (l > c) return true
             if (l < c) return false
         }
-        return false
+        return current.preRelease
     }
 
-    private fun extractVersionNumbers(value: String): List<Int> {
-        // Only take the first numeric version segment (e.g. 0.1.2-349-gxxxx), ignore suffixes (e.g. arm64-v8a)
-        val versionPart = Regex("""(\d+\.\d+\.\d+(?:-\d+)?(?:-g[0-9a-fA-F]+)?)""").find(value)?.value
-            ?: value
-        return Regex("""\d+""").findAll(versionPart).map {
-            it.value.toIntOrNull() ?: 0
-        }.toList()
+    private data class CurrentVersion(val numbers: List<Int>, val preRelease: Boolean)
+    private val stableTagRegex = Regex("""^v?((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-hotfix\.[1-9]\d*)?)$""", RegexOption.IGNORE_CASE)
+    private val stableVersionInTextRegex = Regex("""(?<![0-9])v?((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-hotfix\.[1-9]\d*)?)(?![0-9])""", RegexOption.IGNORE_CASE)
+    private val currentVersionRegex = Regex(
+        """^v?((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-hotfix\.[1-9]\d*)?)(?:-(alpha|beta|rc)\.[1-9]\d*)?(?:[-+].*)?$""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private fun isStableReleaseTag(tag: String): Boolean = stableTagRegex.matches(tag.trim())
+
+    private fun parseStableVersion(value: String): List<Int>? {
+        val version = stableTagRegex.matchEntire(value.trim())?.groupValues?.getOrNull(1)
+            ?: stableVersionInTextRegex.find(value)?.groupValues?.getOrNull(1)
+            ?: return null
+        val numbers = Regex("""\d+""").findAll(version).mapNotNull { it.value.toIntOrNull() }.toList()
+        return numbers.takeIf { it.size == 3 || it.size == 4 }
+    }
+
+    private fun parseStableTag(value: String): List<Int>? =
+        stableTagRegex.matchEntire(value.trim())?.groupValues?.getOrNull(1)?.let(::parseNumbers)
+
+    private fun parseCurrentVersion(value: String): CurrentVersion? {
+        val match = currentVersionRegex.matchEntire(value.trim()) ?: return null
+        val numbers = parseNumbers(match.groupValues[1]) ?: return null
+        return CurrentVersion(numbers, preRelease = match.groupValues[2].isNotEmpty())
+    }
+
+    private fun parseNumbers(value: String): List<Int>? {
+        val numbers = Regex("""\d+""").findAll(value).mapNotNull { it.value.toIntOrNull() }.toList()
+        return numbers.takeIf { it.size == 3 || it.size == 4 }
     }
 
     private fun parseHostsMapping(content: String): Map<String, List<String>> {
