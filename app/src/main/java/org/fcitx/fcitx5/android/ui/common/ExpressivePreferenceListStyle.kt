@@ -46,6 +46,7 @@ class ExpressivePreferenceListStyle(
     private val rowSpacing = context.resources.getDimensionPixelSize(
         R.dimen.settings_preference_row_spacing
     )
+    private val searchBottomSpacing = (15 * context.resources.displayMetrics.density).toInt()
     private val categoryTopSpacing = context.resources.getDimensionPixelSize(
         R.dimen.settings_preference_category_top_spacing
     )
@@ -158,7 +159,7 @@ class ExpressivePreferenceListStyle(
             outRect.top = if (position == 0 || search) outerTopSpacing else rowSpacing
             outRect.bottom = when {
                 position == adapter.itemCount - 1 -> outerBottomSpacing
-                search -> 0
+                search -> (searchBottomSpacing - rowSpacing).coerceAtLeast(0)
                 else -> rowSpacing
             }
         }
