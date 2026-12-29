@@ -13,7 +13,7 @@
 | 单一后端 owner | `DirectRimeBackend` | [运行时与上下文](backend/runtime.md)、[个人上下文候选定序](backend/rerank.md) |
 | 展示转换 | `DirectRimePresentation` | [运行时与上下文](backend/runtime.md)、[方案节点](backend/schemas.md) |
 | JNI／资源 | `direct-rime/`、`rime/rime-lince`、`tools/lince/bundle.py` | [方案与资源](backend/schemas.md) |
-| 更新 | `UpdateRepository`、`UpdateCheckActivity`、`tools/release.py` | [更新链路](updates.md) |
+| 更新 | `UpdateRepository`、`InAppUpdateManager`、`tools/release.py` | [更新链路](updates.md) |
 
 ## 阅读顺序
 

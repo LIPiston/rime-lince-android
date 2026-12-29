@@ -28,9 +28,6 @@
     <string name="engine_disable_animation_summary">关闭工具栏与候选栏切换过渡</string>
     <string name="engine_ignore_insets_summary">仅用于排查特定机型底部留白问题</string>
     <string name="engine_developer_entry_summary">实时日志、纠错样本与详细引擎日志</string>
-    <string name="about_check_updates">检查更新</string>
-    <string name="about_check_updates_placeholder">检查 GitHub 正式版（Release）并下载安装</string>
-    <string name="about_check_updates_unavailable">更新入口尚未启用，请通过项目发行说明查看可用版本。</string>
     <string name="update_no_stable_release">当前仓库暂无正式版 Release</string>
     <string name="about_open_source_foundations">开源基础与资源</string>
     <string name="about_sdk">原生引擎 SDK</string>

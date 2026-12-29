@@ -7,9 +7,11 @@ package org.fcitx.fcitx5.android.ui.main.update
 import android.content.Context
 import androidx.core.content.edit
 import androidx.preference.PreferenceManager
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.util.UUID
+import java.security.MessageDigest
 import timber.log.Timber
 
 object UpdatePrefs {
@@ -17,7 +19,6 @@ object UpdatePrefs {
     private const val KEY_SELECTED_MIRROR = "update_selected_mirror_v1"
     private const val KEY_HOSTS_CONFIG = "update_hosts_config_v1"
     private const val KEY_RELEASE_CACHE = "update_release_cache_v1"
-    private const val KEY_RELEASE_ETAG = "update_release_etag_v1"
     private const val KEY_LAST_AUTO_CHECK_AT = "update_last_auto_check_at_v1"
     private const val KEY_LAST_AUTO_CHECK_ATTEMPT_AT = "update_last_auto_check_attempt_at_v1"
     private const val KEY_IGNORED_RELEASE = "update_ignored_release_v1"
@@ -33,6 +34,9 @@ object UpdatePrefs {
         ignoreUnknownKeys = true
         encodeDefaults = true
     }
+
+    @Serializable
+    data class ReleaseRouteCache(val release: ReleaseInfo, val etag: String?)
 
     fun loadMirrorRules(context: Context): MutableList<MirrorRule> {
         val sp = PreferenceManager.getDefaultSharedPreferences(context)
@@ -140,17 +144,23 @@ object UpdatePrefs {
         }
     }
 
-    fun loadReleaseEtag(context: Context): String? {
+    fun loadReleaseRouteCache(context: Context, routeUrl: String): ReleaseRouteCache? {
         val sp = PreferenceManager.getDefaultSharedPreferences(context)
-        return sp.getString(KEY_RELEASE_ETAG, null)?.takeIf { it.isNotBlank() }
+        val raw = sp.getString(releaseRouteCacheKey(routeUrl), null)?.takeIf { it.isNotBlank() } ?: return null
+        return runCatching { json.decodeFromString<ReleaseRouteCache>(raw) }.getOrNull()
     }
 
-    fun saveReleaseEtag(context: Context, etag: String?) {
+    fun saveReleaseRouteCache(context: Context, routeUrl: String, release: ReleaseInfo, etag: String?) {
         val sp = PreferenceManager.getDefaultSharedPreferences(context)
         sp.edit {
-            if (etag.isNullOrBlank()) remove(KEY_RELEASE_ETAG)
-            else putString(KEY_RELEASE_ETAG, etag.trim())
+            putString(releaseRouteCacheKey(routeUrl), json.encodeToString(ReleaseRouteCache(release, etag)))
         }
+    }
+
+    private fun releaseRouteCacheKey(routeUrl: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(routeUrl.toByteArray())
+            .take(12).joinToString("") { "%02x".format(it) }
+        return "update_release_route_cache_$digest"
     }
 
     fun loadLastAutoCheckAt(context: Context): Long {

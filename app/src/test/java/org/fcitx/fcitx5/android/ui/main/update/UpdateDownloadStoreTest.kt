@@ -20,7 +20,6 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.shadows.ShadowContentResolver
-import org.robolectric.Robolectric
 import org.robolectric.util.ReflectionHelpers
 import java.io.File
 
@@ -122,13 +121,14 @@ class UpdateDownloadStoreTest {
         UpdateManagerFixture.rows[55] = UpdateManagerFixture.Row(asset.name, uri, file, asset.browserDownloadUrl)
         UpdateDownloadStore.remember(context, UpdateDownloadStore.Record(asset, downloadId = 55))
         assertEquals(uri, UpdateDownloadStore.find(context, asset)?.uri)
-        val activity = Robolectric.buildActivity(UpdateCheckActivity::class.java).get()
-        ReflectionHelpers.setField(activity, "downloadManager", context.getSystemService(DownloadManager::class.java))
-        val hit: Any? = ReflectionHelpers.callInstanceMethod(activity, "findLatestSuccessfulDownload",
-            ReflectionHelpers.ClassParameter.from(ReleaseAsset::class.java, asset),
-            ReflectionHelpers.ClassParameter.from(Long::class.javaObjectType, 55L))
-        assertNotNull(hit)
-        assertEquals(uri, ReflectionHelpers.getField<Uri>(hit, "uri"))
+        val installedCopy = AppUpdateDownloader.prepareForInstall(context, asset, 55)
+        try {
+            assertTrue(installedCopy.isFile)
+            assertArrayEquals(file.readBytes(), installedCopy.readBytes())
+            assertEquals("content", AppUpdateDownloader.installerIntent(context, installedCopy).data?.scheme)
+        } finally {
+            installedCopy.delete()
+        }
     }
 
     @Test fun absentServerDigestRequiresTheSameRecordedRelease() {

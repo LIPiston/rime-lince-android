@@ -7,33 +7,21 @@ package org.fcitx.fcitx5.android.ui.main
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
-import androidx.lifecycle.lifecycleScope
 import androidx.preference.Preference
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
 import org.fcitx.fcitx5.android.BuildConfig
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.ui.common.PaddingPreferenceFragment
 import org.fcitx.fcitx5.android.ui.main.settings.SettingsRoute
 import org.fcitx.fcitx5.android.ui.main.settings.im.BundledRimeSdkMetadata
-import org.fcitx.fcitx5.android.ui.main.update.UpdateCheckActivity
-import org.fcitx.fcitx5.android.ui.main.update.UpdateRepository
 import org.fcitx.fcitx5.android.utils.Const
 import org.fcitx.fcitx5.android.utils.addCategory
 import org.fcitx.fcitx5.android.utils.addPreference
 import org.fcitx.fcitx5.android.utils.formatDateTime
 import org.fcitx.fcitx5.android.utils.navigateWithAnim
 import org.fcitx.fcitx5.android.utils.setup
-import timber.log.Timber
 
 class AboutFragment : PaddingPreferenceFragment() {
     private fun open(url: String) = startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-
-    private fun openUpdater() = startActivity(
-        Intent(requireContext(), UpdateCheckActivity::class.java)
-            .putExtra(UpdateCheckActivity.EXTRA_FORCE_REFRESH, true)
-    )
 
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         preferenceScreen = preferenceManager.createPreferenceScreen(requireContext()).apply {
@@ -50,15 +38,6 @@ class AboutFragment : PaddingPreferenceFragment() {
                 open("https://github.com/LIPiston")
             }
             addCategory(R.string.version) {
-                addPreference(R.string.about_check_updates, R.string.about_check_updates_placeholder,
-                    R.drawable.ic_settings_download) {
-                    if (Const.appUpdatesEnabled) openUpdater() else {
-                        MaterialAlertDialogBuilder(context)
-                            .setTitle(R.string.about_check_updates)
-                            .setMessage(R.string.about_check_updates_unavailable)
-                            .setPositiveButton(android.R.string.ok, null).show()
-                    }
-                }
                 addPreference(Preference(context).apply {
                     key = "current_version"
                     setup(getString(R.string.current_version), Const.versionName) {}
@@ -181,32 +160,6 @@ class AboutFragment : PaddingPreferenceFragment() {
                 }
                 addPreference("所有社区维护者", "感谢相关项目的所有社区维护者、贡献者与用户")
             }
-        }
-    }
-
-    override fun onResume() {
-        super.onResume()
-        if (!Const.appUpdatesEnabled) return
-        val versionPreference = findPreference<Preference>("current_version") ?: return
-        val context = requireContext()
-        // Respect weekly auto-check cadence: show cached release info on About resume;
-        // tapping "检查更新" opens UpdateCheckActivity with forceRefresh = true.
-        val cached = org.fcitx.fcitx5.android.ui.main.update.UpdatePrefs.loadReleaseCache(context)
-        if (cached != null) {
-            val versionFallback = cached.assets.firstOrNull()?.name ?: cached.releaseName
-            versionPreference.summary = if (UpdateRepository.isNewerVersion(
-                    cached.tagName, Const.versionName, cached.publishedAt,
-                    BuildConfig.BUILD_TIME, versionFallback
-                )) {
-                val versionFromAsset = Regex("""([\w.]+-\d+-g[0-9a-fA-F]+)""")
-                    .find(versionFallback)?.value
-                context.getString(R.string.about_current_version_new_available,
-                    Const.versionName, versionFromAsset ?: cached.tagName)
-            } else {
-                Const.versionName
-            }
-        } else {
-            versionPreference.summary = Const.versionName
         }
     }
 }

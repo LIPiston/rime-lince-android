@@ -1376,6 +1376,7 @@ object SettingsSearchIndex {
             listOf("restart", "重启", "chongqi"),
             route = SettingsRoute.Developer
         ),
+        // Manual application update checks live on the home icon, not as an About-page row.
         SettingsSearchEntry(
             R.string.about, P_ANDROID,
             listOf("about", "关于", "guanyu", "版本"),

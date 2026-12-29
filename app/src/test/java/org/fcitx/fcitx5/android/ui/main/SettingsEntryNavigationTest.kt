@@ -852,6 +852,10 @@ class SettingsEntryNavigationTest {
 
     @Test fun homeHasRedeployLeftOfKeyboardTestAndSchemeSelectionFirst() = page { activity, current ->
         val home = current() as MainFragment
+        val homeEntries = home.preferenceScreen.entries()
+        assertEquals(listOf("settings_search", NotificationPermissionCardPreference.KEY, "app_update_card"),
+            homeEntries.take(3).map { it.key })
+        assertEquals(activity.getString(R.string.settings_home_category_daily), homeEntries[3].title)
         val menu = home.requireView().findViewById<MaterialToolbar>(R.id.toolbar).menu
         assertEquals(2, menu.size())
         assertEquals(R.id.rime_redeploy_entry, menu.getItem(0).itemId)
@@ -899,7 +903,9 @@ class SettingsEntryNavigationTest {
         val home = current() as MainFragment
         assertEquals("settings_search", home.preferenceScreen.getPreference(0).key)
         assertEquals(NotificationPermissionCardPreference.KEY, home.preferenceScreen.getPreference(1).key)
-        assertTrue(home.preferenceScreen.getPreference(2) is PreferenceCategory)
+        assertEquals("app_update_card", home.preferenceScreen.getPreference(2).key)
+        assertEquals(activity.getString(R.string.settings_home_category_daily),
+            home.preferenceScreen.getPreference(3).title)
         val search = home.findPreference<org.fcitx.fcitx5.android.ui.main.settings.search.SettingsSearchPreference>(
             "settings_search")!!
         val adapter = PreferenceGroupAdapter(home.preferenceScreen)
@@ -910,6 +916,7 @@ class SettingsEntryNavigationTest {
         input.setText("候选")
         shadowOf(Looper.getMainLooper()).idle()
         assertFalse(home.findPreference<Preference>(NotificationPermissionCardPreference.KEY)!!.isVisible)
+        assertFalse(home.findPreference<Preference>("app_update_card")!!.isVisible)
         adapter.onBindViewHolder(holder, 0)
         assertEquals("候选", input.text.toString())
         assertTrue(input.hasFocus())
@@ -922,6 +929,30 @@ class SettingsEntryNavigationTest {
             .count { it.isVisible && it.title != null })
         input.setText("   ")
         assertFalse(search.hasQuery)
+    }
+
+    @Test
+    @Config(sdk = [35])
+    fun legacyNotificationOptOutDoesNotDismissTheNewHomeCard() {
+        val oldNeedNotifications = navigationStorage.getBoolean("need_notifications", true)
+        val oldCardDismissed = navigationStorage.getBoolean("notification_permission_card_dismissed", false)
+        try {
+            assertTrue(navigationStorage.edit()
+                .putBoolean("need_notifications", false)
+                .putBoolean("notification_permission_card_dismissed", false)
+                .commit())
+            page { _, current ->
+                val home = current() as MainFragment
+                assertFalse(AppPrefs.getInstance().internal.needNotifications.getValue())
+                assertFalse(AppPrefs.getInstance().internal.notificationPermissionCardDismissed.getValue())
+                assertTrue(home.findPreference<Preference>(NotificationPermissionCardPreference.KEY)!!.isVisible)
+            }
+        } finally {
+            assertTrue(navigationStorage.edit()
+                .putBoolean("need_notifications", oldNeedNotifications)
+                .putBoolean("notification_permission_card_dismissed", oldCardDismissed)
+                .commit())
+        }
     }
 
     @Test
@@ -938,7 +969,7 @@ class SettingsEntryNavigationTest {
                 RuntimeEnvironment.setFontScale(scale)
                 org.fcitx.fcitx5.android.data.prefs.SettingsUiPreferences.save(app, original.copy(
                     mode = if (dark) "dark" else "light", palette = "sea_salt", followKeyboardTheme = false))
-                page { _, current ->
+                page { activity, current ->
                     val home = current() as MainFragment
                     val root = home.requireView()
                     root.layoutDirection = if (rtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
@@ -955,6 +986,7 @@ class SettingsEntryNavigationTest {
                     val icon = root.findViewById<View>(R.id.settings_home_icon)
                     val burst = root.findViewById<View>(R.id.settings_home_burst)
                     val subtitle = root.findViewById<View>(R.id.settings_home_subtitle)
+                    val updateHint = root.findViewById<TextView>(R.id.settings_home_update_hint)
                     val toolbar = root.findViewById<MaterialToolbar>(R.id.toolbar)
                     fun capture(state: String) {
                         System.getenv("UI_POLISH_PREVIEW_DIR")?.let { directory ->
@@ -970,6 +1002,10 @@ class SettingsEntryNavigationTest {
                     assertTrue(bar.totalScrollRange > 0)
                     assertEquals(1f, icon.scaleX, 0.01f)
                     assertEquals(1f, subtitle.alpha, 0.01f)
+                    assertEquals(activity.getString(R.string.settings_home_update_hint_idle), updateHint.text)
+                    header.setCheckingUpdates(true)
+                    assertEquals(activity.getString(R.string.settings_home_update_hint_checking), updateHint.text)
+                    header.setCheckingUpdates(false)
                     assertNull(toolbar.navigationIcon)
                     capture("expanded")
                     header.onOffsetChanged(bar, -bar.totalScrollRange / 2)
@@ -980,6 +1016,7 @@ class SettingsEntryNavigationTest {
                     assertEquals(36f / 104f, icon.scaleX, 0.01f)
                     assertEquals(32f, burst.rotation, 0.01f)
                     assertEquals(0f, subtitle.alpha, 0.01f)
+                    assertEquals(subtitle.alpha, updateHint.alpha, 0.01f)
                     val title = root.findViewById<TextView>(R.id.settings_home_title)
                     assertTrue(title.translationY >= 0f)
                     assertTrue(title.translationY + title.height * title.scaleY <= toolbar.height)
@@ -990,6 +1027,7 @@ class SettingsEntryNavigationTest {
                     layoutPage()
                     assertEquals(1f, icon.scaleX, 0.01f)
                     assertEquals(1f, subtitle.alpha, 0.01f)
+                    assertEquals(1f, updateHint.alpha, 0.01f)
                 }
             }
         } finally {
@@ -1030,16 +1068,13 @@ class SettingsEntryNavigationTest {
     @Test fun aboutExplainsDestinationsAndSeparatesSourcesWithoutRetiredHelpEntries() = page { activity, current ->
         current().preferenceScreen.find(activity.getString(R.string.about)).performClick()
         val about = current() as AboutFragment
-        about.preferenceScreen.find(activity.getString(R.string.about_check_updates)).performClick()
-        val updateIntent = requireNotNull(shadowOf(activity).nextStartedActivity)
-        assertEquals(
-            org.fcitx.fcitx5.android.ui.main.update.UpdateCheckActivity::class.java.name,
-            updateIntent.component?.className
-        )
-        assertTrue(updateIntent.getBooleanExtra(
-            org.fcitx.fcitx5.android.ui.main.update.UpdateCheckActivity.EXTRA_FORCE_REFRESH,
-            false
-        ))
+        val version = about.preferenceScreen.find(activity.getString(R.string.version)) as PreferenceGroup
+        assertFalse(version.entries().any { it.title == "检查更新" })
+        assertEquals(Const.versionName, about.findPreference<Preference>("current_version")?.summary.toString())
+        assertFalse(SettingsSearchIndex.entries(activity).any {
+            it.title(activity) == "检查更新" && it.route == SettingsRoute.About
+        })
+        assertNull(shadowOf(activity).nextStartedActivity)
         val foundations = about.preferenceScreen.find(activity.getString(R.string.about_open_source_foundations)) as PreferenceGroup
         assertTrue(foundations.entries().map { it.title }.containsAll(listOf("librime", "OpenCC", "rime-prelude",
             "rime-lince / 雾凇拼音", "melt_eng / radical_pinyin", "Material Icons / Material Symbols")))

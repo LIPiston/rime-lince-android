@@ -14,7 +14,7 @@
 | 键盘与外观 | 虚拟键盘、外观、便捷工具 |
 | 系统与数据 | 备份与同步、输入统计、高级、关于 |
 
-`SettingsPage` 调用 `KeyboardTestMenu.attach`，右上角保留重新部署入口；点击 `SettingsHomeHeader` 的猞猁图标，在允许发行更新时进入 `UpdateCheckActivity` 并强制刷新。
+`SettingsPage` 调用 `KeyboardTestMenu.attach`，右上角保留重新部署入口；点击 `SettingsHomeHeader` 的猞猁图标，在允许发行更新时强制检查清单，发现新版本后由设置首页更新卡片提供下载与安装操作。
 
 ## 子页
 

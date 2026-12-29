@@ -14,6 +14,7 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import org.fcitx.fcitx5.android.R
+import org.fcitx.fcitx5.android.ui.main.MainActivity
 import java.io.File
 import java.util.concurrent.Executors
 import timber.log.Timber
@@ -99,9 +100,8 @@ class UpdateDownloadReceiver : BroadcastReceiver() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
         } else {
-            val intent = Intent(context, UpdateCheckActivity::class.java).apply {
+            val intent = Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                if (success) putExtra(UpdateCheckActivity.EXTRA_INSTALL_DOWNLOAD_ID, id)
             }
             PendingIntent.getActivity(
                 context,

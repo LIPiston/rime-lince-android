@@ -1,6 +1,9 @@
 /* SPDX-License-Identifier: LGPL-2.1-or-later */
 package org.fcitx.fcitx5.android.ui.main
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.ColorFilter
@@ -17,8 +20,13 @@ import com.google.android.material.appbar.AppBarLayout
 import com.google.android.material.appbar.CollapsingToolbarLayout
 import org.fcitx.fcitx5.android.BuildConfig
 import org.fcitx.fcitx5.android.R
+import org.fcitx.fcitx5.android.data.prefs.AppPrefs
+import org.fcitx.fcitx5.android.data.prefs.ManagedPreference
+import org.fcitx.fcitx5.android.ui.main.update.AppUpdateCoordinator
 import org.fcitx.fcitx5.android.utils.AppUtil
+import org.fcitx.fcitx5.android.utils.Const
 import org.fcitx.fcitx5.android.utils.settingsColor
+import android.view.animation.PathInterpolator
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.pow
@@ -35,20 +43,13 @@ internal class SettingsHomeHeader(context: Context) : FrameLayout(context) {
     private val icon = FrameLayout(context).apply {
         id = R.id.settings_home_icon
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
-        contentDescription = context.getString(R.string.about_check_updates)
+        contentDescription = context.getString(R.string.settings_home_update_hint_idle)
         isClickable = true
         isFocusable = true
         setOnClickListener {
-            if (org.fcitx.fcitx5.android.utils.Const.appUpdatesEnabled) {
-                context.startActivity(
-                    android.content.Intent(
-                        context,
-                        org.fcitx.fcitx5.android.ui.main.update.UpdateCheckActivity::class.java
-                    ).putExtra(
-                        org.fcitx.fcitx5.android.ui.main.update.UpdateCheckActivity.EXTRA_FORCE_REFRESH,
-                        true
-                    )
-                )
+            if (Const.appUpdatesEnabled) {
+                AppUpdateCoordinator.checkNow(context)
+                animateIconRotation()
             }
         }
         addView(burst, LayoutParams(-1, -1))
@@ -71,11 +72,25 @@ internal class SettingsHomeHeader(context: Context) : FrameLayout(context) {
         textSize = 13f
         setTextColor(context.settingsColor(com.google.android.material.R.attr.colorOnSurfaceVariant))
     }
+    private val updateHint = TextView(context).apply {
+        id = R.id.settings_home_update_hint
+        text = context.getString(R.string.settings_home_update_hint_idle)
+        textSize = 12f
+        setTextColor(context.settingsColor(com.google.android.material.R.attr.colorOnSurfaceVariant))
+        accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+    }
+    private val disableAnimation = AppPrefs.getInstance().advanced.disableAnimation
+    private val disableAnimationListener = ManagedPreference.OnChangeListener<Boolean> { _, disabled ->
+        if (disabled) stopIconRotation()
+    }
+    private var rotationAnimator: ValueAnimator? = null
+    private var animationPreferenceRegistered = false
     private var progress = 0f
     private var verticalOffset = 0
     private var stacked = false
     private var titleTop = 0
     private var subtitleTop = 0
+    private var updateHintTop = 0
     private var expandedTitleStart = 0
     private var compactHeight = dp(64f)
     private val titleClip = Rect()
@@ -88,6 +103,7 @@ internal class SettingsHomeHeader(context: Context) : FrameLayout(context) {
         addView(icon)
         addView(title)
         addView(subtitle)
+        addView(updateHint)
     }
 
     fun setSubtitle(value: CharSequence) {
@@ -108,11 +124,14 @@ internal class SettingsHomeHeader(context: Context) : FrameLayout(context) {
             MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
         subtitle.measure(MeasureSpec.makeMeasureSpec(expandedWidth, MeasureSpec.EXACTLY),
             MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
+        updateHint.measure(MeasureSpec.makeMeasureSpec(expandedWidth, MeasureSpec.EXACTLY),
+            MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
         icon.measure(MeasureSpec.makeMeasureSpec(dp(104f), MeasureSpec.EXACTLY),
             MeasureSpec.makeMeasureSpec(dp(104f), MeasureSpec.EXACTLY))
         titleTop = dp(if (stacked) 152f else 68f)
         subtitleTop = titleTop + title.measuredHeight + dp(5f)
-        expandedHeight = maxOf(dp(164f), subtitleTop + subtitle.measuredHeight + dp(20f))
+        updateHintTop = subtitleTop + subtitle.measuredHeight + dp(3f)
+        expandedHeight = maxOf(dp(164f), updateHintTop + updateHint.measuredHeight + dp(20f))
         compactHeight = maxOf(dp(64f), (title.measuredHeight * 20f / 27f).toInt() + dp(20f))
         expandedHeight = maxOf(expandedHeight, compactHeight + dp(100f))
         setMeasuredDimension(width, expandedHeight)
@@ -134,7 +153,16 @@ internal class SettingsHomeHeader(context: Context) : FrameLayout(context) {
         icon.layout(0, 0, icon.measuredWidth, icon.measuredHeight)
         title.layout(0, 0, title.measuredWidth, title.measuredHeight)
         subtitle.layout(0, 0, subtitle.measuredWidth, subtitle.measuredHeight)
+        updateHint.layout(0, 0, updateHint.measuredWidth, updateHint.measuredHeight)
         applyGeometry()
+    }
+
+    fun setCheckingUpdates(checking: Boolean) {
+        val text = context.getString(if (checking) R.string.settings_home_update_hint_checking
+            else R.string.settings_home_update_hint_idle)
+        if (updateHint.text == text) return
+        updateHint.text = text
+        requestLayout()
     }
 
     fun onOffsetChanged(appBar: AppBarLayout, offset: Int) {
@@ -179,11 +207,65 @@ internal class SettingsHomeHeader(context: Context) : FrameLayout(context) {
             else expandedTitleStart.toFloat()
         subtitle.translationY = subtitleTop - dp(6f) * p
         subtitle.alpha = (1f - 2.1f * p).coerceAtLeast(0f)
-        subtitle.importantForAccessibility = if (subtitle.alpha == 0f)
+        updateHint.translationX = subtitle.translationX
+        updateHint.translationY = updateHintTop - dp(6f) * p
+        updateHint.alpha = subtitle.alpha
+        val accessibilityVisibility = if (subtitle.alpha == 0f)
             View.IMPORTANT_FOR_ACCESSIBILITY_NO else View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+        subtitle.importantForAccessibility = accessibilityVisibility
+        updateHint.importantForAccessibility = accessibilityVisibility
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (!animationPreferenceRegistered) {
+            disableAnimation.registerOnChangeListener(disableAnimationListener)
+            animationPreferenceRegistered = true
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        if (animationPreferenceRegistered) {
+            disableAnimation.unregisterOnChangeListener(disableAnimationListener)
+            animationPreferenceRegistered = false
+        }
+        stopIconRotation()
+        super.onDetachedFromWindow()
+    }
+
+    private fun animateIconRotation() {
+        if (disableAnimation.getValue() || (android.os.Build.VERSION.SDK_INT >= 26 && !ValueAnimator.areAnimatorsEnabled())) {
+            stopIconRotation()
+            return
+        }
+        if (rotationAnimator?.isRunning == true) return
+        rotationAnimator = ValueAnimator.ofFloat(0f, 360f).apply {
+            duration = ICON_ROTATION_DURATION_MS
+            interpolator = PathInterpolator(0.22f, 1f, 0.36f, 1f)
+            addUpdateListener { icon.rotation = it.animatedValue as Float }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    if (rotationAnimator === animation) {
+                        icon.rotation = 0f
+                        rotationAnimator = null
+                    }
+                }
+            })
+            start()
+        }
+    }
+
+    private fun stopIconRotation() {
+        rotationAnimator?.cancel()
+        rotationAnimator = null
+        icon.rotation = 0f
     }
 
     private fun dp(value: Float) = (resources.displayMetrics.density * value + 0.5f).toInt()
+
+    companion object {
+        private const val ICON_ROTATION_DURATION_MS = 720L
+    }
 }
 
 /** The approved 12-lobe soft burst clips the actual launcher background, including build color. */

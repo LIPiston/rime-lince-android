@@ -55,6 +55,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
         val rimeUserSyncIntervalHours = int("rime_user_sync_interval_hours", 6)
         val rimeUserSyncLastSuccess = string("rime_user_sync_last_success", "")
         val needNotifications = bool("need_notifications", true)
+        val notificationPermissionCardDismissed = bool("notification_permission_card_dismissed", false)
         val notificationPermissionRequested = bool("notification_permission_requested", false)
         val floatingKeyboardWidthPortraitRatio = float("floating_keyboard_width_portrait_ratio", 0f)
         val floatingKeyboardWidthLandscapeRatio = float("floating_keyboard_width_landscape_ratio", 0f)

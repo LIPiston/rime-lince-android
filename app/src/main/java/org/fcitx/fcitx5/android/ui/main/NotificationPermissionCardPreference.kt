@@ -5,12 +5,21 @@
 package org.fcitx.fcitx5.android.ui.main
 
 import android.content.Context
+import android.widget.ImageView
 import androidx.preference.Preference
 import androidx.preference.PreferenceViewHolder
 import org.fcitx.fcitx5.android.R
+import org.fcitx.fcitx5.android.data.prefs.AppPrefs
+import org.fcitx.fcitx5.android.data.prefs.ManagedPreference
 
 /** M3 Expressive permission prompt placed directly below the settings search field. */
 internal class NotificationPermissionCardPreference(context: Context) : Preference(context) {
+
+    private val bellRipple = BellRippleDrawable(context)
+    private val disableAnimation = AppPrefs.getInstance().advanced.disableAnimation
+    private val animationPreferenceListener = ManagedPreference.OnChangeListener<Boolean> { _, disabled ->
+        bellRipple.setAnimationEnabled(!disabled)
+    }
 
     var onEnableNotifications: (() -> Unit)? = null
     var onDismiss: (() -> Unit)? = null
@@ -21,10 +30,14 @@ internal class NotificationPermissionCardPreference(context: Context) : Preferen
         isSelectable = false
         isIconSpaceReserved = false
         layoutResource = R.layout.preference_notification_permission_card
+        bellRipple.setAnimationEnabled(!disableAnimation.getValue())
+        disableAnimation.registerOnChangeListener(animationPreferenceListener)
     }
 
     override fun onBindViewHolder(holder: PreferenceViewHolder) {
         super.onBindViewHolder(holder)
+        holder.itemView.findViewById<ImageView>(R.id.notification_permission_bell)
+            ?.setImageDrawable(bellRipple)
         holder.itemView.findViewById<android.view.View>(R.id.notification_permission_enable)
             ?.setOnClickListener { onEnableNotifications?.invoke() }
         holder.itemView.findViewById<android.view.View>(R.id.notification_permission_dismiss)

@@ -35,6 +35,7 @@ import org.fcitx.fcitx5.android.ui.main.settings.group.SettingsGroupSpecs
 import org.fcitx.fcitx5.android.ui.main.settings.search.SettingsSearchEntry
 import org.fcitx.fcitx5.android.ui.main.settings.search.SettingsSearchIndex
 import org.fcitx.fcitx5.android.ui.main.settings.search.SettingsSearchPreference
+import org.fcitx.fcitx5.android.ui.main.update.AppUpdateCoordinator
 import org.fcitx.fcitx5.android.utils.addCategory
 import org.fcitx.fcitx5.android.utils.addPreference
 import org.fcitx.fcitx5.android.utils.navigateWithAnim
@@ -79,8 +80,10 @@ class MainFragment : PaddingPreferenceFragment() {
     /** 常驻列表首项的搜索输入框。 */
     private lateinit var searchPreference: SettingsSearchPreference
     private lateinit var notificationPermissionCard: NotificationPermissionCardPreference
+    private lateinit var appUpdateCard: Preference
 
     private var needNotifications by AppPrefs.getInstance().internal.needNotifications
+    private var notificationPermissionCardDismissed by AppPrefs.getInstance().internal.notificationPermissionCardDismissed
     private var notificationPermissionRequested by AppPrefs.getInstance().internal.notificationPermissionRequested
 
     private val notificationPermissionLauncher = registerForActivityResult(
@@ -116,12 +119,19 @@ class MainFragment : PaddingPreferenceFragment() {
         view: View, savedInstanceState: Bundle?
     ) {
         super.onViewCreated(view, savedInstanceState)
+        AppUpdateCoordinator.bind(this, appUpdateCard) { searchPreference.hasQuery }
         setupSearchBackHandling()
         ThemeManager.addOnChangedListener(themeListener)
         refreshAppearanceSummary()
         viewModel.rimeSettings.start()
         viewModel.rimeSettings.ensureLoaded()
         refreshNotificationPermissionCard()
+        viewLifecycleOwner.lifecycleScope.launch {
+            AppUpdateCoordinator.isChecking.collect { checking ->
+                view.findViewById<SettingsHomeHeader>(R.id.settings_home_header)
+                    ?.setCheckingUpdates(checking)
+            }
+        }
         viewLifecycleOwner.lifecycleScope.launch {
             viewModel.rimeSettings.state.collect { state ->
                 val schema = state.settings?.actions?.firstOrNull { it.name == "rime" }?.menu
@@ -187,7 +197,7 @@ class MainFragment : PaddingPreferenceFragment() {
         notificationPermissionCard.isVisible = NotificationPermissionCardState.shouldShow(
             Build.VERSION.SDK_INT,
             granted,
-            userDismissed = !needNotifications,
+            userDismissed = notificationPermissionCardDismissed,
             hasQuery = searchPreference.hasQuery
         )
     }
@@ -263,11 +273,14 @@ class MainFragment : PaddingPreferenceFragment() {
             notificationPermissionCard = NotificationPermissionCardPreference(context).apply {
                 onEnableNotifications = ::requestOrOpenNotificationSettings
                 onDismiss = {
-                    needNotifications = false
+                    notificationPermissionCardDismissed = true
                     refreshNotificationPermissionCard()
                 }
             }
             addPreference(notificationPermissionCard)
+
+            appUpdateCard = AppUpdateCoordinator.createCardPreference(context)
+            addPreference(appUpdateCard)
 
             addCategory(getString(R.string.settings_home_category_daily)) {
                 addDestinationPreference(
@@ -382,6 +395,7 @@ class MainFragment : PaddingPreferenceFragment() {
         normalPreferences.forEach { it.isVisible = !searching }
         resultCategory.isVisible = searching
         refreshNotificationPermissionCard()
+        appUpdateCard.isVisible = !searching
         if (!searching) return
 
         val results = SettingsSearchIndex.filter(ctx, searchEntries, query)

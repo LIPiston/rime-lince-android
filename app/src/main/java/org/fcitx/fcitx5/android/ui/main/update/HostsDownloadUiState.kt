@@ -4,6 +4,27 @@ package org.fcitx.fcitx5.android.ui.main.update
 import android.net.Uri
 import androidx.work.WorkInfo
 
+enum class AssetStatus {
+    IDLE,
+    DOWNLOADING,
+    FINISHED,
+    FAILED,
+    CANCELED
+}
+
+data class AssetUiState(
+    val asset: ReleaseAsset,
+    val status: AssetStatus = AssetStatus.IDLE,
+    val progressPercent: Int = 0,
+    val downloadedBytes: Long = 0L,
+    val totalBytes: Long = asset.sizeBytes,
+    val speedBytesPerSec: Long = 0L,
+    val downloadId: Long? = null,
+    val workId: java.util.UUID? = null,
+    val installUri: Uri? = null,
+    val error: String? = null
+)
+
 internal object HostsDownloadUiState {
     fun apply(state: AssetUiState, work: WorkInfo): AssetUiState {
         val done = work.state == WorkInfo.State.SUCCEEDED

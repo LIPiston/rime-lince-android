@@ -53,7 +53,6 @@ import org.fcitx.fcitx5.android.ui.main.settings.im.RimeEngineManagerActivity
 import org.fcitx.fcitx5.android.ui.main.settings.SettingsRoute
 import org.fcitx.fcitx5.android.ui.setup.SetupActivity
 import org.fcitx.fcitx5.android.ui.main.update.ReleaseInfo
-import org.fcitx.fcitx5.android.ui.main.update.UpdateCheckActivity
 import org.fcitx.fcitx5.android.ui.main.update.UpdateHostsSettingsActivity
 import org.fcitx.fcitx5.android.ui.main.update.UpdateMirrorEditActivity
 import org.fcitx.fcitx5.android.ui.main.update.UpdateMirrorListActivity
@@ -276,43 +275,19 @@ class MaterialSettingsPagesTest {
         } finally { needNotifications = originalNeedNotifications }
     }
 
-    @Test fun updateOverflowMenuOpensMirrorManagement() {
-        val monitor = instrumentation.addMonitor(UpdateMirrorListActivity::class.java.name, null, false)
-        val parent = instrumentation.startActivitySync(Intent(context, UpdateCheckActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        var child: Activity? = null
-        try {
-            instrumentation.waitForIdleSync()
-            onMain {
-                val menu = android.widget.PopupMenu(parent, View(parent)).menu
-                parent.onCreateOptionsMenu(menu)
-                val item = menu.findItem(R.id.action_update_mirrors)
-                assertNotNull(item)
-                assertTrue(item.isVisible)
-                assertTrue(parent.onOptionsItemSelected(item))
-            }
-            child = instrumentation.waitForMonitorWithTimeout(monitor, 30_000)
-            assertTrue(child is UpdateMirrorListActivity)
-            instrumentation.waitForIdleSync()
-            onMain { assertTrue(child!!.findViewById<View>(R.id.addMirrorRuleButton).isShown) }
-            capture(child!!)
-        } finally {
-            instrumentation.removeMonitor(monitor)
-            onMain { child?.finish(); parent.finish() }
-            instrumentation.waitForIdleSync()
+    @Test fun mirrorManagementRemainsAvailableWithoutTheRemovedUpdatePage() {
+        page(UpdateMirrorListActivity::class.java) { activity ->
+            themedToolbar(activity, SettingsUiPreferences.isDark(activity))
+            assertTrue(activity.findViewById<View>(R.id.addMirrorRuleButton).isShown)
         }
     }
 
     @Test fun allUpdaterPagesLaunchWithMaterialControlsInBothModes() = modes { dark ->
-        for (type in listOf(UpdateCheckActivity::class.java, UpdateHostsSettingsActivity::class.java,
+        for (type in listOf(UpdateHostsSettingsActivity::class.java,
             UpdateMirrorEditActivity::class.java, UpdateMirrorListActivity::class.java)) {
             page(type) { activity ->
                 themedToolbar(activity, dark)
                 when (activity) {
-                    is UpdateCheckActivity -> {
-                        val row = activity.layoutInflater.inflate(R.layout.item_update_asset, null)
-                        assertTrue(row.findViewById<View>(R.id.assetProgress) is LinearProgressIndicator)
-                    }
                     is UpdateHostsSettingsActivity -> {
                         assertTrue(activity.findViewById<View>(R.id.hostsEnableSwitch) is MaterialSwitch)
                         assertTrue(activity.findViewById<View>(R.id.hostsUpdateButton) is MaterialButton)

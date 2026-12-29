@@ -28,10 +28,11 @@ import org.fcitx.fcitx5.android.ui.main.settings.behavior.editor.EditorApplicati
 import org.fcitx.fcitx5.android.ui.main.settings.theme.ResponsiveThemeListView
 import org.fcitx.fcitx5.android.ui.main.settings.theme.SimpleThemeListAdapter
 import org.fcitx.fcitx5.android.ui.main.settings.theme.ThemeThumbnailUi
-import org.fcitx.fcitx5.android.ui.main.update.AssetStatus
-import org.fcitx.fcitx5.android.ui.main.update.AssetUiState
+import org.fcitx.fcitx5.android.ui.main.update.AppUpdateCardPreference
+import org.fcitx.fcitx5.android.ui.main.update.InAppUpdateState
+import org.fcitx.fcitx5.android.ui.main.update.InstalledApkAbiResolver
 import org.fcitx.fcitx5.android.ui.main.update.ReleaseAsset
-import org.fcitx.fcitx5.android.ui.main.update.UpdateAssetAdapter
+import org.fcitx.fcitx5.android.ui.main.update.ReleaseInfo
 import org.fcitx.fcitx5.android.utils.settingsColor
 import org.junit.After
 import org.junit.Assert.*
@@ -165,31 +166,49 @@ class SettingsUiPolishTest {
         assertEquals(12, ui.textView.paddingEnd)
     }
 
-    @Test fun updateActionIconsDispatchTheCorrectActionAfterRecycling() {
+    @Test fun updateCardActionsDispatchAccordingToCurrentState() {
         val (activity, context) = host()
         val clicks = mutableListOf<String>()
-        val adapter = UpdateAssetAdapter({ clicks += "download" }, { clicks += it.status.name })
         val asset = ReleaseAsset("中州鹅 ARM64.apk", "https://example.invalid/app.apk", 24_000_000, null)
-        val states = listOf(AssetStatus.IDLE, AssetStatus.DOWNLOADING, AssetStatus.FINISHED, AssetStatus.FAILED)
-        adapter.submitList(states.mapIndexed { index, state -> AssetUiState(asset.copy(
-            name = "中州鹅-${listOf("arm64", "armv7", "x86_64", "x86")[index]}.apk",
-            browserDownloadUrl = "https://example.invalid/$index/app.apk"), state, progressPercent = 42) })
+        val release = ReleaseInfo("v2.0.0", "", "", listOf(asset))
+        val selection = InstalledApkAbiResolver.Selection(asset, true, false, "arm64-v8a")
+        val readyFile = File(context.cacheDir, "ready-card-test.apk").apply { writeText("verified package") }
+        val states = listOf(
+            InAppUpdateState.Available(release, selection, null) to ("download" to "ignore"),
+            InAppUpdateState.Downloading(release, asset, 10_000, asset.sizeBytes, 2_000) to ("cancel" to null),
+            InAppUpdateState.ReadyToInstall(release, asset, readyFile) to ("install" to "delete"),
+            InAppUpdateState.Error(release, asset, "network failed") to ("retry" to "close")
+        )
         val column = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 8, 0, 8) }
-        for (index in states.indices) {
-            val holder = adapter.onCreateViewHolder(column, adapter.getItemViewType(index))
-            adapter.onBindViewHolder(holder, index)
-            val action = holder.itemView.findViewById<MaterialButton>(R.id.assetAction)
-            assertNotNull(action.icon)
-            action.performClick()
-            column.addView(holder.itemView)
+        val preference = AppUpdateCardPreference(context)
+        var primaryAction = ""
+        var secondaryAction: String? = null
+        preference.onPrimary = { clicks += primaryAction }
+        preference.onSecondary = { secondaryAction?.let(clicks::add) }
+        try {
+            for ((state, actions) in states) {
+                primaryAction = actions.first
+                secondaryAction = actions.second
+                preference.showState(state)
+                val item = LayoutInflater.from(context).inflate(preference.layoutResource, column, false)
+                val holder = PreferenceViewHolder.createInstanceForTests(item)
+                preference.onBindViewHolder(holder)
+                val primary = item.findViewById<MaterialButton>(R.id.app_update_primary)
+                assertEquals(View.VISIBLE, primary.visibility)
+                primary.performClick()
+                val secondary = item.findViewById<MaterialButton>(R.id.app_update_secondary)
+                if (actions.second == null) assertEquals(View.GONE, secondary.visibility)
+                else {
+                    assertEquals(View.VISIBLE, secondary.visibility)
+                    secondary.performClick()
+                }
+                column.addView(item)
+            }
+            capture(activity, column, "updates")
+            assertEquals(listOf("download", "ignore", "cancel", "install", "delete", "retry", "close"), clicks)
+        } finally {
+            readyFile.delete()
         }
-        capture(activity, column, "updates")
-        assertEquals(listOf("download", "DOWNLOADING", "FINISHED", "download"), clicks)
-        val recycled = adapter.onCreateViewHolder(column, adapter.getItemViewType(0))
-        adapter.onBindViewHolder(recycled, 1)
-        adapter.onBindViewHolder(recycled, 3)
-        recycled.itemView.findViewById<MaterialButton>(R.id.assetAction).performClick()
-        assertEquals("download", clicks.last())
     }
 
     @Test fun operationDetailsExpandWithoutCarryingErrorsIntoTheNextOperation() {

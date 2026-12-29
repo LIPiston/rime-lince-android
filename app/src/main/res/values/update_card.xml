@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="update_card_available_title">发现新版本 %1$s</string>
+    <string name="update_card_available_summary">%1$s → %2$s · %3$s · %4$s</string>
+    <string name="update_card_available_detail">下载后会自动检查安装包，再由系统确认安装。</string>
+    <string name="update_card_mirror_choice">下载源：%1$s（点按切换）</string>
+    <string name="update_card_original_source">GitHub 原站</string>
+    <string name="update_card_download">立即下载</string>
+    <string name="update_card_ignore">忽略此版本</string>
+    <string name="update_card_arch_universal">通用架构</string>
+    <string name="update_card_arch_fallback">兼容包</string>
+    <string name="update_card_downloading_title">正在下载新版本</string>
+    <string name="update_card_download_progress">%1$s / %2$s · %3$s</string>
+    <string name="update_card_download_unknown_progress">已下载 %1$s · %2$s</string>
+    <string name="update_card_progress_accessibility">下载进度 %1$d%%</string>
+    <string name="update_card_progress_unknown_accessibility">正在下载猞猁拼音更新</string>
+    <string name="update_card_verifying_accessibility">正在核对安装包</string>
+    <string name="update_card_cancel">取消</string>
+    <string name="update_card_verifying_title">正在核对安装包…</string>
+    <string name="update_card_verifying_detail">请稍候，马上就好。</string>
+    <string name="update_card_ready_title">下载完成，准备安装</string>
+    <string name="update_card_ready_summary">版本 %1$s · %2$s</string>
+    <string name="update_card_ready_detail">安装由 Android 系统确认。</string>
+    <string name="update_card_install">立即安装</string>
+    <string name="update_card_delete">删除</string>
+    <string name="update_card_error_title">下载失败</string>
+    <string name="update_card_error_detail">暂时无法下载，请稍后重试。</string>
+    <string name="update_card_retry">重试</string>
+    <string name="update_card_close">关闭</string>
+    <string name="update_card_cleanup_title">清理已下载的安装包</string>
+    <string name="update_card_cleanup_summary">可释放 %1$s · 更新包版本 %2$s 已完成或过期</string>
+    <string name="update_card_cleanup_detail">删除缓存中的安装包和临时文件，不影响当前应用。</string>
+    <string name="update_card_cleanup">立即清理</string>
+    <string name="update_card_later">暂不</string>
+    <string name="update_card_cleaned_toast">已释放 %1$s 空间</string>
+    <string name="update_card_unknown_sources_unavailable">无法打开“安装未知应用”设置。</string>
+    <string name="update_card_install_unavailable">无法启动系统安装程序，请稍后重试。</string>
+    <string name="update_card_up_to_date">当前已是最新版本。</string>
+    <string name="update_card_check_failed">检查更新失败，请稍后重试。</string>
+    <string name="update_card_no_compatible_apk">当前设备暂时无法安装这个版本。</string>
+</resources>

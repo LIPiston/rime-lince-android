@@ -118,6 +118,21 @@ class UpdateRepositoryLatestReleaseTest {
     }
 
     @Test
+    fun etagValidatorsAreScopedToTheirManifestRoute() {
+        val context = RuntimeEnvironment.getApplication()
+        val direct = "https://github.com/owner/repo/releases/latest/download/version.json"
+        val mirror = "https://gh-proxy.com/$direct"
+        val directRelease = ReleaseInfo("v1.0.0", "direct", "", emptyList())
+        val mirrorRelease = ReleaseInfo("v2.0.0", "mirror", "", emptyList())
+        UpdatePrefs.saveReleaseRouteCache(context, direct, directRelease, "direct-tag")
+        UpdatePrefs.saveReleaseRouteCache(context, mirror, mirrorRelease, "mirror-tag")
+        assertEquals("direct-tag", UpdatePrefs.loadReleaseRouteCache(context, direct)?.etag)
+        assertEquals(directRelease, UpdatePrefs.loadReleaseRouteCache(context, direct)?.release)
+        assertEquals("mirror-tag", UpdatePrefs.loadReleaseRouteCache(context, mirror)?.etag)
+        assertEquals(mirrorRelease, UpdatePrefs.loadReleaseRouteCache(context, mirror)?.release)
+    }
+
+    @Test
     fun weeklyCheckThrottleAllowsFirstRunAndAfterSevenDaysOnly() {
         val now = 1_800_000_000_000L
         assertTrue(UpdateRepository.shouldRunWeeklyCheck(0L, now))

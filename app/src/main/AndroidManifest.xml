@@ -166,10 +166,6 @@
             android:name=".ui.main.settings.behavior.dialog.LayoutNameInputActivity"
             android:exported="false"
             android:label="@string/edit_text_keyboard_layout" />
-        <activity
-            android:name=".ui.main.update.UpdateCheckActivity"
-            android:exported="false"
-            android:label="@string/update_page_title" />
         <receiver
             android:name=".ui.main.update.UpdateDownloadReceiver"
             android:exported="true"

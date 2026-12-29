@@ -15,6 +15,7 @@ import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.clipboardsync.network.SyncTransportPolicy
+import org.fcitx.fcitx5.android.ui.main.MainActivity
 import java.io.File
 import java.io.IOException
 import java.util.UUID
@@ -93,7 +94,7 @@ class HostsDownloadWorker internal constructor(context: Context, parameters: Wor
     }
 
     private fun openPage() = PendingIntent.getActivity(applicationContext, notificationId,
-        Intent(applicationContext, UpdateCheckActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+        Intent(applicationContext, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
     private fun notification(bytes: Long, total: Long): android.app.Notification {

@@ -7,6 +7,10 @@ package org.fcitx.fcitx5.android.ui.main.update
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.booleanOrNull
@@ -16,12 +20,17 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import okhttp3.Dns
+import okhttp3.Callback
+import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import org.fcitx.fcitx5.android.utils.Const
 import java.io.IOException
 import java.net.InetAddress
 import java.net.URL
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import timber.log.Timber
 
 object UpdateRepository {
@@ -40,6 +49,17 @@ object UpdateRepository {
     }
 
     class NoStableReleaseException : IOException("No stable release published yet")
+
+    private data class ManifestResult(
+        val release: ReleaseInfo,
+        val etag: String?,
+        val fromNotModified: Boolean,
+        val routeUrl: String
+    )
+    private sealed interface RouteResult<out T> {
+        data class Success<T>(val value: T) : RouteResult<T>
+        data class Failure(val error: Throwable) : RouteResult<Nothing>
+    }
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -104,46 +124,34 @@ object UpdateRepository {
             }
         }
         return withContext(Dispatchers.IO) {
-            val hosts = UpdatePrefs.loadHostsConfig(context)
             val rawUrl = versionManifestUrl(Const.githubRepo)
             val selectedMirrorId = UpdatePrefs.loadSelectedMirrorId(context)
-            val selectedMirror = selectedMirrorId?.let { id ->
-                UpdatePrefs.loadMirrorRules(context).firstOrNull { it.id == id }
-            }
-            val manifestUrl = runCatching { applyMirror(rawUrl, selectedMirror) }.getOrDefault(rawUrl)
+            val mirrors = UpdatePrefs.loadMirrorRules(context)
+            val selectedMirror = selectedMirrorId?.let { id -> mirrors.firstOrNull { it.id == id } }
+                ?: mirrors.firstOrNull()
+                ?: UpdatePrefs.DEFAULT_GH_PROXY_MIRROR
+            val mirrorUrl = runCatching { applyMirror(rawUrl, selectedMirror) }.getOrDefault(
+                applyMirror(rawUrl, UpdatePrefs.DEFAULT_GH_PROXY_MIRROR)
+            )
+            val alternateUrl = mirrorUrl.takeIf { it != rawUrl }
+                ?: applyMirror(rawUrl, UpdatePrefs.DEFAULT_GH_PROXY_MIRROR)
             val persistedCache = UpdatePrefs.loadReleaseCache(context)
-            val etag = if (persistedCache != null) UpdatePrefs.loadReleaseEtag(context) else null
-            val requestBuilder = Request.Builder()
-                .url(manifestUrl)
-                .addHeader("Accept", "application/json")
-                .addHeader("User-Agent", USER_AGENT)
-            if (etag != null) {
-                requestBuilder.addHeader("If-None-Match", etag)
-            }
-            val request = requestBuilder.build()
-            val mapping = if (hosts.enabled) hosts.mapping else emptyMap()
+            val routeCaches = if (persistedCache != null) mapOf(
+                rawUrl to UpdatePrefs.loadReleaseRouteCache(context, rawUrl),
+                alternateUrl to UpdatePrefs.loadReleaseRouteCache(context, alternateUrl)
+            ) else emptyMap()
             try {
-                clientWithHosts(mapping).newCall(request).execute().use { response ->
-                    if (response.code == 304 && persistedCache != null) {
-                        cachedReleaseInfo = persistedCache
-                        cachedReleaseAt = System.currentTimeMillis()
-                        return@withContext persistedCache
-                    }
-                    if (response.code == 404) {
-                        throw NoStableReleaseException()
-                    }
-                    if (!response.isSuccessful) {
-                        throw IOException("Version manifest request failed: ${response.code}")
-                    }
-                    val body = response.body?.string()
-                        ?: throw IOException("Version manifest response body is empty")
-                    val release = parseLatestReleaseJson(body)
-                    cachedReleaseInfo = release
-                    cachedReleaseAt = System.currentTimeMillis()
+                val winning = fastestManifest(context, rawUrl, alternateUrl, persistedCache, routeCaches)
+                val release = persistedCache?.takeIf { UpdateRepository.isNewerVersion(it.tagName, winning.release.tagName) }
+                    ?: winning.release
+                cachedReleaseInfo = release
+                cachedReleaseAt = System.currentTimeMillis()
+                if (!winning.fromNotModified) {
                     UpdatePrefs.saveReleaseCache(context, release)
-                    UpdatePrefs.saveReleaseEtag(context, response.header("ETag"))
-                    return@withContext release
+                    UpdatePrefs.saveReleaseRouteCache(context, winning.routeUrl, winning.release, winning.etag)
                 }
+                if (winning.fromNotModified && release != persistedCache) UpdatePrefs.saveReleaseCache(context, release)
+                return@withContext release
             } catch (e: NoStableReleaseException) {
                 throw e
             } catch (e: CancellationException) {
@@ -159,6 +167,98 @@ object UpdateRepository {
                 throw t
             }
         }
+    }
+
+    /** Return the first valid body or cache-backed 304 and cancel the other route immediately. */
+    private suspend fun fastestManifest(
+        context: Context,
+        directUrl: String,
+        mirrorUrl: String,
+        persistedCache: ReleaseInfo?,
+        routeCaches: Map<String, UpdatePrefs.ReleaseRouteCache?>
+    ): ManifestResult = coroutineScope {
+        val client = httpClientWithConfiguredHosts(context)
+        val routes = listOf(directUrl, mirrorUrl).distinct()
+        if (routes.size < 2) throw IOException("Direct and mirror update routes are identical")
+        raceManifestRoutes(routes.map { url -> suspend {
+            fetchManifestRoute(client, url, routeCaches[url], persistedCache)
+        } })
+    }
+
+    internal suspend fun <T> raceManifestRoutes(routes: List<suspend () -> T>): T = coroutineScope {
+        require(routes.size >= 2) { "At least two manifest routes are required" }
+        val results = Channel<RouteResult<T>>(capacity = routes.size)
+        val jobs = routes.map { fetch ->
+            launch {
+                try {
+                    results.send(RouteResult.Success(fetch()))
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Throwable) {
+                    results.send(RouteResult.Failure(failure))
+                }
+            }
+        }
+        val failures = mutableListOf<Throwable>()
+        try {
+            repeat(routes.size) {
+                when (val result = results.receive()) {
+                    is RouteResult.Success -> return@coroutineScope result.value
+                    is RouteResult.Failure -> failures += result.error
+                }
+            }
+            val failure = failures.firstOrNull { it !is NoStableReleaseException }
+                ?: failures.firstOrNull()
+                ?: IOException("Both update manifest routes failed")
+            failures.filterNot { it === failure }.forEach(failure::addSuppressed)
+            throw failure
+        } finally {
+            jobs.forEach { it.cancel() }
+            results.close()
+        }
+    }
+
+    private suspend fun fetchManifestRoute(
+        client: OkHttpClient,
+        url: String,
+        routeCache: UpdatePrefs.ReleaseRouteCache?,
+        persistedCache: ReleaseInfo?
+    ): ManifestResult = suspendCancellableCoroutine { continuation ->
+        val request = Request.Builder()
+            .url(url)
+            .addHeader("Accept", "application/json")
+            .addHeader("User-Agent", USER_AGENT)
+            .apply { routeCache?.etag?.let { addHeader("If-None-Match", it) } }
+            .build()
+        val call = client.newCall(request)
+        continuation.invokeOnCancellation { call.cancel() }
+        call.enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                if (continuation.isActive) continuation.resumeWithException(e)
+            }
+
+            override fun onResponse(call: Call, response: Response) {
+                try {
+                    val result = response.use { reply ->
+                        if (reply.code == 304) {
+                            val cached = routeCache?.release ?: throw IOException("Manifest returned 304 without a route cache")
+                            val effective = persistedCache?.takeIf { isNewerVersion(it.tagName, cached.tagName) } ?: cached
+                            ManifestResult(effective, routeCache.etag, fromNotModified = true, routeUrl = url)
+                        } else {
+                            if (reply.code == 404) throw NoStableReleaseException()
+                            if (!reply.isSuccessful) throw IOException("Version manifest request failed: ${reply.code}")
+                            val body = reply.body?.string()
+                                ?: throw IOException("Version manifest response body is empty")
+                            ManifestResult(parseLatestReleaseJson(body), reply.header("ETag"), fromNotModified = false,
+                                routeUrl = url)
+                        }
+                    }
+                    if (continuation.isActive) continuation.resume(result)
+                } catch (failure: Throwable) {
+                    if (continuation.isActive) continuation.resumeWithException(failure)
+                }
+            }
+        })
     }
 
     suspend fun updateHostsMapping(context: Context): Int = withContext(Dispatchers.IO) {
