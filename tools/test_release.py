@@ -50,6 +50,12 @@ class ReleaseTest(unittest.TestCase):
             archive.addfile(entry, io.BytesIO(content))
         release.write(self.directory / 'source-coverage.json', dict(commit=self.commit, resourceSelection=selected))
 
+    def test_version_manifest_prerelease_flag(self):
+        self.assertFalse(release.version_manifest(Path('.'), '0.3.2', [], '')['prerelease'])
+        self.assertFalse(release.version_manifest(Path('.'), '0.3.2-hotfix.1', [], '')['prerelease'])
+        self.assertTrue(release.version_manifest(Path('.'), '0.3.2-hotfix.1-rc.1', [], '')['prerelease'])
+        self.assertTrue(release.version_manifest(Path('.'), '0.3.2-rc.1', [], '')['prerelease'])
+
     def test_tags_and_channels(self):
         for channel in ('alpha', 'beta', 'rc'):
             self.assertEqual(release.tag_version(self.version + '-' + channel + '.1', 'prerelease'),

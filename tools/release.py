@@ -462,13 +462,14 @@ def version_manifest(directory, tag, reports, release_notes):
         )
         for report in reports
     ]
+    match = TAG.fullmatch(tag.lstrip('v'))
     return dict(
         tagName=tag,
         releaseName=f'猞猁拼音 {tag}',
         releaseBody=release_notes,
         publishedAt=int(time.time() * 1000),
         draft=False,
-        prerelease='-' in tag.lstrip('v'),
+        prerelease=bool(match['prerelease']) if match is not None else ('-' in tag.lstrip('v')),
         assets=assets,
     )
 
