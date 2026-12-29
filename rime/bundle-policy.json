@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "policyVersion": 1,
-  "resourceEpoch": 28,
+  "resourceEpoch": 29,
   "repository": "https://github.com/LIPiston/rime-lince.git",
   "androidUpstreamCommit": "8c724066c963fcf5399062450066ae16a4d46f5b",
   "schemas": [
@@ -18,6 +18,8 @@
     "melt_eng",
     "melt_eng_shoudao",
     "radical_pinyin",
+    "radical_pinyin_double_pinyin",
+    "radical_pinyin_flypy",
     "radical_pinyin_shoudao"
   ],
   "rootFiles": [

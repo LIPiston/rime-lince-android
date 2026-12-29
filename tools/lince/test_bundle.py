@@ -98,7 +98,9 @@ class BundleTest(unittest.TestCase):
         self.assertEqual(['lince', 'lince_14', 'lince_9', 'double_pinyin', 'double_pinyin_14',
                           'double_pinyin_flypy', 'double_pinyin_flypy_14', 'double_pinyin_shoudao'],
                          self.manifest['schemas'])
-        self.assertEqual(12, len([p for p in self.data if p.endswith('.schema.yaml')]))
+        self.assertEqual(14, len([p for p in self.data if p.endswith('.schema.yaml')]))
+        self.assertIn('radical_pinyin_double_pinyin.schema.yaml', self.data)
+        self.assertIn('radical_pinyin_flypy.schema.yaml', self.data)
         for schema in ('lince_14', 'double_pinyin_14', 'double_pinyin_flypy_14'):
             alphabet = next(line for line in self.data[schema + '.schema.yaml'].splitlines()
                             if line.startswith(b'  alphabet:'))

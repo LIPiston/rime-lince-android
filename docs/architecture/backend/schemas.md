@@ -4,7 +4,7 @@
 
 ## 资源基线
 
-当前 `rime/rime-lince` Gitlink 为 `26a6c42`，`rime/bundle-policy.json` 的 `resourceEpoch` 为 `28`。本地生成以 Gitlink 固定基线为准，CI／发行另按资源快照流程固定提交。
+当前 `rime/rime-lince` Gitlink 为 `e5b4ba8`，`rime/bundle-policy.json` 的 `resourceEpoch` 为 `29`。本地生成以 Gitlink 固定基线为准，CI／发行另按资源快照流程固定提交。
 
 `LinceInputSettings` 启用 Qwen 长句模型时采用上游 `helper.sh` 的模型参数及默认开启的 `translator/contextual_suggestions`。Android 个人上下文偏好在解锁后默认启用，个人联想学习默认关闭；个人偏好只在隐私许可有效时读取独立本机记录，并用[个人上下文候选定序](rerank.md)中的分差与同码长度规则调整候选。纠错搜索的 `lince-correction-prior.bin` 是独立音节搭配先验。模型仍由方案设置下载，资源包不内置 `.gram` 文件。
 
