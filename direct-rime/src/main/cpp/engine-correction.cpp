@@ -16,6 +16,13 @@ constexpr int competitionLimit = 32;
 // Dictionary log weights need a keyboard prior; otherwise a common but less
 // plausible edit can outrank a nearby-key explanation. This is a heuristic.
 constexpr double keyboardCostWeight = 6.0;
+// A complete original spelling is already a plausible explanation. Require
+// more than three score points before displacing it; small gains keep the
+// correction available further down without changing the user's blind choice.
+constexpr double wholeOriginalFlipMargin = 3.0;
+// Keep original candidates between corrections when a complete path exists.
+// The total recall cap stays unchanged, including corrections after the menu.
+constexpr size_t maxCorrectionsBeforeWholeOriginal = 1;
 // Prefix-truncation variants were frequently left unused in opt-in samples.
 // The 0.5 edit-cost offset is a conservative 3-point native score penalty.
 constexpr double prefixTruncationPenalty = 0.5;
@@ -75,6 +82,12 @@ std::optional<double> probeWeight(const std::string& comment, size_t inputLength
         return -std::numeric_limits<double>::infinity();
     }
     return weight;
+}
+bool outranksOriginal(double correctionScore, double originalWeight) {
+    // Valid prefix metadata yields -infinity: an incomplete explanation does
+    // not gain the protection intended for a complete, legal original path.
+    return correctionScore > originalWeight +
+        (std::isfinite(originalWeight) ? wholeOriginalFlipMargin : 0.0);
 }
 }
 void Engine::clearCorrection() {
@@ -158,8 +171,12 @@ void Engine::buildCorrection(const std::string& variants) {
             explicitDictionaryWords.insert(probedOriginals[i]);
     }
     std::vector<int> protectedOriginals;
-    for (size_t i = 0; i + 1 < originals.size(); i += 2)
+    bool hasWholeOriginal = false;
+    for (size_t i = 0; i + 1 < originals.size(); i += 2) {
         if (explicitDictionaryWords.count(originals[i])) protectedOriginals.push_back(static_cast<int>(i / 2));
+        const auto weight = originalWeights.find(originals[i]);
+        if (weight != originalWeights.end() && std::isfinite(weight->second)) hasWholeOriginal = true;
+    }
     // Keep a full English dictionary match at the top; lower matches form a
     // barrier before which no corrections can be inserted. This does not skip
     // segmentable Chinese pinyin: “我们在聊一会／我们再聊一会” still competes.
@@ -201,10 +218,11 @@ void Engine::buildCorrection(const std::string& variants) {
                     (searchCost.value_or(editCount(original, variant)) +
                      (prefixTruncation ? prefixTruncationPenalty : 0.0))) : std::nullopt;
                 const auto originalWeight = originalWeights.find(word);
-                // A zero-edit original wins a tie. A partial same-text candidate
-                // may still be replaced by a verified complete correction.
+                // Same-text promotion must pass the same margin as insertion:
+                // hiding the original duplicate must not bypass its protection.
+                // A partial duplicate still yields to a complete correction.
                 if (!score || (existing != originalIndices.end() &&
-                    (originalWeight == originalWeights.end() || *score <= originalWeight->second))) {
+                    (originalWeight == originalWeights.end() || !outranksOriginal(*score, originalWeight->second)))) {
                     api_->free_context(&ctx);
                     continue;
                 }
@@ -225,8 +243,9 @@ void Engine::buildCorrection(const std::string& variants) {
         for (const auto& item : corrections_)
             if (item.originalIndex >= 0) correctionPromoted_.push_back(item.originalIndex);
         std::sort(correctionPromoted_.begin(), correctionPromoted_.end());
-        // Merge by score while retaining Rime's order among ordinary candidates
-        // (including user ranking and schema filters). No slot is reserved.
+        // Preserve Rime's original order, require a clear lead over complete
+        // candidates, and interleave corrections instead of flooding a menu
+        // that already has a complete path. Prefix-only input keeps full recall.
         size_t next = 0;
         int position = 0;
         for (size_t i = 0; i + 1 < originals.size(); i += 2) {
@@ -234,11 +253,14 @@ void Engine::buildCorrection(const std::string& variants) {
             const auto weight = originalWeights.find(originals[i]);
             const bool beforeProtected = std::any_of(protectedOriginals.begin(), protectedOriginals.end(),
                 [index = static_cast<int>(i / 2)](int protectedIndex) { return index <= protectedIndex; });
+            size_t inserted = 0;
+            const auto insertionLimit = hasWholeOriginal ? maxCorrectionsBeforeWholeOriginal : maxCorrections;
             // Unscored schema items keep their native priority.
             while (!beforeProtected && next < corrections_.size() && weight != originalWeights.end() &&
-                   *corrections_[next].score > weight->second) {
+                   inserted < insertionLimit && outranksOriginal(*corrections_[next].score, weight->second)) {
                 correctionPositions_.push_back(position++);
                 ++next;
+                ++inserted;
             }
             ++position;
         }

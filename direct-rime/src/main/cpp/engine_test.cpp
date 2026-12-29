@@ -1646,8 +1646,8 @@ void testCorrectionMenu() {
     };
     resetScores();
     offer("numenhao", variants);
-    // All three compete at their actual scores (-8, -18, -28); no 3-point
-    // correction-only window or reserved second/seventh slots remains.
+    // All three remain available at their actual scores (-8, -18, -28).
+    // Each clears the complete original it precedes by four points.
     const std::vector<std::string> menu{originals[0], "", "你们好", "纠错 · nimenhao", originals[1], "",
         "你们号", "纠错 · nimehhao", originals[2], "", "你们哈", "纠错 · nimenha", originals[3], "",
         originals[4], "", originals[5], "", originals[6], ""};
@@ -1685,6 +1685,16 @@ void testCorrectionMenu() {
     offer("nimenhao", "nimenha\t1");
     CHECK(value.candidates[0] == originals[0]);
     CHECK(engine.candidates(1, 7, 1) == std::vector<std::string>({"你们哈", "纠错 · nimenha"}));
+    // Keep the truncation penalty observable with the new flip margin: the
+    // penalized -11 score leads -13.5 by only 2.5, whereas dropping the penalty
+    // would produce -8 and incorrectly overtake the complete original.
+    originalMetadata.assign(7, "LC1:0:8:-13.5");
+    offer("nimenhao", "nimenha\t1");
+    CHECK(value.candidates[0] == originals[0]);
+    CHECK(engine.candidates(1, 7, 1) == std::vector<std::string>({"你们哈", "纠错 · nimenha"}));
+    originalMetadata.assign(7, "LC1:0:8:-14.001");
+    offer("nimenhao", "nimenha\t1");
+    CHECK(value.candidates[0] == "你们哈" && value.comments[0] == "纠错 · nimenha");
     resetScores();
 
     // A complete ASCII dictionary match is an explicit original path. It may
@@ -1721,9 +1731,73 @@ void testCorrectionMenu() {
     originals = savedOriginals;
     resetScores();
 
-    // The best correction can win first. Space and numeric selection must use
-    // the displayed menu, and the preview must follow its new first candidate.
-    originalMetadata[0] = "LC1:0:8:-11";
+    // Complete originals keep their blind-choice priority for a tiny lead,
+    // a sub-threshold lead, and the exact three-point boundary. The correction
+    // remains selectable immediately after the protected original.
+    for (const auto* topWeight : {"-8.001", "-10.999", "-11"}) {
+        resetScores(); originalMetadata[0] = std::string("LC1:0:8:") + topWeight;
+        offer("numenhao", "nimenhao\t1");
+        CHECK(value.candidates == std::vector<std::string>({originals[0], "你们好", originals[1]}));
+        CHECK(value.comments[0].empty() && value.comments[1] == "纠错 · nimenhao");
+        CHECK(value.preview == originals[0]);
+        value = engine.key(1, ' ', 0, false);
+        CHECK(selectedInput == "numenhao" && f.selectedGlobal == 0);
+        offer("numenhao", "nimenhao\t1");
+        value = engine.key(1, '2', 0, false);
+        CHECK(selectedInput == "nimenhao" && f.selectedGlobal == 0);
+    }
+    // The margin protects lower complete originals too, not only Top-1.
+    resetScores(); originalMetadata[1] = "LC1:0:8:-8.001";
+    offer("numenhao", "nimenhao\t1");
+    CHECK(engine.candidates(1, 0, 4) == std::vector<std::string>({originals[0], "", originals[1], "",
+        "你们好", "纠错 · nimenhao", originals[2], ""}));
+
+    // Strong corrections can still lead, but even three strong variants may
+    // insert only one item before each surviving original in a complete menu.
+    for (const auto* topWeight : {"-40", "-1"}) {
+        resetScores(); originalMetadata.assign(7, "LC1:0:8:-50");
+        originalMetadata[0] = std::string("LC1:0:8:") + topWeight;
+        offer("numenhao", variants);
+        const bool correctionFirst = std::string(topWeight) == "-40";
+        const std::vector<std::string> interleaved = correctionFirst ?
+            std::vector<std::string>{"你们好", "纠错 · nimenhao", originals[0], "", "你们号", "纠错 · nimehhao",
+                originals[1], "", "你们哈", "纠错 · nimenha", originals[2], "", originals[3], "",
+                originals[4], "", originals[5], "", originals[6], ""} :
+            std::vector<std::string>{originals[0], "", "你们好", "纠错 · nimenhao", originals[1], "",
+                "你们号", "纠错 · nimehhao", originals[2], "", "你们哈", "纠错 · nimenha",
+                originals[3], "", originals[4], "", originals[5], "", originals[6], ""};
+        checkSlices(interleaved);
+        CHECK(value.preview == (correctionFirst ? "你们好" : originals[0]));
+        if (correctionFirst) {
+            value = engine.action(1, value.revision, 11, 4, "");
+            CHECK(selectedInput == "nimenha" && f.selectedGlobal == 0);
+            offer("numenhao", variants);
+            value = engine.action(1, value.revision, 11, 5, "");
+            CHECK(selectedInput == "numenhao" && f.selectedGlobal == 2);
+        }
+    }
+    // Text equality cannot turn prefix coverage into full coverage. Even when
+    // the root context looks complete, LC1 prefix-only input keeps the old
+    // aggressive rescue path, with all three corrections before the originals.
+    resetScores(); originalMetadata.assign(7, "LC1:0:3:-1");
+    offer("numenhao", variants);
+    checkSlices({"你们好", "纠错 · nimenhao", "你们号", "纠错 · nimehhao", "你们哈", "纠错 · nimenha",
+        originals[0], "", originals[1], "", originals[2], "", originals[3], "", originals[4], "",
+        originals[5], "", originals[6], ""});
+    CHECK(value.preview == "你们好");
+
+    // Implicit adjacent-transposition cost is still one edit, so a clearly
+    // stronger spelling wins without a frontend-supplied weighted cost.
+    resetScores(); originalMetadata[0] = "LC1:0:8:-12";
+    offer("nimnehao", "nimenhao");
+    CHECK(value.candidates[0] == "你们好" && value.preview == "你们好");
+    value = engine.key(1, ' ', 0, false);
+    CHECK(selectedInput == "nimenhao" && f.selectedGlobal == 0);
+
+    // The best correction can win first once it clears the new margin.
+    // Space and numeric selection must use the displayed menu, and the preview
+    // must follow its new first candidate.
+    resetScores(); originalMetadata[0] = "LC1:0:8:-12";
     offer("numenhao", variants);
     CHECK(value.candidates[0] == "你们好" && value.preview == "你们好");
     value = engine.key(1, ' ', 0, false);
@@ -1731,7 +1805,7 @@ void testCorrectionMenu() {
     offer("numenhao", variants);
     value = engine.key(1, '2', 0, false);
     CHECK(selectedInput == "numenhao" && f.selectedGlobal == 0);
-    // Exact ties favor the zero-edit original, without a special protected slot.
+    // Exact ties also favor the zero-edit original.
     originalMetadata[0] = "LC1:0:8:-8";
     offer("numenhao", variants);
     CHECK(value.candidates[0] == originals[0] && value.candidates[1] == "你们好");
@@ -1749,8 +1823,24 @@ void testCorrectionMenu() {
     // Preserve native original ordering even if a schema's scores are not monotone.
     originalMetadata[1] = "LC1:0:8:-1";
     offer("numenhao", variants);
-    CHECK(engine.candidates(1, 0, 4) == std::vector<std::string>({originals[0], "", originals[1], "",
-        "你们好", "纠错 · nimenhao", "你们号", "纠错 · nimehhao"}));
+    CHECK(engine.candidates(1, 0, 5) == std::vector<std::string>({originals[0], "", originals[1], "",
+        "你们好", "纠错 · nimenhao", originals[2], "", "你们号", "纠错 · nimehhao"}));
+
+    // A same-text promotion must not remove a complete original first and
+    // thereby evade the insertion margin. Keep its original spelling/comment.
+    for (int slot : {0, 1, 3}) {
+        resetScores(); originals[slot] = "你们好"; originalMetadata[slot] = "LC1:0:8:-8.001";
+        offer("numenhao", "nimenhao\t1");
+        std::vector<std::string> unchanged;
+        for (const auto& word : originals) unchanged.insert(unchanged.end(), {word, ""});
+        checkSlices(unchanged);
+        CHECK(value.comments == std::vector<std::string>(3, ""));
+    }
+    resetScores(); originals[0] = "你们好"; originalMetadata[0] = "LC1:0:8:-12";
+    offer("numenhao", "nimenhao\t1");
+    CHECK(value.candidates[0] == "你们好" && value.comments[0] == "纠错 · nimenhao");
+    value = engine.key(1, ' ', 0, false);
+    CHECK(selectedInput == "nimenhao" && f.selectedGlobal == 0);
 
     // Same-text originals compete at zero edit cost. A complete duplicate wins
     // normally; a partial duplicate is replaced and selected by recomposition.
@@ -1799,7 +1889,8 @@ void testCorrectionMenu() {
     // Weighted keyboard evidence and later, better explanations of the same word survive.
     metadata["nimenhao"] = "LC1:0:8:-10"; metadata["nimenha"] = "LC1:0:7:-8";
     offer("numenhao", "nimenha\t2.875\nnimenhao\t2.375");
-    CHECK(engine.candidates(1, 3, 2) == std::vector<std::string>({"你们好", "纠错 · nimenhao", "你们哈", "纠错 · nimenha"}));
+    CHECK(engine.candidates(1, 3, 3) == std::vector<std::string>({"你们好", "纠错 · nimenhao", originals[3], "",
+        "你们哈", "纠错 · nimenha"}));
     for (const auto& invalid : {"nan", "inf", "-1", "101", "1 trailing", "1\t2", ""}) {
         offer("numenhao", std::string("nimenha\t") + invalid + "\nnimenhao\t2.375");
         CHECK(engine.candidates(1, 3, 2) == std::vector<std::string>({"你们好", "纠错 · nimenhao", originals[3], ""}));
