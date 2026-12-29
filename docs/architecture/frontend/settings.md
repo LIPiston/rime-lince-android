@@ -26,3 +26,6 @@
 | 语音输入 | `KeyboardGroupFragment(GROUP_VOICE)`、`VoiceInputProviderManager` | 选择外部 Android 语音服务。 |
 
 `double_pinyin_preedit` 由“方案开关”显示为“**双拼显示拼音编码”，`RimeSwitchPreferences` 负责读写；`SettingsSearchIndex` 同步提供搜索入口和滚动定位。
+
+
+智能增强页提供默认开启的「个性化触控热区」开关及确认清空入口。开关只控制 26 键 spatial learning；隐私许可仍由 `DirectRimeBackend` 独立判定。清空通过 owner 接口立即撤权并移除内存模型，再等待有界 IO actor 完成 `noBackupFilesDir/keyboard-spatial/model-v1` 删除后反馈结果。

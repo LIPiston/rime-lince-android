@@ -11,3 +11,8 @@
 `HostContextCollector.capture` 只保留光标前最多 16 个汉字，并按 input session、editor session、connection、selection 和权限 revision 去重。`cursorStart < 0 || cursorEnd < 0` 时立即返回 `null`，不读取编辑器；`HostContextCollectorTest` 覆盖负光标场景。
 
 上下文进入后端前仍需通过 snapshot 的 permission、generation、composition 和 clearing 校验；失效时清空上下文并取消待处理重排。
+
+
+### 个性化触控热区学习
+
+`DirectRimeBackend` 是唯一许可 owner：只在普通、已解锁、非敏感编辑器且原生 `hostContextAllowed`/policy revision 允许时发布包含 generation、input epoch、policy revision、consent token 的 `SpatialLearningPermit`。触摸来源由输入 FIFO 在对应 `sendKey` 前提交；owner 只对原生已处理且 raw/caret 证明为末尾 ASCII 字母真实删除、随后相邻字母重新输入的序列产生强样本。`DirectRimeSpatialLearning` 只持有短暂对齐账本和有界空间聚合，异步使用现有 owner scope 落盘到 `noBackupFilesDir/keyboard-spatial/model-v1`；撤权同步清内存与账本，设置页确认清空后异步擦除文件。

@@ -32,7 +32,7 @@ internal data class KeyHitGeometry(
             y >= centerY - height / 2 && y < centerY + height / 2
 }
 
-internal enum class SpatialDecisionSource { BASELINE, SPATIAL, SPATIAL_WITH_PRIOR }
+enum class SpatialDecisionSource { BASELINE, SPATIAL, SPATIAL_WITH_PRIOR }
 internal data class SpatialHitDecision(
     val keyId: SpatialKeyId?,
     val character: Char?,

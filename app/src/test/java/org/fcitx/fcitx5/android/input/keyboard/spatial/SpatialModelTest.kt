@@ -123,6 +123,17 @@ class SpatialModelTest {
         assertEquals(8L, model.version)
     }
 
+    @Test fun detachedCopyPreservesVersionAndCannotMutateOwner() {
+        val model = SpatialModel()
+        repeat(3) { assertTrue(model.update(sample(), 7)) }
+        val copy = model.detachedCopy()
+        assertEquals(model.version, copy.version)
+        assertEquals(model.records(), copy.records())
+        copy.clear()
+        assertEquals(3L, model.state(profile, a).count)
+        assertEquals(0, copy.records().size)
+    }
+
     @Test fun restoreValidatesEntireAggregateBeforeReplacingLiveData() {
         val model = SpatialModel()
         model.update(sample(), 7)

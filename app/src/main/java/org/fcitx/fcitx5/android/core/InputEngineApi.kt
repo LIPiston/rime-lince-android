@@ -16,6 +16,8 @@ private class ImmediateStateSnapshot(
     override val candidateActionContext get() = delegate.candidateActionContext
     override val candidateTabActionContext get() = delegate.candidateTabActionContext
     override val acceptsInput get() = delegate.acceptsInput
+    override val spatialLearningPermit get() = delegate.spatialLearningPermit
+    override val spatialModel get() = delegate.spatialModel
     override val isReady get() = delegate.isReady
     override val inputMethodEntryCached get() = frame.inputMethodEntry
     override val statusAreaActionsCached get() = frame.statusAreaActions

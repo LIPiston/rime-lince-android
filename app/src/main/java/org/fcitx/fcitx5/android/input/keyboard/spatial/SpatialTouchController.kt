@@ -5,7 +5,7 @@ import org.fcitx.fcitx5.android.core.SpatialLearningPermit
 import org.fcitx.fcitx5.android.core.SpatialSessionIdentity
 
 /** Ephemeral action provenance only; never pass to persistence or include in diagnostic logs. */
-internal data class TouchOrigin(
+data class TouchOrigin(
     val touchId: Long,
     val pointerId: Int,
     val monotonicTimeMs: Long,

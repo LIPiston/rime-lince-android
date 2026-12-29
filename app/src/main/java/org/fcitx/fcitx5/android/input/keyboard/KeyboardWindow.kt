@@ -11,7 +11,10 @@ import android.view.Gravity
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.FrameLayout
+import androidx.lifecycle.lifecycleScope
 import androidx.transition.Slide
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.core.CapabilityFlag
 import org.fcitx.fcitx5.android.core.CapabilityFlags
@@ -22,7 +25,9 @@ import org.fcitx.fcitx5.android.core.StrokeActionContext
 import org.fcitx.fcitx5.android.core.StrokeActionTarget
 import org.fcitx.fcitx5.android.core.StrokeFilterState
 import org.fcitx.fcitx5.android.core.StrokeOperation
+import org.fcitx.fcitx5.android.daemon.FcitxDaemon
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
+import org.fcitx.fcitx5.android.input.keyboard.spatial.TouchOrigin
 import org.fcitx.fcitx5.android.input.bar.KawaiiBarComponent
 import org.fcitx.fcitx5.android.input.broadcast.InputBroadcastReceiver
 import org.fcitx.fcitx5.android.input.broadcast.PreeditEmptyStateComponent
@@ -114,6 +119,7 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(KeyboardWin
             else -> return null
         }
         keyboards[name] = keyboard
+        syncSpatialStateTo(keyboard)
         keyboard.candidateFilterSourceListener = {
             if (currentKeyboard === keyboard) applyAuxActions(lastAuxActions)
         }
@@ -261,18 +267,35 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(KeyboardWin
         reapplyReturnKeyDrawable()
     }
 
-    private val keyActionListener = KeyActionListener { it, source ->
-        when (it) {
-            is KeyAction.LayoutSwitchAction -> switchLayout(it.act, fromUserKey = true)
-            is KeyAction.LayerSwitchAction -> handleLayerSwitchAction(it)
-            is KeyAction.StrokeFilter -> service.postStrokeAction(it.target)
-            is KeyAction.AuxBarTrigger -> {
-                it.target?.let(service::postCandidateTabAction)
-            }
-            KeyAction.MacroConsumedAction -> consumeOneShotLayerIfNeeded(it)
-            else -> {
-                commonKeyActionListener.listener.onKeyAction(it, source)
-                consumeOneShotLayerIfNeeded(it)
+    private var spatialStateJob: Job? = null
+
+    private fun syncSpatialStateTo(keyboard: BaseKeyboard) {
+        keyboard.spatialRuntime.permit = FcitxDaemon.spatialLearningPermit.value
+        keyboard.spatialRuntime.model = FcitxDaemon.spatialModel.value
+    }
+
+    private val keyActionListener = object : KeyActionListener {
+        override fun onKeyAction(action: KeyAction, source: KeyActionListener.Source) {
+            onKeyAction(action, source, null)
+        }
+
+        override fun onKeyAction(
+            action: KeyAction,
+            source: KeyActionListener.Source,
+            touchOrigin: TouchOrigin?,
+        ) {
+            when (action) {
+                is KeyAction.LayoutSwitchAction -> switchLayout(action.act, fromUserKey = true)
+                is KeyAction.LayerSwitchAction -> handleLayerSwitchAction(action)
+                is KeyAction.StrokeFilter -> service.postStrokeAction(action.target)
+                is KeyAction.AuxBarTrigger -> {
+                    action.target?.let(service::postCandidateTabAction)
+                }
+                KeyAction.MacroConsumedAction -> consumeOneShotLayerIfNeeded(action)
+                else -> {
+                    commonKeyActionListener.listener.onKeyAction(action, source, touchOrigin)
+                    consumeOneShotLayerIfNeeded(action)
+                }
             }
         }
     }
@@ -895,7 +918,11 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(KeyboardWin
         keyboardAttached = true
         refreshT9Tracking()
         preeditEmpty = preeditState.isEmpty
+        commonKeyActionListener.spatialTouchCapturer = { origin ->
+            currentKeyboard?.spatialRuntime?.captureRecord(origin)
+        }
         currentKeyboard?.let {
+            syncSpatialStateTo(it)
             it.keyActionListener = keyActionListener
             it.popupActionListener = popupActionListener
             it.auxBarListener = { scrollable, pinned ->
@@ -906,6 +933,19 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(KeyboardWin
                 }
             }
             it.onAttach()
+        }
+        spatialStateJob?.cancel()
+        spatialStateJob = service.lifecycleScope.launch {
+            launch {
+                FcitxDaemon.spatialLearningPermit.collect { permit ->
+                    keyboards.values.forEach { it.spatialRuntime.permit = permit }
+                }
+            }
+            launch {
+                FcitxDaemon.spatialModel.collect { model ->
+                    keyboards.values.forEach { it.spatialRuntime.model = model }
+                }
+            }
         }
         applyAuxActions(lastAuxActions)
         notifyBarLayoutChanged()
@@ -928,6 +968,9 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(KeyboardWin
 
     override fun onDetached() {
         keyboardAttached = false
+        spatialStateJob?.cancel()
+        spatialStateJob = null
+        commonKeyActionListener.spatialTouchCapturer = null
         trackT9Symbols(false)
         currentKeyboard?.let {
             it.onDetach()

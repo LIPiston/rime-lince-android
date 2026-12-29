@@ -4,6 +4,8 @@
  */
 package org.fcitx.fcitx5.android.input.keyboard
 
+import org.fcitx.fcitx5.android.input.keyboard.spatial.TouchOrigin
+
 fun interface KeyActionListener {
 
     enum class Source {
@@ -11,4 +13,8 @@ fun interface KeyActionListener {
     }
 
     fun onKeyAction(action: KeyAction, source: Source)
+
+    fun onKeyAction(action: KeyAction, source: Source, touchOrigin: TouchOrigin?) {
+        onKeyAction(action, source)
+    }
 }

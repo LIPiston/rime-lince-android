@@ -1179,7 +1179,11 @@ int64_t Engine::captureInputStatistics(bool requested) const {
 std::optional<RawInput> Engine::rawInput(int64_t generation, int64_t revision) {
     owner();
     if (gate(generation) != Ready || revision != revision_ ||
-        !RIME_API_AVAILABLE(api_, get_input) || !RIME_API_AVAILABLE(api_, get_caret_pos)) return std::nullopt;
+        settingsSession_ || sessionNoLearning_.load() ||
+        !RIME_API_AVAILABLE(api_, get_input) || !RIME_API_AVAILABLE(api_, get_caret_pos) ||
+        !RIME_API_AVAILABLE(api_, get_option) ||
+        api_->get_option(session_, "private_mode") || api_->get_option(session_, "_no_learning"))
+        return std::nullopt;
     auto text = safe(api_->get_input(session_));
     const auto caret = api_->get_caret_pos(session_);
     if (caret > text.size() || text.size() > static_cast<size_t>(std::numeric_limits<int>::max())) return std::nullopt;

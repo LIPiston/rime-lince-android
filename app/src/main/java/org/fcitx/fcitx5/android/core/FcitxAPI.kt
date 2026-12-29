@@ -5,6 +5,18 @@
 package org.fcitx.fcitx5.android.core
 
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import org.fcitx.fcitx5.android.input.keyboard.spatial.SpatialModel
+import org.fcitx.fcitx5.android.input.keyboard.spatial.SpatialProfileKey
+import org.fcitx.fcitx5.android.input.keyboard.spatial.SpatialKeyId
+import org.fcitx.fcitx5.android.input.keyboard.spatial.TouchOrigin
+
+private object SpatialDefaults {
+    val permit = MutableStateFlow(SpatialLearningPermit.DENIED).asStateFlow()
+    val model = MutableStateFlow(SpatialModel()).asStateFlow()
+}
 
 /**
  * Snapshot state that is safe to read without dispatching to the fcitx owner thread.
@@ -29,6 +41,11 @@ interface FcitxImmediateState {
     val acceptsInput: Boolean get() = true
     /** Native privacy permission for transient host context, captured with the display frame. */
     val hostContextPermission: HostContextPermission get() = HostContextPermission()
+
+    /** Live owner-issued authorization, independent of host-context personalization settings. */
+    val spatialLearningPermit: StateFlow<SpatialLearningPermit> get() = SpatialDefaults.permit
+    /** Detached aggregate snapshots; consumers must not mutate a published instance. */
+    val spatialModel: StateFlow<SpatialModel> get() = SpatialDefaults.model
 
     val isReady: Boolean
 
@@ -83,6 +100,17 @@ interface FcitxAPI : FcitxImmediateState {
     suspend fun resetPredictionLearning(generation: Long) {}
     /** Explicitly confirmed maintenance through the native owner. */
     suspend fun clearPredictionLearning(): Boolean = false
+
+    /** Call in the existing key FIFO immediately before sendKey, with the ACTION_DOWN permit. */
+    suspend fun recordSpatialTouch(
+        origin: TouchOrigin, profile: SpatialProfileKey, neighbors: List<SpatialKeyId>,
+        keyWidth: Float, keyHeight: Float, centerX: Float, centerY: Float,
+        permit: SpatialLearningPermit = SpatialLearningPermit.DENIED,
+    ) {}
+    /** Immediately discard in-memory evidence; erase aggregates asynchronously. */
+    fun clearSpatialModel() {}
+    /** Confirmed settings action waits for actual erasure, including any earlier IO. */
+    suspend fun clearSpatialModelAndAwait(): Boolean = false
 
     /** Only the visible vertical T9 bar needs command-prefix information. */
     suspend fun setT9SymbolTracking(enabled: Boolean) {}

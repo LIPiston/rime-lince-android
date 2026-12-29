@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: LGPL-2.1-or-later */
 package org.fcitx.fcitx5.android.core
 
-internal data class SpatialSessionIdentity(
+data class SpatialSessionIdentity(
     val generation: Long,
     val inputEpoch: Long,
     val policyRevision: Long,
@@ -13,7 +13,7 @@ internal data class SpatialSessionIdentity(
  * live private_mode/_no_learning, unlock state and explicit spatial-learning consent. This immutable
  * value is not an alternative engine gate; consumers also compare it with the current identity.
  */
-internal data class SpatialLearningPermit(
+data class SpatialLearningPermit(
     val allowed: Boolean,
     val generation: Long,
     val inputEpoch: Long,

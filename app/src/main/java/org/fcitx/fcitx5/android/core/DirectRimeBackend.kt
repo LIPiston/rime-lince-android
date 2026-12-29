@@ -9,6 +9,14 @@ import android.os.Build
 import android.os.SystemClock
 import androidx.tracing.trace
 import kotlinx.coroutines.*
+import android.os.UserManager
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import org.fcitx.fcitx5.android.data.spatial.SpatialModelStore
+import org.fcitx.fcitx5.android.input.keyboard.spatial.KeyHitGeometry
+import org.fcitx.fcitx5.android.input.keyboard.spatial.SpatialProfileKey
+import org.fcitx.fcitx5.android.input.keyboard.spatial.SpatialKeyId
+import org.fcitx.fcitx5.android.input.keyboard.spatial.TouchOrigin
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.first
@@ -61,6 +69,10 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
                 refreshPresentation(forceCandidates = true)
         }
     }
+    private val spatialPreferenceListener = ManagedPreference.OnChangeListener<Boolean> { _, _ ->
+        revokeSpatialLearning()
+        engineScope.launch { syncSpatialLearning() }
+    }
     private val assetPrewarmer = DirectRimeAssetPrewarmer(this.context, engineScope)
     private val correctionUsage by lazy { CorrectionUsageRecorder.get(this.context) }
     private val shortSessionCapture by lazy { ShortSessionCaptureRecorder.get(this.context) }
@@ -72,6 +84,78 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
     private val epoch = AtomicLong()
     private val bindingLock = Any()
     private val keyGate = InputKeyGate()
+    private val spatialConsent = AtomicLong(1)
+    private val spatialPermit = MutableStateFlow(SpatialLearningPermit.DENIED)
+    override val spatialLearningPermit = spatialPermit.asStateFlow()
+    private val spatialLearning = DirectRimeSpatialLearning(
+        engineScope, { spatialPermit.value }, ::spatialStorageAvailable,
+        { model ->
+            check(spatialStorageAvailable()) { "Spatial storage unavailable" }
+            val store = SpatialModelStore(this.context, model)
+            object : DirectRimeSpatialLearning.Storage {
+                override fun load() = store.load()
+                override fun save(permit: SpatialLearningPermit, identity: SpatialSessionIdentity) = store.save(permit, identity)
+                override fun clear() = store.clear()
+            }
+        },
+    )
+    override val spatialModel get() = spatialLearning.model
+
+    private fun spatialStorageAvailable(): Boolean = !directBootMode &&
+        (Build.VERSION.SDK_INT < 24 || (!context.isDeviceProtectedStorage &&
+            runCatching { context.getSystemService(UserManager::class.java)?.isUserUnlocked == true }.getOrDefault(false)))
+
+    /** May be invoked by lifecycle/settings threads; grants are exclusively issued on the owner. */
+    private fun revokeSpatialLearning() = synchronized(bindingLock) {
+        spatialPermit.value = SpatialLearningPermit.DENIED
+        spatialConsent.incrementAndGet()
+        spatialLearning.invalidate()
+    }
+
+    private fun syncSpatialLearning(value: Snapshot? = snapshot) = synchronized(bindingLock) {
+        val allowed = spatialStorageAvailable() && started && !maintenance && !internalPanelActive &&
+            !bypassesRime() && appliedNoLearning != true &&
+            flags.flags and CapabilityFlag.PasswordOrSensitive.flag == 0UL &&
+            binding?.let { it.generation == inputSession && it.needsRime &&
+                it.flags.flags and CapabilityFlag.PasswordOrSensitive.flag == 0UL } == true &&
+            value?.ready == true && value.generation == inputSession && value.hostContextAllowed &&
+            !value.ascii && AppPrefs.isInitialized() && AppPrefs.getInstance().internal.spatialTouchEnabled.getValue() &&
+            !spatialLearning.clearing
+        if (!allowed) {
+            if (spatialPermit.value.allowed) revokeSpatialLearning()
+            return@synchronized
+        }
+        val permit = SpatialLearningPermit(true, inputSession, epoch.get(),
+            value.hostContextPolicyRevision, spatialConsent.get())
+        if (spatialPermit.value != permit) {
+            revokeSpatialLearning()
+            spatialPermit.value = permit.copy(inputEpoch = epoch.get(), consentToken = spatialConsent.get())
+        }
+        spatialLearning.synchronizePermission(spatialPermit.value)
+    }
+
+    override suspend fun recordSpatialTouch(
+        origin: TouchOrigin, profile: SpatialProfileKey, neighbors: List<SpatialKeyId>,
+        keyWidth: Float, keyHeight: Float, centerX: Float, centerY: Float, permit: SpatialLearningPermit,
+    ) = onOwner {
+        syncSpatialLearning()
+        if (!permit.allowed || spatialPermit.value != permit) return@onOwner
+        val geometry = try { KeyHitGeometry(origin.physicalKeyId, origin.resolvedChar,
+            centerX, centerY, keyWidth, keyHeight, true, neighbors.toList()) }
+        catch (_: IllegalArgumentException) { spatialLearning.clearTransient(); return@onOwner }
+        spatialLearning.record(origin, profile, geometry, permit)
+    }
+
+    override fun clearSpatialModel() {
+        revokeSpatialLearning()
+        spatialLearning.clear()
+    }
+    override suspend fun clearSpatialModelAndAwait(): Boolean {
+        revokeSpatialLearning()
+        val result = spatialLearning.clear().await()
+        onOwner { syncSpatialLearning() }
+        return result
+    }
     private data class Binding(val generation: Long, val program: String, val flags: CapabilityFlags, val needsRime: Boolean)
     private class ImportProfilePreparation(
         val archivePath: String,
@@ -83,6 +167,7 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
     @Volatile private var binding: Binding? = null
     override val inputSession get() = epoch.get()
     override fun invalidateInputSession(): Long {
+        revokeSpatialLearning()
         val generation = synchronized(bindingLock) {
             epoch.incrementAndGet().also { binding = null; keyGate.invalidate(it) }
         }
@@ -101,6 +186,7 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
             val requested = needsRime || binding?.let { it.generation == generation && it.needsRime } == true
             val next = Binding(generation, program, flags, requested)
             if (next != binding) {
+                revokeSpatialLearning()
                 binding = next
                 keyGate.prepare(generation, requested)
                 publicationState.invalidateHostContext(generation)
@@ -119,6 +205,7 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
     }
     override fun setInternalPanelActive(active: Boolean) {
         internalPanelActive = active
+        if (active) revokeSpatialLearning() else engineScope.launch { syncSpatialLearning() }
     }
     override fun onKeyboardTouchStarted() {
         if (!directBootMode) assetPrewarmer.inputStarted()
@@ -173,7 +260,7 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
             override var configuredEvoFamily: Boolean
                 get() = this@DirectRimeBackend.configuredEvoFamily
                 set(value) { this@DirectRimeBackend.configuredEvoFamily = value }
-            override fun clearSnapshot() { snapshot = null }
+            override fun clearSnapshot() { revokeSpatialLearning(); snapshot = null }
             override fun clearStartupError() { startupError = "" }
             override fun refreshSchemas() = this@DirectRimeBackend.refreshSchemas()
             override fun resetSlotPresentationCaches() = this@DirectRimeBackend.resetEngineSlotPresentationCaches()
@@ -321,6 +408,7 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
             override val inputSession get() = this@DirectRimeBackend.inputSession
             override fun enterMaintenance(): Pair<Long, Binding?> {
                 maintenance = true
+                revokeSpatialLearning()
                 assetPrewarmer.invalidate()
                 keyGate.block()
                 return synchronized(bindingLock) {
@@ -392,6 +480,7 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
         if (AppPrefs.isInitialized()) {
             AppPrefs.getInstance().keyboard.autoCorrection.registerOnChangeListener(correctionPreferenceListener)
             AppPrefs.getInstance().internal.predictionLearningEnabled.registerOnChangeListener(predictionLearningPreferenceListener)
+            AppPrefs.getInstance().internal.spatialTouchEnabled.registerOnChangeListener(spatialPreferenceListener)
         }
         // Emission is independent of the native owner. A slow UI never drops commits
         // and cannot deadlock the owner by requesting a candidate page while collecting.
@@ -552,6 +641,7 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
 
     private fun begin(generation: Long) {
         if (!started || generation != inputSession) return
+        revokeSpatialLearning()
         hostContext = null
         val request = binding?.takeIf { it.generation == generation }
         if (request?.needsRime == false) { clearBinding(generation); return }
@@ -630,6 +720,7 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
     }
 
     private fun clearBinding(generation: Long) {
+        revokeSpatialLearning()
         correctionJob?.cancel()
         assetPrewarmer.invalidate()
         hostContext = null
@@ -645,6 +736,7 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
         Logx.i(LogTag.RimeLifecycle, "binding_inactive generation=$generation native_create=false")
     }
     private fun act(action: Int, index: Int = 0, value: String = "", forceCandidates: Boolean = false): Snapshot? {
+        if (action != 19) spatialLearning.clearTransient()
         if (action != 19) {
             correctionJob?.cancel()
             publicationState.clearCorrectionTransition()
@@ -674,6 +766,7 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
             HostContextPermission(it.generation, it.hostContextPolicyRevision, it.hostContextAllowed)
         }
         snapshot = value
+        syncSpatialLearning(value)
         val currentPermission = HostContextPermission(
             value.generation, value.hostContextPolicyRevision, value.hostContextAllowed,
         )
@@ -795,6 +888,13 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
             // Match engine.cpp rimeMask bits (Shift|CapsLock|Ctrl|Alt|Super); ignore NumLock/Virtual.
             val rimeSignificantModifiers = (1U shl 0) or (1U shl 1) or (1U shl 2) or (1U shl 3) or (1U shl 6)
             val noModifierStates = (states and rimeSignificantModifiers) == 0U
+            syncSpatialLearning(previous)
+            val touchPermit = spatialPermit.value
+            val observeTouch = !bypass && touchPermit.allowed && previous?.ready == true &&
+                spatialLearning.needsObservation(sym, up)
+            val rawBefore = if (observeTouch && !up && noModifierStates &&
+                (sym in 'a'.code..'z'.code || sym == 0xff08))
+                Native.rawInput(previous.generation, previous.revision) else null
             val rerankTargetNative = if (!up && !bypass && noModifierStates && previous != null) {
                 val map = activeRerankMap
                 if (map != null && expected == map.generation &&
@@ -831,6 +931,13 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
                 if (!up) scheduleCorrection(result)
                 publish(result, release = up)
             }
+            if (observeTouch && result?.ready == true && result.generation == expected &&
+                result.gate != 3 && spatialPermit.value == touchPermit && result.commit.isEmpty()) {
+                val rawAfter = if (!up && rawBefore != null && result.handled) Native.rawInput(result.generation, result.revision) else null
+                spatialLearning.observeKey(sym, up, noModifierStates, result.handled,
+                    rawBefore?.text, rawAfter?.text, rawBefore?.caretBytes ?: -1, rawAfter?.caretBytes ?: -1,
+                    SystemClock.uptimeMillis(), touchPermit)
+            } else if (!up) spatialLearning.clearTransient()
             if (!up && result?.ready == true) {
                 bindingKeys++
                 if (BuildConfig.INPUT_DIAGNOSTICS && (bindingKeys <= 3 || nativeAt - queuedAt >= 100_000_000L))
@@ -1365,12 +1472,14 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
     } }
     override suspend fun focusOutIn() = reset()
     override suspend fun setCapFlags(flags: CapabilityFlags) { onOwner {
+        revokeSpatialLearning()
         this.flags = flags
         val noLearning = directBootMode || flags.flags and CapabilityFlag.PasswordOrSensitive.flag != 0UL
         if (noLearning) assetPrewarmer.invalidate()
         if (snapshot?.ready == true && appliedNoLearning != noLearning) {
             if (act(18, if (noLearning) 1 else 0)?.ready == true) appliedNoLearning = noLearning
         }
+        syncSpatialLearning()
     } }
     override suspend fun statusArea() = statusAreaActionsCached
     override suspend fun activateAction(id: Int) {

@@ -1051,6 +1051,16 @@ object SettingsSearchIndex {
             route = groupRoute(SettingsGroupSpecs.ID_AI), preferenceKey = "prediction_learning_clear"
         ),
         SettingsSearchEntry(
+            R.string.spatial_touch_enabled, P_AI,
+            listOf("触控", "热区", "个性化", "26键", "spatial", "touch"),
+            route = groupRoute(SettingsGroupSpecs.ID_AI), preferenceKey = "spatial_touch_enabled"
+        ),
+        SettingsSearchEntry(
+            R.string.spatial_touch_clear, P_AI,
+            listOf("触控", "热区", "清空", "删除", "spatial", "touch"),
+            route = groupRoute(SettingsGroupSpecs.ID_AI), preferenceKey = "spatial_touch_clear"
+        ),
+        SettingsSearchEntry(
             R.string.lince_fuzzy_settings, P_INPUT + R.string.lince_input_correction,
             listOf("模糊音", "旧时拼写", "旧拼写", "声母", "韵母", "音节", "fuzzy", "legacy"),
             route = groupRoute(SettingsGroupSpecs.ID_FUZZY)

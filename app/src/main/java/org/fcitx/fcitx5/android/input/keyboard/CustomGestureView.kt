@@ -6,6 +6,7 @@ package org.fcitx.fcitx5.android.input.keyboard
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.RectF
 import android.os.Build
 import android.os.SystemClock
 import android.view.MotionEvent
@@ -145,6 +146,24 @@ open class CustomGestureView(ctx: Context) : FrameLayout(ctx) {
     private var tapPointerId = -1
     private var trackingOverlappingTap = false
     private var overlappingTap: OverlappingTap? = null
+    private var spatialAcceptedBounds: RectF? = null
+    internal var spatialTapClickDispatch = false
+        private set
+
+    private fun dispatchTapClick() {
+        spatialTapClickDispatch = true
+        try { performClick() } finally { spatialTapClickDispatch = false }
+    }
+
+    internal val spatialClickEligible: Boolean
+        get() = isPressed && !touchMovedOutside && !longPressFired && !longPressTriggered &&
+            !repeatStarted && !swipeRepeatTriggered && !gestureConsumed && !holdSwipeArmed
+
+    internal fun setSpatialAcceptedBounds(left: Float?, top: Float?, right: Float?, bottom: Float?) {
+        spatialAcceptedBounds = if (left != null && top != null && right != null && bottom != null &&
+            left.isFinite() && top.isFinite() && right.isFinite() && bottom.isFinite() && right > left && bottom > top
+        ) RectF(left - touchSlop, top - touchSlop, right + touchSlop, bottom + touchSlop) else null
+    }
 
     private data class OverlappingTap(val pointerId: Int, val x: Float, val y: Float, val downTime: Long)
 
@@ -175,6 +194,7 @@ open class CustomGestureView(ctx: Context) : FrameLayout(ctx) {
     }
 
     private fun pointInView(x: Float, y: Float): Boolean {
+        spatialAcceptedBounds?.let { if (it.contains(x, y)) return true }
         return -touchSlop <= x &&
                 -touchSlop <= y &&
                 x < (width + touchSlop) &&
@@ -470,11 +490,11 @@ open class CustomGestureView(ctx: Context) : FrameLayout(ctx) {
                             onDoubleTapListener?.invoke(this)
                         } else {
                             maybeDoubleTap = true
-                            performClick()
+                            dispatchTapClick()
                         }
                         lastClickTime = now
                     } else {
-                        performClick()
+                        dispatchTapClick()
                     }
                 }
                 return true

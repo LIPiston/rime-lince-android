@@ -88,6 +88,9 @@ abstract class KeyView(
      */
     open val themedIconSlot: String? get() = null
     internal var hasExplicitIconSlot = false
+    /** Assigned from the actual primary action, never a decorative label. */
+    internal var spatialLetter: Char? = null
+    internal var onSpatialGeometryChanged: (() -> Unit)? = null
     internal open val displaysExplicitImage: Boolean get() = false
     open val themedLetterIconSlots: List<String>? get() = null
     open val canWidenIconSlot: Boolean get() = false
@@ -756,6 +759,7 @@ abstract class KeyView(
     }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        if (changed) onSpatialGeometryChanged?.invoke()
         boundsValid = false
         if (layoutMarginLeft != 0f || layoutMarginRight != 0f) {
             val w = right - left

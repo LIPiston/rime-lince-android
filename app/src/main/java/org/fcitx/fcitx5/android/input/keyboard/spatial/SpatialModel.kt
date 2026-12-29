@@ -5,13 +5,13 @@ import java.util.Collections
 import kotlin.math.abs
 import kotlin.math.sqrt
 
-internal enum class SpatialSide { NONE, LEFT, RIGHT }
-internal enum class SpatialOrientation { PORTRAIT, LANDSCAPE }
-internal enum class SpatialLayoutVariant { DOCKED, SPLIT }
-internal enum class SpatialOneHandMode { OFF, LEFT, RIGHT }
+enum class SpatialSide { NONE, LEFT, RIGHT }
+enum class SpatialOrientation { PORTRAIT, LANDSCAPE }
+enum class SpatialLayoutVariant { DOCKED, SPLIT }
+enum class SpatialOneHandMode { OFF, LEFT, RIGHT }
 
 /** Identifies a physical instance, including a duplicated split-layout letter. */
-internal data class SpatialKeyId(
+data class SpatialKeyId(
     val row: Int,
     val column: Int,
     val side: SpatialSide = SpatialSide.NONE,
@@ -23,7 +23,7 @@ internal data class SpatialKeyId(
 }
 
 /** The caller supplies an opaque layout digest, never a layout name or editor identity. */
-internal data class SpatialProfileKey(
+data class SpatialProfileKey(
     val orientation: SpatialOrientation,
     val layoutVariant: SpatialLayoutVariant,
     val oneHandMode: SpatialOneHandMode,
@@ -35,10 +35,10 @@ internal data class SpatialProfileKey(
     }
 }
 
-internal enum class SpatialSampleStrength { STRONG, WEAK }
+enum class SpatialSampleStrength { STRONG, WEAK }
 
 /** Detached normalized evidence; raw input, absolute coordinates and text are deliberately absent. */
-internal data class SpatialSample(
+data class SpatialSample(
     val profile: SpatialProfileKey,
     val geometryEpoch: Long,
     val sourceKeyId: SpatialKeyId,
@@ -49,7 +49,7 @@ internal data class SpatialSample(
     val strength: SpatialSampleStrength = SpatialSampleStrength.STRONG,
 )
 
-internal data class SpatialOffset(val dx: Float, val dy: Float) {
+data class SpatialOffset(val dx: Float, val dy: Float) {
     companion object { val ZERO = SpatialOffset(0f, 0f) }
 }
 
@@ -57,7 +57,7 @@ internal data class SpatialOffset(val dx: Float, val dy: Float) {
  * Caller-confined aggregate model. Update on the existing owner; publish detached copies if another
  * thread needs a model. No geometry is invented here, and no persistence or native calls occur here.
  */
-internal class SpatialModel(val config: Config = Config()) {
+class SpatialModel(val config: Config = Config()) {
     data class Config(
         val strongAlpha: Float = 0.01f,
         val weakAlpha: Float = 0.002f,
@@ -135,6 +135,12 @@ internal class SpatialModel(val config: Config = Config()) {
         }
         advanceVersion()
         return true
+    }
+
+    /** A detached publication: neither consumers nor IO can mutate the owner model. */
+    fun detachedCopy(): SpatialModel = SpatialModel(config).also { copy ->
+        check(copy.replaceRecords(records()))
+        copy.version = version
     }
 
     fun records(): List<Record> = profiles.flatMap { (profile, keys) ->

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="spatial_touch_category">触控热区</string>
+    <string name="spatial_touch_enabled">个性化触控热区</string>
+    <string name="spatial_touch_summary">默认开启。仅在普通输入框中，根据退格后立即改按邻键的明确纠正，逐步调整 26 键字母边界；敏感与隐私输入不读取或学习。</string>
+    <string name="spatial_touch_clear">清空触控热区数据</string>
+    <string name="spatial_touch_clear_summary">删除本机保存的触控偏移与邻键纠正统计</string>
+    <string name="spatial_touch_clear_confirm">清空所有个性化触控热区数据？此操作无法撤销，之后将重新学习。</string>
+    <string name="spatial_touch_cleared">触控热区数据已清空</string>
+    <string name="spatial_touch_clear_failed">触控热区数据未能清空，请解锁后重试</string>
+</resources>

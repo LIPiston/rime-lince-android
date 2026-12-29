@@ -394,6 +394,45 @@ class SettingsEntryNavigationTest {
         }
     }
 
+    @Test fun spatialTouchDefaultsOnPreservesSavedChoiceAndRequiresClearConfirmation() {
+        val option = AppPrefs.getInstance().internal.spatialTouchEnabled
+        assertTrue(navigationStorage.edit().remove(option.key).commit())
+        assertTrue(option.defaultValue)
+        assertTrue(option.getValue())
+        page { activity, current ->
+            val host = activity.supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as NavHostFragment
+            host.navController.navigate(SettingsRoute.SettingsGroup(SettingsGroupSpecs.ID_AI))
+            val screen = current()
+            val switch = checkNotNull(screen.findPreference<SwitchPreferenceCompat>(option.key))
+            assertTrue(switch.isChecked)
+            switch.performClick()
+            assertFalse(option.getValue())
+            val clear = checkNotNull(screen.findPreference<Preference>("spatial_touch_clear"))
+            assertFalse(clear.isPersistent)
+            clear.performClick()
+            val dialog = checkNotNull(org.robolectric.shadows.ShadowDialog.getLatestDialog() as? AlertDialog)
+            assertTrue(dialog.isShowing)
+            assertEquals(activity.getString(R.string.spatial_touch_clear_confirm),
+                dialog.findViewById<TextView>(android.R.id.message)?.text.toString())
+            dialog.cancel()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertFalse(dialog.isShowing)
+            val entries = SettingsSearchIndex.entries(activity)
+            for ((title, key) in listOf(R.string.spatial_touch_enabled to option.key,
+                R.string.spatial_touch_clear to "spatial_touch_clear")) {
+                val entry = entries.single { it.titleRes == title }
+                assertEquals(SettingsRoute.SettingsGroup(SettingsGroupSpecs.ID_AI), entry.route)
+                assertEquals(key, entry.preferenceKey)
+            }
+        }
+        page { activity, current ->
+            val host = activity.supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as NavHostFragment
+            host.navController.navigate(SettingsRoute.SettingsGroup(SettingsGroupSpecs.ID_AI))
+            assertFalse(checkNotNull(current().findPreference<SwitchPreferenceCompat>(option.key)).isChecked)
+            assertFalse(option.getValue())
+        }
+    }
+
     @Test fun toolsKeepThreePanelsAndTextEditingTargetsCompletePanel() = page { activity, current ->
         current().preferenceScreen.find(activity.getString(R.string.settings_group_convenience)).performClick()
         val entries = current().preferenceScreen.entries()

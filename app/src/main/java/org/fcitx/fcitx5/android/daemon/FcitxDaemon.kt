@@ -128,6 +128,9 @@ object FcitxDaemon {
     // don't leak fcitx instance
     private val fcitxImpl by lazy { InputEngineApi(engine) }
 
+    internal val spatialLearningPermit get() = engine.spatialLearningPermit
+    internal val spatialModel get() = engine.spatialModel
+
     val currentInputSession get() = engine.inputSession
     fun prepareInputSession(generation: Long, program: String, flags: CapabilityFlags, needsRime: Boolean) =
         engine.prepareInputSession(generation, program, flags, needsRime)

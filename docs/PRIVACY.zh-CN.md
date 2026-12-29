@@ -81,3 +81,6 @@ Android 系统云备份与设备迁移仅允许包含设置界面外观快照，
 本政策随功能和数据处理方式调整，通过应用更新及项目仓库提供新版，并标注更新日期。请以正在使用版本随附的政策为准。
 
 如对隐私或数据处理有疑问，可通过项目问题反馈页联系维护者：[LIPiston/rime-lince-android Issues](https://github.com/LIPiston/rime-lince-android/issues)。该页面公开可见，请只描述问题，不要附上密码、密钥、私人输入正文或未经检查的日志和备份。
+
+
+「智能增强 → 个性化触控热区」默认开启，仅保存 26 键布局中由“真实删除末尾字母后，在短时间内改按相邻字母”确认的归一化触控偏移和混淆计数；不保存输入正文、绝对触点坐标或应用标识。聚合文件位于 Android `noBackupFilesDir/keyboard-spatial/model-v1`，有界且不进入默认 `databases` 或备份；Direct Boot、密码／PIN／敏感编辑器、`NO_PERSONALIZED_LEARNING`、Rime `private_mode`／`_no_learning` 和内部面板中均拒绝读取与学习。关闭开关会立即停止采样并清除内存模型，保留磁盘数据以便重新开启；「清空触控热区数据」需确认并删除本地文件。

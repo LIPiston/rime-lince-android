@@ -82,6 +82,9 @@ class TextKeyboard private constructor(
         get() = ownLayoutState ?: constructingLayoutState
 
     override val supportsStrokeGesture: Boolean get() = !isPreview
+    override val spatialLayoutEligible: Boolean
+        get() = !isPreview && !passwordDefaultLayout &&
+            layoutState.ime?.subMode?.icon?.equals("fcitx-rime:lince", ignoreCase = true) == true
 
     enum class CapsState { None, Once, Lock }
 

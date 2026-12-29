@@ -41,6 +41,8 @@ import org.fcitx.fcitx5.android.input.keyboard.KeyAction.ShowRimeSchemaMenuActio
 import org.fcitx.fcitx5.android.input.keyboard.KeyAction.SpaceLongPressAction
 import org.fcitx.fcitx5.android.input.keyboard.KeyAction.SymAction
 import org.fcitx.fcitx5.android.input.keyboard.KeyAction.VoiceInputHoldEnd
+import org.fcitx.fcitx5.android.input.keyboard.spatial.SpatialTouchRecord
+import org.fcitx.fcitx5.android.input.keyboard.spatial.TouchOrigin
 import org.fcitx.fcitx5.android.input.picker.PickerWindow
 import org.fcitx.fcitx5.android.input.voice.VoiceInputProviderManager
 import org.fcitx.fcitx5.android.input.wm.InputWindowManager
@@ -225,32 +227,54 @@ class CommonKeyActionListener :
         return true
     }
 
+    internal var spatialTouchCapturer: ((TouchOrigin) -> SpatialTouchRecord?)? = null
+
     val listener by lazy {
-        KeyActionListener { action, _ ->
-            // 退格边界保护：任何"非退格按键"的用户动作都表示当前退格按住序列已经结束。
-            // 关键来源是退格键抬起时键盘发出的 DeleteSelectionAction
-            // （BaseKeyboard 的 BackspaceKey 手势 Up 分支），以及其它任何键、
-            // 上屏宏、语言切换等动作。以下两类不算结束信号：
-            // - 退格键自身的按下/重复（SymAction(FcitxKey_BackSpace)）——长按期间
-            //   正是靠它们持续被吞；
-            // - MoveSelectionAction：那是手指在键上横向滑动（可能正是同一个按着退格的
-            //   手指在滑），属于按住过程中的移动，不是抬起。
-            val keepsProtection = when (action) {
-                is SymAction -> action.sym.sym == FcitxKeyMapping.FcitxKey_BackSpace
-                is MoveSelectionAction -> true
-                else -> false
+        object : KeyActionListener {
+            override fun onKeyAction(action: KeyAction, source: KeyActionListener.Source) {
+                onKeyAction(action, source, null)
             }
-            if (!keepsProtection) {
-                service.backspaceBoundaryGuard.onUserKeyAction()
-            }
-            when (action) {
-                is FcitxKeyAction -> if (!action.up && action.act.length == 1 &&
-                    HostContextCollector.isLikelyTextInputKey(action.act[0].code)
-                ) service.postFcitxTextKeyJob {
-                    sendKey(action.act, action.states.states, action.code, action.up)
-                } else service.postFcitxKeyJob {
-                    sendKey(action.act, action.states.states, action.code, action.up)
+
+            override fun onKeyAction(
+                action: KeyAction,
+                source: KeyActionListener.Source,
+                touchOrigin: TouchOrigin?,
+            ) {
+                // 退格边界保护：任何"非退格按键"的用户动作都表示当前退格按住序列已经结束。
+                // 关键来源是退格键抬起时键盘发出的 DeleteSelectionAction
+                // （BaseKeyboard 的 BackspaceKey 手势 Up 分支），以及其它任何键、
+                // 上屏宏、语言切换等动作。以下两类不算结束信号：
+                // - 退格键自身的按下/重复（SymAction(FcitxKey_BackSpace)）——长按期间
+                //   正是靠它们持续被吞；
+                // - MoveSelectionAction：那是手指在键上横向滑动（可能正是同一个按着退格的
+                //   手指在滑），属于按住过程中的移动，不是抬起。
+                val keepsProtection = when (action) {
+                    is SymAction -> action.sym.sym == FcitxKeyMapping.FcitxKey_BackSpace
+                    is MoveSelectionAction -> true
+                    else -> false
                 }
+                if (!keepsProtection) {
+                    service.backspaceBoundaryGuard.onUserKeyAction()
+                }
+                when (action) {
+                    is FcitxKeyAction -> if (!action.up && action.act.length == 1 &&
+                        HostContextCollector.isLikelyTextInputKey(action.act[0].code)
+                    ) {
+                        val spatialRecord = touchOrigin?.let { spatialTouchCapturer?.invoke(it) }
+                        service.postFcitxTextKeyJob {
+                            if (spatialRecord != null) {
+                                recordSpatialTouch(
+                                    spatialRecord.origin, spatialRecord.profile, spatialRecord.neighbors,
+                                    spatialRecord.width, spatialRecord.height,
+                                    spatialRecord.centerX, spatialRecord.centerY,
+                                    spatialRecord.permit,
+                                )
+                            }
+                            sendKey(action.act, action.states.states, action.code, action.up)
+                        }
+                    } else service.postFcitxKeyJob {
+                        sendKey(action.act, action.states.states, action.code, action.up)
+                    }
                 is SymAction -> if (!action.up && HostContextCollector.isLikelyTextInputKey(action.sym.sym)
                 ) service.postFcitxTextKeyJob {
                     sendKey(action.sym, action.states, up = action.up)
@@ -366,6 +390,7 @@ class CommonKeyActionListener :
                     }
                 }
                 else -> {}
+            }
             }
         }
     }

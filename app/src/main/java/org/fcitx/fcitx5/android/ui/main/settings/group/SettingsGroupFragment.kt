@@ -158,6 +158,41 @@ class SettingsGroupFragment : PaddingPreferenceFragment() {
                 }
             })
         }
+        if (args.id == SettingsGroupSpecs.ID_AI) {
+            val option = AppPrefs.getInstance().internal.spatialTouchEnabled
+            preferenceScreen.addPreference(PreferenceCategory(requireContext()).apply {
+                setTitle(R.string.spatial_touch_category)
+                isIconSpaceReserved = false
+            })
+            preferenceScreen.addPreference(ManagedPreferenceUi.Switch(
+                R.string.spatial_touch_enabled, option.key, option.defaultValue,
+                R.string.spatial_touch_summary,
+            ).createUi(requireContext()))
+            preferenceScreen.addPreference(Preference(requireContext()).apply {
+                key = "spatial_touch_clear"
+                isPersistent = false
+                isIconSpaceReserved = false
+                setTitle(R.string.spatial_touch_clear)
+                setSummary(R.string.spatial_touch_clear_summary)
+                setOnPreferenceClickListener {
+                    MaterialAlertDialogBuilder(requireContext())
+                        .setTitle(R.string.spatial_touch_clear)
+                        .setMessage(R.string.spatial_touch_clear_confirm)
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .setPositiveButton(android.R.string.ok) { _, _ ->
+                            viewLifecycleOwner.lifecycleScope.launch {
+                                val cleared = try { viewModel.fcitx.runOnReady { clearSpatialModelAndAwait() } }
+                                catch (cancelled: CancellationException) { throw cancelled }
+                                catch (_: Exception) { false }
+                                context?.let { Toast.makeText(it,
+                                    if (cleared) R.string.spatial_touch_cleared else R.string.spatial_touch_clear_failed,
+                                    Toast.LENGTH_LONG).show() }
+                            }
+                        }.show()
+                    true
+                }
+            })
+        }
         if (args.id == SettingsGroupSpecs.ID_SCHEME) {
             schemeSelection = SchemeSelectionPreferences(preferenceScreen, viewModel.rimeSettings)
             val switches = PreferenceCategory(requireContext()).apply {

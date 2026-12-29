@@ -1045,6 +1045,32 @@ void testReadOnlyRefresh() {
     a.get_input = nullptr; CHECK(!engine.rawInput(1, next.revision));
     engine.stop();
 }
+void testRawInputRespectsPrivacyBoundary() {
+    f = {}; auto a = api();
+    a.get_input = [](RimeSessionId) -> const char* { ++f.rawReads; return f.rawInput.c_str(); };
+    a.get_caret_pos = [](RimeSessionId) -> size_t { return f.rawCaret; };
+    Engine engine(&a); engine.start("shared", "user");
+    auto value = engine.begin(1, "editor");
+    f.rawInput = "alpha"; f.rawCaret = 5;
+    const auto before = f.rawReads;
+    CHECK(engine.rawInput(1, value.revision));
+    CHECK(f.rawReads == before + 1);
+    a.set_option(7, "private_mode", true);
+    const auto privateReads = f.rawReads;
+    CHECK(!engine.rawInput(1, value.revision) && f.rawReads == privateReads);
+    a.set_option(7, "private_mode", false);
+    a.set_option(7, "_no_learning", true);
+    const auto noLearningReads = f.rawReads;
+    CHECK(!engine.rawInput(1, value.revision) && f.rawReads == noLearningReads);
+    a.set_option(7, "_no_learning", false);
+    engine.end(1);
+    const auto settings = engine.beginSettings();
+    CHECK(settings.gate == Ready);
+    const auto settingsReads = f.rawReads;
+    CHECK(!engine.rawInput(1, settings.revision) && f.rawReads == settingsReads);
+    engine.endSettings();
+    engine.stop();
+}
 void testCandidateUsageObservation() {
     f = {}; auto a = api();
     a.select_schema = [](RimeSessionId, const char*) -> Bool { return true; };
@@ -2909,7 +2935,7 @@ int main(int argc, char** argv) {
         testSchemaPrivacySurvivesOrdinaryEditors(); testStartInChineseResetsRestoredAscii();
         testInitialOptionsPreserveSavedChoices();
         testSettingsSessionPreservesEditorGenerationAndRejectsActiveEditors();
-        testCandidateUsageObservation(); testCorrectionCoverageRules(); testCorrectionCoverageAudit(); testCorrectionMenu();
+        testRawInputRespectsPrivacyBoundary(); testCandidateUsageObservation(); testCorrectionCoverageRules(); testCorrectionCoverageAudit(); testCorrectionMenu();
         testStrokeContract();
         testInputContract(); testUvvStatisticsIsReadOnly(); testEngineLogLevel(); testMaintenanceAndAbi(); testFrontendExtensions(); testCandidateSequenceKeys(); testCandidateSequence(); testCandidateDeleteKeys(); testReadOnlyRefresh(); testOptionalInputStatistics(); testInputStatisticsUnicodeAndPresentationReuse(); testSyncCompletion(); testUserDictionaryRestore(); testSyncDirectoryIsReadFromRime(); testPresentationReuse(); testUnicode(); testOptionInvalidation(); testStatusCache(); testCandidateIteratorFailureDoesNotReclosePartialApiState(); testFrontendWritesOnlySaveableOptions(); testAsciiToggleSharesSavedOptionRule(); testSavedOptionsFlushUserYamlAtomically(); testSavedOptionsFlushFailsClosedForUnaddressableKeys(); testSavedOptionsFlushRetriesAfterWriteFailure(); testDirtyPrimeStillFlushesPendingSaveOption(); testDirtyPrimeFlushFailureKeepsBaselineUnknown(); testInternalSwitcherSaveOptionFlushesUserYaml(); testSessionReuseAndEditorIsolation(); testCrossApplicationSessionReuse(); testLearningPolicyChangesReplaceNativeSession(); testGeneratedConfigInvalidation(); testUsableDeploymentWarning(); testEvoPrismResolution(); testInputTypeSelection(); testCurrentSchemaPreference(); std::cout << "engine contract: passed\n";
     }
