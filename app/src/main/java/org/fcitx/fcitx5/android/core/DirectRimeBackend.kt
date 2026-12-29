@@ -173,7 +173,7 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
         }
         assetPrewarmer.invalidate()
         hostContext = null
-        activeRerankMap = null
+        activePersonalOrderMap = null
         publicationState.invalidateHostContext(generation)
         return generation
     }
@@ -274,38 +274,19 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
     private var activeUid = -1
     private var flags = CapabilityFlags.DefaultFlags
     private var appliedNoLearning: Boolean? = null
-    // Kept only for the current owner session. The locked public Rime API has no ordinary
-    // candidate score consumer yet, so this stage transports context without changing order.
+    // Host text is transient owner state and is read only after the native privacy permission check.
     @Volatile private var hostContext: HostContextSnapshot? = null
-    private data class ActiveRerankMap(
+    private data class ActivePersonalOrderMap(
         val generation: Long,
         val candidateVersion: Long,
         val page: Int,
         val schema: String,
         val nativeIndices: IntArray,
     )
-    @Volatile private var activeRerankMap: ActiveRerankMap? = null
-    private val contextPairTable: ConservativePairTable? by lazy {
-        try {
-            this.context.assets.open(ConservativePairTable.ASSET_PATH).use { input ->
-                ConservativePairTable.loadFromStream(input)
-            }.also {
-                if (it == null) Timber.w("Context pair table invalid: %s", ConservativePairTable.ASSET_PATH)
-            }
-        } catch (e: Exception) {
-            Timber.w("Context pair table unavailable: %s", e.javaClass.simpleName)
-            null
-        } catch (e: OutOfMemoryError) {
-            Timber.w("Context pair table out of memory: %s", e.javaClass.simpleName)
-            null
-        }
-    }
-    private fun contextPairRerankEnabled(): Boolean =
-        !directBootMode && AppPrefs.isInitialized() &&
-            AppPrefs.getInstance().internal.contextPairRerankEnabled.getValue()
+    @Volatile private var activePersonalOrderMap: ActivePersonalOrderMap? = null
+    // Personal same-code candidate ordering is always enabled after unlock; there is no UI toggle.
     private fun personalContextPreferenceEnabled(): Boolean =
-        !directBootMode && AppPrefs.isInitialized() &&
-            AppPrefs.getInstance().internal.personalContextPreferenceEnabled.getValue()
+        !directBootMode
     private var predictionGrantGeneration = Long.MIN_VALUE
     private var predictionGrant = ""
     private fun predictionLearningEnabled(): Boolean =
@@ -354,10 +335,8 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
         ) return null
         return ctx
     }
-    private fun computeActiveContextPermutation(value: Snapshot, candidates: Array<String>): IntArray? {
-        val personalEnabled = personalContextPreferenceEnabled()
-        val staticEnabled = contextPairRerankEnabled()
-        if ((!personalEnabled && !staticEnabled) || !value.ready || value.ascii || value.page != 0 ||
+    private fun computeActivePersonalOrder(value: Snapshot, candidates: Array<String>): IntArray? {
+        if (!personalContextPreferenceEnabled() || !value.ready || value.ascii || value.page != 0 ||
             value.schema != "lince" || value.preedit.isEmpty() || candidates.size < 2 ||
             value.strokeSequence.isNotEmpty() || forwardsKeysDirectly() ||
             appliedNoLearning == true ||
@@ -365,14 +344,7 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
             value.comments.any { it.startsWith("纠错 · ") }
         ) return null
         val ctx = activeHostContextFor(value) ?: return null
-        if (personalEnabled) {
-            personalContextPrefs.computeTopKPermutation(ctx.text, candidates)?.let { return it }
-        }
-        if (staticEnabled) {
-            val table = contextPairTable ?: return null
-            return ConservativePairReranker.computeTopKPermutation(ctx.text, candidates, table)
-        }
-        return null
+        return personalContextPrefs.computeTopKPermutation(ctx.text, candidates)
     }
     private var bindingKeys = 0
     private var bindingSelections = 0
@@ -700,12 +672,12 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
             HostContextPermission(it.generation, it.hostContextPolicyRevision, it.hostContextAllowed)
         }
         when {
-            snapshot == null -> { hostContext = null; activeRerankMap = null }
+            snapshot == null -> { hostContext = null; activePersonalOrderMap = null }
             snapshot.clearing -> {
                 val existing = hostContext
                 if (existing != null && existing.inputSession == snapshot.inputSession &&
                     existing.composition <= snapshot.composition
-                ) { hostContext = null; activeRerankMap = null }
+                ) { hostContext = null; activePersonalOrderMap = null }
             }
             else -> {
                 hostContext = snapshot.takeIf {
@@ -714,7 +686,7 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
                         it.inputSession == inputSession &&
                         it.permissionRevision == permission.policyRevision
                 }
-                if (hostContext == null) { activeRerankMap = null }
+                if (hostContext == null) { activePersonalOrderMap = null }
             }
         }
     }
@@ -724,7 +696,7 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
         correctionJob?.cancel()
         assetPrewarmer.invalidate()
         hostContext = null
-        activeRerankMap = null
+        activePersonalOrderMap = null
         snapshot?.let { if (started) Native.end(it.generation) }
         snapshot = null
         appliedNoLearning = null
@@ -770,8 +742,8 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
         val currentPermission = HostContextPermission(
             value.generation, value.hostContextPolicyRevision, value.hostContextAllowed,
         )
-        if (previousPermission != currentPermission) { hostContext = null; activeRerankMap = null }
-        if (!value.hostContextAllowed) { hostContext = null; activeRerankMap = null }
+        if (previousPermission != currentPermission) { hostContext = null; activePersonalOrderMap = null }
+        if (!value.hostContextAllowed) { hostContext = null; activePersonalOrderMap = null }
         // Deliberately not bypassesRime(): an editor with no schema types through the editor but
         // still needs the panel to explain why Chinese and candidates are missing.
         val directInput = forwardsKeysDirectly()
@@ -810,15 +782,15 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
                 value.comments.any { it.startsWith("纠错 · ") })
                 Native.rawInput(value.generation, value.revision)?.text else null,
         )
-        val rerankPermutation = if (directInput) null else computeActiveContextPermutation(value, value.candidates)
+        val personalOrder = if (directInput) null else computeActivePersonalOrder(value, value.candidates)
         val batch = publicationState.buildBatch(
             value, previous, client, panel, entry(value), pagingMode, optionsChanged,
-            forceCandidates, includeCommit, candidatePermutation = rerankPermutation,
+            forceCandidates, includeCommit, candidatePermutation = personalOrder,
         )
         // Bind to candidateVersion (not snapshot revision), because unhandled key-up
         // releases advance revision without changing the displayed candidates.
-        activeRerankMap = rerankPermutation?.let {
-            ActiveRerankMap(value.generation, publicationState.candidateVersion, value.page, value.schema, it)
+        activePersonalOrderMap = personalOrder?.let {
+            ActivePersonalOrderMap(value.generation, publicationState.candidateVersion, value.page, value.schema, it)
         }
         if (includeCommit && value.commit.isNotEmpty() && predictionLearningEnabled()) {
             val token = Native.predictionLearningEvent(value.generation)
@@ -895,8 +867,8 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
             val rawBefore = if (observeTouch && !up && noModifierStates &&
                 (sym in 'a'.code..'z'.code || sym == 0xff08))
                 Native.rawInput(previous.generation, previous.revision) else null
-            val rerankTargetNative = if (!up && !bypass && noModifierStates && previous != null) {
-                val map = activeRerankMap
+            val personalOrderTargetNative = if (!up && !bypass && noModifierStates && previous != null) {
+                val map = activePersonalOrderMap
                 if (map != null && expected == map.generation &&
                     publicationState.candidateVersion == map.candidateVersion &&
                     previous.page == map.page && !previous.ascii && previous.schema == map.schema
@@ -912,17 +884,17 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
             } else null
             val usage = if (up || bypass || (!enter && !selectionKey)) null else if (enter)
                 candidateUsageObservation("enter") { Native.candidateUsageEnter(it.generation, it.revision, states.toInt()) }
-            else if (rerankTargetNative != null)
+            else if (personalOrderTargetNative != null)
                 candidateUsageObservation(if (sym == 32 || sym == 0xff80) "space" else "number_key") {
-                    Native.candidateUsage(it.generation, it.revision, rerankTargetNative, pageLocal = false)
+                    Native.candidateUsage(it.generation, it.revision, personalOrderTargetNative, pageLocal = false)
                 }
             else candidateUsageObservation(if (sym == 32 || sym == 0xff80) "space" else "number_key") {
                 Native.candidateUsageKey(it.generation, it.revision, sym, states.toInt())
             }
             if (!bypass) syncPredictionLearning(previous)
             val result = if (bypass) null else interactivePriority.run {
-                if (rerankTargetNative != null)
-                    Native.action(expected, previous!!.revision, 11, rerankTargetNative, "")
+                if (personalOrderTargetNative != null)
+                    Native.action(expected, previous!!.revision, 11, personalOrderTargetNative, "")
                 else Native.key(expected, sym, states.toInt(), up)
             }
             recordCandidateUsage(usage, result)
@@ -1065,6 +1037,9 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
         val usage: CorrectionUsageRecorder.Observation?,
         val shortSession: ShortSessionCaptureRecorder.Observation?,
         val personalContext: String?,
+        /** One-based position in the menu the user actually saw, after any personal ordering. */
+        val personalDisplayedRank: Int?,
+        val personalCompetingTop1: String?,
     )
 
     private fun isCaptureForbidden(): Boolean =
@@ -1079,7 +1054,8 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
         if (!current.ready || current.ascii || current.generation != inputSession || !PinyinCorrection.supports(current.schema)) return null
         val usageState = correctionUsage.consent.value
         val shortToken = shortSessionCapture.activeTokenOrNull()
-        val personalCtx = if (personalContextPreferenceEnabled() && current.schema == "lince") {
+        val personalCtx = if (personalContextPreferenceEnabled() && current.schema == "lince" &&
+            current.comments.none { it.startsWith("纠错 · ") }) {
             activeHostContextFor(current)?.text
         } else null
         if (!usageState.enabled && shortToken == null && personalCtx == null) return null
@@ -1115,7 +1091,11 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
                         candidateIndex = rank,
                     )
                 }
-                PendingCapture(data[1], usage, shortSession, personalCtx)
+                val personalRank = if (personalCtx == null || rank < 0) null
+                    else displayedPersonalRank(current, rank)
+                val competitor = if (personalRank != null && personalRank >= 2)
+                    displayedPersonalTop1(current) else null
+                PendingCapture(data[1], usage, shortSession, personalCtx, personalRank, competitor)
             }
         } catch (_: Exception) { null }
     }
@@ -1133,15 +1113,36 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
             shortSessionCapture.offer(it)
         }
         pending.personalContext?.let { ctx ->
-            if (result.preedit.isEmpty() && personalContextPreferenceEnabled()) {
-                personalContextPrefs.recordSelection(ctx, result.commit)
+            if (result.preedit.isEmpty() && personalContextPreferenceEnabled() && pending.personalDisplayedRank != null) {
+                personalContextPrefs.recordSelection(
+                    context = ctx,
+                    candidate = result.commit,
+                    displayedRank = pending.personalDisplayedRank,
+                    competingTop1 = pending.personalCompetingTop1,
+                )
             }
         }
     }
 
+    private fun currentPersonalOrder(value: Snapshot): ActivePersonalOrderMap? = activePersonalOrderMap?.takeIf {
+        it.generation == value.generation && it.candidateVersion == publicationState.candidateVersion &&
+            it.page == value.page && it.schema == value.schema && !value.ascii
+    }
+
+    private fun displayedPersonalRank(value: Snapshot, nativeRank: Int): Int {
+        val order = currentPersonalOrder(value)?.nativeIndices
+        val displayIndex = order?.indexOf(nativeRank)?.takeIf { it >= 0 } ?: nativeRank
+        return displayIndex + 1
+    }
+
+    private fun displayedPersonalTop1(value: Snapshot): String? {
+        val nativeIndex = currentPersonalOrder(value)?.nativeIndices?.firstOrNull() ?: 0
+        return value.candidates.getOrNull(nativeIndex)
+    }
+
     override suspend fun select(idx: Int): Boolean {
         if (idx < 0) return false
-        val map = activeRerankMap
+        val map = activePersonalOrderMap
         val current = snapshot
         if (map != null && current != null && current.generation == map.generation &&
             publicationState.candidateVersion == map.candidateVersion && current.page == map.page &&
@@ -1223,9 +1224,9 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
         val selectionContext = CandidateActionContext(expected.generation, expectedVersion)
         val count = limit.coerceIn(1, 256)
         if (offset < 0 || offset > Int.MAX_VALUE - count) return emptyArray()
-        // Fast path for single-item or small page-0 reads when reranking is active:
-        // reuse activeRerankMap directly without an extra onOwner hop or Native.candidates call.
-        val activeMap = activeRerankMap
+        // Fast path for single-item or small page-0 reads when personal ordering is active:
+        // reuse activePersonalOrderMap directly without an extra onOwner hop or Native.candidates call.
+        val activeMap = activePersonalOrderMap
         if (activeMap != null && offset == 0 && count <= activeMap.nativeIndices.size &&
             expected.page == activeMap.page && expected.generation == activeMap.generation &&
             expectedVersion == activeMap.candidateVersion && !expected.ascii &&
@@ -1265,9 +1266,9 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
                 }
             }
         }
-        // Reuse the activeRerankMap already computed by publish() — zero extra onOwner hop,
-        // zero extra Native.candidates JNI call, and zero work when no rerank is active.
-        val map = activeRerankMap
+        // Reuse the activePersonalOrderMap already computed by publish() — zero extra onOwner hop,
+        // zero extra Native.candidates JNI call, and zero work when no personal order is active.
+        val map = activePersonalOrderMap
         if (map != null && offset < map.nativeIndices.size && expected.page == map.page &&
             expected.generation == map.generation && expectedVersion == map.candidateVersion &&
             !expected.ascii && expected.schema == map.schema && page.isNotEmpty()
@@ -1302,50 +1303,6 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
             }
         }
         return page.toTypedArray()
-    }
-
-    /**
-     * Read-only, on-demand A2 shadow evaluation on the single owner.
-     * Never alters candidate order, never persists input, and stays default-deny
-     * whenever privacy permission, snapshot, or hostContext is missing or stale.
-     */
-    internal suspend fun evaluateConservativePairShadow(
-        pairTable: Map<String, Map<String, Int>>,
-        minCount: Int = ConservativePairReranker.DEFAULT_MIN_COUNT,
-        topK: Int = ConservativePairReranker.DEFAULT_TOP_K,
-    ): ConservativePairReranker.Proposal? = onOwner {
-        val current = snapshot ?: return@onOwner null
-        val expectedVersion = publicationState.candidateVersion
-        if (!current.ready || !started || maintenance || current.generation != inputSession) return@onOwner null
-        val ctx = hostContext
-        val allowed = current.hostContextAllowed &&
-            ctx != null &&
-            !ctx.clearing &&
-            ctx.inputSession == current.generation &&
-            ctx.permissionRevision == current.hostContextPolicyRevision
-        val clampedK = topK.coerceIn(1, 32)
-        val raw = if (allowed) {
-            if (!interactionTargets.candidatePageStillCurrent(current, expectedVersion)) return@onOwner null
-            Native.candidates(current.generation, 0, clampedK).toList().chunked(2)
-        } else {
-            emptyList()
-        }
-        val items = raw.mapIndexedNotNull { index, pair ->
-            pair.firstOrNull()?.let { text ->
-                ConservativePairReranker.CandidateItem(text = text, nativeIndex = index)
-            }
-        }
-        val rerankSnapshot = ConservativePairReranker.Snapshot(
-            generation = current.generation,
-            revision = current.revision,
-            candidateVersion = expectedVersion,
-            schema = current.schema,
-            permissionAllowed = allowed,
-            permissionRevision = current.hostContextPolicyRevision,
-            context = if (allowed) ctx.text else null,
-            candidates = items,
-        )
-        ConservativePairReranker.shadowRerank(rerankSnapshot, pairTable, minCount = minCount, topK = clampedK)
     }
 
     override suspend fun getCandidateActions(idx: Int): Array<CandidateAction> {

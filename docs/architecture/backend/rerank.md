@@ -1,21 +1,20 @@
-# 候选上下文重排
+# 个人上下文候选定序
 
 导航：[文档索引](../../DOCUMENTATION.zh-CN.md) · [后端总览](README.md) · [架构总览](../README.md) · [运行时与上下文](runtime.md) · [方案与资源](schemas.md)
 
-Android 运行时只保留静态词对和可选个人偏好重排。原神经重排运行库、模型下载／导入、设置与异步刷新链路已移除；旧偏好 XML 中的遗留键被忽略，不影响升级。旧版本下载的模型缓存不再读取，不在升级时主动删除。
+静态通用词对表已从 Android 运行时、资产和维护工具中移除。`PersonalContextPreferenceStore` 只在普通非隐私 `lince` 会话中，利用已获 native 许可的宿主短前文，对正在输入的同音同码候选做个人条件定序。原生 Rime 顺序仍是基础顺序，没有个人证据时完全保留。
 
 | 节点 | 责任 |
 | --- | --- |
-| `DirectRimeBackend.computeActiveContextPermutation` | 唯一 owner 在当前非隐私 `lince` 会话第一页、无纠错覆盖与笔画筛选时计算展示顺序。 |
-| `ConservativePairTable` | 按需读取 `lince-context-pairs.bin` 的 LCP1 紧凑词对权重。 |
-| `ConservativePairReranker` | Top-5 内仅为与首选同字长的候选计分；须满足最小计数并严格胜过原首选，同分稳定保留原序。 |
-| `PersonalContextPreferenceStore` | 默认关闭的个人上下文偏好，确认次数和衰减分数达标后参与；独立有界存储。 |
-| `ActiveRerankMap` | 保留真实 native 序号，并校验 generation、candidateVersion、页码和方案，点选仍回到原生候选。 |
+| `DirectRimeBackend.computeActiveContextPermutation` | 唯一 owner 检查会话和宿主许可，在第一页、无纠错覆盖时计算个人候选顺序。 |
+| `PersonalContextPreferenceStore` | 保存有界、按时间衰减的 `(context, candidate)` 证据；文件为 `noBackupFilesDir/personal-context-prefs/pairs.tsv`。 |
+| `ActivePersonalOrderMap` | 绑定真实 native 序号、generation、candidateVersion、页码和方案，保证用户点选展示候选时仍提交正确的原生候选。 |
+| `HostContextCollector` | 每个普通输入组合最多读取一次光标前连续汉字；native 隐私许可无效时不读取。 |
 
-上下文词对重排与个人上下文偏好均默认关闭，保留已保存的用户选择。启用任一项时才按权限读取当前编辑器的短前文；权限异常默认拒绝。个人偏好先尝试命中，再回退静态词对；没有足够证据时保留 Rime 顺序。此路径同步计算，无第二次神经推理刷新；性能仍须按设备门禁验证。
+仅单字前文中的常见虚词不触发定序；至少两个有效汉字的尾部上下文仍可用。主动选择非首位候选每次加 `1.5`，接受首位每次加 `0.25`；对同一上下文中等码点长度的既有竞争首选乘 `0.6`。候选需达到至少两次选择和 `1.5` 分，且领先原 Top-1 至少 `0.5` 分才会翻转；长度按 Unicode 码点比较。容量上限为 2000 条，半衰期 30 天。
 
-`lince-correction-prior.bin` 虽也使用 LCP1 魔数，却是 `PinyinCorrectionPrior` 的音节搭配先验，用于纠错变体探测顺序；不是上述词对表，也不受上下文重排开关控制。Qwen `.gram` 长句模型和 `translator/contextual_suggestions` 属于 Rime 模型配置，见[方案与资源](schemas.md)。
+排序无用户可见开关，解锁后默认启用；“智能增强”保留清空入口。密码／PIN／敏感编辑器、`NO_PERSONALIZED_LEARNING`、Direct Boot、Rime `private_mode`／`_no_learning`、内部面板、纠错覆盖和无效宿主权限路径均不读取或写入。
 
-个人联想学习补充空编码时的接续词，不重排正在输入的候选；设置、提交确认与隐私边界见[方案联想维护](../../development/PREDICTION.zh-CN.md)。离线训练／蒸馏工具及其来源许可仍保留，不构成 Android 运行时依赖。
+`lince-correction-prior.bin` 与本功能无关：它是 `PinyinCorrectionPrior` 使用的音节搭配搜索先验，继续保留。Qwen `.gram` 长句模型及 `translator/contextual_suggestions` 属于 Rime 模型配置，见[方案与资源](schemas.md)。个人联想学习补充空编码时的接续词，不改正在输入的候选排序，见[方案联想维护](../../development/PREDICTION.zh-CN.md)。
 
-回归入口：`ConservativePairRerankerTest`、`PersonalContextPreferenceStoreTest`、`HostContextInputServiceTest`、`DirectRimePublicationStateTest`；设备入口保留 `ContextPairRerankDeviceTest` 和 `RerankPowerMatrixDeviceTest` 的静态词对／个人偏好场景。
+回归入口：`PersonalContextPreferenceStoreTest`、`HostContextInputServiceTest`、`SettingsEntryNavigationTest`、`DirectRimePublicationContractTest`。

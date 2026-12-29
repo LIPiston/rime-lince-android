@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="personal_context_preference_category">个人上下文偏好</string>
+    <string name="personal_context_preference_summary">根据已确认的选词，在同音同码候选中逐步调整顺序；只在本机私有目录保存，隐私与敏感会话不读取或学习。</string>
+    <string name="personal_context_preference_clear">清空个人上下文偏好</string>
+    <string name="personal_context_preference_clear_summary">确认后删除本机保存的所有个人上下文词对记录</string>
+    <string name="personal_context_preference_clear_confirm">删除本机保存的全部个人上下文偏好记录？此操作无法撤销。</string>
+    <string name="personal_context_preference_cleared">已清空个人上下文偏好</string>
+</resources>

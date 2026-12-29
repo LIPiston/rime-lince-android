@@ -16,10 +16,18 @@ class PersonalContextPreferenceStoreTest {
     val tempFolder = TemporaryFolder()
 
     private fun newStore(nowRef: LongArray = longArrayOf(1_000_000L)): Pair<PersonalContextPreferenceStore, File> {
-        val file = File(tempFolder.root, "pairs.tsv")
+        val file = File(tempFolder.newFolder(), "pairs.tsv")
         val store = PersonalContextPreferenceStore(file, clockMs = { nowRef[0] }, asyncIo = false)
         return store to file
     }
+
+    private fun scoreFor(file: File, context: String, candidate: String): Double? =
+        file.takeIf { it.isFile }?.readLines()?.firstNotNullOfOrNull { line ->
+            val fields = line.split('\t')
+            if (fields.size == 5 && fields[0] == context && fields[1] == candidate) {
+                fields[3].toDoubleOrNull()
+            } else null
+        }
 
     @Test
     fun requiresTwoConfirmationsAndEnforcesSameLengthGuard() {
@@ -37,6 +45,74 @@ class PersonalContextPreferenceStoreTest {
         // Shorter prefix candidate must never jump over longer Top-1 even with many selections.
         repeat(5) { store.recordSelection("不动产", "登") }
         assertArrayEquals(intArrayOf(1, 0, 2), store.computeTopKPermutation("不动产", cands))
+    }
+
+    @Test
+    fun ignoresStandaloneCommonFunctionWordButKeepsLongerContext() {
+        val (store, _) = newStore()
+        repeat(2) { store.recordSelection("的", "词句", displayedRank = 2) }
+        assertEquals(0, store.entryCount())
+
+        repeat(2) { store.recordSelection("你的", "词句", displayedRank = 2) }
+        assertArrayEquals(
+            intArrayOf(1, 0),
+            store.computeTopKPermutation("你的", arrayOf("词语", "词句")),
+        )
+    }
+
+    @Test
+    fun usesUnicodeCodePointLengthRatherThanUtf16Length() {
+        val (store, _) = newStore()
+        repeat(2) { store.recordSelection("上下文", "你好", displayedRank = 2) }
+
+        // Both strings have UTF-16 length 2, but one versus two Unicode code points.
+        assertEquals(2, "😀".length)
+        assertEquals(2, "你好".length)
+        assertNull(store.computeTopKPermutation("上下文", arrayOf("😀", "你好")))
+    }
+
+    @Test
+    fun activeChoiceIsStrongerAndOrderingRequiresMinimumMargin() {
+        val (store, file) = newStore()
+        store.recordSelection("工作流", "主动词", displayedRank = 2)
+        store.recordSelection("工作流", "默认词", displayedRank = 1)
+        assertEquals(1.5, scoreFor(file, "工作流", "主动词")!!, 0.0001)
+        assertEquals(0.25, scoreFor(file, "工作流", "默认词")!!, 0.0001)
+
+        val (atMargin, _) = newStore()
+        repeat(10) { atMargin.recordSelection("工作流", "默认词", displayedRank = 1) }
+        repeat(2) { atMargin.recordSelection("工作流", "主动词", displayedRank = 2) }
+        assertArrayEquals(
+            intArrayOf(1, 0),
+            atMargin.computeTopKPermutation("工作流", arrayOf("默认词", "主动词")),
+        )
+
+        val (belowMargin, _) = newStore()
+        repeat(11) { belowMargin.recordSelection("工作流", "默认词", displayedRank = 1) }
+        repeat(2) { belowMargin.recordSelection("工作流", "主动词", displayedRank = 2) }
+        assertNull(belowMargin.computeTopKPermutation("工作流", arrayOf("默认词", "主动词")))
+    }
+
+    @Test
+    fun activelyChosenCandidateDownweightsAndEventuallyEvictsSameLengthCompetitor() {
+        val (store, file) = newStore()
+        store.recordSelection("工作流", "竞争词", displayedRank = 2)
+        store.recordSelection(
+            "工作流", "主动词", displayedRank = 2, competingTop1 = "竞争词",
+        )
+        assertEquals(0.9, scoreFor(file, "工作流", "竞争词")!!, 0.0001)
+
+        repeat(3) {
+            store.recordSelection(
+                "工作流", "主动词", displayedRank = 2, competingTop1 = "竞争词",
+            )
+        }
+        assertNull(scoreFor(file, "工作流", "竞争词"))
+        assertEquals(1, store.entryCount())
+        assertArrayEquals(
+            intArrayOf(1, 0),
+            store.computeTopKPermutation("工作流", arrayOf("竞争词", "主动词")),
+        )
     }
 
     @Test

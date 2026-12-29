@@ -116,7 +116,7 @@ internal class LicenseNoticeViewer(private val context: Context) {
             }
         }
         return parts.joinToString("/").takeIf {
-            it.startsWith("bundled/") || it.startsWith("clearurls/") || it.startsWith("candidate-rerank/")
+            it.startsWith("bundled/") || it.startsWith("clearurls/")
         }
     }
 

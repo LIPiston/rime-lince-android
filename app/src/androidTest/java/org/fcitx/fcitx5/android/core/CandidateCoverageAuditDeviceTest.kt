@@ -54,14 +54,14 @@ class CandidateCoverageAuditDeviceTest {
             line.substring(0, index) to line.substring(index + 1)
         }.toMap()
 
-    @Test fun auditedSeedV1CoveragePreservesTheRealSession() {
+    @Test fun auditedCorrectionCoverageSeedPreservesTheRealSession() {
         val className = javaClass.name
-        val methodName = "auditedSeedV1CoveragePreservesTheRealSession"
+        val methodName = "auditedCorrectionCoverageSeedPreservesTheRealSession"
         val selector = InstrumentationRegistry.getArguments().getString("class")
         assertTrue("Run this method alone in a fresh instrumentation invocation",
             selector == className || selector == "$className#$methodName")
         val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val seedBytes = instrumentation.context.assets.open("candidate-rerank/seed-v1.json")
+        val seedBytes = instrumentation.context.assets.open("correction-coverage/seed-v1.json")
             .use { it.readBytes() }
         val seed = Json.parseToJsonElement(seedBytes.decodeToString()).jsonObject
         val datasetId = seed.getValue("datasetId").jsonPrimitive.content
@@ -171,7 +171,7 @@ class CandidateCoverageAuditDeviceTest {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         assertEquals(BuildConfig.APPLICATION_ID, context.packageName)
-        val base = File(context.filesDir, "candidate-rerank-c1-a")
+        val base = File(context.filesDir, "correction-coverage-c1-a")
         check(base.deleteRecursively() || !base.exists())
         check(base.mkdirs())
         val work = File(base, "work")

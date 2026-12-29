@@ -44,10 +44,6 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
         val lastPickerType = string("last_picker_type", PickerWindow.Key.Emoji.name)
         val clipboardCategoryBarCollapsed = bool("clipboard_category_bar_collapsed", false)
         val verboseLog = bool("verbose_log", false)
-        // Optional A2 Top-5 context pair reranker; preserve upstream Rime ordering by default.
-        val contextPairRerankEnabled = bool("context_pair_rerank_enabled", false)
-        // Stage 3 personal `(context, candidate)` selection bias (default OFF, noBackupFilesDir only).
-        val personalContextPreferenceEnabled = bool("personal_context_preference_enabled", false)
         // Owner-authorized local prediction bigrams; never enabled by a resource update.
         val spatialTouchEnabled = bool("spatial_touch_enabled", true)
         val predictionLearningEnabled = bool("prediction_learning_enabled", false)

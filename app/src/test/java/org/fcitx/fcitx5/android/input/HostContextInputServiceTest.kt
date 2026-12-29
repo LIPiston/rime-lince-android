@@ -14,7 +14,6 @@ import org.fcitx.fcitx5.android.core.CapabilityFlags
 import org.fcitx.fcitx5.android.core.HostContextSnapshot
 import org.fcitx.fcitx5.android.core.HostContextPermission
 import org.fcitx.fcitx5.android.daemon.FcitxDaemon
-import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.input.cursor.CursorTracker
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.editor.EditorApplicationShadow
 import org.junit.Assert.assertEquals
@@ -43,7 +42,6 @@ class HostContextInputServiceTest {
 
     private fun service(
         flags: CapabilityFlags = CapabilityFlags.DefaultFlags,
-        contextCollectionEnabled: Boolean = true,
         permissionAllowed: Boolean = true,
     ): FcitxInputMethodService =
         Robolectric.buildService(FcitxInputMethodService::class.java).get().also { service ->
@@ -66,7 +64,6 @@ class HostContextInputServiceTest {
                 override suspend fun <T> runOnReady(block: suspend FcitxAPI.() -> T): T = error("No engine")
                 override fun runIfReady(block: suspend FcitxAPI.() -> Unit) = error("No engine")
             }
-            service.hostContextCollectionForTesting = contextCollectionEnabled
             ReflectionHelpers.setField(service, "capabilityFlags", flags.flags.toLong())
             ReflectionHelpers.getField<CursorTracker>(service, "selection").resetTo(12)
         }
@@ -80,47 +77,13 @@ class HostContextInputServiceTest {
             .apply { isAccessible = true }
             .invoke(service) as HostContextSnapshot?
 
-    @Test fun disabledContextPreferencesDoNotReadEditorText() {
-        val prefs = AppPrefs.getInstance().internal
-        val options = listOf(prefs.contextPairRerankEnabled, prefs.personalContextPreferenceEnabled)
-        val saved = options.map { it.getValue() }
-        try {
-            options.forEach { it.setValue(false) }
-            val started = service(contextCollectionEnabled = false)
-            val connection = ReadingConnection(started)
-            attach(started, connection)
-
-            assertNull(capture(started))
-            assertEquals(0, connection.reads)
-        } finally {
-            options.zip(saved).forEach { (option, value) -> option.setValue(value) }
-        }
-    }
-
-    @Test fun eitherContextPreferenceIndependentlyEnablesCollectionAndDisablingStopsIt() {
-        val prefs = AppPrefs.getInstance().internal
-        val options = listOf(prefs.contextPairRerankEnabled, prefs.personalContextPreferenceEnabled)
-        val saved = options.map { it.getValue() }
-        try {
-            options.forEach { it.setValue(false) }
-            options.forEach { option ->
-                option.setValue(true)
-                val started = service(contextCollectionEnabled = false)
-                val connection = ReadingConnection(started)
-                attach(started, connection)
-                assertEquals(option.key, "编辑器前文", capture(started)?.text)
-                assertEquals(1, connection.reads)
-
-                option.setValue(false)
-                val stopped = service(contextCollectionEnabled = false)
-                val stoppedConnection = ReadingConnection(stopped)
-                attach(stopped, stoppedConnection)
-                assertNull(capture(stopped))
-                assertEquals(0, stoppedConnection.reads)
-            }
-        } finally {
-            options.zip(saved).forEach { (option, value) -> option.setValue(value) }
-        }
+    @Test fun personalContextCollectionIsEnabledByDefaultWithNativePermission() {
+        val started = service()
+        val connection = ReadingConnection(started)
+        attach(started, connection)
+        assertEquals("编辑器前文", capture(started)?.text)
+        assertNull(capture(started))
+        assertEquals(1, connection.reads)
     }
 
     @Test fun ordinaryEditorContextIsReadOncePerComposition() {

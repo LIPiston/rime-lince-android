@@ -207,73 +207,24 @@ class SettingsEntryNavigationTest {
         assertNull(appearance.preferenceKey)
     }
 
-    @Test fun contextPreferencesKeepSavedChoicesWhenOpeningAndRebuildingAiPage() {
-        val options = listOf(
-            AppPrefs.getInstance().internal.contextPairRerankEnabled,
-            AppPrefs.getInstance().internal.personalContextPreferenceEnabled,
-        )
-        options.forEach { it.setValue(!it.defaultValue) }
-        // A new Activity must also read the saved choices, without writing defaults back.
-        repeat(2) {
-            page { activity, current ->
-                val host = activity.supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as NavHostFragment
-                repeat(2) {
-                    host.navController.navigate(SettingsRoute.SettingsGroup(SettingsGroupSpecs.ID_AI))
-                    val fragment = current()
-                    options.forEach { option ->
-                        val switch = checkNotNull(fragment.findPreference<SwitchPreferenceCompat>(option.key))
-                        assertEquals(option.key, !option.defaultValue, switch.isChecked)
-                        assertEquals(option.key, !option.defaultValue, option.getValue())
-                        assertEquals(option.key, !option.defaultValue,
-                            navigationStorage.getBoolean(option.key, option.defaultValue))
-                    }
-                    assertTrue(host.navController.popBackStack())
-                    current()
-                }
-            }
-        }
-    }
-
-    @Test fun contextPreferenceClicksAndResetsPersistAcrossChildAndGroupNavigation() = page { activity, current ->
-        val options = listOf(
-            AppPrefs.getInstance().internal.contextPairRerankEnabled,
-            AppPrefs.getInstance().internal.personalContextPreferenceEnabled,
-        )
-        assertTrue(navigationStorage.edit().apply { options.forEach { remove(it.key) } }.commit())
+    @Test fun personalContextOrderingIsDefaultOnAndHasNoVisibleToggle() = page { activity, current ->
+        // Old installs may retain this hidden key. Runtime ordering ignores it and stays enabled.
+        assertTrue(navigationStorage.edit()
+            .putString("personal_context_preference_enabled", "legacy-hidden")
+            .putString("context_pair_rerank_enabled", "legacy-hidden").commit())
         val host = activity.supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as NavHostFragment
-        fun openAiPage(): PreferenceFragmentCompat {
-            host.navController.navigate(SettingsRoute.SettingsGroup(SettingsGroupSpecs.ID_AI))
-            return current()
-        }
-        fun assertChoices(fragment: PreferenceFragmentCompat, defaults: Boolean) {
-            options.forEach { option ->
-                val expected = if (defaults) option.defaultValue else !option.defaultValue
-                val switch = checkNotNull(fragment.findPreference<SwitchPreferenceCompat>(option.key))
-                assertEquals(option.key, expected, switch.isChecked)
-                assertEquals(option.key, expected, option.getValue())
-                assertEquals(option.key, expected, navigationStorage.getBoolean(option.key, !expected))
-            }
-        }
-        val fragment = openAiPage()
-        options.forEach { option ->
-            checkNotNull(fragment.findPreference<SwitchPreferenceCompat>(option.key)).performClick()
-        }
-        assertChoices(fragment, defaults = false)
-        host.navController.navigate(SettingsRoute.LinceInputSettings("grammar"))
-        current()
-        assertTrue(host.navController.popBackStack())
-        assertChoices(current(), defaults = false)
-        assertTrue(host.navController.popBackStack())
-        current()
-        val rebuilt = openAiPage()
-        assertChoices(rebuilt, defaults = false)
-        options.forEach { option ->
-            checkNotNull(rebuilt.findPreference<SwitchPreferenceCompat>(option.key)).restore()
-        }
-        assertChoices(rebuilt, defaults = true)
-        assertTrue(host.navController.popBackStack())
-        current()
-        assertChoices(openAiPage(), defaults = true)
+        host.navController.navigate(SettingsRoute.SettingsGroup(SettingsGroupSpecs.ID_AI))
+        val ai = current()
+        assertNotNull(ai.findPreference<Preference>("personal_context_preference_info"))
+        assertNotNull(ai.findPreference<Preference>("personal_context_preference_clear"))
+        assertNull(ai.findPreference<Preference>("personal_context_preference_enabled"))
+        assertNull(ai.findPreference<Preference>("context_pair_rerank_enabled"))
+        val index = SettingsSearchIndex.entries(activity)
+        assertTrue(index.none { it.preferenceKey == "personal_context_preference_enabled" ||
+            it.preferenceKey == "context_pair_rerank_enabled" })
+        val clear = index.single { it.titleRes == R.string.personal_context_preference_clear }
+        assertEquals(SettingsRoute.SettingsGroup(SettingsGroupSpecs.ID_AI), clear.route)
+        assertEquals("personal_context_preference_clear", clear.preferenceKey)
     }
 
     @Test fun appearanceGroupKeepsThemeCustomizationWithoutIconThemeBundles() = page { activity, _ ->
@@ -294,7 +245,6 @@ class SettingsEntryNavigationTest {
             R.string.candidates_window, R.string.pinyin_auto_correction, R.string.lince_fuzzy_settings)
             .map(activity::getString), preferences.filterNot { it is PreferenceCategory }.map { it.title })
         assertNull(fragment.findPreference<Preference>("rime_switches"))
-        assertNull(fragment.findPreference<Preference>("context_pair_rerank_enabled"))
         assertNull(fragment.findPreference<Preference>("personal_context_preference_enabled"))
         assertEquals(activity.getString(R.string.candidates_window_summary),
             fragment.preferenceScreen.find(activity.getString(R.string.candidates_window)).summary)
@@ -327,26 +277,17 @@ class SettingsEntryNavigationTest {
         current().preferenceScreen.find(activity.getString(R.string.settings_group_ai)).performClick()
         val ai = current()
         assertEquals(activity.getString(R.string.settings_group_ai), ai.settingsPageToolbar().title)
-        val options = listOf(AppPrefs.getInstance().internal.contextPairRerankEnabled,
-            AppPrefs.getInstance().internal.personalContextPreferenceEnabled)
-        options.forEach { option ->
-            val switch = checkNotNull(ai.findPreference<SwitchPreferenceCompat>(option.key))
-            assertTrue(switch.isPersistent)
-            assertEquals(option.defaultValue, switch.isChecked)
-        }
+        assertNotNull(ai.findPreference<Preference>("personal_context_preference_info"))
+        assertNull(ai.findPreference<Preference>("personal_context_preference_enabled"))
+        assertNull(ai.findPreference<Preference>("context_pair_rerank_enabled"))
         assertNotNull(ai.findPreference<Preference>("personal_context_preference_clear"))
         assertNull(ai.findPreference<Preference>("pinyin_auto_correction"))
         val index = SettingsSearchIndex.entries(activity)
-        for ((title, key) in listOf(
-            R.string.context_pair_rerank_enabled to "context_pair_rerank_enabled",
-            R.string.personal_context_preference_enabled to "personal_context_preference_enabled",
-            R.string.personal_context_preference_clear to "personal_context_preference_clear")) {
-            val entry = index.single { it.titleRes == title }
-            assertEquals(SettingsRoute.SettingsGroup(SettingsGroupSpecs.ID_AI), entry.route)
-            assertEquals(listOf(R.string.settings_search_group_android, R.string.settings_group_ai), entry.pathRes)
-            assertEquals(key, entry.preferenceKey)
-            assertNotNull(ai.findPreference<Preference>(key))
-        }
+        val entry = index.single { it.titleRes == R.string.personal_context_preference_clear }
+        assertEquals(SettingsRoute.SettingsGroup(SettingsGroupSpecs.ID_AI), entry.route)
+        assertEquals(listOf(R.string.settings_search_group_android, R.string.settings_group_ai), entry.pathRes)
+        assertEquals("personal_context_preference_clear", entry.preferenceKey)
+        assertNotNull(ai.findPreference<Preference>(checkNotNull(entry.preferenceKey)))
         for (query in listOf("Qwen", "千问")) {
             assertTrue(index.filter { it.matches(activity, query) }.any {
                 it.route == SettingsRoute.LinceInputSettings("grammar") })

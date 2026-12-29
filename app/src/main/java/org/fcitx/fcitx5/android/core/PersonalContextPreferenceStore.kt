@@ -11,14 +11,12 @@ import kotlin.math.ln
 import kotlin.math.min
 
 /**
- * Bounded, privacy-isolated, time-decayed personal `(context, candidate)` selection bias store
- * for Stage 3 candidate reranking.
+ * Bounded, privacy-isolated, time-decayed personal `(context, candidate)` ordering store.
  *
  * - Stored strictly under `noBackupFilesDir/personal-context-prefs/pairs.tsv` (excluded from
  *   Android cloud backup, Rime userdb, and WebDAV sync).
- * - Requires confirmation count >= [MIN_CONFIRM_COUNT] and decayed score >= [MIN_ACTIVE_SCORE]
- *   so a single accidental tap never hijacks Top-1.
- * - Enforces same-length guard matching [ConservativePairReranker].
+ * - Separates deliberate non-first choices from routine acceptance of the current first choice.
+ * - Same-code-point-length guard and a minimum score margin prevent short-word jumps and jitter.
  * - All disk IO runs asynchronously on a single daemon executor; owner lookups are lock-free
  *   memory reads after lazy load.
  */
@@ -83,22 +81,46 @@ internal class PersonalContextPreferenceStore(
     }
 
     /** Record one confirmed selection of [candidate] following validated [context]. */
-    fun recordSelection(context: String, candidate: String, nowMs: Long = clockMs()) {
+    fun recordSelection(
+        context: String,
+        candidate: String,
+        displayedRank: Int = 2,
+        competingTop1: String? = null,
+        nowMs: Long = clockMs(),
+    ) {
         if (!isValidKey(context, candidate)) return
+        if (displayedRank < 1) return
         ensureLoaded()
         synchronized(lock) {
+            if (displayedRank >= 2 && competingTop1 != null && competingTop1 != candidate &&
+                codePointCount(competingTop1) == codePointCount(candidate)
+            ) {
+                val bucket = data[context]
+                val rival = bucket?.get(competingTop1)
+                if (rival != null) {
+                    val downweighted = decay(rival.score, rival.lastUpdatedMs, nowMs) * COMPETITOR_DECAY
+                    if (downweighted < MIN_RETAINED_SCORE) {
+                        bucket.remove(competingTop1)
+                        totalEntries--
+                        if (bucket.isEmpty()) data.remove(context)
+                    } else {
+                        bucket[competingTop1] = rival.copy(score = downweighted, lastUpdatedMs = nowMs)
+                    }
+                }
+            }
             val existing = data[context]?.get(candidate)
+            val weight = if (displayedRank >= 2) ACTIVE_SELECTION_WEIGHT else ROUTINE_ACCEPTANCE_WEIGHT
             if (existing == null) {
                 if (totalEntries >= MAX_ENTRIES) evictOneLocked(nowMs)
                 // Acquire bucket AFTER eviction so it can never be detached from `data`.
                 val bucket = data.getOrPut(context) { HashMap() }
-                bucket[candidate] = Entry(count = 1, score = 1.0, lastUpdatedMs = nowMs)
+                bucket[candidate] = Entry(count = 1, score = weight, lastUpdatedMs = nowMs)
                 totalEntries++
             } else {
                 val bucket = data.getOrPut(context) { HashMap() }
                 val decayed = decay(existing.score, existing.lastUpdatedMs, nowMs)
                 val nextCount = (existing.count + 1).coerceAtMost(MAX_COUNT)
-                val nextScore = min(decayed + 1.0, MAX_ITEM_SCORE)
+                val nextScore = min(decayed + weight, MAX_ITEM_SCORE)
                 bucket[candidate] = Entry(count = nextCount, score = nextScore, lastUpdatedMs = nowMs)
             }
         }
@@ -112,20 +134,20 @@ internal class PersonalContextPreferenceStore(
     fun computeTopKPermutation(
         context: String?,
         candidateTexts: Array<String>,
-        topK: Int = ConservativePairReranker.DEFAULT_TOP_K,
+        topK: Int = DEFAULT_TOP_K,
         nowMs: Long = clockMs(),
     ): IntArray? {
-        if (!ConservativePairReranker.isValidContext(context) || candidateTexts.size < 2 || topK < 2) return null
+        if (!isValidContext(context) || candidateTexts.size < 2 || topK < 2) return null
         ensureLoaded()
         val windowSize = minOf(topK, candidateTexts.size)
-        val top1Length = candidateTexts[0].length
+        val top1Length = codePointCount(candidateTexts[0])
         val scores = DoubleArray(windowSize)
         var best = 0.0
         synchronized(lock) {
             val bucket = data[context!!] ?: return null
             for (i in 0 until windowSize) {
                 val text = candidateTexts[i]
-                if (text.length != top1Length) continue
+                if (codePointCount(text) != top1Length) continue
                 val entry = bucket[text] ?: continue
                 if (entry.count < MIN_CONFIRM_COUNT) continue
                 val s = decay(entry.score, entry.lastUpdatedMs, nowMs)
@@ -135,7 +157,7 @@ internal class PersonalContextPreferenceStore(
                 }
             }
         }
-        if (best < MIN_ACTIVE_SCORE || best <= scores[0]) return null
+        if (best < MIN_ACTIVE_SCORE || best - scores[0] < MIN_ACTIVE_MARGIN) return null
         // Stable insertion sort on <=5 elements (ties preserve original Rime order).
         val order = IntArray(windowSize) { it }
         for (i in 1 until windowSize) {
@@ -265,6 +287,7 @@ internal class PersonalContextPreferenceStore(
     }
 
     companion object {
+        const val DEFAULT_TOP_K = 5
         const val DIR_NAME = "personal-context-prefs"
         const val FILE_NAME = "pairs.tsv"
         const val MAX_ENTRIES = 2_000
@@ -273,8 +296,16 @@ internal class PersonalContextPreferenceStore(
         const val MAX_ITEM_SCORE = 12.0
         const val MIN_CONFIRM_COUNT = 2
         const val MIN_ACTIVE_SCORE = 1.5
-        private const val MAX_CANDIDATE_LEN = 16
+        const val MIN_ACTIVE_MARGIN = 0.5
+        const val ACTIVE_SELECTION_WEIGHT = 1.5
+        const val ROUTINE_ACCEPTANCE_WEIGHT = 0.25
+        const val COMPETITOR_DECAY = 0.6
+        private const val MAX_CANDIDATE_CODE_POINTS = 16
         private const val MAX_COUNT = 1_000_000
+        private val COMMON_SINGLE_CHARACTER_CONTEXTS = setOf(
+            '的', '了', '是', '在', '我', '你', '他', '她', '它', '就', '都', '也', '很', '和', '与',
+            '把', '被', '给', '到', '有', '不', '没', '这', '那', '吗', '呢', '吧', '啊', '哦', '着', '过',
+        ).map(Char::code).toSet()
         private val DECAY_LAMBDA = ln(2.0) / HALF_LIFE_MS.toDouble()
 
         @Volatile
@@ -289,6 +320,21 @@ internal class PersonalContextPreferenceStore(
             }
         }
 
+        internal fun isValidContext(context: String?): Boolean {
+            if (context.isNullOrEmpty()) return false
+            val count = codePointCount(context)
+            if (count !in 1..MAX_CANDIDATE_CODE_POINTS) return false
+            var offset = 0
+            while (offset < context.length) {
+                val codePoint = context.codePointAt(offset)
+                if (Character.UnicodeScript.of(codePoint) != Character.UnicodeScript.HAN) return false
+                offset += Character.charCount(codePoint)
+            }
+            return count != 1 || context.codePointAt(0) !in COMMON_SINGLE_CHARACTER_CONTEXTS
+        }
+
+        private fun codePointCount(value: String): Int = value.codePointCount(0, value.length)
+
         internal fun decay(score: Double, lastUpdatedMs: Long, nowMs: Long): Double {
             val dt = (nowMs - lastUpdatedMs).coerceAtLeast(0L)
             if (dt == 0L) return score
@@ -296,10 +342,10 @@ internal class PersonalContextPreferenceStore(
         }
 
         internal fun isValidKey(context: String, candidate: String): Boolean {
-            if (!ConservativePairReranker.isValidContext(context)) return false
-            if (candidate.isEmpty() || candidate.length > MAX_CANDIDATE_LEN) return false
+            if (!isValidContext(context)) return false
+            if (candidate.isEmpty() || codePointCount(candidate) > MAX_CANDIDATE_CODE_POINTS) return false
             for (ch in candidate) {
-                if (ch == '\t' || ch == '\n' || ch == '\r') return false
+                if (Character.isISOControl(ch)) return false
             }
             return true
         }

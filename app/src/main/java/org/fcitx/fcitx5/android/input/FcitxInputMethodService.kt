@@ -357,13 +357,6 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     private val selection = CursorTracker()
     private val hostContextCollector = HostContextCollector()
 
-    /** Collection stays off until a scorer and native privacy permission are available. */
-    internal var hostContextCollectionForTesting = false
-        set(value) {
-            field = value && org.fcitx.fcitx5.android.BuildConfig.DEBUG
-            if (!field) clearHostContextAfterComposition()
-        }
-
     /**
      * 万象退格保护的 Android 应用层实现（持按住序列，直到手指抬起）。
      *
@@ -646,11 +639,6 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
 
     /** Read the current editor once at the beginning of a text composition. */
     private fun captureHostContextForInputKey(): HostContextSnapshot? {
-        val experimentalEnabled = AppPrefs.isInitialized() && (
-            AppPrefs.getInstance().internal.contextPairRerankEnabled.getValue() ||
-                AppPrefs.getInstance().internal.personalContextPreferenceEnabled.getValue()
-            )
-        if (!hostContextCollectionForTesting && !experimentalEnabled) return null
         val permission = runCatching { fcitx.runImmediately { hostContextPermission } }.getOrNull()
         if (permission == null || !permission.allowed ||
             permission.inputSession != FcitxDaemon.currentInputSession

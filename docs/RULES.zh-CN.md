@@ -56,7 +56,7 @@
 | ENG-08 | 维护沿既有屏障、Mutex、owner 及取消恢复顺序；恢复读取当前绑定与代次，取消继续传播，恢复异常不遮盖原失败。 |
 | ENG-09 | 同步须确认本次完成结果；同步／停机后不复用旧句柄；备份复制前停写；禁删 LevelDB 或 `LOCK`。 |
 | ENG-10 | 内置 SDK 锁与运行时引擎变体分开管理；变体走 `RimeEngineStore`／`DirectRimeEngineOperations` 的授权、校验、ELF／隔离探测、绑定、重启与回退。 |
-| ENG-11 | 敏感编辑器、禁学和 Direct Boot 保留隔离边界，策略变化重建会话并维护 `private_mode` 与 `_no_learning`。上下文重排读取宿主上下文前检查隐私选项（异常默认拒绝），仅作用于非隐私第一页无纠错候选并保留真实 `nativeIndex`；敏感日志不记正文。 |
+| ENG-11 | 敏感编辑器、禁学和 Direct Boot 保留隔离边界，策略变化重建会话并维护 `private_mode` 与 `_no_learning`。个人上下文候选定序读取宿主上下文前检查隐私许可（异常默认拒绝），仅作用于非隐私第一页无纠错候选并保留真实 `nativeIndex`；敏感日志不记正文。 |
 | ENG-12 | 笔画筛选走公开候选接口，保留原绝对序号与过期校验（最多扫前 2000 项）；细则见 [VALIDATION.md](tools/stroke-data/VALIDATION.md)。 |
 
 ## 资源、个人数据与恢复

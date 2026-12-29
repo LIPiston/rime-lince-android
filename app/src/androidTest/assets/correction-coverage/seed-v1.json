@@ -1,0 +1,11 @@
+{
+  "formatVersion": 1,
+  "datasetId": "correction-coverage-seed-v1",
+  "cases": [
+    {"id":"target-001","input":"nihao","kind":"target","split":"development"},
+    {"id":"target-002","input":"woaini","kind":"target","split":"development"},
+    {"id":"target-003","input":"zhongguo","kind":"target","split":"development"},
+    {"id":"normal-001","input":"shurufa","kind":"normal","split":"development"},
+    {"id":"protected-001","input":"nihao","kind":"protected","split":"development"}
+  ]
+}

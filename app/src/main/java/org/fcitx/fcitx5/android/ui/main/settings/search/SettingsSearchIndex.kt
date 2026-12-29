@@ -1023,20 +1023,8 @@ object SettingsSearchIndex {
             route = SettingsRoute.LinceInputSettings("grammar")
         ),
         SettingsSearchEntry(
-            R.string.context_pair_rerank_enabled, P_AI,
-            listOf("上下文", "重排", "长句", "候选", "context", "rerank", "contextPairRerankEnabled"),
-            route = groupRoute(SettingsGroupSpecs.ID_AI),
-            preferenceKey = "context_pair_rerank_enabled"
-        ),
-        SettingsSearchEntry(
-            R.string.personal_context_preference_enabled, P_AI,
-            listOf("个人偏好", "上下文", "本地", "搭配", "personal context", "学习"),
-            route = groupRoute(SettingsGroupSpecs.ID_AI),
-            preferenceKey = "personal_context_preference_enabled"
-        ),
-        SettingsSearchEntry(
             R.string.personal_context_preference_clear, P_AI,
-            listOf("清空偏好", "删除偏好", "个人上下文", "本地记录", "clear personal context"),
+            listOf("清空偏好", "删除偏好", "个人上下文", "同码排序", "personal context", "clear personal context"),
             route = groupRoute(SettingsGroupSpecs.ID_AI),
             preferenceKey = "personal_context_preference_clear"
         ),

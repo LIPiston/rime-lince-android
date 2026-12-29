@@ -87,22 +87,16 @@ class SettingsGroupFragment : PaddingPreferenceFragment() {
                 })
                 if (spec.id == SettingsGroupSpecs.ID_AI && entry.title == R.string.lince_model_title) {
                     addPreference(PreferenceCategory(context).apply {
-                        setTitle(R.string.settings_section_context_rerank)
+                        setTitle(R.string.personal_context_preference_category)
                         isIconSpaceReserved = false
                     })
-                    val internal = AppPrefs.getInstance().internal
-                    // Let attachment read the persisted value; a non-persistent switch would
-                    // replace a manually assigned isChecked with its default on every visit.
-                    listOf(
-                        Triple(internal.contextPairRerankEnabled,
-                            R.string.context_pair_rerank_enabled, R.string.context_pair_rerank_summary),
-                        Triple(internal.personalContextPreferenceEnabled,
-                            R.string.personal_context_preference_enabled, R.string.personal_context_preference_summary),
-                    ).forEach { (pref, title, summary) ->
-                        addPreference(ManagedPreferenceUi.Switch(
-                            title, pref.key, pref.defaultValue, summary
-                        ).createUi(context))
-                    }
+                    addPreference(Preference(context).apply {
+                        key = "personal_context_preference_info"
+                        isPersistent = false
+                        isSelectable = false
+                        isIconSpaceReserved = false
+                        summary = getString(R.string.personal_context_preference_summary)
+                    })
                     addPreference(Preference(context).apply {
                         key = "personal_context_preference_clear"
                         isPersistent = false
@@ -111,12 +105,18 @@ class SettingsGroupFragment : PaddingPreferenceFragment() {
                         setTitle(R.string.personal_context_preference_clear)
                         setSummary(R.string.personal_context_preference_clear_summary)
                         setOnPreferenceClickListener {
-                            org.fcitx.fcitx5.android.core.PersonalContextPreferenceStore.get(context).clear()
-                            Toast.makeText(
-                                context,
-                                R.string.personal_context_preference_cleared,
-                                Toast.LENGTH_SHORT,
-                            ).show()
+                            MaterialAlertDialogBuilder(requireContext())
+                                .setTitle(R.string.personal_context_preference_clear)
+                                .setMessage(R.string.personal_context_preference_clear_confirm)
+                                .setNegativeButton(android.R.string.cancel, null)
+                                .setPositiveButton(android.R.string.ok) { _, _ ->
+                                    org.fcitx.fcitx5.android.core.PersonalContextPreferenceStore.get(context).clear()
+                                    Toast.makeText(
+                                        context,
+                                        R.string.personal_context_preference_cleared,
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                                }.show()
                             true
                         }
                     })

@@ -11,7 +11,7 @@
 | [RULES.zh-CN.md](RULES.zh-CN.md) | 通用协作、身份、引擎、数据、构建、验证、发行与文档规则 |
 | [architecture/README.md](architecture/README.md) | 前端／后端节点与专题总览 |
 | [architecture/frontend/](architecture/frontend/README.md) | 设置页、候选展开动画、主题与样式节点 |
-| [architecture/backend/](architecture/backend/README.md) | 运行时、候选上下文重排、方案与资源基线节点 |
+| [architecture/backend/](architecture/backend/README.md) | 运行时、个人上下文候选定序、方案与资源基线节点 |
 | [architecture/updates.md](architecture/updates.md) | 更新检查与 `DownloadManager` 链路 |
 | [native/README.md](native/README.md) | 本地构建、SDK 锁、初始化、输入纠错、离线联想与 APK 审计 |
 | [RELEASING.zh-CN.md](RELEASING.zh-CN.md) | GitHub CI、签名配置、版本触发与发行产物 |
@@ -31,7 +31,6 @@
 | 文档 | 职责 |
 | --- | --- |
 | [tools/CORRECTION_EVALUATION.zh-CN.md](tools/CORRECTION_EVALUATION.zh-CN.md) | 纠错评测语料、诊断与宿主重放入口 |
-| [tools/CANDIDATE_RERANKING_EVALUATION.zh-CN.md](tools/CANDIDATE_RERANKING_EVALUATION.zh-CN.md) | 候选重排配对捕获、指标与比较器 |
 | [tools/input-perf/P4_README.md](tools/input-perf/P4_README.md) / [P4_PROTOCOL.md](tools/input-perf/P4_PROTOCOL.md) | 离线输入性能分析器与完整采样协议 |
 | [tools/screen-perf/README.md](tools/screen-perf/README.md) | 历史触摸／录屏工具说明 |
 | [tools/candidate-perf/README.md](tools/candidate-perf/README.md) | 历史首次候选对照 |

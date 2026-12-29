@@ -22,7 +22,7 @@
 | --- | --- | --- |
 | 方案与开关 | `SettingsGroupFragment(ID_SCHEME)`、`SchemeSelectionPreferences`、`RimeSwitchPreferences` | 顶部横向键盘模式 carousel；下方方案卡片；动态开关由共享 `RimeSettingsState` 渲染。 |
 | 输入与纠错 | `SettingsGroupFragment(ID_INPUT)`、`SettingsGroupSpecs.ID_FUZZY`、`LinceInputSettingsFragment` | 样式、预编辑、自动纠错、模糊音与旧时拼写。 |
-| 智能增强 | `SettingsGroupFragment(ID_AI)`、`LinceInputSettingsFragment("grammar")` | 长句模型、上下文候选重排、个人偏好及默认关闭的个人联想学习；提供确认后清空个人联想入口。 |
+| 智能增强 | `SettingsGroupFragment(ID_AI)`、`LinceInputSettingsFragment("grammar")` | 长句模型、默认启用且无开关的个人上下文偏好及默认关闭的个人联想学习；提供确认后清空两类个人数据的入口。 |
 | 语音输入 | `KeyboardGroupFragment(GROUP_VOICE)`、`VoiceInputProviderManager` | 选择外部 Android 语音服务。 |
 
 `double_pinyin_preedit` 由“方案开关”显示为“**双拼显示拼音编码”，`RimeSwitchPreferences` 负责读写；`SettingsSearchIndex` 同步提供搜索入口和滚动定位。
