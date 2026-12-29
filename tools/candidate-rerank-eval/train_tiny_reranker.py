@@ -371,7 +371,7 @@ def main() -> int:
             tag = "vs LCP1" if mode == "hybridAfterLCP1" else "vs Base"
             print(f"    m>={m:.1f}: {ok}/900 ({100*ok/900:5.2f}%) {tag} +{gain:3d}/-{loss:2d} (net {gain-loss:+3d}) | A={per['aishell']} C={per['colloquial_test']} V={per['colloquial_val']}", flush=True)
 
-    # Save tokenizer artifacts alongside best.pt for clean ONNX export.
+    # Save tokenizer artifacts alongside best.pt for offline teacher scoring and distillation.
     tok.save_pretrained(args.output_dir / "tokenizer")
     # Save exact resolved model metadata (no desktop CPU benchmark per mobile-only testing focus).
     summary["maxExpGroups"] = args.max_exp_groups

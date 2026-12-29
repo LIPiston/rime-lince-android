@@ -363,73 +363,34 @@ class SettingsEntryNavigationTest {
         assertEquals(listOf(R.string.settings_search_group_android, R.string.keyboard_category_voice), voiceEntry.pathRes)
     }
 
-    @Test fun neuralRerankDedicatedPagePersistsSwitchAndIsLinkedFromAiGroup() {
-        val option = AppPrefs.getInstance().internal.neuralRerankEnabled
-        val supported = org.fcitx.fcitx5.android.core.NeuralContextReranker.isRuntimeSupported()
-        assertTrue(navigationStorage.edit().remove(option.key).commit())
+    @Test fun predictionLearningIsOptInAndPreservesSavedChoice() {
+        val option = AppPrefs.getInstance().internal.predictionLearningEnabled
+        // Unknown legacy keys, even of an unexpected type, must be ignored during upgrade.
+        assertTrue(navigationStorage.edit().remove(option.key)
+            .putString("neural_rerank_enabled", "obsolete")
+            .putString("neural_rerank_model", "old-model").commit())
+        assertFalse(option.getValue())
         page { activity, current ->
             val host = activity.supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as NavHostFragment
             host.navController.navigate(SettingsRoute.SettingsGroup(SettingsGroupSpecs.ID_AI))
-            val inputFragment = current()
-            // Inline neural prefs must no longer live on SettingsGroupFragment.
-            assertNull(inputFragment.findPreference<Preference>(option.key))
-            assertNull(inputFragment.findPreference<Preference>("neural_rerank_model_selector"))
-            assertNull(inputFragment.findPreference<Preference>("neural_rerank_download"))
-            assertNull(inputFragment.findPreference<Preference>("neural_rerank_import"))
-            assertNull(inputFragment.findPreference<Preference>("neural_rerank_delete"))
-
-            val entryTitle = activity.getString(R.string.neural_rerank_page_title)
-            if (!supported) {
-                assertFalse(inputFragment.preferenceScreen.entries().any { it.title == entryTitle })
-                host.navController.navigate(SettingsRoute.NeuralRerankSettings)
-                val neuralPage = current()
-                assertNotNull(neuralPage.findPreference<Preference>("neural_rerank_unsupported"))
-                assertNull(neuralPage.findPreference<Preference>(option.key))
-                return@page
-            }
-
-            val entry = inputFragment.preferenceScreen.find(entryTitle)
-            entry.performClick()
-            val neuralPage = current()
-            assertTrue(neuralPage is org.fcitx.fcitx5.android.ui.main.settings.behavior.NeuralRerankSettingsFragment)
-            val switch = checkNotNull(neuralPage.findPreference<SwitchPreferenceCompat>(option.key))
-            assertNotNull(neuralPage.findPreference<Preference>("neural_rerank_model_selector"))
-            assertNotNull(neuralPage.findPreference<Preference>("neural_rerank_download"))
-            assertNotNull(neuralPage.findPreference<Preference>("neural_rerank_import"))
-            assertNotNull(neuralPage.findPreference<Preference>("neural_rerank_delete"))
-            assertNotNull(neuralPage.findPreference<Preference>("neural_rerank_source"))
+            val page = current()
+            val switch = checkNotNull(page.findPreference<SwitchPreferenceCompat>(option.key))
             assertFalse(switch.isChecked)
-
+            assertNotNull(page.findPreference<Preference>("prediction_learning_clear"))
             switch.performClick()
             assertTrue(switch.isChecked)
             assertTrue(option.getValue())
-            assertTrue(navigationStorage.getBoolean(option.key, false))
-
-            assertTrue(host.navController.popBackStack())
-            current()
-            host.navController.navigate(SettingsRoute.NeuralRerankSettings)
-            val reopened = checkNotNull(current().findPreference<SwitchPreferenceCompat>(option.key))
-            assertTrue(reopened.isChecked)
-            assertTrue(option.getValue())
-
-            val searchEntries = SettingsSearchIndex.entries(activity)
-            val pageEntry = searchEntries.single { it.titleRes == R.string.neural_rerank_page_title }
-            assertEquals(SettingsRoute.NeuralRerankSettings, pageEntry.route)
-            val switchEntry = searchEntries.single { it.titleRes == R.string.neural_rerank_enabled }
-            assertEquals(SettingsRoute.NeuralRerankSettings, switchEntry.route)
-            assertEquals("neural_rerank_enabled", switchEntry.preferenceKey)
+            val entry = SettingsSearchIndex.entries(activity).single { it.titleRes == R.string.prediction_learning_enabled }
+            assertEquals(SettingsRoute.SettingsGroup(SettingsGroupSpecs.ID_AI), entry.route)
+            assertEquals(option.key, entry.preferenceKey)
         }
-        if (supported) {
-            page { activity, current ->
-                val host = activity.supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as NavHostFragment
-                host.navController.navigate(SettingsRoute.NeuralRerankSettings)
-                val switch = checkNotNull(current().findPreference<SwitchPreferenceCompat>(option.key))
-                assertTrue(switch.isChecked)
-                switch.restore()
-                assertFalse(switch.isChecked)
-                assertFalse(option.getValue())
-                assertFalse(navigationStorage.getBoolean(option.key, true))
-            }
+        page { activity, current ->
+            val host = activity.supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as NavHostFragment
+            host.navController.navigate(SettingsRoute.SettingsGroup(SettingsGroupSpecs.ID_AI))
+            val switch = checkNotNull(current().findPreference<SwitchPreferenceCompat>(option.key))
+            assertTrue(switch.isChecked)
+            switch.performClick()
+            assertFalse(option.getValue())
         }
     }
 

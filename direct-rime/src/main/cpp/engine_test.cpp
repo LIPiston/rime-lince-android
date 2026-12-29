@@ -654,6 +654,73 @@ void testEngineLogLevel() {
     logged.stop(); CHECK(!handler && !context);
 #endif
 }
+void testPredictionLearningOwnerContract() {
+    f = {}; auto a = api(); Engine engine(&a);
+    static std::map<std::string, std::string> properties;
+    static bool learning;
+    static int reads, acknowledgements, resets;
+    properties.clear(); learning = false; reads = acknowledgements = resets = 0;
+    const auto baseGet = a.get_option;
+    const auto baseSet = a.set_option;
+    static decltype(a.get_option) get;
+    static decltype(a.set_option) set;
+    get = baseGet; set = baseSet;
+    a.get_option = [](RimeSessionId id, const char* key) -> Bool {
+        if (!std::strcmp(key, "prediction_learning")) return learning;
+        return get(id, key);
+    };
+    a.set_option = [](RimeSessionId id, const char* key, Bool value) {
+        if (!std::strcmp(key, "prediction_learning")) learning = value;
+        else set(id, key, value);
+    };
+    a.set_property = [](RimeSessionId, const char* key, const char* value) {
+        properties[key] = value;
+        if (!std::strcmp(key, "lince_prediction_ack")) ++acknowledgements;
+        if (!std::strcmp(key, "lince_prediction_reset")) { ++resets; properties["lince_prediction_event"] = ""; }
+        if (!std::strcmp(key, "lince_prediction_session")) properties["lince_prediction_event"] = "";
+        if (!std::strcmp(key, "lince_prediction_clear_confirmed")) properties["lince_prediction_clear_result"] = "done";
+    };
+    a.get_property = [](RimeSessionId, const char* key, char* value, size_t size) -> Bool {
+        ++reads;
+        const auto found = properties.find(key);
+        if (found == properties.end()) return false;
+        std::strncpy(value, found->second.c_str(), size); return true;
+    };
+    engine.start("shared", "user"); engine.begin(1, "editor");
+    CHECK(engine.predictionLearningEvent(1).empty() && reads == 0);
+    engine.configurePredictionLearning(1, "session-one");
+    CHECK(learning && properties["lince_prediction_session"] == "session-one");
+    properties["lince_prediction_event"] = "session-one:nonce:1";
+    CHECK(engine.predictionLearningEvent(1) == "session-one:nonce:1");
+    engine.acknowledgePredictionLearning(0, "session-one:nonce:1", true);
+    engine.acknowledgePredictionLearning(1, "other:nonce:1", true);
+    CHECK(acknowledgements == 0);
+    engine.acknowledgePredictionLearning(1, "session-one:nonce:1", true);
+    CHECK(acknowledgements == 1);
+    engine.acknowledgePredictionLearning(1, "session-one:nonce:1", false);
+    CHECK(resets == 1 && properties["lince_prediction_event"].empty());
+    for (const auto* option : {"private_mode", "_no_learning"}) {
+        a.set_option(7, option, true);
+        const auto before = reads;
+        CHECK(engine.predictionLearningEvent(1).empty());
+        engine.acknowledgePredictionLearning(1, "session-one:nonce:1", true);
+        CHECK(!engine.clearPredictionLearning(1) && reads == before && acknowledgements == 1);
+        a.set_option(7, option, false);
+    }
+    CHECK(engine.clearPredictionLearning(1));
+    engine.configurePredictionLearning(1, "");
+    CHECK(!learning && engine.predictionLearningEvent(1).empty());
+    engine.begin(2, "second-editor", false, true);
+    CHECK(properties["lince_prediction_session"].empty());
+    engine.configurePredictionLearning(2, "session-two");
+    CHECK(learning);
+    engine.begin(3, "sensitive-editor", true, true);
+    engine.configurePredictionLearning(3, "forbidden");
+    CHECK(!learning && properties["lince_prediction_session"].empty());
+    const auto before = reads;
+    CHECK(engine.predictionLearningEvent(3).empty() && reads == before);
+    engine.stop();
+}
 void testUvvStatisticsIsReadOnly() {
     f = {}; auto a = api(); Engine engine(&a);
     std::map<std::string, std::string> properties;
@@ -2838,6 +2905,7 @@ int main(int argc, char** argv) {
             return 0;
         }
         if (argc != 1) { std::cerr << "usage: engine-test [--statistics|--stroke]\n"; return 2; }
+        testPredictionLearningOwnerContract();
         testSchemaPrivacySurvivesOrdinaryEditors(); testStartInChineseResetsRestoredAscii();
         testInitialOptionsPreserveSavedChoices();
         testSettingsSessionPreservesEditorGenerationAndRejectsActiveEditors();

@@ -10,7 +10,6 @@ import android.content.Context
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import org.fcitx.fcitx5.android.R
-import org.fcitx.fcitx5.android.core.NeuralContextReranker
 import org.fcitx.fcitx5.android.ui.main.settings.SettingsRoute
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.KeyboardGroupFragment
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.TextKeyboardLayoutProfileManagerActivity
@@ -167,14 +166,6 @@ object SettingsGroupSpecs {
                         SettingsRoute.LinceInputSettings("grammar"),
                         sectionTitle = R.string.settings_section_language_model
                     ))
-                    if (NeuralContextReranker.isRuntimeSupported()) {
-                        add(SettingsGroupEntry.route(
-                            R.string.neural_rerank_page_title, R.drawable.ic_settings_download,
-                            SettingsRoute.NeuralRerankSettings,
-                            summary = R.string.neural_rerank_entry_summary,
-                            sectionTitle = R.string.settings_section_experimental
-                        ))
-                    }
                 }
             }
         ),

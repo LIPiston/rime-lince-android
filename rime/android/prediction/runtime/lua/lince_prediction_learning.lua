@@ -1,12 +1,13 @@
 -- 2026-12-19 LIPiston, GPL-3.0-only.
--- EXPERIMENTAL: requires explicit owner session + acknowledgement properties.
--- Not enabled by lince_prediction.yaml and never installed as an active learner.
+-- Android opt-in learner: requires an owner grant and accepted editor-commit acknowledgement.
 local M = {}
 local stores = {}
 local SLOTS, PER_CONTEXT, MAX_COUNT = 2500, 8, 1000000
 
 local function han(text)
-    if not text or text == "" or utf8.len(text) > 16 then return false end
+    if not text or text == "" then return false end
+    local length = utf8.len(text)
+    if not length or length > 16 then return false end
     for _, cp in utf8.codes(text) do
         if not ((cp >= 0x3400 and cp <= 0x4dbf) or (cp >= 0x4e00 and cp <= 0x9fff)
             or (cp >= 0x20000 and cp <= 0x323af)) then return false end
@@ -20,16 +21,22 @@ local function hash(text)
     return value
 end
 
-local function enabled(ctx)
-    return ctx:get_option("prediction") and not ctx:get_option("private_mode")
-        and not ctx:get_option("_no_learning") and not ctx:get_option("ascii_mode")
+local function permitted(ctx)
+    return ctx:get_option("prediction_learning")
+        and not ctx:get_option("private_mode")
+        and not ctx:get_option("_no_learning")
         and ctx:get_property("lince_prediction_session") ~= ""
+end
+
+local function enabled(ctx)
+    return permitted(ctx) and ctx:get_option("prediction") and not ctx:get_option("ascii_mode")
 end
 
 local function slot(context) return string.format("v1/%04d", hash(context) % SLOTS) end
 
 local function read(db, context)
     local value = db:fetch(slot(context)) or ""
+    if #value > 1152 then return {} end
     local header, payload = value:match("^([^\n]+)\n(.*)$")
     if header ~= context then return {} end
     local rows = {}
@@ -75,9 +82,10 @@ function State:reset()
     self.ctx:set_property("lince_prediction_personal", "")
 end
 
-function State:db()
-    if not enabled(self.ctx) then return nil end
+function State:db(maintenance)
+    if not (maintenance and permitted(self.ctx) or enabled(self.ctx)) then return nil end
     local db = self.store.db
+    if not db then db = LevelDb("lince_prediction"); self.store.db = db end
     if not db:loaded() and not db:open() then return nil end
     return db
 end
@@ -123,8 +131,9 @@ end
 
 function State:ack(token)
     local event = self.pending
-    if not event or event.token ~= token or not enabled(self.ctx)
-        or not self.ctx:get_option("prediction_learning") then self:reset(); return end
+    if not enabled(self.ctx) then self:reset(); return end
+    if not event or event.token ~= token then return end
+    if os.time() < event.time or os.time() - event.time > 30 then self:reset(); return end
     self.pending = nil
     self.ctx:set_property("lince_prediction_event", "")
     local previous = self.previous
@@ -162,7 +171,7 @@ end
 
 function M.new(ctx)
     local name = "lince_prediction"
-    if not stores[name] then stores[name] = {db = LevelDb(name), users = 0} end
+    if not stores[name] then stores[name] = {users = 0} end
     local state = setmetatable({ctx = ctx, store = stores[name], serial = 0,
         nonce = tostring({}):gsub("[^%w]", "")}, State)
     state.store.users = state.store.users + 1
@@ -172,13 +181,19 @@ function M.new(ctx)
             local token = c:get_property(name)
             if token ~= "" then c:set_property(name, ""); state:ack(token) end
         elseif name == "lince_prediction_reset" then state:reset()
-        elseif name == "lince_prediction_clear_confirmed" and enabled(c)
+        elseif name == "lince_prediction_clear_confirmed" and permitted(c)
             and c:get_property(name) == c:get_property("lince_prediction_session") then
             -- Owner-only confirmed maintenance action, never bound to a key.
             c:set_property(name, "")
-            local db = state:db()
-            if db then for index = 0, SLOTS - 1 do db:erase(string.format("v1/%04d", index)) end end
+            local db = state:db(true)
+            local ok = db ~= nil
+            if db then
+                for index = 0, SLOTS - 1 do
+                    if not db:erase(string.format("v1/%04d", index)) then ok = false end
+                end
+            end
             state:reset()
+            c:set_property("lince_prediction_clear_result", ok and "done" or "failed")
         end
     end)
     return state
@@ -189,7 +204,7 @@ function State:close()
     self:reset()
     self.store.users = self.store.users - 1
     if self.store.users == 0 then
-        self.store.db:close()
+        if self.store.db then self.store.db:close() end
         stores.lince_prediction = nil
     end
 end

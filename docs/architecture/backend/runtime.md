@@ -1,6 +1,6 @@
 # 运行时与宿主上下文
 
-导航：[文档索引](../../DOCUMENTATION.zh-CN.md) · [后端总览](README.md) · [架构总览](../README.md) · [神经重排](rerank.md) · [方案与资源](schemas.md)
+导航：[文档索引](../../DOCUMENTATION.zh-CN.md) · [后端总览](README.md) · [架构总览](../README.md) · [候选上下文重排](rerank.md) · [方案与资源](schemas.md)
 
 ## owner 与展示
 

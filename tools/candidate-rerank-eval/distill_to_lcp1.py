@@ -3,7 +3,7 @@
 """Distill offline neural teacher scores + strictly train/dev empirical counts into compact LCP1 v1 binary.
 
 Output is 100% wire-compatible with Android ConservativePairTable (LCP1 v1):
-- Zero new Android runtime libraries (no ONNX, no 4-ABI .so).
+- Zero new Android runtime libraries or native .so dependencies.
 - Zero extra GC or end-side power overhead.
 - Strictly preserves same-length protection, privacy boundaries, and nativeIndex mapping.
 """

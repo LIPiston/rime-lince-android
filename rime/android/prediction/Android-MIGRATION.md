@@ -10,7 +10,7 @@
 - 以词定字 `lua/select_character.lua` 是基础方案功能，继续保留在 `rime-lince`。
   上游清理后不再含联想通知属性；Android 生成副本单独注入联想所需的提交通知，
   不删除或替换以词定字实现及其长句处理。
-- 实验个人学习模块保持原来的未启用状态；迁移不等于通过个人偏好阶段验收。
+- 迁移时实验个人学习模块保持未启用；当前 Android overlay 已接入默认关闭的个人联想开关、owner 授权和编辑器提交确认，详见[学习与验证](../../../docs/development/PREDICTION.zh-CN.md)。迁移本身不等于通过设备性能验收。
 
 原实现按 GPL-3.0-only 提供；其中历史适配和手工接续来自 LufsX 及其贡献者。
 保留 [LufsX 原始归属与修改声明](LufsX-rime-NOTICE.txt)和

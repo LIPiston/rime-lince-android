@@ -1041,15 +1041,14 @@ object SettingsSearchIndex {
             preferenceKey = "personal_context_preference_clear"
         ),
         SettingsSearchEntry(
-            R.string.neural_rerank_page_title, P_AI,
-            listOf("神经", "重排", "onnx", "模型", "bge", "minirbt", "neural", "rerank", "下载"),
-            route = SettingsRoute.NeuralRerankSettings
+            R.string.prediction_learning_enabled, P_AI,
+            listOf("联想", "个人", "学习", "bigram", "prediction"),
+            route = groupRoute(SettingsGroupSpecs.ID_AI), preferenceKey = "prediction_learning_enabled"
         ),
         SettingsSearchEntry(
-            R.string.neural_rerank_enabled, P_AI + R.string.neural_rerank_page_title,
-            listOf("神经", "重排", "onnx", "模型", "bge", "minirbt", "neural", "rerank"),
-            route = SettingsRoute.NeuralRerankSettings,
-            preferenceKey = "neural_rerank_enabled"
+            R.string.prediction_learning_clear, P_AI,
+            listOf("联想", "清空", "个人", "学习", "prediction"),
+            route = groupRoute(SettingsGroupSpecs.ID_AI), preferenceKey = "prediction_learning_clear"
         ),
         SettingsSearchEntry(
             R.string.lince_fuzzy_settings, P_INPUT + R.string.lince_input_correction,

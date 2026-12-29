@@ -44,13 +44,12 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
         val lastPickerType = string("last_picker_type", PickerWindow.Key.Emoji.name)
         val clipboardCategoryBarCollapsed = bool("clipboard_category_bar_collapsed", false)
         val verboseLog = bool("verbose_log", false)
-        // Conservative A2 Top-5 context pair reranker (default ON after GM1901 root BMS verification).
-        val contextPairRerankEnabled = bool("context_pair_rerank_enabled", true)
+        // Optional A2 Top-5 context pair reranker; preserve upstream Rime ordering by default.
+        val contextPairRerankEnabled = bool("context_pair_rerank_enabled", false)
         // Stage 3 personal `(context, candidate)` selection bias (default OFF, noBackupFilesDir only).
         val personalContextPreferenceEnabled = bool("personal_context_preference_enabled", false)
-        // Optional on-device tiny Transformer neural reranker (default OFF, hybrid fallback after LCP1).
-        val neuralRerankEnabled = bool("neural_rerank_enabled", false)
-        val neuralRerankModel = string("neural_rerank_model", org.fcitx.fcitx5.android.core.NeuralRerankModelCatalog.DEFAULT_MODEL_ID)
+        // Owner-authorized local prediction bigrams; never enabled by a resource update.
+        val predictionLearningEnabled = bool("prediction_learning_enabled", false)
         // librime reads its min_log_level once per process; see DirectRimeEngineLog.
         val rimeEngineLog = bool("rime_engine_log", false)
         val pid = int("pid", 0)

@@ -112,6 +112,11 @@ public:
     // Diagnostic gate: the audit entry is inert unless an explicit test/diagnostic
     // call enables it. Ordinary builds and ordinary calls never create probe sessions.
     void setCoverageAuditEnabled(bool enabled);
+    void configurePredictionLearning(int64_t generation, const std::string& session);
+    std::string predictionLearningEvent(int64_t generation);
+    void acknowledgePredictionLearning(int64_t generation, const std::string& token, bool accepted);
+    void resetPredictionLearning(int64_t generation);
+    bool clearPredictionLearning(int64_t generation);
     std::vector<int64_t> sessionStats() const;
     // ns: core/session, read_commit/context/status, input_tabs, core thread CPU.
     // Then core deltas: minor/major faults, voluntary/involuntary context switches.
@@ -125,6 +130,8 @@ private:
         std::string schema, schemaName;
         bool ascii;
     };
+    bool predictionLearningAllowed(int64_t generation) const;
+    std::string predictionLearningSession_;
     void owner() const;
     Gate gate(int64_t generation) const;
     Snapshot snapshot(int64_t generation, bool handled = true, int64_t inputStatistics = -1);

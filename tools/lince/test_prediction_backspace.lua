@@ -50,7 +50,7 @@ spelling = "ni"
 assert(M.func(key("BackSpace"), env) == 1 and spelling == "n")
 assert(M.func(key("BackSpace"), env) == 1 and spelling == "")
 assert(M.func(key("BackSpace"), env) == 2)
-for _, case in ipairs({{"Escape", 1}, {"Delete", 0}, {"space", 2}, {"1", 2}}) do
+for _, case in ipairs({{"Escape", 1}, {"Delete", 0}, {"Return", 2}, {"space", 2}, {"1", 2}}) do
     prediction()
     -- Plain digits must not select a prediction without the explicit prefix.
     env.selection_prefix = false

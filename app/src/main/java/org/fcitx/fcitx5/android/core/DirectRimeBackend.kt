@@ -54,12 +54,17 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
             if (started && !maintenance) act(20)
         }
     }
+    private val predictionLearningPreferenceListener = ManagedPreference.OnChangeListener<Boolean> { _, _ ->
+        engineScope.launch {
+            syncPredictionLearning()
+            if (started && !maintenance && snapshot?.generation == inputSession)
+                refreshPresentation(forceCandidates = true)
+        }
+    }
     private val assetPrewarmer = DirectRimeAssetPrewarmer(this.context, engineScope)
     private val correctionUsage by lazy { CorrectionUsageRecorder.get(this.context) }
     private val shortSessionCapture by lazy { ShortSessionCaptureRecorder.get(this.context) }
     private val personalContextPrefs by lazy { PersonalContextPreferenceStore.get(this.context) }
-    private val neuralRerankStore by lazy { NeuralRerankModelStore.get(this.context) }
-    private val neuralReranker by lazy { NeuralContextReranker.get(this.context) }
     @Volatile private var internalPanelActive = false
     private val registry = FcitxLifecycleRegistry()
     override val lifecycle: FcitxLifecycle get() = registry
@@ -84,7 +89,6 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
         assetPrewarmer.invalidate()
         hostContext = null
         activeRerankMap = null
-        neuralReranker.cancelPending()
         publicationState.invalidateHostContext(generation)
         return generation
     }
@@ -215,86 +219,45 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
     private fun personalContextPreferenceEnabled(): Boolean =
         !directBootMode && AppPrefs.isInitialized() &&
             AppPrefs.getInstance().internal.personalContextPreferenceEnabled.getValue()
-    private fun neuralRerankEnabled(): Boolean =
-        NeuralContextReranker.isRuntimeSupported() &&
-            !directBootMode && AppPrefs.isInitialized() &&
-            AppPrefs.getInstance().internal.neuralRerankEnabled.getValue()
-    private fun currentNeuralModelId(): String =
-        if (AppPrefs.isInitialized()) AppPrefs.getInstance().internal.neuralRerankModel.getValue()
-        else NeuralRerankModelCatalog.DEFAULT_MODEL_ID
-    private fun canRunNeuralRerank(value: Snapshot, candidates: Array<String>): Boolean =
-        neuralRerankEnabled() &&
-            neuralRerankStore.isInstalled(currentNeuralModelId()) &&
-            value.ready && !value.ascii && value.page == 0 &&
-            value.schema == "lince" && value.preedit.isNotEmpty() && candidates.size >= 2 &&
-            value.strokeSequence.isEmpty() && !forwardsKeysDirectly() &&
-            appliedNoLearning != true &&
+    private var predictionGrantGeneration = Long.MIN_VALUE
+    private var predictionGrant = ""
+    private fun predictionLearningEnabled(): Boolean =
+        !directBootMode && !internalPanelActive && !forwardsKeysDirectly() && appliedNoLearning != true &&
             flags.flags and CapabilityFlag.PasswordOrSensitive.flag == 0UL &&
-            value.comments.none { it.startsWith("纠错 · ") }
-    private fun maybeSubmitNeuralRerank(value: Snapshot, candidateVersion: Long) {
-        if (!canRunNeuralRerank(value, value.candidates)) {
-            neuralReranker.cancelPending()
-            return
+            AppPrefs.isInitialized() && AppPrefs.getInstance().internal.predictionLearningEnabled.getValue()
+
+    private fun syncPredictionLearning(value: Snapshot? = snapshot) {
+        if (!started || maintenance || value?.ready != true || value.generation != inputSession) return
+        if (predictionGrantGeneration != value.generation) {
+            predictionGrantGeneration = value.generation
+            predictionGrant = java.util.UUID.randomUUID().toString()
         }
-        val ctx = activeHostContextFor(value) ?: run {
-            neuralReranker.cancelPending()
-            return
-        }
-        val modelId = currentNeuralModelId()
-        val snapshotCandidates = value.candidates.copyOf()
-        neuralReranker.submit(
-            modelId = modelId,
-            generation = value.generation,
-            candidateVersion = candidateVersion,
-            page = value.page,
-            schema = value.schema,
-            permissionRevision = ctx.permissionRevision,
-            context = ctx.text,
-            candidates = snapshotCandidates,
-        ) { result ->
-            engineScope.launch {
-                onOwner { applyNeuralRerankResult(result) }
-            }
+        Native.configurePredictionLearning(value.generation, if (predictionLearningEnabled()) predictionGrant else "")
+    }
+    override suspend fun acknowledgePredictionCommit(generation: Long, token: String, accepted: Boolean) = onOwner {
+        if (generation != inputSession || !predictionLearningEnabled()) return@onOwner
+        syncPredictionLearning()
+        Native.acknowledgePredictionLearning(generation, token, accepted)
+        if (!accepted) refreshPresentation(forceCandidates = true)
+    }
+    override suspend fun resetPredictionLearning(generation: Long) = onOwner {
+        if (started && !maintenance && generation == inputSession) {
+            Native.resetPredictionLearning(generation)
+            refreshPresentation(forceCandidates = true)
         }
     }
-    private fun applyNeuralRerankResult(result: NeuralContextReranker.Result) {
-        val perm = result.permutation ?: return
-        val req = result.request
-        val current = snapshot ?: return
-        if (!started || maintenance || current.generation != inputSession ||
-            current.generation != req.generation ||
-            publicationState.candidateVersion != req.candidateVersion ||
-            current.page != req.page || current.schema != req.schema ||
-            current.ascii || forwardsKeysDirectly() ||
-            !neuralRerankEnabled() || currentNeuralModelId() != req.modelId ||
-            !canRunNeuralRerank(current, current.candidates)
-        ) return
-        val ctx = activeHostContextFor(current) ?: return
-        if (ctx.permissionRevision != req.permissionRevision || ctx.text != req.context) return
-        if (activeRerankMap != null) return
-        if (!current.candidates.contentEquals(req.candidates)) return
-
-        val client = DirectRimePresentation.clientPreedit(current, config.preeditMode)
-        val panel = DirectRimePresentation.inputPanel(
-            current,
-            config.preeditMode,
-            false,
-            bindingUsable(current),
-            statusHints.text,
-            startupError,
-            statusHints.id,
-            wanxiangSymbolMode = t9SymbolMode(current),
-            correctionRawInput = null,
-        )
-        val batch = publicationState.buildBatch(
-            current, current, client, panel, entry(current), pagingMode,
-            optionsChanged = false, forceCandidates = true, includeCommit = false,
-            candidatePermutation = perm,
-        )
-        activeRerankMap = ActiveRerankMap(
-            current.generation, publicationState.candidateVersion, current.page, current.schema, perm,
-        )
-        if (batch.isNotEmpty()) events.offer(batch)
+    override suspend fun clearPredictionLearning(): Boolean = onOwner {
+        if (directBootMode || internalPanelActive || flags.flags and CapabilityFlag.PasswordOrSensitive.flag != 0UL)
+            return@onOwner false
+        withSwitchSession { current, idle ->
+            // A confirmed delete may run with the preference off. Native and Lua still enforce privacy.
+            Native.configurePredictionLearning(current.generation, java.util.UUID.randomUUID().toString())
+            try { Native.clearPredictionLearning(current.generation) }
+            finally {
+                Native.configurePredictionLearning(current.generation, "")
+                if (!idle) refreshPresentation(forceCandidates = true)
+            }
+        } ?: false
     }
     private fun activeHostContextFor(value: Snapshot): HostContextSnapshot? {
         val ctx = hostContext ?: return null
@@ -428,6 +391,7 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
     init {
         if (AppPrefs.isInitialized()) {
             AppPrefs.getInstance().keyboard.autoCorrection.registerOnChangeListener(correctionPreferenceListener)
+            AppPrefs.getInstance().internal.predictionLearningEnabled.registerOnChangeListener(predictionLearningPreferenceListener)
         }
         // Emission is independent of the native owner. A slow UI never drops commits
         // and cannot deadlock the owner by requesting a candidate page while collecting.
@@ -610,6 +574,7 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
             // Rime already applies saved options, schema resets and its schema-selection
             // policy. Replaying an earlier editor's snapshot would override that result.
             if (result.ready) appliedNoLearning = noLearning
+            syncPredictionLearning(result)
             val publishAt = SystemClock.elapsedRealtimeNanos()
             publish(result)
             bindingKeys = 0
@@ -645,12 +610,12 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
             HostContextPermission(it.generation, it.hostContextPolicyRevision, it.hostContextAllowed)
         }
         when {
-            snapshot == null -> { hostContext = null; activeRerankMap = null; neuralReranker.cancelPending() }
+            snapshot == null -> { hostContext = null; activeRerankMap = null }
             snapshot.clearing -> {
                 val existing = hostContext
                 if (existing != null && existing.inputSession == snapshot.inputSession &&
                     existing.composition <= snapshot.composition
-                ) { hostContext = null; activeRerankMap = null; neuralReranker.cancelPending() }
+                ) { hostContext = null; activeRerankMap = null }
             }
             else -> {
                 hostContext = snapshot.takeIf {
@@ -659,7 +624,7 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
                         it.inputSession == inputSession &&
                         it.permissionRevision == permission.policyRevision
                 }
-                if (hostContext == null) { activeRerankMap = null; neuralReranker.cancelPending() }
+                if (hostContext == null) { activeRerankMap = null }
             }
         }
     }
@@ -669,7 +634,6 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
         assetPrewarmer.invalidate()
         hostContext = null
         activeRerankMap = null
-        neuralReranker.cancelPending()
         snapshot?.let { if (started) Native.end(it.generation) }
         snapshot = null
         appliedNoLearning = null
@@ -687,6 +651,7 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
         }
         val previous = snapshot ?: return null
         if (!started || maintenance || previous.generation != inputSession) return null
+        syncPredictionLearning(previous)
         val before = CandidateActionContext(previous.generation, publicationState.candidateVersion)
         return interactivePriority.run {
             Native.action(previous.generation, previous.revision, action, index, value).also {
@@ -712,8 +677,8 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
         val currentPermission = HostContextPermission(
             value.generation, value.hostContextPolicyRevision, value.hostContextAllowed,
         )
-        if (previousPermission != currentPermission) { hostContext = null; activeRerankMap = null; neuralReranker.cancelPending() }
-        if (!value.hostContextAllowed) { hostContext = null; activeRerankMap = null; neuralReranker.cancelPending() }
+        if (previousPermission != currentPermission) { hostContext = null; activeRerankMap = null }
+        if (!value.hostContextAllowed) { hostContext = null; activeRerankMap = null }
         // Deliberately not bypassesRime(): an editor with no schema types through the editor but
         // still needs the panel to explain why Chinese and candidates are missing.
         val directInput = forwardsKeysDirectly()
@@ -762,13 +727,11 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
         activeRerankMap = rerankPermutation?.let {
             ActiveRerankMap(value.generation, publicationState.candidateVersion, value.page, value.schema, it)
         }
-        if (batch.isNotEmpty()) events.offer(batch)
-        // Hybrid fallback: only invoke optional on-device neural reranker when LCP1 did not match.
-        if (!directInput && rerankPermutation == null) {
-            maybeSubmitNeuralRerank(value, publicationState.candidateVersion)
-        } else {
-            neuralReranker.cancelPending()
+        if (includeCommit && value.commit.isNotEmpty() && predictionLearningEnabled()) {
+            val token = Native.predictionLearningEvent(value.generation)
+            batch.filterIsInstance<FcitxEvent.CommitStringEvent>().forEach { it.predictionLearningToken = token }
         }
+        if (batch.isNotEmpty()) events.offer(batch)
         if (previous == null || previous.ready != value.ready || previous.schema != value.schema || previous.ascii != value.ascii) {
             assetPrewarmer.invalidate()
             requestAssetPrewarm()
@@ -856,6 +819,7 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
             else candidateUsageObservation(if (sym == 32 || sym == 0xff80) "space" else "number_key") {
                 Native.candidateUsageKey(it.generation, it.revision, sym, states.toInt())
             }
+            if (!bypass) syncPredictionLearning(previous)
             val result = if (bypass) null else interactivePriority.run {
                 if (rerankTargetNative != null)
                     Native.action(expected, previous!!.revision, 11, rerankTargetNative, "")

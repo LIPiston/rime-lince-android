@@ -107,6 +107,26 @@ class DirectRimePublicationContractTest {
         assertTrue(events.all { it.inputSession == generation })
     }
 
+    @Test fun predictionContextResetPublishesFreshMenuAndRejectsAnOldGeneration() = runBlocking {
+        ReflectionHelpers.setField(backend, "snapshot",
+            snapshot(revision = 1, preedit = "", candidates = arrayOf("学习")))
+        native.nextAction = snapshot(revision = 2, preedit = "", candidates = emptyArray())
+        val received = async(start = CoroutineStart.UNDISPATCHED) {
+            withTimeout(5_000) { backend.eventFlow.first { it is FcitxEvent.PagedCandidateEvent } }
+        }
+        backend.resetPredictionLearning(generation - 1)
+        assertEquals(0, native.predictionResets)
+        assertTrue(native.actions.isEmpty())
+
+        backend.resetPredictionLearning(generation)
+        val menu = received.await() as FcitxEvent.PagedCandidateEvent
+        assertTrue(menu.data.candidates.isEmpty())
+        assertEquals(generation, menu.inputSession)
+        assertEquals(1, native.predictionResets)
+        assertEquals(listOf(13), native.actions)
+        assertEquals("", ReflectionHelpers.getField<Snapshot>(backend, "snapshot").commit)
+    }
+
     @Test fun completeBatchKeepsSideEffectsBeforePresentationAndStampsDisplayedTargets() = runBlocking {
         native.nextKey = snapshot(
             revision = 2,
@@ -257,6 +277,12 @@ private class PublicationNative(private val generation: Long) : NativeTestDelega
     var nextKey: Snapshot? = null
     var nextAction: Snapshot? = null
     val actions = mutableListOf<Int>()
+    var predictionResets = 0
+
+    override fun resetPredictionLearning(generation: Long) {
+        check(generation == this.generation)
+        predictionResets++
+    }
 
     override fun key(value: Long, sym: Int, mask: Int, release: Boolean): Snapshot {
         check(value == generation)

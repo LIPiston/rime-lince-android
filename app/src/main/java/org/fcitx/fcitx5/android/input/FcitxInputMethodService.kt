@@ -648,8 +648,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     private fun captureHostContextForInputKey(): HostContextSnapshot? {
         val experimentalEnabled = AppPrefs.isInitialized() && (
             AppPrefs.getInstance().internal.contextPairRerankEnabled.getValue() ||
-                AppPrefs.getInstance().internal.personalContextPreferenceEnabled.getValue() ||
-                AppPrefs.getInstance().internal.neuralRerankEnabled.getValue()
+                AppPrefs.getInstance().internal.personalContextPreferenceEnabled.getValue()
             )
         if (!hostContextCollectionForTesting && !experimentalEnabled) return null
         val permission = runCatching { fcitx.runImmediately { hostContextPermission } }.getOrNull()
@@ -988,6 +987,14 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
                 }
                 if (requestResult == CommitRequestResult.NO_CONNECTION || requestResult == CommitRequestResult.REQUEST_REJECTED)
                     Logx.w(LogTag.RimeInputQueue, "commit_request_failed generation=${event.inputSession} result=$requestResult")
+                if (event.predictionLearningToken.isNotEmpty()) {
+                    val accepted = mainEditor && requestResult == CommitRequestResult.REQUEST_ACCEPTED &&
+                        editorSession.isActive && !FcitxApplication.getInstance().isDirectBootMode &&
+                        capabilityFlags.flags and (CapabilityFlag.PasswordOrSensitive.flag or CapabilityFlag.Disable.flag) == 0UL
+                    postFcitxJob("prediction-commit") {
+                        acknowledgePredictionCommit(event.inputSession, event.predictionLearningToken, accepted)
+                    }
+                }
                 if (requestResult == CommitRequestResult.REQUEST_ACCEPTED) clearHostContextAfterComposition()
                 if (startedAt != 0L) Logx.i(LogTag.RimeInputTiming,
                     "commit generation=${event.inputSession} ordinal=$ordinal event_wait_us=${if (event.commitProducedNanos > 0) (startedAt - event.commitProducedNanos) / 1000 else -1} service_commit_us=${(SystemClock.elapsedRealtimeNanos() - startedAt) / 1000} request_result=$requestResult")
@@ -2360,6 +2367,8 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         } else {
             // cursor update can't match any prediction: it's treated as a user input
             selection.resetTo(newSelStart, newSelEnd)
+            val generation = FcitxDaemon.currentInputSession
+            postFcitxJob { resetPredictionLearning(generation) }
             clearHostContextAfterComposition()
         }
         // skip selection range update, we only care about selection cursor (zero width) here

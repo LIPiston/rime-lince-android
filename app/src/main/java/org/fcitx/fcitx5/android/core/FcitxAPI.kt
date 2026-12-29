@@ -78,6 +78,12 @@ interface FcitxAPI : FcitxImmediateState {
     /** Transient context from the current Android editor; unsupported engines ignore it. */
     suspend fun setHostContext(snapshot: HostContextSnapshot?) {}
 
+    /** Acknowledge only the request accepted by the current main editor, never a refresh. */
+    suspend fun acknowledgePredictionCommit(generation: Long, token: String, accepted: Boolean) {}
+    suspend fun resetPredictionLearning(generation: Long) {}
+    /** Explicitly confirmed maintenance through the native owner. */
+    suspend fun clearPredictionLearning(): Boolean = false
+
     /** Only the visible vertical T9 bar needs command-prefix information. */
     suspend fun setT9SymbolTracking(enabled: Boolean) {}
 

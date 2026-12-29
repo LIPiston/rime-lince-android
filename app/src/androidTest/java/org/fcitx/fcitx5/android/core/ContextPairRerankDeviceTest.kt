@@ -48,7 +48,6 @@ class ContextPairRerankDeviceTest {
     private var previousProfile = "rime"
     private var previousToggle = false
     private var previousPersonalToggle = false
-    private var previousNeuralToggle = false
     private var previousCorrection = false
     private var profileCreated = false
     private var profileSelected = false
@@ -81,12 +80,10 @@ class ContextPairRerankDeviceTest {
         }
         previousToggle = AppPrefs.getInstance().internal.contextPairRerankEnabled.getValue()
         previousPersonalToggle = AppPrefs.getInstance().internal.personalContextPreferenceEnabled.getValue()
-        previousNeuralToggle = AppPrefs.getInstance().internal.neuralRerankEnabled.getValue()
         previousCorrection = AppPrefs.getInstance().keyboard.autoCorrection.getValue()
         prefsCaptured = true
         AppPrefs.getInstance().internal.contextPairRerankEnabled.setValue(false)
         AppPrefs.getInstance().internal.personalContextPreferenceEnabled.setValue(false)
-        AppPrefs.getInstance().internal.neuralRerankEnabled.setValue(false)
         AppPrefs.getInstance().keyboard.autoCorrection.setValue(false)
 
         connection
@@ -127,7 +124,6 @@ class ContextPairRerankDeviceTest {
         if (prefsCaptured) {
             AppPrefs.getInstance().internal.contextPairRerankEnabled.setValue(previousToggle)
             AppPrefs.getInstance().internal.personalContextPreferenceEnabled.setValue(previousPersonalToggle)
-            AppPrefs.getInstance().internal.neuralRerankEnabled.setValue(previousNeuralToggle)
             AppPrefs.getInstance().keyboard.autoCorrection.setValue(previousCorrection)
         }
         if (!daemonConnected) return@runBlocking

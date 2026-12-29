@@ -35,6 +35,14 @@ internal interface NativeTestDelegate {
     fun stop(): Unit = error("Unexpected native stop")
     fun sync(): Boolean = error("Unexpected native sync")
     fun restoreUserDictionary(snapshot: String): Boolean = error("Unexpected native restoreUserDictionary")
+    fun configurePredictionLearning(generation: Long, session: String) {
+        check(session.isEmpty()) { "Unexpected personal prediction grant" }
+    }
+    fun predictionLearningEvent(generation: Long): String = error("Unexpected native predictionLearningEvent")
+    fun acknowledgePredictionLearning(generation: Long, token: String, accepted: Boolean): Unit =
+        error("Unexpected native acknowledgePredictionLearning")
+    fun resetPredictionLearning(generation: Long): Unit = error("Unexpected native resetPredictionLearning")
+    fun clearPredictionLearning(generation: Long): Boolean = error("Unexpected native clearPredictionLearning")
 }
 
 @Implements(Native::class, isInAndroidSdk = false)
@@ -67,4 +75,11 @@ internal class NativeTestShadow {
     @Implementation fun stop() = delegate.stop()
     @Implementation fun sync() = delegate.sync()
     @Implementation fun restoreUserDictionary(snapshot: String) = delegate.restoreUserDictionary(snapshot)
+    @Implementation fun configurePredictionLearning(generation: Long, session: String) =
+        delegate.configurePredictionLearning(generation, session)
+    @Implementation fun predictionLearningEvent(generation: Long) = delegate.predictionLearningEvent(generation)
+    @Implementation fun acknowledgePredictionLearning(generation: Long, token: String, accepted: Boolean) =
+        delegate.acknowledgePredictionLearning(generation, token, accepted)
+    @Implementation fun resetPredictionLearning(generation: Long) = delegate.resetPredictionLearning(generation)
+    @Implementation fun clearPredictionLearning(generation: Long) = delegate.clearPredictionLearning(generation)
 }

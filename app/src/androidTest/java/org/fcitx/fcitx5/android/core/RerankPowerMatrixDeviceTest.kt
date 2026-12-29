@@ -38,12 +38,9 @@ import java.io.File
  * Supports toggling:
  *   - `lcp1`: true/false (static LCP1 table)
  *   - `personal`: true/false (personal context preference store)
- *   - `neural`: true/false (on-device ONNX neural reranker)
- *   - `model`: model id in NeuralRerankModelCatalog
  *   - `loops`: repetition count of the 10-phrase workload
  *   - `paceMs`: inter-key delay in milliseconds
  *   - `idleSeconds`: >0 runs an idle standby measurement instead of typing
- *   - `importZip`: optional zip filename in cache/neural-rerank-test/ to import first
  *
  * Saves and restores all preferences, personal pairs.tsv, and active Rime profile.
  */
@@ -59,8 +56,6 @@ class RerankPowerMatrixDeviceTest {
     private var previousProfile = "rime"
     private var prevLcp1 = false
     private var prevPersonal = false
-    private var prevNeural = false
-    private var prevModel = NeuralRerankModelCatalog.DEFAULT_MODEL_ID
     private var prevCorrection = false
     private var profileCreated = false
     private var profileSelected = false
@@ -86,27 +81,6 @@ class RerankPowerMatrixDeviceTest {
     private fun usedJavaHeap(): Long {
         val rt = Runtime.getRuntime()
         return rt.totalMemory() - rt.freeMemory()
-    }
-
-    private fun readNeuralThreadCpuTicks(): Long {
-        val taskDir = File("/proc/self/task")
-        val children = taskDir.listFiles() ?: return 0L
-        var total = 0L
-        for (dir in children) {
-            val comm = runCatching { File(dir, "comm").readText().trim() }.getOrNull() ?: continue
-            if (comm.contains("lince-neural") || comm.contains("onnx", ignoreCase = true)) {
-                val stat = runCatching { File(dir, "stat").readText() }.getOrNull() ?: continue
-                val close = stat.lastIndexOf(')')
-                if (close < 0) continue
-                val fields = stat.substring(close + 2).trim().split(' ')
-                if (fields.size > 12) {
-                    val utime = fields[11].toLongOrNull() ?: 0L
-                    val stime = fields[12].toLongOrNull() ?: 0L
-                    total += utime + stime
-                }
-            }
-        }
-        return total
     }
 
     @Suppress("DEPRECATION")
@@ -135,14 +109,11 @@ class RerankPowerMatrixDeviceTest {
         val internal = AppPrefs.getInstance().internal
         prevLcp1 = internal.contextPairRerankEnabled.getValue()
         prevPersonal = internal.personalContextPreferenceEnabled.getValue()
-        prevNeural = internal.neuralRerankEnabled.getValue()
-        prevModel = internal.neuralRerankModel.getValue()
         prevCorrection = AppPrefs.getInstance().keyboard.autoCorrection.getValue()
         prefsCaptured = true
 
         internal.contextPairRerankEnabled.setValue(false)
         internal.personalContextPreferenceEnabled.setValue(false)
-        internal.neuralRerankEnabled.setValue(false)
         AppPrefs.getInstance().keyboard.autoCorrection.setValue(false)
 
         connection
@@ -180,13 +151,10 @@ class RerankPowerMatrixDeviceTest {
     @After
     fun cleanup(): Unit = runBlocking {
         scope.cancel()
-        runCatching { NeuralContextReranker.get(context).unload() }
         if (prefsCaptured) {
             val internal = AppPrefs.getInstance().internal
             internal.contextPairRerankEnabled.setValue(prevLcp1)
             internal.personalContextPreferenceEnabled.setValue(prevPersonal)
-            internal.neuralRerankEnabled.setValue(prevNeural)
-            internal.neuralRerankModel.setValue(prevModel)
             AppPrefs.getInstance().keyboard.autoCorrection.setValue(prevCorrection)
         }
         // Restore original personal pairs.tsv
@@ -262,8 +230,6 @@ class RerankPowerMatrixDeviceTest {
             keyWallNs?.put(tk1 - tk0)
             if (paceMs > 0) delay(paceMs)
         }
-        // Let async neural inference finish before Space commits the currently displayed top candidate.
-        delay(350)
         connection.runOnReady {
             sendKey(32, KeyState.Virtual.state)
             sendKey(32, KeyState.Virtual.state, up = true)
@@ -277,8 +243,6 @@ class RerankPowerMatrixDeviceTest {
         val mode: String,
         val lcp1: Boolean,
         val personal: Boolean,
-        val neural: Boolean,
-        val model: String,
         val loops: Int,
         val paceMs: Long,
         val idleSeconds: Int,
@@ -286,30 +250,15 @@ class RerankPowerMatrixDeviceTest {
 
     @Test
     fun runFullMatrix(): Unit = runBlocking {
-        val bge = "bge-small-zh-v15"
-        val mini = "minirbt-h256"
         val scenarios = listOf(
-            // Group A: Normal human typing pace (80ms/key, 3 loops = 30 comps ≈ 19s each, interleaved AB/BA)
-            Scenario("norm_all_off_1", "normal", "all_off", false, false, false, bge, 3, 80, 0),
-            Scenario("norm_lcp1_1", "normal", "lcp1_only", true, false, false, bge, 3, 80, 0),
-            Scenario("norm_lcp1_personal", "normal", "lcp1_personal", true, true, false, bge, 3, 80, 0),
-            Scenario("norm_lcp1_bge_1", "normal", "lcp1_bge", true, false, true, bge, 3, 80, 0),
-            Scenario("norm_lcp1_mini_1", "normal", "lcp1_minirbt", true, false, true, mini, 3, 80, 0),
-            Scenario("norm_bge_heavy", "normal", "bge_only", false, false, true, bge, 3, 80, 0),
-            Scenario("norm_mini_heavy", "normal", "minirbt_only", false, false, true, mini, 3, 80, 0),
-            Scenario("norm_lcp1_mini_2", "normal", "lcp1_minirbt", true, false, true, mini, 3, 80, 0),
-            Scenario("norm_lcp1_bge_2", "normal", "lcp1_bge", true, false, true, bge, 3, 80, 0),
-            Scenario("norm_lcp1_2", "normal", "lcp1_only", true, false, false, bge, 3, 80, 0),
-            Scenario("norm_all_off_2", "normal", "all_off", false, false, false, bge, 3, 80, 0),
-            // Group B: Rapid typing stress (10ms/key, 6 loops = 60 comps ≈ 11s each)
-            Scenario("fast_all_off", "fast", "all_off", false, false, false, bge, 6, 10, 0),
-            Scenario("fast_lcp1", "fast", "lcp1_only", true, false, false, bge, 6, 10, 0),
-            Scenario("fast_lcp1_bge", "fast", "lcp1_bge", true, false, true, bge, 6, 10, 0),
-            Scenario("fast_lcp1_mini", "fast", "lcp1_minirbt", true, false, true, mini, 6, 10, 0),
-            // Group C: Idle standby (12s each with model resident in memory)
-            Scenario("idle_off", "idle", "all_off", false, false, false, bge, 1, 80, 12),
-            Scenario("idle_bge", "idle", "lcp1_bge", true, false, true, bge, 1, 80, 12),
-            Scenario("idle_mini", "idle", "lcp1_minirbt", true, false, true, mini, 1, 80, 12),
+            Scenario("norm_off_1", "normal", "all_off", false, false, 3, 80, 0),
+            Scenario("norm_pairs", "normal", "lcp1_only", true, false, 3, 80, 0),
+            Scenario("norm_personal", "normal", "lcp1_personal", true, true, 3, 80, 0),
+            Scenario("norm_off_2", "normal", "all_off", false, false, 3, 80, 0),
+            Scenario("fast_off", "fast", "all_off", false, false, 6, 10, 0),
+            Scenario("fast_pairs", "fast", "lcp1_only", true, false, 6, 10, 0),
+            Scenario("idle_off", "idle", "all_off", false, false, 1, 80, 12),
+            Scenario("idle_pairs", "idle", "lcp1_only", true, false, 1, 80, 12),
         )
 
         val phrases = listOf(
@@ -317,8 +266,6 @@ class RerankPowerMatrixDeviceTest {
             "二十一" to "shiji",      // LCP1: 世纪
             "周边" to "jingdian",     // LCP1: 景点
             "老字号" to "canguan",    // LCP1: 餐馆
-            "制作成本" to "gaoda",    // Neural: 高大 -> 高达 (if not in LCP1)
-            "年轻" to "paozhe",       // Neural: 跑着 -> 跑者 (if not in LCP1)
             "地址" to "zainali",
             "你好" to "shijie",
             "今天" to "tianqi",
@@ -328,29 +275,14 @@ class RerankPowerMatrixDeviceTest {
         val internal = AppPrefs.getInstance().internal
         val phaseFile = File(context.cacheDir, "pwr-matrix-phase")
         val results = JSONArray()
-        var loadedModelId: String? = null
 
         for (sc in scenarios) {
-            if (!sc.neural && loadedModelId != null) {
-                NeuralContextReranker.get(context).unload()
-                loadedModelId = null
-                delay(400L)
-            } else if (sc.neural && loadedModelId != sc.model) {
-                NeuralContextReranker.get(context).unload()
-                delay(300L)
-            }
-            internal.neuralRerankModel.setValue(sc.model)
             internal.contextPairRerankEnabled.setValue(sc.lcp1)
             internal.personalContextPreferenceEnabled.setValue(sc.personal)
-            internal.neuralRerankEnabled.setValue(sc.neural)
 
             // Cold load / warm-up
             val coldStartNs = SystemClock.elapsedRealtimeNanos()
             typePhrase("制作成本", "gaoda", paceMs = 60L, keyWallNs = null)
-            if (sc.neural) {
-                delay(350L)
-                loadedModelId = sc.model
-            }
             typePhrase("不动产", "dengji", paceMs = 60L, keyWallNs = null)
             val coldWarmupMs = (SystemClock.elapsedRealtimeNanos() - coldStartNs) / 1_000_000.0
             delay(200L)
@@ -361,12 +293,10 @@ class RerankPowerMatrixDeviceTest {
             val javaHeapBefore = usedJavaHeap()
             val nativeHeapBefore = Debug.getNativeHeapAllocatedSize()
             val procCpu0 = Process.getElapsedCpuTime()
-            val neuralTicks0 = readNeuralThreadCpuTicks()
             val wall0 = SystemClock.elapsedRealtimeNanos()
             val compWallNs = JSONArray()
             val keyWallNs = JSONArray()
             var lcp1Rescued = 0
-            var neuralRescued = 0
             var totalCompositions = 0
             var totalKeys = 0
 
@@ -387,9 +317,6 @@ class RerankPowerMatrixDeviceTest {
                             (ctx == "周边" && committed == "景点") ||
                             (ctx == "老字号" && committed == "餐馆")
                         ) lcp1Rescued++
-                        if ((ctx == "制作成本" && committed == "高达") ||
-                            (ctx == "年轻" && committed == "跑者")
-                        ) neuralRescued++
                     }
                 }
             }
@@ -397,7 +324,6 @@ class RerankPowerMatrixDeviceTest {
 
             val wall1 = SystemClock.elapsedRealtimeNanos()
             val procCpu1 = Process.getElapsedCpuTime()
-            val neuralTicks1 = readNeuralThreadCpuTicks()
             val gcCount1 = Debug.getRuntimeStat("art.gc.gc-count")?.toLongOrNull() ?: -1L
             val gcTime1 = Debug.getRuntimeStat("art.gc.gc-time")?.toLongOrNull() ?: -1L
             val pssAfterKb = Debug.getPss()
@@ -410,19 +336,15 @@ class RerankPowerMatrixDeviceTest {
                 .put("mode", sc.mode)
                 .put("lcp1", sc.lcp1)
                 .put("personal", sc.personal)
-                .put("neural", sc.neural)
-                .put("model", sc.model)
                 .put("loops", sc.loops)
                 .put("paceMs", sc.paceMs)
                 .put("idleSeconds", sc.idleSeconds)
                 .put("coldWarmupMs", coldWarmupMs)
                 .put("wallMs", (wall1 - wall0) / 1_000_000.0)
                 .put("processCpuMs", procCpu1 - procCpu0)
-                .put("neuralThreadTicks", neuralTicks1 - neuralTicks0)
                 .put("totalCompositions", totalCompositions)
                 .put("totalKeys", totalKeys)
                 .put("lcp1Rescued", lcp1Rescued)
-                .put("neuralRescued", neuralRescued)
                 .put("pssBeforeKb", pssBeforeKb)
                 .put("pssAfterKb", pssAfterKb)
                 .put("javaHeapBeforeBytes", javaHeapBefore)
@@ -438,7 +360,7 @@ class RerankPowerMatrixDeviceTest {
             android.util.Log.i(
                 "PwrMatrix",
                 "${sc.tag} wall=${(wall1 - wall0) / 1_000_000} cpu=${procCpu1 - procCpu0} " +
-                    "nTicks=${neuralTicks1 - neuralTicks0} pss=$pssAfterKb rescued=$lcp1Rescued+$neuralRescued"
+                    "pss=$pssAfterKb rescued=$lcp1Rescued"
             )
             delay(1500L)
         }
@@ -450,8 +372,6 @@ class RerankPowerMatrixDeviceTest {
         val tag = args.getString("tag") ?: "case"
         val lcp1 = args.getString("lcp1")?.toBooleanStrictOrNull() ?: false
         val personal = args.getString("personal")?.toBooleanStrictOrNull() ?: false
-        val neural = args.getString("neural")?.toBooleanStrictOrNull() ?: false
-        val model = args.getString("model") ?: NeuralRerankModelCatalog.DEFAULT_MODEL_ID
         val loops = args.getString("loops")?.toIntOrNull()?.coerceIn(1, 100) ?: 5
         val paceMs = args.getString("paceMs")?.toLongOrNull()?.coerceIn(0L, 500L) ?: 80L
         val idleSeconds = args.getString("idleSeconds")?.toIntOrNull()?.coerceIn(0, 60) ?: 0
@@ -462,8 +382,6 @@ class RerankPowerMatrixDeviceTest {
             "二十一" to "shiji",      // LCP1: 世纪
             "周边" to "jingdian",     // LCP1: 景点
             "老字号" to "canguan",    // LCP1: 餐馆
-            "制作成本" to "gaoda",    // Neural: 高大 -> 高达 (if not in LCP1)
-            "年轻" to "paozhe",       // Neural: 跑着 -> 跑者 (if not in LCP1)
             "地址" to "zainali",
             "你好" to "shijie",
             "今天" to "tianqi",
@@ -471,19 +389,15 @@ class RerankPowerMatrixDeviceTest {
         )
 
         val internal = AppPrefs.getInstance().internal
-        internal.neuralRerankModel.setValue(model)
         internal.contextPairRerankEnabled.setValue(lcp1)
         internal.personalContextPreferenceEnabled.setValue(personal)
-        internal.neuralRerankEnabled.setValue(neural)
 
-        // Warm-up & cold load measurement (triggers lazy LCP1 and/or ONNX session load).
+        // Warm-up and lazy static pair-table load measurement.
         val coldStartNs = SystemClock.elapsedRealtimeNanos()
         typePhrase("制作成本", "gaoda", paceMs = 60L, keyWallNs = null)
-        if (neural) delay(400L) // ensure ONNX session is fully loaded before steady-state window
         typePhrase("不动产", "dengji", paceMs = 60L, keyWallNs = null)
         val coldFirstTwoMs = (SystemClock.elapsedRealtimeNanos() - coldStartNs) / 1_000_000.0
         typePhrase("年轻", "paozhe", paceMs = 60L, keyWallNs = null)
-        if (neural) delay(300L)
 
         val phaseFile = File(context.cacheDir, "pwr-matrix-phase")
         val gcCount0 = Debug.getRuntimeStat("art.gc.gc-count")?.toLongOrNull() ?: -1L
@@ -492,12 +406,10 @@ class RerankPowerMatrixDeviceTest {
         val javaHeapBefore = usedJavaHeap()
         val nativeHeapBefore = Debug.getNativeHeapAllocatedSize()
         val procCpu0 = Process.getElapsedCpuTime()
-        val neuralTicks0 = readNeuralThreadCpuTicks()
         val wall0 = SystemClock.elapsedRealtimeNanos()
         val compWallNs = JSONArray()
         val keyWallNs = JSONArray()
         var lcp1Rescued = 0
-        var neuralRescued = 0
         var totalCompositions = 0
         var totalKeys = 0
         val phraseResults = JSONArray()
@@ -522,9 +434,6 @@ class RerankPowerMatrixDeviceTest {
                         (ctx == "周边" && committed == "景点") ||
                         (ctx == "老字号" && committed == "餐馆")
                     ) lcp1Rescued++
-                    if ((ctx == "制作成本" && committed == "高达") ||
-                        (ctx == "年轻" && committed == "跑者")
-                    ) neuralRescued++
                 }
             }
             phaseFile.writeText("WORKLOAD_END ${SystemClock.elapsedRealtimeNanos()}\n")
@@ -532,7 +441,6 @@ class RerankPowerMatrixDeviceTest {
 
         val wall1 = SystemClock.elapsedRealtimeNanos()
         val procCpu1 = Process.getElapsedCpuTime()
-        val neuralTicks1 = readNeuralThreadCpuTicks()
         val gcCount1 = Debug.getRuntimeStat("art.gc.gc-count")?.toLongOrNull() ?: -1L
         val gcTime1 = Debug.getRuntimeStat("art.gc.gc-time")?.toLongOrNull() ?: -1L
         val pssAfterKb = Debug.getPss()
@@ -543,19 +451,15 @@ class RerankPowerMatrixDeviceTest {
             .put("tag", tag)
             .put("lcp1", lcp1)
             .put("personal", personal)
-            .put("neural", neural)
-            .put("model", model)
             .put("loops", loops)
             .put("paceMs", paceMs)
             .put("idleSeconds", idleSeconds)
             .put("coldWarmupMs", coldFirstTwoMs)
             .put("wallMs", (wall1 - wall0) / 1_000_000.0)
             .put("processCpuMs", procCpu1 - procCpu0)
-            .put("neuralThreadTicks", neuralTicks1 - neuralTicks0)
             .put("totalCompositions", totalCompositions)
             .put("totalKeys", totalKeys)
             .put("lcp1Rescued", lcp1Rescued)
-            .put("neuralRescued", neuralRescued)
             .put("phraseResults", phraseResults)
             .put("pssBeforeKb", pssBeforeKb)
             .put("pssAfterKb", pssAfterKb)

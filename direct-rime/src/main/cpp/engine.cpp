@@ -762,6 +762,54 @@ Gate Engine::gate(int64_t generation) const {
     if (!active_ || !session_ || !api_->find_session(session_)) return NoSession;
     return Ready;
 }
+bool Engine::predictionLearningAllowed(int64_t generation) const {
+    return gate(generation) == Ready && !sessionNoLearning_ && api_->set_property && api_->get_property &&
+        !api_->get_option(session_, "private_mode") && !api_->get_option(session_, "_no_learning");
+}
+void Engine::configurePredictionLearning(int64_t generation, const std::string& session) {
+    owner();
+    if (gate(generation) != Ready || !api_->set_property || !api_->get_property) return;
+    const auto grant = predictionLearningAllowed(generation) && session.size() <= 96 ? session : "";
+    // A schema switch may recreate Lua components without replacing the native session.
+    char current[128]{};
+    api_->get_property(session_, "lince_prediction_session", current, sizeof(current) - 1);
+    if (predictionLearningSession_ != grant || grant != current) {
+        api_->set_property(session_, "lince_prediction_session", grant.c_str());
+        predictionLearningSession_ = grant;
+    }
+    const bool enabled = !grant.empty();
+    if (api_->get_option(session_, "prediction_learning") != enabled)
+        api_->set_option(session_, "prediction_learning", enabled); // session-local, never save_options
+}
+std::string Engine::predictionLearningEvent(int64_t generation) {
+    owner();
+    if (!predictionLearningAllowed(generation) || predictionLearningSession_.empty() ||
+        !api_->get_option(session_, "prediction_learning")) return "";
+    char token[256]{};
+    if (!api_->get_property(session_, "lince_prediction_event", token, sizeof(token) - 1)) return "";
+    const std::string result(token);
+    return result.rfind(predictionLearningSession_ + ":", 0) == 0 ? result : "";
+}
+void Engine::acknowledgePredictionLearning(int64_t generation, const std::string& token, bool accepted) {
+    owner();
+    if (token.empty() || token != predictionLearningEvent(generation)) return;
+    if (accepted) api_->set_property(session_, "lince_prediction_ack", token.c_str());
+    else resetPredictionLearning(generation);
+}
+void Engine::resetPredictionLearning(int64_t generation) {
+    owner();
+    if (gate(generation) == Ready && api_->set_property)
+        api_->set_property(session_, "lince_prediction_reset", "1");
+}
+bool Engine::clearPredictionLearning(int64_t generation) {
+    owner();
+    if (!predictionLearningAllowed(generation) || predictionLearningSession_.empty()) return false;
+    api_->set_property(session_, "lince_prediction_clear_result", "");
+    api_->set_property(session_, "lince_prediction_clear_confirmed", predictionLearningSession_.c_str());
+    char result[16]{};
+    return api_->get_property(session_, "lince_prediction_clear_result", result, sizeof(result) - 1) &&
+        std::string(result) == "done";
+}
 void Engine::clearSession() {
     clearCorrection();
     correctionSuppressedReleases_.clear();
@@ -769,6 +817,8 @@ void Engine::clearSession() {
     strokeSuppressedReleases_.clear();
     invalidateStatusCache();
     if (!session_) return;
+    predictionLearningSession_.clear();
+    if (api_->set_property) api_->set_property(session_, "lince_prediction_session", "");
     // Never learn or deliver unfinished input from the previous editor.
     const bool sensitive = sessionNoLearning_.exchange(true);
     const bool alreadyPrivate = api_->get_option(session_, "private_mode");

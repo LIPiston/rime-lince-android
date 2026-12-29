@@ -13,6 +13,10 @@ import android.view.View
 import android.widget.TextView
 import android.widget.Toast
 import androidx.fragment.app.activityViewModels
+import androidx.lifecycle.lifecycleScope
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import androidx.preference.Preference
 import androidx.preference.PreferenceCategory
 import androidx.preference.PreferenceViewHolder
@@ -118,6 +122,41 @@ class SettingsGroupFragment : PaddingPreferenceFragment() {
                     })
                 }
             }
+        }
+        if (args.id == SettingsGroupSpecs.ID_AI) {
+            val option = AppPrefs.getInstance().internal.predictionLearningEnabled
+            preferenceScreen.addPreference(PreferenceCategory(requireContext()).apply {
+                setTitle(R.string.prediction_learning_category)
+                isIconSpaceReserved = false
+            })
+            preferenceScreen.addPreference(ManagedPreferenceUi.Switch(
+                R.string.prediction_learning_enabled, option.key, option.defaultValue,
+                R.string.prediction_learning_summary,
+            ).createUi(requireContext()))
+            preferenceScreen.addPreference(Preference(requireContext()).apply {
+                key = "prediction_learning_clear"
+                isPersistent = false
+                isIconSpaceReserved = false
+                setTitle(R.string.prediction_learning_clear)
+                setSummary(R.string.prediction_learning_clear_summary)
+                setOnPreferenceClickListener {
+                    MaterialAlertDialogBuilder(requireContext())
+                        .setTitle(R.string.prediction_learning_clear)
+                        .setMessage(R.string.prediction_learning_clear_confirm)
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .setPositiveButton(android.R.string.ok) { _, _ ->
+                            viewLifecycleOwner.lifecycleScope.launch {
+                                val cleared = try { viewModel.fcitx.runOnReady { clearPredictionLearning() } }
+                                catch (cancelled: CancellationException) { throw cancelled }
+                                catch (_: Exception) { false }
+                                context?.let { Toast.makeText(it,
+                                    if (cleared) R.string.prediction_learning_cleared else R.string.prediction_learning_clear_failed,
+                                    Toast.LENGTH_LONG).show() }
+                            }
+                        }.show()
+                    true
+                }
+            })
         }
         if (args.id == SettingsGroupSpecs.ID_SCHEME) {
             schemeSelection = SchemeSelectionPreferences(preferenceScreen, viewModel.rimeSettings)

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="prediction_learning_category">个人联想</string>
+    <string name="prediction_learning_enabled">学习个人联想</string>
+    <string name="prediction_learning_summary">默认关闭。开启后，在普通输入框中学习相邻两次被编辑器接受的中文提交，补充本机联想；关闭后不读取或新增个人记录。密码、隐私和禁止学习会话除外。</string>
+    <string name="prediction_learning_clear">清空个人联想</string>
+    <string name="prediction_learning_clear_summary">删除当前方案目录中的个人联想，保留内置公共联想</string>
+    <string name="prediction_learning_clear_confirm">删除当前方案目录中的全部个人联想记录？此操作无法撤销，不影响内置公共联想。</string>
+    <string name="prediction_learning_cleared">已清空个人联想</string>
+    <string name="prediction_learning_clear_failed">当前会话无法清空个人联想，请退出隐私输入并使用内置中文方案后重试</string>
+</resources>

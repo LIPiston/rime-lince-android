@@ -336,6 +336,26 @@ extern "C" JNIEXPORT jobject JNICALL JNI_METHOD(beginInput)(JNIEnv* env, jobject
     try { return snapshot(env, instance().begin(generation, string(env, program), noLearning, reuseAcrossApps, resetAscii)); }
     catch (const std::exception& e) { error(env, e); return nullptr; }
 }
+extern "C" JNIEXPORT void JNICALL JNI_METHOD(configurePredictionLearning)(JNIEnv* env, jobject, jlong generation, jstring session) {
+    try { instance().configurePredictionLearning(generation, string(env, session)); }
+    catch (const std::exception& e) { error(env, e); }
+}
+extern "C" JNIEXPORT jstring JNICALL JNI_METHOD(predictionLearningEvent)(JNIEnv* env, jobject, jlong generation) {
+    try { return env->NewStringUTF(instance().predictionLearningEvent(generation).c_str()); }
+    catch (const std::exception& e) { error(env, e); return nullptr; }
+}
+extern "C" JNIEXPORT void JNICALL JNI_METHOD(acknowledgePredictionLearning)(JNIEnv* env, jobject, jlong generation, jstring token, jboolean accepted) {
+    try { instance().acknowledgePredictionLearning(generation, string(env, token), accepted); }
+    catch (const std::exception& e) { error(env, e); }
+}
+extern "C" JNIEXPORT void JNICALL JNI_METHOD(resetPredictionLearning)(JNIEnv* env, jobject, jlong generation) {
+    try { instance().resetPredictionLearning(generation); }
+    catch (const std::exception& e) { error(env, e); }
+}
+extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(clearPredictionLearning)(JNIEnv* env, jobject, jlong generation) {
+    try { return instance().clearPredictionLearning(generation); }
+    catch (const std::exception& e) { error(env, e); return false; }
+}
 extern "C" JNIEXPORT jlongArray JNICALL JNI_METHOD(sessionStats)(JNIEnv* env, jobject) {
     try {
         const auto values = instance().sessionStats();

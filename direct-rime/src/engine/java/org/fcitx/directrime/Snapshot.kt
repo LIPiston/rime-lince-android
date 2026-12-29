@@ -133,6 +133,12 @@ internal object Native {
     external fun stop()
     external fun begin(generation: Long, program: String): Snapshot
     external fun beginInput(generation: Long, program: String, noLearning: Boolean, reuseAcrossApps: Boolean = false, resetAscii: Boolean = false): Snapshot
+    /** Owner-only grant; an empty token revokes learning and clears transient adjacency. */
+    external fun configurePredictionLearning(generation: Long, session: String)
+    external fun predictionLearningEvent(generation: Long): String
+    external fun acknowledgePredictionLearning(generation: Long, token: String, accepted: Boolean)
+    external fun resetPredictionLearning(generation: Long)
+    external fun clearPredictionLearning(generation: Long): Boolean
     external fun sessionStats(): LongArray
     // Core/read phases + core thread CPU (ns), faults and context-switch deltas.
     external fun operationTiming(): LongArray

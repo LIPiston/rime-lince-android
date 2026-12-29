@@ -161,6 +161,15 @@ class BundleTest(unittest.TestCase):
         subprocess.run([shutil.which('lua'), str(bundle.ROOT / 'tools/lince/test_prediction_chat.lua'),
                         str(self.output / 'data/lua/lince_prediction_filter.lua')], check=True)
 
+    def test_prediction_learning_requires_owner_and_accepted_commit(self):
+        subprocess.run([shutil.which('lua'), str(bundle.ROOT / 'tools/lince/test_prediction_learning.lua'),
+                        str(self.output / 'data/lua/lince_prediction_learning.lua')], check=True)
+        overlay = self.data['lince_prediction.yaml']
+        self.assertIn(b'experimental_learning: true', overlay)
+        self.assertIn(b'lua_translator@*lince_prediction_learning', overlay)
+        self.assertNotIn(b'prediction_learning:', self.data['default.yaml'])
+        self.assertNotIn(b'name: prediction_learning', overlay)
+
     def test_prediction_backspace_dismisses_without_deleting_editor_text(self):
         executable = shutil.which('lua')
         self.assertIsNotNone(executable, 'Install host Lua to check the generated prediction overlay')

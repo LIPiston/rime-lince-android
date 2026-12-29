@@ -187,6 +187,14 @@ function M.init(env)
     -- Explicit producer contract, separate from statistics (which consumes its
     -- property). Only select_character emits this; raw/pasted text is excluded.
     env.direct = ctx.property_update_notifier:connect(function(c, name)
+        if name == "lince_prediction_session" or name == "lince_prediction_reset" then
+            env.pending, env.rounds = nil, 0
+            env.generic_pending, env.personal_pending, env.selection_prefix = false, false, false
+            c:set_property("lince_prediction_source", "none")
+            c:set_property("lince_prediction_personal", "")
+            if predicting(c) then env.native:process_key_event(KeyEvent("Escape")) end
+            return
+        end
         if name ~= "lince_prediction_direct" then return end
         local text = c:get_property(name)
         if text == "" then return end
