@@ -2904,9 +2904,9 @@ end
                 }
                 val visible = titles(about.preferenceScreen)
                 assertTrue(visible.contains(context.getString(R.string.direct_rime_app_name)))
-                assertEquals("Build downloads follow the product update setting",
-                    org.fcitx.fcitx5.android.utils.Const.appUpdatesEnabled,
-                    visible.contains(context.getString(R.string.direct_rime_about_builds)))
+                assertTrue(visible.contains(context.getString(R.string.current_version)))
+                assertFalse("About page no longer duplicates the home-icon update entry",
+                    visible.contains("检查更新"))
                 assertTrue(visible.contains(context.getString(R.string.direct_rime_about_package)))
             }
             page(org.fcitx.fcitx5.android.ui.main.settings.SettingsRoute.Theme, "ThemeFragment", "direct-frontend-themes")
