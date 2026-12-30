@@ -1562,12 +1562,18 @@ void testCorrectionMenu() {
     static std::string selectedInput;
     static std::map<std::string, std::string> metadata;
     static std::vector<std::string> originalMetadata;
+    // Optional multi-candidate menus keyed by input; probe menus use multiMenus and the
+    // live session uses realMenus. Absent entries keep the single-candidate decoded fixture.
+    static std::map<std::string, std::vector<std::pair<std::string, std::string>>> multiMenus, realMenus;
+    static std::map<std::string, std::string> previewOverrides;
+    static std::string rootInput;
     static bool rejectSelection;
     static bool middleCaret;
     static bool confirmedPrefix;
     static std::string currentSchema;
     static bool slowOriginalProbe;
     inputs.clear(); options.clear(); metadata.clear(); selectedInput.clear();
+    multiMenus.clear(); realMenus.clear(); previewOverrides.clear(); rootInput.clear();
     rejectSelection = middleCaret = confirmedPrefix = slowOriginalProbe = false;
     currentSchema = "lince";
     f = {}; f.schema = "lince"; f.schemas = {{"lince", "Lince"}};
@@ -1584,38 +1590,73 @@ void testCorrectionMenu() {
     a.set_input = [](RimeSessionId id, const char* value) -> Bool { inputs[id] = value; return true; };
     a.clear_composition = [](RimeSessionId id) { inputs[id].clear(); };
     a.get_context = [](RimeSessionId id, RimeContext* ctx) -> Bool {
-        static RimeCandidate words[3];
+        static RimeCandidate words[8];
         auto& input = inputs[id];
-        const auto found = decoded.find(input);
-        const bool corrected = found != decoded.end();
+        const bool probe = options[id]["_lince_correction_probe"];
+        const bool variantInput = input != rootInput;
+        const auto& activeMenus = probe ? multiMenus : realMenus;
+        const auto multi = variantInput ? activeMenus.find(input) : activeMenus.end();
+        const auto found = variantInput ? decoded.find(input) : decoded.end();
+        const bool corrected = multi != activeMenus.end() || found != decoded.end();
         ctx->composition.preedit = input.data();
         ctx->composition.length = ctx->composition.sel_end = ctx->composition.cursor_pos = static_cast<int>(input.size());
         // Several mistyped syllables leave only the first raw prefix recognized by Rime.
         if (input == "wijinyianqulebeijinf") ctx->composition.sel_end = 1;
         if (confirmedPrefix) ctx->composition.sel_start = 1;
         ctx->menu.page_size = 3;
-        ctx->menu.num_candidates = input.empty() ? 0 : corrected ? 1 : std::min(3, static_cast<int>(originals.size()));
+        const int menuSize = multi != activeMenus.end() ? static_cast<int>(multi->second.size()) :
+            found != decoded.end() ? 1 : std::min(3, static_cast<int>(originals.size()));
+        ctx->menu.num_candidates = input.empty() ? 0 : menuSize;
         ctx->menu.is_last_page = corrected;
-        for (int i = 0; i < ctx->menu.num_candidates; ++i)
-            words[i] = {corrected ? found->second.data() : originals[i].data(), nullptr, nullptr};
-        if (corrected && options[id]["_lince_correction_probe"] && metadata.count(input))
-            words[0].comment = metadata[input].data();
+        for (int i = 0; i < ctx->menu.num_candidates && i < 8; ++i) {
+            const char* word = multi != activeMenus.end() ? multi->second[i].first.c_str() :
+                found != decoded.end() ? found->second.c_str() : originals[i].c_str();
+            words[i] = {const_cast<char*>(word), nullptr, nullptr};
+        }
+        if (probe) {
+            if (multi != activeMenus.end()) {
+                for (int i = 0; i < ctx->menu.num_candidates && i < 8; ++i)
+                    words[i].comment = const_cast<char*>(multi->second[i].second.c_str());
+            } else if (found != decoded.end() && metadata.count(input)) {
+                words[0].comment = metadata[input].data();
+            }
+        }
         ctx->menu.candidates = words;
         ctx->commit_text_preview = ctx->menu.num_candidates ? words[0].text : nullptr;
+        const auto preview = previewOverrides.find(input);
+        if (preview != previewOverrides.end()) ctx->commit_text_preview = const_cast<char*>(preview->second.c_str());
         return true;
     };
     a.candidate_list_from_index = [](RimeSessionId id, RimeCandidateListIterator* it, int offset) -> Bool {
         it->ptr = reinterpret_cast<void*>(id); it->index = offset - 1; return true;
     };
     a.candidate_list_next = [](RimeCandidateListIterator* it) -> Bool {
-        if (++it->index >= static_cast<int>(originals.size())) return false;
         const auto id = reinterpret_cast<RimeSessionId>(it->ptr);
-        if (slowOriginalProbe && options[id]["_lince_correction_probe"] && it->index == 0) {
+        const auto& input = inputs[id];
+        const bool probe = options[id]["_lince_correction_probe"];
+        const bool variantInput = input != rootInput;
+        const auto& activeMenus = probe ? multiMenus : realMenus;
+        const auto multi = variantInput ? activeMenus.find(input) : activeMenus.end();
+        if (multi != activeMenus.end()) {
+            if (++it->index >= static_cast<int>(multi->second.size())) return false;
+            it->candidate = {const_cast<char*>(multi->second[it->index].first.c_str()),
+                const_cast<char*>(multi->second[it->index].second.c_str()), nullptr};
+            return true;
+        }
+        const auto found = variantInput ? decoded.find(input) : decoded.end();
+        if (found != decoded.end()) {
+            if (++it->index >= 1) return false;
+            const char* comment = probe && metadata.count(input) ? metadata[input].c_str() : nullptr;
+            it->candidate = {const_cast<char*>(found->second.c_str()), const_cast<char*>(comment), nullptr};
+            return true;
+        }
+        if (++it->index >= static_cast<int>(originals.size())) return false;
+        if (slowOriginalProbe && probe && it->index == 0) {
             slowOriginalProbe = false;
             std::this_thread::sleep_for(std::chrono::milliseconds(35));
         }
         it->candidate = {originals[it->index].data(), nullptr, nullptr};
-        if (options[id]["_lince_correction_probe"] && static_cast<size_t>(it->index) < originalMetadata.size())
+        if (probe && static_cast<size_t>(it->index) < originalMetadata.size())
             it->candidate.comment = originalMetadata[it->index].data();
         return true;
     };
@@ -1625,6 +1666,7 @@ void testCorrectionMenu() {
     Engine engine(&a); engine.start("shared", "user");
     auto value = engine.begin(1, "editor");
     auto offer = [&](const std::string& raw, const std::string& corrected) {
+        rootInput = raw;
         inputs[7] = raw;
         value = engine.action(1, value.revision, 19, 0, corrected);
         CHECK(value.gate == Ready && inputs[7] == raw);
@@ -1637,6 +1679,7 @@ void testCorrectionMenu() {
     auto resetScores = [&] {
         originals = savedOriginals;
         originalMetadata.clear();
+        multiMenus.clear(); realMenus.clear(); previewOverrides.clear(); rootInput.clear();
         for (int i = 0; i < 7; ++i) originalMetadata.push_back("LC1:0:8:" + std::to_string(-2 - i * 10));
         metadata = {{"nimenhao", "LC1:0:8:-2"}, {"nimehhao", "LC1:0:8:-12"},
             {"nimenha", "LC1:0:7:-22"}, {"nimenma", "LC1:0:7:-32"}, {"nimenba", "LC1:0:7:-42"},
@@ -1947,6 +1990,71 @@ void testCorrectionMenu() {
     middleCaret = false; options[7]["private_mode"] = true;
     value = engine.action(1, value.revision, 19, 0, "nimenhao");
     CHECK(f.created == created && value.candidates[1] == originals[1]);
+
+    // K=2 variant probing: a complete Chinese explanation in slot 1 is recalled even
+    // when slot 0 is a prefix, malformed metadata, or a non-Chinese echo.
+    options[7]["private_mode"] = false;
+    resetScores();
+    multiMenus["nimenhao"] = {{"前缀词", "LC1:0:7:-2"}, {"你们好", "LC1:0:8:-2"}};
+    offer("numenhao", "nimenhao\t1");
+    CHECK(value.candidates[1] == "你们好" && value.comments[1] == "纠错 · nimenhao");
+    CHECK(engine.correctionDiagnostics().variantsTried == 1);
+    CHECK(engine.correctionDiagnostics().secondaryHits == 1);
+    CHECK(!engine.correctionDiagnostics().budgetExhausted);
+    resetScores();
+    multiMenus["nimenhao"] = {{"abc", "LC1:0:8:-2"}, {"你们好", "LC1:0:8:-2"}};
+    offer("numenhao", "nimenhao\t1");
+    CHECK(value.candidates[1] == "你们好");
+    resetScores();
+    multiMenus["nimenhao"] = {{"坏词", "LC1:0:9:-2"}, {"你们好", "LC1:0:8:-2"}};
+    offer("numenhao", "nimenhao\t1");
+    CHECK(value.candidates[1] == "你们好");
+    resetScores();
+    // Only the first two native candidates are read; a slot-2 word is not recalled.
+    multiMenus["nimenhao"] = {{"前缀甲", "LC1:0:7:-2"}, {"前缀乙", "LC1:0:7:-2"}, {"你们好", "LC1:0:8:-2"}};
+    offer("numenhao", "nimenhao\t1");
+    CHECK(value.candidates[0] == originals[0] && value.candidates[1] == originals[1]);
+    CHECK(engine.correctionDiagnostics().secondaryHits == 0);
+    resetScores();
+    // Duplicate text across slots keeps the highest score.
+    multiMenus["nimenhao"] = {{"你们好", "LC1:0:8:-5"}, {"你们好", "LC1:0:8:-2"}};
+    offer("numenhao", "nimenhao\t1");
+    CHECK(value.candidates[1] == "你们好" && value.comments[1] == "纠错 · nimenhao");
+    CHECK(engine.correctionDiagnostics().secondaryHits == 1);
+
+    // Replay selects the exact native index when the correction sits at slot 1.
+    resetScores();
+    multiMenus["nimenhao"] = {{"前缀词", "LC1:0:7:-2"}, {"你们好", "LC1:0:8:-2"}};
+    realMenus["nimenhao"] = multiMenus["nimenhao"];
+    offer("numenhao", "nimenhao\t1");
+    CHECK(value.candidates[1] == "你们好");
+    selectedInput.clear();
+    f.selectedGlobal = -1;
+    value = engine.action(1, value.revision, 11, 1, "");
+    CHECK(selectedInput == "nimenhao" && f.selectedGlobal == 1);
+    CHECK(inputs[7] == "nimenhao");
+
+    // Replay must not select a wrong item when the target is beyond the K=2 window.
+    resetScores();
+    multiMenus["nimenhao"] = {{"前缀词", "LC1:0:7:-2"}, {"你们好", "LC1:0:8:-2"}};
+    offer("numenhao", "nimenhao\t1");
+    realMenus["nimenhao"] = {{"前缀词", ""}, {"别的词", ""}, {"你们好", ""}};
+    selectedInput.clear();
+    f.selectedGlobal = -1;
+    value = engine.action(1, value.revision, 11, 1, "");
+    CHECK(selectedInput.empty() && f.selectedGlobal == static_cast<size_t>(-1));
+    CHECK(inputs[7] == "numenhao");
+
+    // A slot-0 replay also requires the commit preview to agree.
+    resetScores();
+    offer("numenhao", "nimenhao\t1");
+    realMenus["nimenhao"] = {{"你们好", ""}};
+    previewOverrides["nimenhao"] = "别的词";
+    selectedInput.clear();
+    f.selectedGlobal = -1;
+    value = engine.action(1, value.revision, 11, 1, "");
+    CHECK(selectedInput.empty() && f.selectedGlobal == static_cast<size_t>(-1));
+    CHECK(inputs[7] == "numenhao");
     engine.stop();
 }
 void testOptionalInputStatistics() {

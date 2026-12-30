@@ -122,6 +122,13 @@ public:
     // Then core deltas: minor/major faults, voluntary/involuntary context switches.
     // Additional owner-thread IO ns: open/read/write/sync/stat, then call count.
     std::array<int64_t, 16> operationTiming() const;
+    // Numeric-only stage diagnostics for the last correction query; never contains input text.
+    struct CorrectionDiagnostics {
+        int64_t originalProbeUs = 0, variantProbeUs = 0, candidateReadUs = 0;
+        int variantsTried = 0, secondaryHits = 0;
+        bool budgetExhausted = false;
+    };
+    CorrectionDiagnostics correctionDiagnostics() const { return correctionDiagnostics_; }
 private:
     struct StatusCache {
         int64_t generation;
@@ -234,6 +241,7 @@ private:
     std::vector<CorrectionCandidate> corrections_;
     std::vector<int> correctionPositions_, correctionPromoted_;
     std::string correctionInput_, correctionSelectKeys_;
+    CorrectionDiagnostics correctionDiagnostics_;
     int64_t correctionOptions_ = 0;
     int correctionPage_ = 0, correctionPageSize_ = 5, correctionHighlight_ = 0;
     // Probe notifications must never invalidate/persist the real editor's options.

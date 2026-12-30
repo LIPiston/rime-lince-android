@@ -13,6 +13,8 @@ namespace direct_rime {
 namespace {
 constexpr size_t maxCorrections = 3;
 constexpr int competitionLimit = 32;
+// Read at most the two highest native candidates from each variant probe.
+constexpr int variantCandidateLimit = 2;
 // Dictionary log weights need a keyboard prior; otherwise a common but less
 // plausible edit can outrank a nearby-key explanation. This is a heuristic.
 constexpr double keyboardCostWeight = 6.0;
@@ -43,13 +45,6 @@ bool explicitAsciiMatch(const std::string& candidate, const std::string& input) 
     for (size_t i = 0; i < compact.size(); ++i)
         if (compact[i] != static_cast<char>(std::tolower(static_cast<unsigned char>(input[i])))) return false;
     return true;
-}
-// Only a candidate covering the entire, unconfirmed input may replace the whole spelling.
-bool wholeCandidate(const RimeContext& ctx) {
-    return ctx.menu.num_candidates > 0 && ctx.menu.candidates && ctx.composition.sel_start == 0 &&
-        ctx.composition.sel_end == ctx.composition.length && ctx.composition.cursor_pos == ctx.composition.length &&
-        ctx.composition.length > 0 &&
-        text(ctx.commit_text_preview) == text(ctx.menu.candidates[0].text);
 }
 // Bounded optimal-string-alignment distance: an adjacent transposition is one edit.
 int editCount(const std::string& raw, const std::string& target) {
@@ -103,6 +98,7 @@ bool Engine::correctionRootMatches() const {
 }
 void Engine::buildCorrection(const std::string& variants) {
     clearCorrection();
+    correctionDiagnostics_ = {};
     if (variants.empty() || variants.size() > 4096 || sessionNoLearning_ || !strokeSequence_.empty() ||
         !RIME_API_AVAILABLE(api_, set_input) || !RIME_API_AVAILABLE(api_, get_input) ||
         !RIME_API_AVAILABLE(api_, get_caret_pos) || !RIME_API_AVAILABLE(api_, select_candidate) ||
@@ -152,6 +148,7 @@ void Engine::buildCorrection(const std::string& variants) {
     // Obtain comparable original-spelling weights in the same private session.
     // Match text, not indices: probe-only filters may change which items appear.
     std::map<std::string, double> originalWeights;
+    const auto originalProbeStart = std::chrono::steady_clock::now();
     if (!api_->set_input(probe, original.c_str()) || text(api_->get_input(probe)) != original) return;
     const auto probedOriginals = rawCandidates(0, competitionLimit, probe);
     std::set<std::string> explicitDictionaryWords;
@@ -169,6 +166,8 @@ void Engine::buildCorrection(const std::string& variants) {
             probeWeight(probedOriginals[i + 1], original.size(), true))
             explicitDictionaryWords.insert(probedOriginals[i]);
     }
+    correctionDiagnostics_.originalProbeUs = std::chrono::duration_cast<std::chrono::microseconds>(
+        std::chrono::steady_clock::now() - originalProbeStart).count();
     std::vector<int> protectedOriginals;
     bool hasWholeOriginal = false;
     for (size_t i = 0; i + 1 < originals.size(); i += 2) {
@@ -184,11 +183,23 @@ void Engine::buildCorrection(const std::string& variants) {
     if (!originals.empty() && originalWeights.empty()) return;
     // Budget variant probing separately so original-spelling lookup does not consume the 24ms window.
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(24);
+    const auto variantProbeStart = std::chrono::steady_clock::now();
+    struct VariantProbeTimer {
+        CorrectionDiagnostics& diagnostics;
+        std::chrono::steady_clock::time_point start;
+        ~VariantProbeTimer() {
+            diagnostics.variantProbeUs = std::chrono::duration_cast<std::chrono::microseconds>(
+                std::chrono::steady_clock::now() - start).count();
+        }
+    } variantProbeTimer{correctionDiagnostics_, variantProbeStart};
     std::istringstream lines(variants);
     std::string variant;
     int count = 0;
     while (count++ < 96 && std::getline(lines, variant)) {
-        if (std::chrono::steady_clock::now() >= deadline) break;
+        if (std::chrono::steady_clock::now() >= deadline) {
+            correctionDiagnostics_.budgetExhausted = true;
+            break;
+        }
         std::optional<double> searchCost;
         const auto delimiter = variant.find('\t');
         if (delimiter != std::string::npos) {
@@ -201,18 +212,29 @@ void Engine::buildCorrection(const std::string& variants) {
             variant.resize(delimiter);
         }
         if (!correctionSpelling(variant) || variant == original) continue;
+        ++correctionDiagnostics_.variantsTried;
         api_->clear_composition(probe);
         if (!api_->set_input(probe, variant.c_str()) || text(api_->get_input(probe)) != variant) continue;
         RimeContext ctx{}; RIME_STRUCT_INIT(RimeContext, ctx);
         if (!api_->get_context(probe, &ctx)) continue;
-        if (wholeCandidate(ctx)) {
-            const auto word = text(ctx.menu.candidates[0].text);
-            std::u16string decoded;
-            // Do not offer an English/raw-code echo as a Chinese correction.
-            if (!word.empty() && word.size() <= 512 && utf16(word, decoded) &&
-                std::none_of(decoded.begin(), decoded.end(), [](char16_t c) { return c < 0x2e80; })) {
+        // A whole, unconfirmed composition is the precondition for any variant item.
+        const bool wholeComposition = ctx.composition.sel_start == 0 &&
+            ctx.composition.sel_end == ctx.composition.length &&
+            ctx.composition.cursor_pos == ctx.composition.length && ctx.composition.length > 0;
+        if (wholeComposition) {
+            const auto readStart = std::chrono::steady_clock::now();
+            const auto variantCandidates = rawCandidates(0, variantCandidateLimit, probe);
+            correctionDiagnostics_.candidateReadUs += std::chrono::duration_cast<std::chrono::microseconds>(
+                std::chrono::steady_clock::now() - readStart).count();
+            for (size_t slot = 0; slot * 2 + 1 < variantCandidates.size(); ++slot) {
+                const auto& word = variantCandidates[slot * 2];
+                const auto& comment = variantCandidates[slot * 2 + 1];
+                std::u16string decoded;
+                // Do not offer an English/raw-code echo as a Chinese correction.
+                if (word.empty() || word.size() > 512 || !utf16(word, decoded) ||
+                    !std::all_of(decoded.begin(), decoded.end(), [](char16_t c) { return c >= 0x2e80; })) continue;
                 const auto existing = originalIndices.find(word);
-                const auto weight = probeWeight(text(ctx.menu.candidates[0].comment), variant.size(), true);
+                const auto weight = probeWeight(comment, variant.size(), true);
                 const bool prefixTruncation = original.size() > variant.size() &&
                     original.compare(0, variant.size(), variant) == 0;
                 const auto score = weight ? std::optional<double>(*weight - keyboardCostWeight *
@@ -223,20 +245,38 @@ void Engine::buildCorrection(const std::string& variants) {
                 // hiding the original duplicate must not bypass its protection.
                 // A partial duplicate still yields to a complete correction.
                 if (!score || (existing != originalIndices.end() &&
-                    (originalWeight == originalWeights.end() || !outranksOriginal(*score, originalWeight->second)))) {
-                    api_->free_context(&ctx);
-                    continue;
-                }
+                    (originalWeight == originalWeights.end() || !outranksOriginal(*score, originalWeight->second)))) continue;
                 CorrectionCandidate candidate{variant, word, "纠错 · " + variant,
                     existing == originalIndices.end() ? -1 : existing->second, score};
                 const auto duplicate = std::find_if(corrections_.begin(), corrections_.end(),
                     [&](const auto& item) { return item.text == word; });
-                if (duplicate == corrections_.end()) corrections_.push_back(std::move(candidate));
-                else if (score && (!duplicate->score || *score > *duplicate->score)) *duplicate = std::move(candidate);
+                if (duplicate == corrections_.end()) {
+                    corrections_.push_back(std::move(candidate));
+                    if (slot > 0) ++correctionDiagnostics_.secondaryHits;
+                } else if (score && (!duplicate->score || *score > *duplicate->score)) {
+                    *duplicate = std::move(candidate);
+                    if (slot > 0) ++correctionDiagnostics_.secondaryHits;
+                }
             }
         }
         api_->free_context(&ctx);
     }
+#if INPUT_DIAGNOSTICS
+#ifdef DIRECT_RIME_HAS_LOG_HANDLER
+    if (log_.write) {
+        std::ostringstream summary;
+        summary.imbue(std::locale::classic());
+        summary << "correction diagnostics: originalProbeUs=" << correctionDiagnostics_.originalProbeUs
+                << " variantProbeUs=" << correctionDiagnostics_.variantProbeUs
+                << " candidateReadUs=" << correctionDiagnostics_.candidateReadUs
+                << " variantsTried=" << correctionDiagnostics_.variantsTried
+                << " budgetExhausted=" << (correctionDiagnostics_.budgetExhausted ? 1 : 0)
+                << " secondaryHits=" << correctionDiagnostics_.secondaryHits;
+        const auto message = summary.str();
+        log_.write(RIME_LOG_INFO, message.c_str());
+    }
+#endif
+#endif
     if (!corrections_.empty()) {
         std::stable_sort(corrections_.begin(), corrections_.end(),
             [](const auto& a, const auto& b) { return *a.score > *b.score; });
@@ -359,16 +399,32 @@ bool Engine::selectCorrection(int index, bool pageLocal, bool forget) {
     // Even an original candidate with identical text may cover only a prefix of the raw input.
     if (forget) return false;
     const auto original = correctionInput_;
+    const auto target = correction;
     clearCorrection(); clearStroke();
-    if (!api_->set_input(session_, correction.input.c_str())) { api_->set_input(session_, original.c_str()); return false; }
+    if (!api_->set_input(session_, target.input.c_str())) { api_->set_input(session_, original.c_str()); return false; }
     RimeContext ctx{}; RIME_STRUCT_INIT(RimeContext, ctx);
-    bool verified = false;
+    bool wholeComposition = false, inputMatches = false, verified = false;
+    std::string commitPreview;
+    int menuCandidates = 0;
     if (api_->get_context(session_, &ctx)) {
-        verified = wholeCandidate(ctx) && text(ctx.menu.candidates[0].text) == correction.text &&
-            text(api_->get_input(session_)) == correction.input;
+        wholeComposition = ctx.composition.sel_start == 0 &&
+            ctx.composition.sel_end == ctx.composition.length &&
+            ctx.composition.cursor_pos == ctx.composition.length && ctx.composition.length > 0;
+        inputMatches = text(api_->get_input(session_)) == target.input;
+        commitPreview = text(ctx.commit_text_preview);
+        menuCandidates = ctx.menu.num_candidates;
         api_->free_context(&ctx);
     }
-    if (verified && api_->select_candidate(session_, 0)) return true;
+    if (wholeComposition && inputMatches) {
+        const auto candidates = rawCandidates(0, variantCandidateLimit);
+        int targetIdx = -1;
+        for (int i = 0; i + 1 < static_cast<int>(candidates.size()); i += 2) {
+            if (candidates[i] == target.text) { targetIdx = i / 2; break; }
+        }
+        if (targetIdx == 0) verified = commitPreview == target.text;
+        else if (targetIdx > 0) verified = menuCandidates > 0;
+        if (verified && api_->select_candidate(session_, static_cast<size_t>(targetIdx))) return true;
+    }
     api_->set_input(session_, original.c_str());
     return false;
 }
