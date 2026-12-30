@@ -15,6 +15,7 @@ namespace direct_rime {
 constexpr int correctionCoverageRealLimit = 32;
 constexpr int correctionCoverageScanLimit = 256;
 constexpr size_t correctionCoverageTextLimit = 4096;
+constexpr size_t correctionCoverageCommentLimit = 128;
 
 inline bool correctionSpelling(const std::string& value) {
     return value.size() >= 2 && value.size() <= 25 &&
@@ -59,27 +60,105 @@ struct CoverageMetadata {
     State state = State::Absent;
     int start = -1, end = -1;
     double weight = 0;
+    std::string kind;
+    int outputChars = -1;
 };
 
-// LC1 start/end are UTF-8 byte offsets into the raw Rime input; inputLength is the
-// byte length of that input (not code points or UTF-16 units). Audit inputs are
+inline bool correctionStrictInt(const std::string& token, int& value) {
+    if (token.empty()) return false;
+    long long parsed = 0;
+    for (const char c : token) {
+        if (c < '0' || c > '9') return false;
+        parsed = parsed * 10 + (c - '0');
+        if (parsed > 1000000000LL) return false;
+    }
+    value = static_cast<int>(parsed);
+    return true;
+}
+
+inline bool correctionStrictWeight(const std::string& token, double& value) {
+    if (token.empty()) return false;
+    for (const char c : token) {
+        if (!((c >= '0' && c <= '9') || c == '.' || c == '-' || c == '+' ||
+              c == 'e' || c == 'E')) return false;
+    }
+    std::istringstream stream(token);
+    stream.imbue(std::locale::classic());
+    double parsed = 0;
+    if (!(stream >> parsed) || stream.peek() != std::char_traits<char>::eof()) return false;
+    value = parsed;
+    return true;
+}
+
+// LC1/LC2 start/end are UTF-8 byte offsets into the raw Rime input; inputLength is
+// the byte length of that input (not code points or UTF-16 units). Audit inputs are
 // lowercase ASCII letters plus apostrophe (') and semicolon (;), so byte, code point
 // and UTF-16 lengths coincide for the spelling itself, but the contract stays
-// byte-based like Lua's UTF-8.
+// byte-based like Lua's UTF-8. LC1 keeps kind empty and outputChars at -1.
 inline CoverageMetadata parseCoverageMetadata(const std::string& comment, size_t inputLength) {
     CoverageMetadata result;
-    if (comment.rfind("LC1:", 0) != 0) return result;
-    if (comment.size() > 96) { result.state = CoverageMetadata::State::Invalid; return result; }
-    std::istringstream metadata(comment.substr(4));
-    metadata.imbue(std::locale::classic());
-    int start = -1, end = -1;
+    const bool lc1 = comment.rfind("LC1:", 0) == 0;
+    const bool lc2 = comment.rfind("LC2:", 0) == 0;
+    if (!lc1 && !lc2) return result;
+    if (comment.size() > correctionCoverageCommentLimit) {
+        result.state = CoverageMetadata::State::Invalid;
+        return result;
+    }
+    if (lc1) {
+        std::istringstream metadata(comment.substr(4));
+        metadata.imbue(std::locale::classic());
+        int start = -1, end = -1;
+        double weight = 0;
+        char separator = 0;
+        if (!(metadata >> start >> separator) || separator != ':' ||
+            !(metadata >> end >> separator) || separator != ':' ||
+            !(metadata >> weight) || metadata.peek() != std::char_traits<char>::eof() ||
+            start != 0 || end <= 0 || end > static_cast<int>(inputLength) ||
+            !std::isfinite(weight) || weight > 0 || weight <= -10000) {
+            result.state = CoverageMetadata::State::Invalid;
+            return result;
+        }
+        result.state = CoverageMetadata::State::Valid;
+        result.start = start;
+        result.end = end;
+        result.weight = weight;
+        return result;
+    }
+    const std::string rest = comment.substr(4);
+    std::vector<std::string> fields;
+    size_t begin = 0;
+    while (true) {
+        const size_t colon = rest.find(':', begin);
+        if (colon == std::string::npos) {
+            fields.push_back(rest.substr(begin));
+            break;
+        }
+        fields.push_back(rest.substr(begin, colon - begin));
+        begin = colon + 1;
+        if (fields.size() > 5) {
+            result.state = CoverageMetadata::State::Invalid;
+            return result;
+        }
+    }
+    if (fields.size() != 5) {
+        result.state = CoverageMetadata::State::Invalid;
+        return result;
+    }
+    int start = -1, end = -1, outputChars = -1;
     double weight = 0;
-    char separator = 0;
-    if (!(metadata >> start >> separator) || separator != ':' ||
-        !(metadata >> end >> separator) || separator != ':' ||
-        !(metadata >> weight) || metadata.peek() != std::char_traits<char>::eof() ||
+    if (!correctionStrictInt(fields[0], start) ||
+        !correctionStrictInt(fields[1], end) ||
+        !correctionStrictWeight(fields[2], weight) ||
+        !correctionStrictInt(fields[4], outputChars)) {
+        result.state = CoverageMetadata::State::Invalid;
+        return result;
+    }
+    const std::string& kind = fields[3];
+    if (kind.empty() || kind.size() > 24 ||
+        !std::all_of(kind.begin(), kind.end(), [](char c) { return c >= 'a' && c <= 'z'; }) ||
         start != 0 || end <= 0 || end > static_cast<int>(inputLength) ||
-        !std::isfinite(weight) || weight > 0 || weight <= -10000) {
+        !std::isfinite(weight) || weight > 0 || weight <= -10000 ||
+        outputChars < 0 || outputChars > 4096) {
         result.state = CoverageMetadata::State::Invalid;
         return result;
     }
@@ -87,6 +166,8 @@ inline CoverageMetadata parseCoverageMetadata(const std::string& comment, size_t
     result.start = start;
     result.end = end;
     result.weight = weight;
+    result.kind = kind;
+    result.outputChars = outputChars;
     return result;
 }
 

@@ -6,7 +6,6 @@ import hashlib
 import itertools
 import json
 import math
-import re
 import subprocess
 from functools import cache
 from pathlib import Path
@@ -148,12 +147,8 @@ def capture(args):
 
 
 def candidate_weight(query, candidate):
-    # For candidates after the first, LC1 itself supplies complete coverage.
-    match = re.fullmatch(r'LC1:0:(\d+):(-?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)', candidate['comment'])
-    if match is None or int(match[1]) != len(query['input']):
-        return None
-    score = float(match[2])
-    return score if math.isfinite(score) and -10000 < score <= 0 else None
+    # For candidates after the first, LC1/LC2 itself supplies complete coverage.
+    return e.metadata_weight(candidate['comment'], len(query['input']))
 
 
 def alternatives(data, raw, policy, budget):

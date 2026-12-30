@@ -37,6 +37,32 @@ class RoundTwoValidityTest(unittest.TestCase):
         data['queries']['nimenhao']['candidates'][1]['comment'] = 'LC1:0:3:-10'
         self.assertEqual('你们号', r.menu(data, 'womenhao', ['baseline', 4, 6, 'second'], 24)[0][1])
 
+    def test_secondary_chinese_accepts_strict_lc2_metadata(self):
+        data = fixture()
+        data['queries']['nimenhao']['candidates'][1]['comment'] = 'LC2:0:8:-10:sentence:3'
+        self.assertEqual('你们好', r.menu(data, 'womenhao', ['baseline', 4, 6, 'second'], 24)[0][1])
+        data = fixture()
+        data['queries']['nimenhao']['candidates'][1]['comment'] = 'LC2:0:8:-10:bad-kind:3'
+        self.assertEqual('你们号', r.menu(data, 'womenhao', ['baseline', 4, 6, 'second'], 24)[0][1])
+
+    def test_lc2_candidate_weight_validation(self):
+        query = dict(input='nimenhao', candidates=[candidate('你们好', 'nimenhao', -10)])
+        item = query['candidates'][0]
+        for comment, expected in [
+                ('LC2:0:8:-10:phrase:3', -10),
+                ('LC2:0:8:-1.5:sentence:3', -1.5),
+                ('LC2:0:8:0:table:0', 0),
+                ('LC2:0:8:-10:Phrase:3', None),
+                ('LC2:0:8:-10:phrase:4097', None),
+                ('LC2:0:8:-10:phrase:-1', None),
+                ('LC2:0:8:-10:phrase:3x', None),
+                ('LC2:0:8:-10:phrase', None),
+                ('LC2:0:7:-10:phrase:3', None),
+                ('LC2:0:8:1:phrase:3', None),
+                ('LC1:0:8:-10', -10)]:
+            item['comment'] = comment
+            self.assertEqual(expected, r.candidate_weight(query, item), comment)
+
     def test_multi_candidate_work_is_charged_before_next_variant(self):
         data = fixture()
         _, _, _, visits, elapsed = r.alternatives(data, 'womenhao', ['baseline', 4, 6, 'second'], 24)

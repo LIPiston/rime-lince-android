@@ -78,6 +78,40 @@ class EvaluationValidityTest(unittest.TestCase):
             value['candidates'][0]['comment'] = encoded
             self.assertEqual(expected, e.weight(value))
 
+    def test_lc2_metadata_valid_and_malformed(self):
+        value = query('nihao', '你好', -10)
+        for encoded, expected in [
+                ('LC2:0:5:-10:phrase:2', -10),
+                ('LC2:0:5:-1e-05:sentence:2', -.00001),
+                ('LC2:0:5:0:completion:4096', 0),
+                ('LC2:0:5:-10:' + 'a' * 24 + ':2', -10),
+                ('LC2:0:5:-10:Phrase:2', None),
+                ('LC2:0:5:-10:ph2:2', None),
+                ('LC2:0:5:-10::2', None),
+                ('LC2:0:5:-10:' + 'a' * 25 + ':2', None),
+                ('LC2:0:5:-10:phrase:4097', None),
+                ('LC2:0:5:-10:phrase:-1', None),
+                ('LC2:0:5:-10:phrase:1.5', None),
+                ('LC2:0:5:-10:phrase:2x', None),
+                ('LC2:0:5:-10:phrase:2:', None),
+                ('LC2:0:5:-10:phrase', None),
+                ('LC2:0:5:-10:phrase:2:3', None),
+                ('LC2:0:5:nan:phrase:2', None),
+                ('LC2:0:5:1:phrase:2', None),
+                ('LC2:0:5:-10000:phrase:2', None),
+                ('LC2:0:5:-10:phrase:2 ', None),
+                ('LC2:0:4:-10:phrase:2', None),
+                ('LC2:1:5:-10:phrase:2', None),
+                ('LC2:0:5:-10:phrase:+2', None),
+                ('LC2:0:5:-10:phrase: 2', None)]:
+            value['candidates'][0]['comment'] = encoded
+            self.assertEqual(expected, e.weight(value), encoded)
+        value['candidates'][0]['comment'] = 'LC2:0:5:-10:phrase:' + '0' * 108 + '2'
+        self.assertEqual(128, len(value['candidates'][0]['comment']))
+        self.assertEqual(-10, e.weight(value))
+        value['candidates'][0]['comment'] = 'LC2:0:5:-10:phrase:' + '0' * 109 + '2'
+        self.assertIsNone(e.weight(value))
+
     def test_timing_records_budget_overrun(self):
         value = capture()
         value['variants'][0]['query']['ms'] = 30

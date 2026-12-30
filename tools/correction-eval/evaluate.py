@@ -13,6 +13,29 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 ROWS = ('qwertyuiop', 'asdfghjkl', 'zxcvbnm')
+NUMBER = r'-?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?'
+LC1_METADATA = re.compile(r'LC1:0:(\d+):(' + NUMBER + r')')
+LC2_METADATA = re.compile(r'LC2:0:(\d+):(' + NUMBER + r'):([a-z]{1,24}):(\d+)')
+METADATA_LIMIT = 128
+
+
+def metadata_weight(comment, input_length):
+    if not isinstance(comment, str) or len(comment.encode('utf-8')) > METADATA_LIMIT:
+        return None
+    match = LC1_METADATA.fullmatch(comment)
+    if match is not None:
+        end, weight = int(match[1]), float(match[2])
+    else:
+        match = LC2_METADATA.fullmatch(comment)
+        if match is None:
+            return None
+        end = int(match[1])
+        if int(match[4]) > 4096:
+            return None
+        weight = float(match[2])
+    if end != input_length or not math.isfinite(weight) or not -10000 < weight <= 0:
+        return None
+    return weight
 
 
 def samples():
@@ -114,12 +137,7 @@ def capture(args):
 def weight(query):
     if not query['whole'] or not query['candidates']:
         return None
-    match = re.fullmatch(r'LC1:0:(\d+):(-?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)',
-                         query['candidates'][0]['comment'])
-    if not match or int(match[1]) != len(query['input']):
-        return None
-    value = float(match[2])
-    return value if math.isfinite(value) and -10000 < value <= 0 else None
+    return metadata_weight(query['candidates'][0]['comment'], len(query['input']))
 
 
 def shortlist(capture, coefficient, window, maximum, probes, budget_ms=24):
