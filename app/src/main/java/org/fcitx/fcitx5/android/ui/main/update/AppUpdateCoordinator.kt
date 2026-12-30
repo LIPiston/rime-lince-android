@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.fcitx.fcitx5.android.BuildConfig
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.utils.Const
 import timber.log.Timber
@@ -50,12 +51,16 @@ object AppUpdateCoordinator {
     private val inFlight = UpdateCheckPolicy.InFlightGate()
     private val checkStatus = UpdateCheckStatus()
 
+    internal val checksEnabled: Boolean
+        get() = UpdateCheckPolicy.checksEnabled(BuildConfig.DEBUG, Const.appUpdatesEnabled)
+
     val isChecking: StateFlow<Boolean> = checkStatus.isChecking
 
     fun createCardPreference(context: Context): Preference = AppUpdateCardPreference(context)
 
     /** Force a fresh manifest race and bypass both the weekly throttle and ignored-version setting. */
     fun checkNow(context: Context, onResult: ((CheckResult) -> Unit)? = null) {
+        if (!checksEnabled) return
         val application = context.applicationContext
         InAppUpdateManager.launchBackground(application) {
             checkStatus.begin()
@@ -108,6 +113,10 @@ object AppUpdateCoordinator {
 
     fun bind(fragment: Fragment, card: Preference, isSearchActive: () -> Boolean) {
         val updateCard = card as? AppUpdateCardPreference ?: return
+        if (!checksEnabled) {
+            updateCard.isVisible = false
+            return
+        }
         val context = fragment.requireContext().applicationContext
         InAppUpdateManager.initialize(context)
         updateCard.isSearchActive = isSearchActive
@@ -152,6 +161,7 @@ object AppUpdateCoordinator {
 
     fun maybeRunWeeklyCheck(fragment: Fragment) {
         val context = fragment.context?.applicationContext ?: return
+        if (!checksEnabled) return
         InAppUpdateManager.initialize(context)
         InAppUpdateManager.refreshCleanup(context)
         if (!Const.appUpdatesEnabled || !inFlight.tryEnter()) return

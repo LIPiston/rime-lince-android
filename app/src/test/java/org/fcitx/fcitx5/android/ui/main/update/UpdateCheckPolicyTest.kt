@@ -19,6 +19,13 @@ import java.util.concurrent.Executors
 @Config(sdk = [28], application = Application::class)
 class UpdateCheckPolicyTest {
     @Test
+    fun updateChecksAreDisabledOnlyForDebugOrUnavailableRepositories() {
+        assertFalse(UpdateCheckPolicy.checksEnabled(isDebugBuild = true, appUpdatesEnabled = true))
+        assertFalse(UpdateCheckPolicy.checksEnabled(isDebugBuild = false, appUpdatesEnabled = false))
+        assertTrue(UpdateCheckPolicy.checksEnabled(isDebugBuild = false, appUpdatesEnabled = true))
+    }
+
+    @Test
     fun weeklyScheduleAndFailureBackoffAreIndependent() {
         val now = 1_800_000_000_000L
         assertTrue(UpdateCheckPolicy.shouldRun(0L, 0L, now))

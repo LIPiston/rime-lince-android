@@ -10,6 +10,7 @@ import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.editor.EditorApplicationShadow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -34,7 +35,7 @@ class SettingsHomeHeaderTest {
             val activity = controller.get()
             activity.setTheme(R.style.Theme_FcitxSettings_System)
             controller.start().visible()
-            val header = SettingsHomeHeader(activity) { updateChecks++ }
+            val header = SettingsHomeHeader(activity, updateChecksEnabled = true) { updateChecks++ }
             activity.setContentView(header)
             val width = 400
             val height = header.expandedHeight
@@ -80,6 +81,29 @@ class SettingsHomeHeaderTest {
             assertNull(ReflectionHelpers.getField<ValueAnimator?>(header, "rotationAnimator"))
         } finally {
             preference.setValue(originalDisabled)
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun disabledUpdateChecksLeaveTheHomeIconInertAndExplainWhy() {
+        val controller = Robolectric.buildActivity(Activity::class.java).create()
+        try {
+            val activity = controller.get()
+            activity.setTheme(R.style.Theme_FcitxSettings_System)
+            controller.start().visible()
+            val header = SettingsHomeHeader(activity, updateChecksEnabled = false) { error("Update check should be disabled") }
+            activity.setContentView(header)
+
+            val icon = header.findViewById<FrameLayout>(R.id.settings_home_icon)
+            val hint = header.findViewById<android.widget.TextView>(R.id.settings_home_update_hint)
+            assertFalse(icon.isClickable)
+            assertFalse(icon.isFocusable)
+            icon.performClick()
+            assertEquals(activity.getString(R.string.settings_home_update_hint_disabled), hint.text)
+            header.setCheckingUpdates(true)
+            assertEquals(activity.getString(R.string.settings_home_update_hint_disabled), hint.text)
+        } finally {
             controller.pause().stop().destroy()
         }
     }

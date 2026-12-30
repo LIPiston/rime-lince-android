@@ -7,6 +7,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal object UpdateCheckPolicy {
     const val FAILURE_RETRY_INTERVAL_MS = 6L * 60L * 60L * 1000L
 
+    fun checksEnabled(isDebugBuild: Boolean, appUpdatesEnabled: Boolean): Boolean =
+        !isDebugBuild && appUpdatesEnabled
+
     fun shouldRun(
         lastSuccessfulCheckAtMs: Long,
         lastAttemptAtMs: Long,

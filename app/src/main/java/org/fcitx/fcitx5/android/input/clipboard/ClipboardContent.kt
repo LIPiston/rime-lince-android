@@ -129,7 +129,7 @@ internal class ClipboardContent(
     private fun resolveInitialCategory(category: ClipboardCategory?): ClipboardCategory {
         category?.let { return it }
         val saved = sharedPreferences.getString(LAST_OPENED_CATEGORY_KEY, ClipboardCategory.All.name).orEmpty()
-        return ClipboardCategory.values().firstOrNull { it.name == saved } ?: ClipboardCategory.All
+        return if (saved == ClipboardCategory.Favorites.name) ClipboardCategory.Favorites else ClipboardCategory.All
     }
 
     internal val adapter: ClipboardAdapter by lazy {

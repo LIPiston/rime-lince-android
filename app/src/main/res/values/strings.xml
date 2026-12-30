@@ -63,8 +63,9 @@
     <string name="dismiss_suggestions">收起联想</string>
     <string name="clipboard_paste_once">仅粘贴本次</string>
     <string name="clipboard_paste_failed">当前输入框无法粘贴</string>
-    <string name="clipboard_sync_settings" translatable="false">远端剪贴板同步设置</string>
-    <string name="clipboard_sync_settings_summary" translatable="false">配置内置同步账号、服务端配置与行为</string>
+    <string name="text_editing_builtin_summary">使用内置文本编辑面板，提供光标移动、选择、剪切、复制、粘贴与撤销重做。</string>
+    <string name="clipboard_sync_settings" translatable="false">剪贴板同步</string>
+    <string name="clipboard_sync_settings_summary" translatable="false">配置 SyncClipboard 服务器、账户与同步行为</string>
     <string name="expanded_candidate_style">展开候选词样式</string>
     <string name="expanded_candidate_style_grid">表格</string>
     <string name="expanded_candidate_style_flexbox">弹性盒</string>
@@ -1160,6 +1161,7 @@
     <string name="settings_home_category_more">系统与数据</string>
     <string name="settings_home_update_hint_idle">点击左侧图标检查更新</string>
     <string name="settings_home_update_hint_checking">正在看看有没有新的猞猁…</string>
+    <string name="settings_home_update_hint_disabled">测试版已关闭应用更新检查</string>
     <string name="settings_group_input">输入与纠错</string>
     <string name="settings_group_input_summary">候选样式、预编辑、纠错与模糊音</string>
     <string name="settings_home_voice_summary">外部语音服务与授权</string>
@@ -1415,8 +1417,10 @@
     <string name="clipboard_extract_url">从复制的文字中提取网址</string>
     <string name="clipboard_extract_email">从复制的文字中提取电邮地址</string>
     <string name="clipboard_extract_summary">每项另存为一条剪贴板记录</string>
-    <string name="clipboard_category_bar_expand">展开剪贴板分类栏</string>
-    <string name="clipboard_category_bar_collapse">收起剪贴板分类栏</string>
+    <string name="clipboard_show_pinned">只看置顶剪贴板</string>
+    <string name="clipboard_show_all">返回剪贴板列表</string>
+    <string name="clipboard_showing_pinned">已开启置顶筛选</string>
+    <string name="clipboard_showing_all">未开启置顶筛选</string>
     <string name="theme_standalone_bar">独立圆角顶栏背景</string>
     <string name="theme_bar_surface_image">使用整条顶栏贴图</string>
     <string name="theme_color_backspace_text">退格键文字</string>

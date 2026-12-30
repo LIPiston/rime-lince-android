@@ -94,6 +94,21 @@ class MainServiceStopTest {
         assertTrue(prefs.getBoolean("quick_sync", false))
     }
 
+    @Test fun serviceMigratesLegacyAccountBeforeSettingsHaveEverOpened() {
+        controller.destroy()
+        val prefs = PreferenceManager.getDefaultSharedPreferences(service)
+        prefs.edit().clear().putString("server_profile_type", "syncclipboard")
+            .putString("server_address", "https://fixture.example")
+            .putString("username", "fixture-user").putString("password", "fixture-password").commit()
+        controller = Robolectric.buildService(MainService::class.java).create()
+        service = controller.get()
+        assertEquals("fixture-user", prefs.getString("username_syncclipboard", null))
+        assertEquals("fixture-password", prefs.getString("password_syncclipboard", null))
+        assertFalse(prefs.contains("server_profile_type"))
+        prefs.edit().putString("password_syncclipboard", "").commit()
+        assertEquals("", SyncServerPreferences.password(prefs))
+    }
+
     companion object {
         private const val ACTION_PREFIX = "org.fcitx.fcitx5.android.clipboardsync.action."
     }

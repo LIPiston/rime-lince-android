@@ -374,17 +374,27 @@ class SettingsEntryNavigationTest {
         }
     }
 
-    @Test fun toolsKeepThreePanelsAndTextEditingTargetsCompletePanel() = page { activity, current ->
+    @Test fun toolsExposeSyncClipboardDirectlyAndTextEditingOnlyShowsTheBuiltinPanel() = page { activity, current ->
         current().preferenceScreen.find(activity.getString(R.string.settings_group_convenience)).performClick()
         val entries = current().preferenceScreen.entries()
         assertEquals(activity.getString(R.string.tools_section_panels), entries.first().title)
-        assertEquals(listOf(R.string.clipboard, R.string.text_editing, R.string.emoji_and_symbols)
+        assertEquals(listOf(R.string.clipboard, R.string.clipboard_sync_settings, R.string.text_editing, R.string.emoji_and_symbols)
             .map(activity::getString), entries.drop(1).map { it.title })
+        current().preferenceScreen.find(activity.getString(R.string.clipboard_sync_settings)).performClick()
+        assertEquals(org.fcitx.fcitx5.android.clipboardsync.ui.ClipboardSyncSettingsActivity::class.java.name,
+            shadowOf(activity).nextStartedActivity.component?.className)
+        val syncEntry = SettingsSearchIndex.entries(activity).single { it.titleRes == R.string.clipboard_sync_settings }
+        assertEquals(org.fcitx.fcitx5.android.clipboardsync.ui.ClipboardSyncSettingsActivity::class.java, syncEntry.activityClass)
+        assertNull(syncEntry.route)
+        assertEquals(listOf(R.string.settings_search_group_android, R.string.settings_group_convenience), syncEntry.pathRes)
+        current().preferenceScreen.find(activity.getString(R.string.clipboard)).performClick()
+        assertNull(current().findPreference<Preference>("clipboard_sync_settings_entry"))
+        val navHost = activity.supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as NavHostFragment
+        assertTrue(navHost.navController.popBackStack())
         current().preferenceScreen.find(activity.getString(R.string.text_editing)).performClick()
-        current().preferenceScreen.find(activity.getString(R.string.text_editing_edit_layout)).performClick()
-        val intent = shadowOf(activity).nextStartedActivity
-        assertTrue(intent.getBooleanExtra(org.fcitx.fcitx5.android.ui.main.settings.behavior.TextKeyboardLayoutEditorActivity.EXTRA_EDIT_TEXT_PANEL, false))
-        assertEquals("editor", intent.getStringExtra(org.fcitx.fcitx5.android.ui.main.settings.behavior.TextKeyboardLayoutEditorActivity.EXTRA_INITIAL_LAYOUT))
+        assertNull(current().findPreference<Preference>("text_editing_layout_editor"))
+        assertNull(current().findPreference<Preference>("text_editing_layout_override"))
+        assertFalse(checkNotNull(current().findPreference<Preference>("text_editing_builtin")).isSelectable)
         assertEquals(org.fcitx.fcitx5.android.ui.main.stats.InputStatsActivity::class.java,
             SettingsSearchIndex.entries(activity).single { it.titleRes == R.string.stats_title }.activityClass)
     }
@@ -1002,9 +1012,13 @@ class SettingsEntryNavigationTest {
                     assertTrue(bar.totalScrollRange > 0)
                     assertEquals(1f, icon.scaleX, 0.01f)
                     assertEquals(1f, subtitle.alpha, 0.01f)
-                    assertEquals(activity.getString(R.string.settings_home_update_hint_idle), updateHint.text)
+                    val updateHintRes = if (org.fcitx.fcitx5.android.ui.main.update.AppUpdateCoordinator.checksEnabled)
+                        R.string.settings_home_update_hint_idle else R.string.settings_home_update_hint_disabled
+                    assertEquals(activity.getString(updateHintRes), updateHint.text)
                     header.setCheckingUpdates(true)
-                    assertEquals(activity.getString(R.string.settings_home_update_hint_checking), updateHint.text)
+                    val checkingHintRes = if (org.fcitx.fcitx5.android.ui.main.update.AppUpdateCoordinator.checksEnabled)
+                        R.string.settings_home_update_hint_checking else R.string.settings_home_update_hint_disabled
+                    assertEquals(activity.getString(checkingHintRes), updateHint.text)
                     header.setCheckingUpdates(false)
                     assertNull(toolbar.navigationIcon)
                     capture("expanded")
@@ -1052,15 +1066,17 @@ class SettingsEntryNavigationTest {
         }
     }
 
-    @Test fun keyboardEntriesHaveThreeSectionsAndKeepEditorStatusSummary() = page { activity, current ->
+    @Test fun keyboardEntriesHaveTwoSectionsWithoutCustomLayoutEntrances() = page { activity, current ->
         current().preferenceScreen.find(activity.getString(R.string.settings_group_keyboard)).performClick()
         val groups = current().preferenceScreen.entries().filterIsInstance<PreferenceGroup>()
-        assertEquals(listOf(R.string.keyboard_section_layout, R.string.keyboard_section_interaction,
-            R.string.keyboard_section_customization).map(activity::getString), groups.map { it.title })
-        assertEquals(listOf(2, 3, 1), groups.map { it.preferenceCount })
+        assertEquals(listOf(R.string.keyboard_section_layout, R.string.keyboard_section_interaction).map(activity::getString), groups.map { it.title })
+        assertEquals(listOf(2, 3), groups.map { it.preferenceCount })
         assertEquals("键盘", current().requireView().findViewById<MaterialToolbar>(R.id.toolbar).title)
-        assertEquals(activity.getString(R.string.keyboard_editors_entry_summary),
-            current().findPreference<Preference>("editors_category")!!.summary)
+        assertNull(current().findPreference<Preference>("editors_category"))
+        val hiddenTitles = setOf(R.string.keyboard_category_editors, R.string.edit_text_keyboard_layout,
+            R.string.text_keyboard_layout_manage_title, R.string.numeric_layout_override_title,
+            R.string.edit_popup_preset, R.string.web_editor_bridge_title)
+        assertFalse(SettingsSearchIndex.entries(activity).any { it.titleRes in hiddenTitles })
         groups.first().entries().first().performClick()
         assertTrue(current() is KeyboardGroupFragment)
     }

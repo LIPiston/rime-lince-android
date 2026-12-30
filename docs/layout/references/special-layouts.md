@@ -7,9 +7,11 @@
 <a id="editing"></a>
 ## 文本编辑面板与网格
 
-数字/文本编辑布局选择支持偏好 `@builtin`（内置）、空值自动、显式条目。数字名自动匹配包括数字/数字键盘/数字层/数字键/数字输入/123/1234/number/numbers/numeric/num/numpad/keypad/digits；编辑名包括 editor/texteditor/textedit/编辑/文本编辑/编辑键盘/文本编辑布局/编辑布局。匹配会规范全角 ASCII、大小写及非字母数字，优先当前 base 命名层，再独立条目，再其它 base 唯一匹配层；多个其它匹配不猜。命名匹配不是行为验证，显式设置更可控。([P11](<sources.md#p11>))
+运行时文本编辑固定使用 Fcitx5 Android 原生 `TextEditingWindow`（`@builtin`），不读取旧 `text_editing_layout_override` 来切换面板。内置水彩／普蓝的 `editor` 网格和默认完整面板生成器已移除；保留已有用户布局文件、通用解析器与编辑器预览实现。
 
-文本编辑面板支持普通 14 键型中的 12 种，排除 PlaceholderKey 和 StickyModifierKey。总计 1..32 行、≤512 键。任一键出现 `column`、`columnSpan` 或 `rowSpan`，整份就进入网格模式：
+以下网格约束描述保留的通用布局解析／预览能力，不代表当前输入法面板可选择该布局。数字布局解析仍支持 `@builtin`、空值自动和显式条目；自定义设置入口已隐藏。([P11](<sources.md#p11>))
+
+保留的编辑网格解析器支持普通 14 键型中的 12 种，排除 PlaceholderKey 和 StickyModifierKey。总计 1..32 行、≤512 键。任一键出现 `column`、`columnSpan` 或 `rowSpan`，整份就进入网格模式：
 
 | 字段 | 约束 |
 | --- | --- |
@@ -19,11 +21,10 @@
 
 网格重叠、坏坐标、坏键或不支持键型拒绝整个自定义编辑布局；普通行模式可以跳过坏键。箭头没有显式 Repeat 时可从点击动作自动重复。编辑面板先用键型预设 Press/LongPress，再回退 keyJson.tap/longPress，不能把普通键盘的“非 MacroKey 忽略 tap”规则原样套过来。([P11](<sources.md#p11>))
 
-[编辑网格示例](<../examples/04-editing-grid.json>)单独提供 editor 条目；需在手机文本编辑布局偏好中选择相应目标或让自动规则命中。示例中“选择”键使用 `{"type":"edit","action":"toggleSelection"}` 切换面板的选择状态；“全选”用 selectAll，“复制”用 copy。键面标签不会替代动作。网格 column 不是普通键盘行的通用宽度，网页普通键盘预览不能证明网格已按 Android 面板排布。
 
 ## text_editor 旧触控板底部栏
 
-根键 `text_editor` 保留为历史布局标识，不参与自动发现；当前文本编辑面板使用设置中选中的普通网格布局。
+根键 `text_editor` 保留为历史布局标识，运行时面板不加载该条目。
 
 <a id="buttons"></a>
 ## ButtonsLayout 工具栏和状态区
@@ -66,7 +67,7 @@
 <a id="popup-presets"></a>
 ## 弹出菜单配置
 
-应用内通过「长按弹出菜单」选择配置、方案和普通或 Shift 状态，可搜索键名、短语和动作。编辑时点候选名称或图标更换内容，拖动或用上下按钮排序。图标只帮助识别候选，引用仍使用实际键名和稳定 ID。创建菜单、修改候选和排序需在菜单编辑页保存。
+保留的「长按弹出菜单」编辑器实现可选择配置、方案和普通或 Shift 状态、搜索键名、短语和动作；当前版本隐藏所属键盘自定义组入口。编辑时点候选名称或图标更换内容，拖动或用上下按钮排序。图标只帮助识别候选，引用仍使用实际键名和稳定 ID。创建菜单、修改候选和排序需在菜单编辑页保存。
 
 `config/PopupPreset.json` 兼容 `{"g":["G","/"],"G":["g"]}`。也可按方案和 Shift 配置。下例需要当前工具栏存在 `common` 文件夹。修改现有文件时保留其他键、方案和定义。
 

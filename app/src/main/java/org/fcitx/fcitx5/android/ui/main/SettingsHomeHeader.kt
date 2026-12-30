@@ -24,7 +24,6 @@ import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.prefs.ManagedPreference
 import org.fcitx.fcitx5.android.ui.main.update.AppUpdateCoordinator
 import org.fcitx.fcitx5.android.utils.AppUtil
-import org.fcitx.fcitx5.android.utils.Const
 import org.fcitx.fcitx5.android.utils.settingsColor
 import android.view.animation.PathInterpolator
 import kotlin.math.PI
@@ -35,6 +34,7 @@ import kotlin.math.sin
 /** Scroll-driven geometry only; palette, schema and keyboard theme remain owned by their sources. */
 internal class SettingsHomeHeader(
     context: Context,
+    private val updateChecksEnabled: Boolean = AppUpdateCoordinator.checksEnabled,
     private val checkForUpdates: (Context) -> Unit = { AppUpdateCoordinator.checkNow(it) },
 ) : FrameLayout(context) {
     private val burst = ImageView(context).apply {
@@ -45,16 +45,17 @@ internal class SettingsHomeHeader(
     }
     private val icon = FrameLayout(context).apply {
         id = R.id.settings_home_icon
-        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
-        contentDescription = context.getString(R.string.settings_home_update_hint_idle)
-        isClickable = true
-        isFocusable = true
+        importantForAccessibility = if (updateChecksEnabled) View.IMPORTANT_FOR_ACCESSIBILITY_YES
+            else View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        contentDescription = if (updateChecksEnabled) context.getString(R.string.settings_home_update_hint_idle) else null
         setOnClickListener {
-            if (Const.appUpdatesEnabled) {
+            if (updateChecksEnabled) {
                 checkForUpdates(context)
                 animateIconRotation()
             }
         }
+        isClickable = updateChecksEnabled
+        isFocusable = updateChecksEnabled
     }
     private val iconContent = FrameLayout(context).apply {
         id = R.id.settings_home_icon_content
@@ -80,7 +81,8 @@ internal class SettingsHomeHeader(
     }
     private val updateHint = TextView(context).apply {
         id = R.id.settings_home_update_hint
-        text = context.getString(R.string.settings_home_update_hint_idle)
+        text = context.getString(if (updateChecksEnabled) R.string.settings_home_update_hint_idle
+            else R.string.settings_home_update_hint_disabled)
         textSize = 12f
         setTextColor(context.settingsColor(com.google.android.material.R.attr.colorOnSurfaceVariant))
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
@@ -165,8 +167,11 @@ internal class SettingsHomeHeader(
     }
 
     fun setCheckingUpdates(checking: Boolean) {
-        val text = context.getString(if (checking) R.string.settings_home_update_hint_checking
-            else R.string.settings_home_update_hint_idle)
+        val text = context.getString(when {
+            !updateChecksEnabled -> R.string.settings_home_update_hint_disabled
+            checking -> R.string.settings_home_update_hint_checking
+            else -> R.string.settings_home_update_hint_idle
+        })
         if (updateHint.text == text) return
         updateHint.text = text
         requestLayout()

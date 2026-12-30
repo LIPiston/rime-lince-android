@@ -6,23 +6,15 @@ package org.fcitx.fcitx5.android.input.clipboard
 
 import android.content.Context
 import android.content.res.ColorStateList
-import android.graphics.Rect
-import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.view.MotionEvent
 import android.view.View
-import android.view.ViewGroup
-import android.widget.HorizontalScrollView
-import android.widget.LinearLayout
 import android.widget.ViewAnimator
-import androidx.core.view.doOnLayout
-import androidx.core.graphics.ColorUtils
+import androidx.core.view.ViewCompat
 import androidx.recyclerview.widget.RecyclerView
 import androidx.transition.Fade
 import androidx.transition.TransitionManager
-import com.google.android.material.chip.Chip
-import com.google.android.material.chip.ChipGroup
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.clipboard.ClipboardCategory
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
@@ -40,10 +32,8 @@ import splitties.views.dsl.core.lParams
 import splitties.views.dsl.core.matchParent
 import splitties.views.dsl.core.textView
 import splitties.views.dsl.core.view
-import splitties.views.dsl.core.verticalLayout
 import splitties.views.dsl.core.wrapContent
 import splitties.views.gravityCenter
-import splitties.views.setPaddingDp
 import timber.log.Timber
 
 class ClipboardUi(
@@ -84,40 +74,6 @@ class ClipboardUi(
         add(enableUi.root, lParams(matchParent, matchParent))
     }
 
-    private val categoryButtons = linkedMapOf(
-        ClipboardCategory.All to createCategoryButton(R.string.clipboard_category_all),
-        ClipboardCategory.Favorites to createCategoryButton(R.string.clipboard_category_favorites),
-        ClipboardCategory.Local to createCategoryButton(R.string.clipboard_category_local),
-        ClipboardCategory.Media to createCategoryButton(R.string.clipboard_category_media),
-        ClipboardCategory.Remote to createCategoryButton(R.string.clipboard_category_remote)
-    )
-
-    val categoryBar: ViewGroup = if (searchMode) ChipGroup(ctx).apply {
-        isSingleLine = false
-        isSingleSelection = true
-        isSelectionRequired = true
-        setChipSpacingHorizontal(dp(4))
-        setChipSpacingVertical(dp(0))
-        setPaddingDp(4, 4, 4, 4)
-        clipChildren = true
-        clipToPadding = true
-        categoryButtons.values.forEach { addView(it, ViewGroup.MarginLayoutParams(wrapContent, wrapContent)) }
-    } else view(::HorizontalScrollView) {
-        isHorizontalScrollBarEnabled = false
-        add(horizontalLayout {
-            setPaddingDp(8, 8, 8, 4)
-            categoryButtons.entries.forEachIndexed { index, (_, button) ->
-                add(
-                    button,
-                    LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.WRAP_CONTENT,
-                        dp(30)
-                    ).apply { if (index > 0) marginStart = dp(6) }
-                )
-            }
-        }, lParams(wrapContent, matchParent))
-    }
-
     private val keyBorder by ThemeManager.prefs.keyBorder
     private val disableAnimation by AppPrefs.getInstance().advanced.disableAnimation
 
@@ -125,13 +81,7 @@ class ClipboardUi(
         if (!keyBorder && !searchMode) {
             backgroundColor = palette.surface
         }
-        add(verticalLayout {
-            if (!searchMode) add(categoryBar, LinearLayout.LayoutParams(matchParent, LinearLayout.LayoutParams.WRAP_CONTENT))
-            add(
-                viewAnimator,
-                LinearLayout.LayoutParams(matchParent, 0).apply { weight = 1f }
-            )
-        }, defaultLParams(matchParent, matchParent))
+        add(viewAnimator, defaultLParams(matchParent, matchParent))
     }
 
     val deleteAllButton = ToolButton(ctx, R.drawable.ic_baseline_delete_sweep_24, theme).apply {
@@ -144,101 +94,56 @@ class ClipboardUi(
         setIconFromTheme(SLOT_SEARCH, R.drawable.ic_clipboard_history_search_24)
     }
 
-    private var categoryBarCollapsed by AppPrefs.getInstance().internal.clipboardCategoryBarCollapsed
+    private var selectedCategory = ClipboardCategory.All
+    private var unpinnedCategory = ClipboardCategory.All
+    private var onCategorySelected: (ClipboardCategory) -> Unit = {}
 
-    val categoryToggleButton = ToolButton(ctx, categoryToggleIcon(), theme).apply {
+    val pinButton = ToolButton(ctx, R.drawable.ic_outline_push_pin_24, theme).apply {
+        minimumWidth = dp(48)
+        minimumHeight = dp(48)
         setOnClickListener {
-            categoryBarCollapsed = !categoryBarCollapsed
-            if (!disableAnimation) TransitionManager.beginDelayedTransition(root)
-            applyCategoryBarCollapsed()
+            val next = if (selectedCategory == ClipboardCategory.Favorites) unpinnedCategory else ClipboardCategory.Favorites
+            setSelectedCategory(next)
+            onCategorySelected(next)
         }
     }
 
-    private fun categoryToggleIcon() =
-        if (categoryBarCollapsed) R.drawable.ic_baseline_expand_more_24 else R.drawable.ic_baseline_expand_less_24
+    val extension by lazy { horizontalLayout {
+        add(pinButton, lParams(dp(48), matchParent))
+        add(deleteAllButton, lParams(dp(40), matchParent))
+        add(searchButton, lParams(dp(40), matchParent))
+    } }
 
-    private fun applyCategoryBarCollapsed() {
-        categoryBar.visibility = if (categoryBarCollapsed) View.GONE else View.VISIBLE
-        categoryToggleButton.setIcon(categoryToggleIcon())
-        categoryToggleButton.contentDescription = ctx.getString(
-            if (categoryBarCollapsed) R.string.clipboard_category_bar_expand else R.string.clipboard_category_bar_collapse
-        )
-    }
-
-    val extension = horizontalLayout {
-        add(categoryToggleButton, lParams(dp(40), dp(40)))
-        add(deleteAllButton, lParams(dp(40), dp(40)))
-        add(searchButton, lParams(dp(40), dp(40)))
-        if (searchMode) categoryToggleButton.visibility = View.GONE else applyCategoryBarCollapsed()
-    }
+    init { setSelectedCategory(ClipboardCategory.All) }
 
     private fun setDeleteButtonShown(enabled: Boolean) {
         deleteAllButton.visibility = if (enabled) View.VISIBLE else View.INVISIBLE
         searchButton.visibility = if (enabled) View.VISIBLE else View.INVISIBLE
     }
 
-    private fun createCategoryButton(textRes: Int): android.widget.TextView = if (searchMode) Chip(ctx).apply {
-        id = View.generateViewId()
-        text = ctx.getString(textRes)
-        textSize = 13f
-        isCheckable = true
-        isCheckedIconVisible = false
-        setEnsureMinTouchTargetSize(true)
-        chipMinHeight = dp(36).toFloat()
-        chipStartPadding = dp(8).toFloat(); chipEndPadding = dp(8).toFloat()
-        textStartPadding = dp(4).toFloat(); textEndPadding = dp(4).toFloat()
-        chipStrokeWidth = dp(1).toFloat()
-        chipStrokeColor = ColorStateList.valueOf(palette.outline)
-        chipBackgroundColor = ColorStateList.valueOf(palette.category)
-        rippleColor = ColorStateList.valueOf(palette.ripple)
-        setTextColor(palette.text)
-    } else textView {
-        gravity = gravityCenter
-        minWidth = dp(64)
-        text = ctx.getString(textRes)
-        textSize = 13f
-        setPaddingDp(12, 0, 12, 0)
-        background = categoryBackground(selected = false)
-        setTextColor(palette.text)
-    }
-
-    private fun categoryBackground(selected: Boolean) = RippleDrawable(
-        ColorStateList.valueOf(palette.ripple),
-        GradientDrawable().apply {
-            cornerRadius = ctx.dp(15).toFloat()
-            setColor(if (selected) palette.primary else palette.category)
-        },
-        GradientDrawable().apply {
-            cornerRadius = ctx.dp(15).toFloat()
-            setColor(Color.WHITE)
-        }
-    )
-
     fun setOnCategorySelectedListener(listener: (ClipboardCategory) -> Unit) {
-        categoryButtons.forEach { (category, button) ->
-            button.setOnClickListener {
-                setSelectedCategory(category)
-                listener(category)
-            }
-        }
+        onCategorySelected = listener
     }
 
     fun setSelectedCategory(category: ClipboardCategory) {
-        (categoryBar as? ChipGroup)?.check(categoryButtons.getValue(category).id)
-        categoryButtons.forEach { (buttonCategory, button) ->
-            val selected = buttonCategory == category
-            button.isSelected = selected
-            if (button is Chip) {
-                button.chipBackgroundColor = ColorStateList.valueOf(if (selected) palette.primary else palette.category)
-                button.chipStrokeWidth = if (selected) 0f else ctx.dp(1).toFloat()
-                button.rippleColor = ColorStateList.valueOf(if (selected)
-                    ColorUtils.setAlphaComponent(palette.onPrimary, 0x30) else palette.ripple)
-            } else button.background = categoryBackground(selected)
-            button.setTextColor(if (selected) palette.onPrimary else palette.text)
-            if (selected && !searchMode) button.doOnLayout {
-                if (button.isSelected) button.requestRectangleOnScreen(Rect(0, 0, button.width, button.height), true)
-            }
+        selectedCategory = category
+        if (category != ClipboardCategory.Favorites) unpinnedCategory = category
+        val pinned = category == ClipboardCategory.Favorites
+        pinButton.isSelected = pinned
+        pinButton.setIcon(if (pinned) R.drawable.ic_baseline_push_pin_24 else R.drawable.ic_outline_push_pin_24)
+        pinButton.setActive(pinned)
+        if (searchMode) {
+            pinButton.image.imageTintList = ColorStateList.valueOf(if (pinned) palette.onPrimary else palette.text)
+            pinButton.background = RippleDrawable(ColorStateList.valueOf(palette.ripple),
+                GradientDrawable().apply {
+                    cornerRadius = ctx.dp(24).toFloat()
+                    setColor(if (pinned) palette.primary else android.graphics.Color.TRANSPARENT)
+                }, null)
         }
+        pinButton.contentDescription = ctx.getString(if (pinned)
+            R.string.clipboard_show_all else R.string.clipboard_show_pinned)
+        ViewCompat.setStateDescription(pinButton, ctx.getString(if (pinned)
+            R.string.clipboard_showing_pinned else R.string.clipboard_showing_all))
     }
 
     fun switchUiByState(state: ClipboardStateMachine.State) {

@@ -302,11 +302,7 @@ class MacroEditorDialogFragment : DialogFragment() {
             "settings_developer",
             "settings_about",
             "settings_license",
-            "edit_text_keyboard_layout",
-            "text_keyboard_layout_file_select",
-            "text_keyboard_layout_profiles",
-            "split_keyboard_calibration",
-            "web_editor_bridge"
+            "split_keyboard_calibration"
         )
 
         /**

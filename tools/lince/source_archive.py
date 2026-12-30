@@ -47,7 +47,7 @@ NEW_FILES = {
     'app/src/main/java/org/fcitx/fcitx5/android/data/theme/LegacyThemeMigration.kt',
     'app/src/main/java/org/fcitx/fcitx5/android/input/OneHandGeometry.kt',
     'app/src/main/java/org/fcitx/fcitx5/android/input/candidates/CandidateTextSize.kt',
-    'app/src/main/java/org/fcitx/fcitx5/android/input/editing/TextEditingDefaults.kt',
+    'app/src/main/java/org/fcitx/fcitx5/android/input/editing/TextEditingWindow.kt',
     'app/src/main/java/org/fcitx/fcitx5/android/input/panel/NativePanelDialog.kt',
     'app/src/main/java/org/fcitx/fcitx5/android/input/panel/PanelActionRow.kt',
     'app/src/main/java/org/fcitx/fcitx5/android/input/panel/PanelEditText.kt',

@@ -10,13 +10,13 @@ import kotlinx.serialization.json.JsonObject
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.utils.LayoutJsonUtils
 
 /**
- * 解析常规文本编辑完整面板所用的当前配置布局。
+ * 为保留的通用布局加载器和编辑器预览解析自定义编辑网格。
  *
  * 有效显式偏好优先；空值或失效值自动发现，仍无匹配时使用内置常规面板。
  * 自动发现支持独立编辑布局条目和基线下的编辑层。保留名 [TEXT_EDITOR_LAYOUT]
  * 是旧版独立底栏，不参与自动发现；用户仍可显式选择它。
  *
- * 运行时加载器、设置摘要与选择对话框、键盘预览共用此匹配规则。
+ * 运行时 TextEditingWindow 固定使用原生面板，不读取这些自定义网格或旧偏好。
  */
 internal object TextEditingLayoutResolver {
 
@@ -73,7 +73,7 @@ internal object TextEditingLayoutResolver {
         return autoDetect(layoutJson, preferredBases, isUsable)
     }
 
-    /** 从布局条目键做同样的自动发现，供设置页显示「自动会选中哪一项」。 */
+    /** 从布局条目键做同样的自动发现，供保留的布局工具使用。 */
     fun autoDetect(entryKeys: Collection<String>, preferredBases: List<String>): String? {
         val candidates = entryKeys.mapNotNull { key ->
             val base = key.substringBefore(':')

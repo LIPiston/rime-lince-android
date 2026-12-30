@@ -13,15 +13,17 @@
 python3 tools/check-junit-results.py
 ```
 
-五份示例还需严格 JSON 解析并按对应 schema/layer、键型、宏、grid 和 split 逐项检查。
+四份示例还需严格 JSON 解析并按对应 schema/layer、键型、宏和 split 逐项检查。
 
 辅助栏/T9 改动按范围增加 `AuxBarT9ConfigTest`、`AuxBarT9LayoutTest`、`AuxBarT9JsonTest`、`LayoutAuxBarOptionsRoundTripTest`、`LayoutAuxBarSharingTest`、`VerticalAuxBarPinnedKeyTest`、`AuxiliaryT9ModeTest`。宏与键型须验证当前不支持动作的整条拒绝行为，防止部分执行；支持范围变化时同步兼容处理和测试。
 
-## 手机与外部编辑器
+## 保留编辑器实现的验证
+
+这些管理／编辑入口当前隐藏，以下步骤供后续重新开放实现时验证。原生文本编辑面板须单独验证，不能用网格预览代替。
 
 1. 原生编辑器导入并保存到明确的目标 profile；损坏原文件须保留提示和覆盖确认。
 2. 在布局管理中勾选启用，再回到输入框核对实际 Rime 方案。网页保存目标 profile 不自动启用。
-3. 逐项检查普通/分体、层切换、滑动方向、长按、合成态、辅助栏、数字键和编辑网格；核对上下文、触摸和实际提交，不用预览成功替代输入验收。
+3. 逐项检查普通/分体、层切换、滑动方向、长按、合成态、辅助栏、数字键；核对上下文、触摸和实际提交，不用预览成功替代输入验收。
 4. 若比较网页，先记录外部仓库完整 SHA，使用其随附测试；浏览器可视化、网页 harness 和 Android 结果分开报告。本仓库不包含网页源码或网页检查器。
 
 ## 历史材料的限制

@@ -20,7 +20,6 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.LinearLayout
-import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -40,9 +39,9 @@ import kotlinx.coroutines.withContext
 import org.fcitx.fcitx5.android.clipboardsync.MainService
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.ui.common.PaddingPreferenceFragment
+import org.fcitx.fcitx5.android.clipboardsync.SyncServerPreferences
 import org.fcitx.fcitx5.android.clipboardsync.SyncFilterPrefs
 import org.fcitx.fcitx5.android.clipboardsync.network.SyncClient
-import org.fcitx.fcitx5.android.clipboardsync.network.SyncClient.ServerBackend
 import org.fcitx.fcitx5.android.clipboardsync.service.QuickSyncTileService
 import java.util.Locale
 
@@ -51,68 +50,12 @@ object SettingsActivity {
     class SettingsFragment : PaddingPreferenceFragment() {
 
         companion object {
-            private const val SERVER_PROFILE_KEY = "server_profile"
-            private const val SERVER_PROFILE_TYPE_KEY = "server_profile_type"
-            private const val SERVER_PROFILE_CUSTOM_ALIAS_KEY = "server_profile_custom_alias"
-            private const val SERVER_ADDRESS_KEY = "server_address"
-            private const val SERVER_ADDRESS_SYNC_CLIPBOARD_KEY = "server_address_syncclipboard"
-            private const val SERVER_ADDRESS_ONE_CLIP_KEY = "server_address_oneclip"
-            private const val SERVER_ADDRESS_CLIP_CASCADE_KEY = "server_address_clipcascade"
-            private const val SERVER_ADDRESS_CUSTOM_KEY = "server_address_custom"
-            private const val USERNAME_SYNC_CLIPBOARD_KEY = "username_syncclipboard"
-            private const val USERNAME_ONE_CLIP_KEY = "username_oneclip"
-            private const val USERNAME_CLIP_CASCADE_KEY = "username_clipcascade"
-            private const val USERNAME_CUSTOM_KEY = "username_custom"
-            private const val PASSWORD_SYNC_CLIPBOARD_KEY = "password_syncclipboard"
-            private const val PASSWORD_ONE_CLIP_KEY = "password_oneclip"
-            private const val PASSWORD_CLIP_CASCADE_KEY = "password_clipcascade"
-            private const val PASSWORD_CUSTOM_KEY = "password_custom"
-            private const val CREDENTIAL_MIGRATION_VERSION_KEY = "credential_migration_version"
-            private const val CREDENTIAL_MIGRATION_VERSION = 1
             private const val DOWNLOAD_PATH_KEY = "download_path"
             private const val DOWNLOAD_PATH_URI_KEY = "download_path_uri"
             private const val QUICK_SYNC_KEY = "quick_sync"
             private const val QUICK_SYNC_UNREACHABLE_KEY = "quick_sync_unreachable"
             private const val SCREENSHOT_SYNC_KEY = "screenshot_sync"
             private const val SYNC_ACCOUNT_KEY = "sync_account"
-            private const val PROFILE_SYNC_CLIPBOARD = "syncclipboard"
-            private const val PROFILE_ONE_CLIP = "oneclip"
-            private const val PROFILE_CLIP_CASCADE = "clipcascade"
-            private const val PROFILE_CUSTOM = "custom"
-            private const val DEFAULT_SYNC_CLIPBOARD_URL = ""
-            private const val DEFAULT_ONE_CLIP_URL = ""
-            private const val DEFAULT_CLIP_CASCADE_URL = ""
-        }
-
-        private data class ServerProfile(
-            val key: String,
-            val label: String,
-            val defaultAddress: String
-        )
-
-        private val profiles by lazy {
-            listOf(
-                ServerProfile(
-                    key = PROFILE_ONE_CLIP,
-                    label = getString(R.string.server_profile_oneclip),
-                    defaultAddress = DEFAULT_ONE_CLIP_URL
-                ),
-                ServerProfile(
-                    key = PROFILE_CLIP_CASCADE,
-                    label = getString(R.string.server_profile_clipcascade),
-                    defaultAddress = DEFAULT_CLIP_CASCADE_URL
-                ),
-                ServerProfile(
-                    key = PROFILE_SYNC_CLIPBOARD,
-                    label = getString(R.string.server_profile_syncclipboard),
-                    defaultAddress = DEFAULT_SYNC_CLIPBOARD_URL
-                ),
-                ServerProfile(
-                    key = PROFILE_CUSTOM,
-                    label = getString(R.string.server_profile_custom),
-                    defaultAddress = ""
-                )
-            )
         }
 
         private val openDocumentTree = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -182,7 +125,7 @@ object SettingsActivity {
             }
 
         private val settingActionKeys = listOf(
-            SERVER_PROFILE_KEY,
+            SyncServerPreferences.ADDRESS,
             SYNC_ACCOUNT_KEY,
             "sync_interval",
             SyncFilterPrefs.PREF_FILTER_ENTRY,
@@ -208,8 +151,7 @@ object SettingsActivity {
             setPreferencesFromResource(R.xml.preferences_local, rootKey)
             removeIconStartIndent(preferenceScreen)
             SyncFilterPrefs.ensureDefaults(prefs)
-            initializeServerProfileState()
-            syncCredentialPreferencesForActiveProfile()
+            updateCredentialSummary()
             findPreference<Preference>(QUICK_SYNC_KEY)?.setOnPreferenceChangeListener { _, newValue ->
                 if (newValue == true) {
                     MainService.startSyncService(
@@ -226,10 +168,10 @@ object SettingsActivity {
                 true
             }
 
-            val serverProfilePref = findPreference<Preference>(SERVER_PROFILE_KEY)
-            updateServerProfileSummary(serverProfilePref)
+            val serverProfilePref = findPreference<Preference>(SyncServerPreferences.ADDRESS)
+            updateServerAddressSummary(serverProfilePref)
             serverProfilePref?.setOnPreferenceClickListener {
-                showServerProfileDialog()
+                showServerAddressDialog()
                 true
             }
             findPreference<Preference>(SYNC_ACCOUNT_KEY)?.setOnPreferenceClickListener {
@@ -305,49 +247,6 @@ object SettingsActivity {
             super.onStop()
         }
 
-        private fun initializeServerProfileState() {
-            val prefs = preferenceManager.sharedPreferences ?: return
-            val editor = prefs.edit()
-            migrateLegacyCredentialProfiles(prefs, editor)
-
-            val currentType = prefs.getString(SERVER_PROFILE_TYPE_KEY, null)
-            val currentAddress = prefs.getString(SERVER_ADDRESS_KEY, "")?.trim().orEmpty()
-            val currentUsername = prefs.getString("username", null)
-            val currentPassword = prefs.getString("password", null)
-
-            val resolvedType = when {
-                !currentType.isNullOrBlank() -> currentType
-                currentAddress.isBlank() -> PROFILE_SYNC_CLIPBOARD
-                else -> PROFILE_CUSTOM
-            }
-
-            editor.putString(SERVER_PROFILE_TYPE_KEY, resolvedType)
-            if (currentAddress.isNotBlank()) {
-                profileAddressKey(resolvedType)?.let { addressKey ->
-                    editor.putString(addressKey, currentAddress)
-                }
-            }
-            if (currentAddress.isBlank()) {
-                editor.putString(
-                    SERVER_ADDRESS_KEY,
-                    storedAddressForProfile(prefs, resolvedType)
-                )
-            }
-            val usernameKey = profileUsernameKey(resolvedType)
-            val passwordKey = profilePasswordKey(resolvedType)
-            val storedUsername = usernameKey?.let { prefs.getString(it, null) }
-            val storedPassword = passwordKey?.let { prefs.getString(it, null) }
-            if (storedUsername.isNullOrBlank() && !currentUsername.isNullOrBlank()) {
-                usernameKey?.let { editor.putString(it, currentUsername) }
-            }
-            if (storedPassword.isNullOrBlank() && !currentPassword.isNullOrBlank()) {
-                passwordKey?.let { editor.putString(it, currentPassword) }
-            }
-            editor.putString("username", storedUsernameForProfile(prefs, resolvedType))
-            editor.putString("password", storedPasswordForProfile(prefs, resolvedType))
-            editor.apply()
-        }
-
         private fun syncQuickSyncSwitchState(prefs: SharedPreferences?) {
             val sharedPrefs = prefs ?: return
             val enabled = isQuickSyncEnabled(sharedPrefs)
@@ -395,127 +294,29 @@ object SettingsActivity {
                 ) == PackageManager.PERMISSION_GRANTED
         }
 
-        private fun migrateLegacyCredentialProfiles(
-            prefs: SharedPreferences,
-            editor: SharedPreferences.Editor
-        ) {
-            val currentVersion = prefs.getInt(CREDENTIAL_MIGRATION_VERSION_KEY, 0)
-            if (currentVersion >= CREDENTIAL_MIGRATION_VERSION) {
-                return
-            }
-
-            // OneClip does not use app-side username/password fields. Clear legacy seeded values.
-            profileUsernameKey(PROFILE_ONE_CLIP)?.let { key ->
-                val username = prefs.getString(key, null).orEmpty()
-                if (username == "admin") {
-                    editor.putString(key, "")
-                }
-            }
-            profilePasswordKey(PROFILE_ONE_CLIP)?.let { key ->
-                val password = prefs.getString(key, null).orEmpty()
-                if (password == "123456" || password == "admin123") {
-                    editor.putString(key, "")
-                }
-            }
-
-            // ClipCascade used to inherit SyncClipboard's password by mistake. Reset the legacy wrong value once.
-            profileUsernameKey(PROFILE_CLIP_CASCADE)?.let { key ->
-                val username = prefs.getString(key, null).orEmpty()
-                if (username.isBlank()) {
-                    editor.putString(key, "admin")
-                }
-            }
-            profilePasswordKey(PROFILE_CLIP_CASCADE)?.let { key ->
-                val password = prefs.getString(key, null).orEmpty()
-                if (password.isBlank() || password == "123456") {
-                    editor.putString(key, "admin123")
-                }
-            }
-
-            editor.putInt(CREDENTIAL_MIGRATION_VERSION_KEY, CREDENTIAL_MIGRATION_VERSION)
-        }
-
-        private fun showServerProfileDialog() {
-            val context = requireContext()
+        private fun showServerAddressDialog() {
             val prefs = preferenceManager.sharedPreferences ?: return
-            val view = LayoutInflater.from(context).inflate(R.layout.dialog_server_profile, null)
-            val aliasSpinner = view.findViewById<Spinner>(R.id.server_alias_spinner)
-            val customAliasEdit = view.findViewById<EditText>(R.id.custom_alias_edit)
-            val serverAddressEdit = view.findViewById<EditText>(R.id.server_address_edit)
-
-            val labels = profiles.map { it.label }
-            aliasSpinner.adapter = ArrayAdapter(
-                context,
-                android.R.layout.simple_spinner_dropdown_item,
-                labels
-            )
-
-            val currentType = prefs.getString(SERVER_PROFILE_TYPE_KEY, PROFILE_SYNC_CLIPBOARD)
-                ?: PROFILE_SYNC_CLIPBOARD
-            val currentProfile = profileByKey(currentType) ?: profiles.first()
-            aliasSpinner.setSelection(profiles.indexOfFirst { it.key == currentProfile.key }.coerceAtLeast(0))
-
-            customAliasEdit.setText(prefs.getString(SERVER_PROFILE_CUSTOM_ALIAS_KEY, ""))
-            serverAddressEdit.setText(
-                storedAddressForProfile(prefs, currentProfile.key)
-            )
-
-            fun updateFields(keepAddress: Boolean) {
-                val selectedProfile = profiles[aliasSpinner.selectedItemPosition]
-                val isCustom = selectedProfile.key == PROFILE_CUSTOM
-                customAliasEdit.visibility = if (isCustom) View.VISIBLE else View.GONE
-                if (!isCustom && (!keepAddress || serverAddressEdit.text.isNullOrBlank())) {
-                    serverAddressEdit.setText(storedAddressForProfile(prefs, selectedProfile.key))
-                }
-            }
-
-            aliasSpinner.setOnItemSelectedListener(SimpleItemSelectedListener {
-                updateFields(keepAddress = false)
-            })
-            updateFields(keepAddress = true)
-
-            MaterialAlertDialogBuilder(context)
-                .setTitle(R.string.server_profile_title)
+            val view = LayoutInflater.from(requireContext()).inflate(R.layout.dialog_sync_server, null)
+            val addressEdit = view.findViewById<EditText>(R.id.server_address_edit)
+            addressEdit.setText(SyncServerPreferences.address(prefs))
+            MaterialAlertDialogBuilder(requireContext())
+                .setTitle(R.string.server_address_field_title)
                 .setView(view)
                 .setPositiveButton(android.R.string.ok) { _, _ ->
-                    val selectedProfile = profiles[aliasSpinner.selectedItemPosition]
-                    val customAlias = customAliasEdit.text?.toString()?.trim().orEmpty()
-                    val serverAddress = serverAddressEdit.text?.toString()?.trim().orEmpty()
-
-                    prefs.edit()
-                        .apply {
-                            saveActiveCredentialsForProfile(this, prefs, currentType)
-                        }
-                        .putString(SERVER_PROFILE_TYPE_KEY, selectedProfile.key)
-                        .putString(SERVER_PROFILE_CUSTOM_ALIAS_KEY, customAlias)
-                        .putString(SERVER_ADDRESS_KEY, serverAddress)
-                        .apply {
-                            profileAddressKey(selectedProfile.key)?.let { putString(it, serverAddress) }
-                            putString("username", storedUsernameForProfile(prefs, selectedProfile.key))
-                            putString("password", storedPasswordForProfile(prefs, selectedProfile.key))
-                        }
-                        .apply()
-
-                    syncCredentialPreferencesForActiveProfile()
-                    updateServerProfileSummary(findPreference(SERVER_PROFILE_KEY))
+                    val address = addressEdit.text?.toString()?.trim().orEmpty()
+                    prefs.edit().putString(SyncServerPreferences.ADDRESS, address)
+                        .putString(SyncServerPreferences.SYNC_ADDRESS, address).apply()
+                    updateServerAddressSummary(findPreference(SyncServerPreferences.ADDRESS))
                 }
                 .setNegativeButton(android.R.string.cancel, null)
                 .show()
         }
 
-        private fun updateServerProfileSummary(preference: Preference?) {
+        private fun updateServerAddressSummary(preference: Preference?) {
             val prefs = preferenceManager.sharedPreferences ?: return
-            val profileType = prefs.getString(SERVER_PROFILE_TYPE_KEY, PROFILE_SYNC_CLIPBOARD)
-                ?: PROFILE_SYNC_CLIPBOARD
-            val profile = profileByKey(profileType) ?: profiles.first()
-            val customAlias = prefs.getString(SERVER_PROFILE_CUSTOM_ALIAS_KEY, "").orEmpty().trim()
-            val alias = if (profile.key == PROFILE_CUSTOM && customAlias.isNotEmpty()) {
-                customAlias
-            } else {
-                profile.label
+            preference?.summary = SyncServerPreferences.address(prefs).ifBlank {
+                getString(R.string.server_address_summary)
             }
-            val address = prefs.getString(SERVER_ADDRESS_KEY, "").orEmpty().trim()
-            preference?.summary = if (address.isBlank()) alias else "$alias\n$address"
         }
 
         private fun updateDownloadPathSummary() {
@@ -582,16 +383,14 @@ object SettingsActivity {
         private fun showSyncAccountDialog() {
             val context = requireContext()
             val prefs = preferenceManager.sharedPreferences ?: return
-            val activeProfile = prefs.getString(SERVER_PROFILE_TYPE_KEY, PROFILE_SYNC_CLIPBOARD)
-                ?: PROFILE_SYNC_CLIPBOARD
             val view = LayoutInflater.from(context).inflate(R.layout.dialog_sync_account, null)
             val usernameEdit = view.findViewById<EditText>(R.id.username_edit)
             val passwordEdit = view.findViewById<EditText>(R.id.password_edit)
             val toggleButton = view.findViewById<ImageButton>(R.id.password_toggle_button)
 
-            usernameEdit.setText(storedUsernameForProfile(prefs, activeProfile))
+            usernameEdit.setText(SyncServerPreferences.username(prefs))
             usernameEdit.setSelection(usernameEdit.text?.length ?: 0)
-            passwordEdit.setText(storedPasswordForProfile(prefs, activeProfile))
+            passwordEdit.setText(SyncServerPreferences.password(prefs))
             passwordEdit.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             passwordEdit.transformationMethod = PasswordTransformationMethod.getInstance()
             passwordEdit.setSelection(passwordEdit.text?.length ?: 0)
@@ -627,8 +426,8 @@ object SettingsActivity {
                     val newPassword = passwordEdit.text?.toString().orEmpty()
                     prefs.edit()
                         .apply {
-                            profileUsernameKey(activeProfile)?.let { putString(it, newUsername) }
-                            profilePasswordKey(activeProfile)?.let { putString(it, newPassword) }
+                            putString(SyncServerPreferences.USERNAME, newUsername)
+                            putString(SyncServerPreferences.PASSWORD, newPassword)
                             putString("username", newUsername)
                             putString("password", newPassword)
                         }
@@ -713,12 +512,9 @@ object SettingsActivity {
 
         private fun submitTestPush(dialog: AlertDialog) {
             val prefs = preferenceManager.sharedPreferences ?: return
-            val activeProfile = prefs.getString(SERVER_PROFILE_TYPE_KEY, PROFILE_SYNC_CLIPBOARD)
-                ?: PROFILE_SYNC_CLIPBOARD
-            val address = prefs.getString(SERVER_ADDRESS_KEY, "") ?: ""
-            val username = storedUsernameForProfile(prefs, activeProfile)
-            val password = storedPasswordForProfile(prefs, activeProfile)
-            val backend = ServerBackend.fromProfileType(activeProfile)
+            val address = SyncServerPreferences.address(prefs)
+            val username = SyncServerPreferences.username(prefs)
+            val password = SyncServerPreferences.password(prefs)
 
             if (address.isBlank()) {
                 Toast.makeText(context, R.string.please_set_server_address, Toast.LENGTH_SHORT).show()
@@ -756,7 +552,6 @@ object SettingsActivity {
                             serverUrl = address,
                             username = username,
                             pass = password,
-                            backend = backend,
                             content = content
                         )
                     }
@@ -779,76 +574,9 @@ object SettingsActivity {
             }
         }
 
-        private fun profileByKey(key: String): ServerProfile? {
-            return profiles.firstOrNull { it.key == key }
-        }
-
-        private fun profileAddressKey(profileKey: String): String? {
-            return when (profileKey) {
-                PROFILE_SYNC_CLIPBOARD -> SERVER_ADDRESS_SYNC_CLIPBOARD_KEY
-                PROFILE_ONE_CLIP -> SERVER_ADDRESS_ONE_CLIP_KEY
-                PROFILE_CLIP_CASCADE -> SERVER_ADDRESS_CLIP_CASCADE_KEY
-                PROFILE_CUSTOM -> SERVER_ADDRESS_CUSTOM_KEY
-                else -> null
-            }
-        }
-
-        private fun profileUsernameKey(profileKey: String): String? {
-            return when (profileKey) {
-                PROFILE_SYNC_CLIPBOARD -> USERNAME_SYNC_CLIPBOARD_KEY
-                PROFILE_ONE_CLIP -> USERNAME_ONE_CLIP_KEY
-                PROFILE_CLIP_CASCADE -> USERNAME_CLIP_CASCADE_KEY
-                PROFILE_CUSTOM -> USERNAME_CUSTOM_KEY
-                else -> null
-            }
-        }
-
-        private fun profilePasswordKey(profileKey: String): String? {
-            return when (profileKey) {
-                PROFILE_SYNC_CLIPBOARD -> PASSWORD_SYNC_CLIPBOARD_KEY
-                PROFILE_ONE_CLIP -> PASSWORD_ONE_CLIP_KEY
-                PROFILE_CLIP_CASCADE -> PASSWORD_CLIP_CASCADE_KEY
-                PROFILE_CUSTOM -> PASSWORD_CUSTOM_KEY
-                else -> null
-            }
-        }
-
-        private fun storedAddressForProfile(prefs: SharedPreferences, profileKey: String): String {
-            val addressKey = profileAddressKey(profileKey)
-            val stored = if (addressKey != null) {
-                prefs.getString(addressKey, null)?.trim().orEmpty()
-            } else {
-                ""
-            }
-            if (stored.isNotEmpty()) return stored
-            return profileByKey(profileKey)?.defaultAddress.orEmpty()
-        }
-
-        private fun defaultPasswordForProfile(profileKey: String?): String {
-            return when (profileKey) {
-                PROFILE_ONE_CLIP -> ""
-                else -> "admin123"
-            }
-        }
-
-        private fun defaultUsernameForProfile(profileKey: String?): String {
-            return when (profileKey) {
-                PROFILE_ONE_CLIP -> ""
-                else -> "admin"
-            }
-        }
-
-        private fun syncCredentialPreferencesForActiveProfile() {
+        private fun updateCredentialSummary() {
             val prefs = preferenceManager.sharedPreferences ?: return
-            val activeProfile = prefs.getString(SERVER_PROFILE_TYPE_KEY, PROFILE_SYNC_CLIPBOARD)
-                ?: PROFILE_SYNC_CLIPBOARD
-            val username = storedUsernameForProfile(prefs, activeProfile)
-            val password = storedPasswordForProfile(prefs, activeProfile)
-            prefs.edit()
-                .putString("username", username)
-                .putString("password", password)
-                .apply()
-            updateCredentialPreferenceSummary(username, password)
+            updateCredentialPreferenceSummary(SyncServerPreferences.username(prefs), SyncServerPreferences.password(prefs))
         }
 
         private fun updateCredentialPreferenceSummary(username: String, password: String) {
@@ -862,42 +590,6 @@ object SettingsActivity {
                 getString(R.string.sync_account_summary, usernameSummary, passwordSummary)
         }
 
-        private fun storedUsernameForProfile(prefs: SharedPreferences, profileKey: String): String {
-            val key = profileUsernameKey(profileKey)
-            val stored = key?.let { prefs.getString(it, null).orEmpty() }.orEmpty()
-            return if (stored.isNotBlank() || profileKey == PROFILE_ONE_CLIP) {
-                stored
-            } else {
-                defaultUsernameForProfile(profileKey)
-            }
-        }
-
-        private fun storedPasswordForProfile(prefs: SharedPreferences, profileKey: String): String {
-            val key = profilePasswordKey(profileKey)
-            val stored = key?.let { prefs.getString(it, null).orEmpty() }.orEmpty()
-            return if (stored.isNotBlank() || profileKey == PROFILE_ONE_CLIP) {
-                stored
-            } else {
-                defaultPasswordForProfile(profileKey)
-            }
-        }
-
-        private fun saveActiveCredentialsForProfile(
-            editor: SharedPreferences.Editor,
-            prefs: SharedPreferences,
-            profileKey: String?
-        ) {
-            if (profileKey.isNullOrBlank()) return
-            val username = prefs.getString("username", null)
-            val password = prefs.getString("password", null)
-            profileUsernameKey(profileKey)?.let { key ->
-                editor.putString(key, username.orEmpty())
-            }
-            profilePasswordKey(profileKey)?.let { key ->
-                editor.putString(key, password.orEmpty())
-            }
-        }
-
         private fun testConnection() {
             val prefs = preferenceManager.sharedPreferences ?: return
             if (!isQuickSyncEnabled(prefs)) {
@@ -908,12 +600,9 @@ object SettingsActivity {
                     .show()
                 return
             }
-            val activeProfile = prefs.getString(SERVER_PROFILE_TYPE_KEY, PROFILE_SYNC_CLIPBOARD)
-                ?: PROFILE_SYNC_CLIPBOARD
-            val address = prefs.getString(SERVER_ADDRESS_KEY, "") ?: ""
-            val username = storedUsernameForProfile(prefs, activeProfile)
-            val password = storedPasswordForProfile(prefs, activeProfile)
-            val backend = ServerBackend.fromProfileType(activeProfile)
+            val address = SyncServerPreferences.address(prefs)
+            val username = SyncServerPreferences.username(prefs)
+            val password = SyncServerPreferences.password(prefs)
 
             if (address.isBlank()) {
                 Toast.makeText(context, R.string.please_set_server_address, Toast.LENGTH_SHORT).show()
@@ -932,7 +621,7 @@ object SettingsActivity {
             // Same lifecycle handling as the test-push path above (see A4).
             viewLifecycleOwner.lifecycleScope.launch {
                 val result = withContext(Dispatchers.IO) {
-                    SyncClient.testConnection(address, username, password, backend)
+                    SyncClient.testConnection(address, username, password)
                 }
 
                 if (!isAdded) return@launch
@@ -1168,19 +857,4 @@ private fun removeIconStartIndent(group: PreferenceGroup?) {
             removeIconStartIndent(preference)
         }
     }
-}
-
-private class SimpleItemSelectedListener(
-    private val onItemSelected: () -> Unit
-) : android.widget.AdapterView.OnItemSelectedListener {
-    override fun onItemSelected(
-        parent: android.widget.AdapterView<*>?,
-        view: View?,
-        position: Int,
-        id: Long
-    ) {
-        onItemSelected()
-    }
-
-    override fun onNothingSelected(parent: android.widget.AdapterView<*>?) = Unit
 }

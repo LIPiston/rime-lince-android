@@ -93,7 +93,9 @@ class ThemeSettingsFragmentTest {
     fun allKeyboardStylePreferencesAreGrouped() {
         val prefs = ThemeManager.prefs
         val appearance = setOf(prefs.followSystemDayNightTheme.key, prefs.lightModeTheme.key, prefs.darkModeTheme.key)
-        val managedKeys = prefs.managedPreferencesUi.map { it.key }.filterNot { it in appearance }.sorted()
+        val legacyHidden = setOf(prefs.altLabelOnSide.key, prefs.altLabelSide.key, prefs.punctuationPosition.key)
+        val managedKeys = prefs.managedPreferencesUi.map { it.key }
+            .filterNot { it in appearance || it in legacyHidden }.sorted()
         Robolectric.buildActivity(HostActivity::class.java).setup().use { controller ->
             for (followsSystem in listOf(true, false)) {
                 prefs.followSystemDayNightTheme.setValue(followsSystem)
@@ -107,7 +109,7 @@ class ThemeSettingsFragmentTest {
                 }
                 assertEquals(managedKeys, groupedKeys.filterNot { it == "theme_fixed_appearance_mode" }.sorted())
 
-                appearance.forEach { assertNull(fragment.findPreference<Preference>(it)) }
+                (appearance + legacyHidden).forEach { assertNull(fragment.findPreference<Preference>(it)) }
                 assertNull(fragment.findPreference<Preference>("theme_fixed_appearance_mode"))
             }
         }

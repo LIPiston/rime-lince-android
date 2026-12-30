@@ -124,10 +124,6 @@ class ClipboardSearchPanelTest {
     }
     private fun descendants(view: View): List<View> = listOf(view) + if (view is ViewGroup)
         (0 until view.childCount).flatMap { descendants(view.getChildAt(it)) } else emptyList()
-    private fun category(session: ClipboardSearchController.Session, value: ClipboardCategory) =
-        descendants(session.content.ui.categoryBar).filterIsInstance<TextView>().single {
-            it.text.toString() == service.getString(value.titleRes)
-        }
     private fun ids(session: ClipboardSearchController.Session) = session.content.adapter.snapshot().items.map { it.id }.toSet()
     private fun screenY(view: View) = IntArray(2).also(view::getLocationOnScreen)[1]
 
@@ -187,7 +183,7 @@ class ClipboardSearchPanelTest {
         assertNull(popup())
     }
 
-    @Test fun resultsAreVirtualizedAboveTheFixedSearchAndGroupControls() {
+    @Test fun resultsAreVirtualizedAboveTheFixedSearchAndPinControls() {
         val session = open()
         assertEquals(setOf(1, 2, 3, 4), ids(session))
         val attrs = session.dialog.window!!.attributes
@@ -195,27 +191,29 @@ class ClipboardSearchPanelTest {
         assertEquals(0, attrs.flags and WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         assertTrue(attrs.y + attrs.height <= screenY(keyboard))
         assertTrue(screenY(session.query) >= screenY(session.content.ui.root) + session.content.ui.root.height)
-        assertTrue(screenY(session.content.ui.categoryBar) >= screenY(session.query) + session.query.height)
+        val input = session.query.parent as View
+        val pin = session.content.ui.pinButton
+        assertEquals(screenY(input) + input.height / 2, screenY(pin) + pin.height / 2)
         val ancestors = generateSequence(session.content.ui.recyclerView.parent) { it.parent }
         assertFalse(ancestors.any { it is ScrollView })
-        ClipboardCategory.values().forEach { assertTrue(category(session, it).height >= 48) }
+        assertTrue(session.content.ui.pinButton.height >= 48)
+        assertEquals(0, descendants(session.content.ui.root).filterIsInstance<com.google.android.material.chip.Chip>().size)
         assertNull(shadowOf(service).nextStartedActivity)
     }
 
-    @Test fun storedGroupQueryChangesAndClearingKeepTheOriginalEditorUntouched() {
+    @Test fun legacyCategoryMigratesToAllAndPinQueryChangesKeepTheOriginalEditorUntouched() {
         PreferenceManager.getDefaultSharedPreferences(appContext).edit()
             .putString("clipboard_last_opened_category", ClipboardCategory.Remote.name).commit()
         val session = open(null)
-        await { ids(session) == setOf(2) }
-        assertTrue(category(session, ClipboardCategory.Remote).isSelected)
-        category(session, ClipboardCategory.All).performClick()
+        await { ids(session) == setOf(1, 2, 3, 4) }
+        assertFalse(session.content.ui.pinButton.isSelected)
         session.query.setText("Beta")
         session.query.setText("Alpha")
         await { ids(session) == setOf(1, 3) }
-        category(session, ClipboardCategory.Local).performClick()
-        await { ids(session) == setOf(1) }
+        session.content.ui.pinButton.performClick()
+        await { ids(session) == setOf(3) }
         session.query.setText("")
-        await { ids(session) == setOf(1) }
+        await { ids(session) == setOf(3) }
         service.commitText("😀")
         assertEquals("😀", session.query.text.toString())
         service.currentInputConnection!!.sendKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_DEL))
@@ -223,7 +221,7 @@ class ClipboardSearchPanelTest {
         assertEquals("原应用", original.text.toString())
         session.dialog.dismiss()
         assertNull(service.panelInputConnection)
-        assertEquals(ClipboardCategory.Local.name, PreferenceManager.getDefaultSharedPreferences(appContext)
+        assertEquals(ClipboardCategory.Favorites.name, PreferenceManager.getDefaultSharedPreferences(appContext)
             .getString("clipboard_last_opened_category", null))
     }
 
@@ -237,9 +235,9 @@ class ClipboardSearchPanelTest {
             await { ids(session) == setOf(1, 2, 4) }
             session.query.setText("置顶")
             await { ids(session).isEmpty() && session.content.ui.viewAnimator.displayedChild == 1 }
-            category(session, ClipboardCategory.Favorites).performClick()
+            session.content.ui.pinButton.performClick()
             await { ids(session) == setOf(3) }
-            category(session, ClipboardCategory.All).performClick()
+            session.content.ui.pinButton.performClick()
             await { ids(session).isEmpty() }
             preference.setValue(false)
             await { ids(session) == setOf(3) }
@@ -303,7 +301,7 @@ class ClipboardSearchPanelTest {
         assertEquals("原应用", original.text.toString())
     }
 
-    @Test fun shortWindowsKeepSearchAndGroupsReachableWithoutCoveringTheKeyboard() {
+    @Test fun shortWindowsKeepSearchAndPinReachableWithoutCoveringTheKeyboard() {
         keyboard.layoutParams = (keyboard.layoutParams as FrameLayout.LayoutParams).apply { height = 730 }
         idle()
         val session = open()
@@ -311,7 +309,7 @@ class ClipboardSearchPanelTest {
         assertTrue(attrs.y + attrs.height <= screenY(keyboard))
         val footer = descendants(session.dialog.findViewById(android.R.id.content)).filterIsInstance<ScrollView>().single()
         footer.fullScroll(View.FOCUS_DOWN); idle()
-        assertTrue(session.content.ui.categoryBar.getGlobalVisibleRect(android.graphics.Rect()))
+        assertTrue(session.content.ui.pinButton.getGlobalVisibleRect(android.graphics.Rect()))
         footer.fullScroll(View.FOCUS_UP); idle()
         assertTrue(session.query.getGlobalVisibleRect(android.graphics.Rect()))
     }

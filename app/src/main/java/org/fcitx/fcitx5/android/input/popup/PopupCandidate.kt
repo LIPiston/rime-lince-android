@@ -111,7 +111,7 @@ private fun PopupProfiles.popupStep(step: JsonElement): MacroStep {
     val parsed = LayoutJsonUtils.parseMacroStep(obj)
     when (parsed) {
         is MacroStep.AppAction -> require(ButtonAction.fromId(parsed.id) != null ||
-            parsed.id in setOf("addon_list", "edit_buttons", "split_keyboard_calibration", "web_editor_bridge") ||
+            parsed.id in setOf("addon_list", "edit_buttons", "split_keyboard_calibration") ||
             (parsed.id.startsWith(FOLDER_PREFIX) && parsed.id.removePrefix(FOLDER_PREFIX).isNotBlank()))
         is MacroStep.Edit -> require(parsed.action in editLabels && ("action" in obj || "command" in obj))
         is MacroStep.Text -> require(!obj.popupString("text").isNullOrEmpty())

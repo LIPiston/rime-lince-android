@@ -23,6 +23,10 @@ class BundledThemeLayoutTest {
     private fun rows() = layout("水彩")["rime"]!!.jsonObject["default"]!!.jsonArray
     private fun JsonObject.text(key: String) = get(key)?.jsonPrimitive?.content
 
+    @Test fun bundledThemesDoNotShipTheRemovedEditorScheme() {
+        for (name in listOf("水彩", "普蓝")) assertFalse(name, layout(name).containsKey("editor"))
+    }
+
     @Test fun sandyWanxiangLayoutParsesWithoutRimeSchemaMenuLongPresses() {
         val source = layout("Sandy-数字行26+万象九键")
 
@@ -118,16 +122,6 @@ class BundledThemeLayoutTest {
         }
         visit(root)
         assertTrue("The fixture must include layer navigation", checked > 0)
-    }
-
-    @Test fun fullEditingPanelsUseTheDedicatedReturnSlot() {
-        for (name in listOf("水彩", "普蓝")) {
-            val editor = layout(name)["editor"]!!.jsonArray
-            val first = editor.last().jsonArray.first().jsonObject
-            assertEquals("LayoutSwitchKey", first.text("type"))
-            assertEquals("Text", first.text("subLabel"))
-            assertEquals("text_editor.layout", first.text("iconSlot"))
-        }
     }
 
     @Test fun zWanxiangLayoutParsesEveryRowWithoutDroppingKeysOrEmptyFcitxTap() {

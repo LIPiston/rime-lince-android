@@ -35,12 +35,6 @@ data class ClipboardData(
     @JsonNames("size")
     val size: Long = 0,
 
-    @JsonNames("hasImage")
-    val hasImage: Boolean = false,
-
-    @JsonNames("timestamp")
-    val timestamp: Double = 0.0,
-
     val remoteTimestamp: Long = 0L,
 
     val mimeType: String = ""
@@ -90,64 +84,4 @@ data class SyncClipboardHistoryRecord(
 data class SyncClipboardHistoryCursor(
     val modifiedAfter: String = "",
     val seenProfileIdsAtModifiedAfter: List<String> = emptyList()
-)
-
-@Serializable
-data class OneClipUploadTextRequest(
-    val text: String
-)
-
-@Serializable
-data class OneClipUploadImageRequest(
-    val image: String
-)
-
-@Serializable
-data class OneClipUploadResponse(
-    val status: String = "",
-    val message: String = ""
-)
-
-@Serializable
-data class OneClipEventData(
-    val update: Boolean = false,
-    val id: String = ""
-)
-
-@Serializable
-data class ClipCascadeClipboardData(
-    val payload: String = "",
-    val type: String = "text",
-    val filename: String? = null
-)
-
-@Serializable
-data class ClipCascadeSessionValidationResponse(
-    val valid: Boolean = false
-)
-
-@Serializable
-data class ClipCascadeUserInfoResponse(
-    val salt: String = "",
-    /**
-     * PBKDF2 iteration count, as reported by the server.
-     *
-     * The fallback matches the ClipCascade upstream default (664937). It used to be 100000, so
-     * a server that omits `hash_rounds` made this client derive a completely different key from
-     * the desktop client — everything decrypted to garbage (see C19). The value is clamped by
-     * ClipCascadeClient before use.
-     */
-    @SerialName("hash_rounds")
-    val hashRounds: Int = DEFAULT_HASH_ROUNDS
-) {
-    companion object {
-        const val DEFAULT_HASH_ROUNDS = 664937
-    }
-}
-
-@Serializable
-data class ClipCascadeEncryptedPayload(
-    val nonce: String = "",
-    val ciphertext: String = "",
-    val tag: String = ""
 )

@@ -59,7 +59,7 @@ Rows    := [ [ Key, Key, ... ], ... ]
 | 分体排列 Split | 可用方案的 split → 基础布局的 split → 方案普通项 → 基础布局普通项 |
 | 密码默认链 | 当前 uniqueName → displayName → rime → default → keyboard-us，去重后只取各条目的普通默认 Rows，跳过只有占位键的结果，最终内置 QWERTY；不按当前 schema 挑子布局 |
 | 数字布局偏好 | `@builtin` 强制内置；显式目标有效则使用；空或无效走自动：当前 base 命名数字层 → 独立数字条目 → 其它 base 下唯一匹配层 → 内置 |
-| 文本编辑布局偏好 | 同样支持 `@builtin`、显式、自动；自动优先当前 base 编辑层 → 独立编辑条目 → 其它 base 唯一匹配层；详见[特殊布局](<special-layouts.md#editing>) |
+| 文本编辑布局偏好 | 运行时固定 `@builtin`，旧偏好和用户文件保留；通用加载器供保留的编辑器实现使用；详见[特殊布局](<special-layouts.md#editing>) |
 
 基础 split 优先于方案普通项：如果给默认配置了一套 split，而某方案只有普通排列，分体时会选默认 split。这是有意的选择规则，不是编辑器丢了方案。坏的 split 值不当作可用排列，但“空数组存在”也不等于一个完整可用键盘；生成时必须补齐有效行与按键。
 

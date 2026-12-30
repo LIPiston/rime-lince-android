@@ -8,9 +8,6 @@ import org.fcitx.fcitx5.android.core.InputMethodEntry
 import org.fcitx.fcitx5.android.core.InputMethodSubMode
 import org.fcitx.fcitx5.android.data.prefs.SplitKeyboardStateManager
 import org.fcitx.fcitx5.android.data.theme.ThemePreset
-import org.fcitx.fcitx5.android.input.editing.TextEditingDefaults
-import org.fcitx.fcitx5.android.input.editing.TextEditingLayoutLoader
-import org.fcitx.fcitx5.android.ui.main.settings.behavior.data.LayoutDataManager
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.editor.EditorApplicationShadow
 import org.junit.Assert.*
 import org.junit.Test
@@ -43,27 +40,5 @@ class LinceKeyboardRegressionTest {
                 assertNull(backspace.onRepeatMoveListener)
             } finally { keyboard.onDetach() }
         }
-    }
-    @Test fun completeEditorDefaultParsesAndSurvivesSaveRoundTrip() {
-        val context = RuntimeEnvironment.getApplication()
-        val manager = LayoutDataManager(context)
-        manager.entries[TextEditingDefaults.NAME] = manager.copyLayout(TextEditingDefaults.rows())
-        val before = TextEditingLayoutLoader.fromRows(manager.entries.getValue("editor"))!!
-        assertEquals(4, before.rows.size)
-        assertEquals(5, before.columnCount)
-        val file = java.io.File(context.cacheDir, "complete-editor.json")
-        try {
-            assertTrue(manager.saveToFile(file))
-            val after = TextEditingLayoutLoader.fromJson(kotlinx.serialization.json.Json.parseToJsonElement(file.readText()) as kotlinx.serialization.json.JsonObject,
-                "editor", listOf("rime", "default"))!!
-            assertEquals(before.rows.map { it.size }, after.rows.map { it.size })
-            assertEquals(before.columnCount, after.columnCount)
-        } finally { file.delete() }
-    }
-    @Test fun editorTargetHonorsBuiltinWithoutOverwritingCustomPanel() {
-        assertEquals("rime:__layer__:editor", TextEditingDefaults.editorTarget(listOf("default", "rime:__layer__:editor"), ""))
-        assertEquals("文本编辑", TextEditingDefaults.editorTarget(listOf("default", "editor"), "@builtin"))
-        assertEquals("text_editor", TextEditingDefaults.editorTarget(listOf("text_editor", "editor"), "text_editor"))
-        assertEquals("editor", TextEditingDefaults.editorTarget(listOf("default", "text_editor"), ""))
     }
 }

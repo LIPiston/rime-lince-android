@@ -143,11 +143,13 @@ internal object ClipboardSearchController {
                     gravity = Gravity.CENTER_VERTICAL
                     val inputHeight = maxOf(context.dp(48), query.lineHeight + query.paddingTop + query.paddingBottom + context.dp(8))
                     addView(inputBox, LinearLayout.LayoutParams(0, inputHeight, 1f))
+                    addView(content.ui.pinButton, LinearLayout.LayoutParams(context.dp(48), context.dp(48)).apply {
+                        marginStart = context.dp(4)
+                    })
                     addView(closeButton, LinearLayout.LayoutParams(context.dp(48), context.dp(48)).apply {
                         marginStart = context.dp(4)
                     })
                 }, LinearLayout.LayoutParams(-1, -2))
-                addView(content.ui.categoryBar, LinearLayout.LayoutParams(-1, -2))
             }
             val handle = FrameLayout(context).apply {
                 minimumHeight = context.dp(12)

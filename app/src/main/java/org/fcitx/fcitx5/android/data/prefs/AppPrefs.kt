@@ -43,7 +43,6 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
         val toolbarOrder = string("toolbar_order", "")
         val lastSymbolLayout = string("last_symbol_layout", PickerWindow.Key.Symbol.name)
         val lastPickerType = string("last_picker_type", PickerWindow.Key.Emoji.name)
-        val clipboardCategoryBarCollapsed = bool("clipboard_category_bar_collapsed", false)
         val verboseLog = bool("verbose_log", false)
         // Owner-authorized local prediction bigrams; never enabled by a resource update.
         val spatialTouchEnabled = bool("spatial_touch_enabled", true)
@@ -557,10 +556,11 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
 
     inner class TextEditing :
         ManagedPreferenceCategory(R.string.text_editing, sharedPreferences) {
+        // Retain legacy values for backups and generic layout tools; the panel always uses @builtin.
         val layoutOverride = ManagedPreference.PString(
             sharedPreferences,
             "text_editing_layout_override",
-            ""
+            "@builtin"
         ).apply { register() }
 
 

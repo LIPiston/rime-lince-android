@@ -10,10 +10,10 @@ import android.content.Context
 import androidx.annotation.StringRes
 import androidx.core.os.ConfigurationCompat
 import java.util.Locale
+import org.fcitx.fcitx5.android.clipboardsync.ui.ClipboardSyncSettingsActivity
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.ui.main.settings.SettingsRoute
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.KeyboardGroupFragment
-import org.fcitx.fcitx5.android.ui.main.settings.behavior.PopupEditorActivity
 import org.fcitx.fcitx5.android.ui.main.settings.group.SettingsGroupSpecs
 
 /**
@@ -91,7 +91,6 @@ object SettingsSearchIndex {
     private const val BEHAVIOR = KeyboardGroupFragment.GROUP_BEHAVIOR
     private const val FEEDBACK = KeyboardGroupFragment.GROUP_FEEDBACK
     private const val TOOLBAR = KeyboardGroupFragment.GROUP_TOOLBAR
-    private const val EDITORS = KeyboardGroupFragment.GROUP_EDITORS
     private const val CANDIDATE = KeyboardGroupFragment.GROUP_CANDIDATE
     private const val VOICE = KeyboardGroupFragment.GROUP_VOICE
 
@@ -955,39 +954,6 @@ object SettingsSearchIndex {
 
 
         SettingsSearchEntry(
-            R.string.keyboard_category_editors, P_KEYBOARD,
-            listOf("editors", "自定义", "键盘布局自定义", "键盘自定义", "增强选项", "工具"),
-            route = keyboard(EDITORS)
-        ),
-        SettingsSearchEntry(
-            R.string.edit_popup_preset, P_KEYBOARD,
-            listOf("popup preset", "弹出字符", "长按候选", "长按字符"),
-            activityClass = PopupEditorActivity::class.java
-        ),
-        SettingsSearchEntry(
-            R.string.edit_text_keyboard_layout, P_KEYBOARD,
-            listOf("layout editor", "键盘定义", "布局编辑", "自定义键盘"),
-            route = keyboard(EDITORS)
-        ),
-        SettingsSearchEntry(
-            R.string.text_keyboard_layout_manage_title, P_KEYBOARD,
-            listOf("layout manager", "布局管理", "布局文件", "profile",
-                "键盘定义配置", "切换配置"),
-            route = keyboard(EDITORS),
-            preferenceKey = "tool_text_layout_manager"
-        ),
-        SettingsSearchEntry(
-            R.string.numeric_layout_override_title, P_KEYBOARD,
-            listOf("numeric", "数字键盘", "shuzi", "数字布局"),
-            route = keyboard(EDITORS)
-        ),
-        SettingsSearchEntry(
-            R.string.web_editor_bridge_title, P_KEYBOARD,
-            listOf("web editor", "在线编辑器", "网页编辑", "浏览器"),
-            route = keyboard(EDITORS)
-        ),
-
-        SettingsSearchEntry(
             R.string.pinyin_auto_correction, P_INPUT,
             listOf("纠错", "自动纠错", "邻键", "漏字母", "双拼", "全拼", "autocorrect", "typo"),
             route = groupRoute(SettingsGroupSpecs.ID_INPUT)
@@ -1221,9 +1187,9 @@ object SettingsSearchIndex {
             route = SettingsRoute.Clipboard
         ),
         SettingsSearchEntry(
-            R.string.clipboard_sync_settings, P_ANDROID,
-            listOf("sync", "同步", "tongbu", "服务器", "局域网", "设备"),
-            route = SettingsRoute.Clipboard
+            R.string.clipboard_sync_settings, P_CONVENIENCE,
+            listOf("sync", "SyncClipboard", "同步", "tongbu", "服务器", "局域网", "设备"),
+            activityClass = ClipboardSyncSettingsActivity::class.java
         ),
 
         /* ===== Android：表情和符号 ===== */

@@ -80,6 +80,13 @@ class PopupProfilesTest {
         assertTrue(runCatching { parse("""{"selected":"x","profiles":{"x":{"selected":"x","profiles":{"x":{}}}}}""") }.isFailure)
     }
 
+    @Test fun hiddenKeyboardEditorsCannotBeRestoredThroughPopupActions() {
+        for (id in listOf("edit_text_keyboard_layout", "text_keyboard_layout_file_select",
+            "text_keyboard_layout_profiles", "web_editor_bridge")) {
+            assertTrue(id, runCatching { parse("""{"g":[{"type":"app","id":"$id"}]}""") }.isFailure)
+        }
+    }
+
     @Test fun longPressReferenceRoundTripsThroughTheKeyboardDefinition() {
         val source = Json.parseToJsonElement("""{"type":"AlphabetKey","main":"g","alt":"=","longPress":{"popupKey":"tools"}}""").jsonObject
         val parsed = LayoutJsonUtils.parseKeyJson(source)!!

@@ -1,20 +1,15 @@
 /* SPDX-License-Identifier: LGPL-2.1-or-later */
 package org.fcitx.fcitx5.android.input.clipboard
 
-import android.content.res.Configuration
 import android.content.res.ColorStateList
 import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.RippleDrawable
 import android.view.View
-import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.core.graphics.ColorUtils
-import com.google.android.material.chip.Chip
 import org.fcitx.fcitx5.android.FcitxApplication
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.clipboard.ClipboardCategory
-import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.prefs.SettingsUiPreferences
 import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
@@ -39,36 +34,28 @@ class ClipboardSearchAppearanceTest {
         accentKeyBackgroundColor = 0xff009900.toInt(), accentKeyTextColor = 0xffff00ff.toInt(),
         keyPressHighlightColor = 0xff00ffff.toInt(), popupBackgroundColor = 0xffaa1100.toInt())
 
-    @Test fun collapsingTheKeyboardCategoriesPersistsWithoutHidingSearchCategories() {
-        val pref = AppPrefs.getInstance().internal.clipboardCategoryBarCollapsed
-        val previous = pref.getValue()
-        try {
-            pref.setValue(false)
-            val keyboardUi = ClipboardUi(appContext, keyboard)
-            keyboardUi.setSelectedCategory(ClipboardCategory.Favorites)
-            assertEquals(View.VISIBLE, keyboardUi.categoryBar.visibility)
-            keyboardUi.categoryToggleButton.performClick()
-            assertEquals(View.GONE, keyboardUi.categoryBar.visibility)
-            assertEquals(appContext.getString(R.string.clipboard_category_bar_expand),
-                keyboardUi.categoryToggleButton.contentDescription)
-
-            val recreated = ClipboardUi(appContext, keyboard)
-            assertEquals(View.GONE, recreated.categoryBar.visibility)
-            val searchContext = SettingsUiPreferences.themedContext(appContext, SettingsUiPreferences.read(appContext))
-            val searchUi = ClipboardUi(searchContext, keyboard, searchMode = true)
-            assertEquals(View.VISIBLE, searchUi.categoryBar.visibility)
-            assertEquals(View.GONE, searchUi.categoryToggleButton.visibility)
-
-            keyboardUi.categoryToggleButton.performClick()
-            assertEquals(View.VISIBLE, keyboardUi.categoryBar.visibility)
-            assertEquals(appContext.getString(ClipboardCategory.Favorites.titleRes),
-                children(keyboardUi.categoryBar).filterIsInstance<TextView>().single { it.isSelected }.text)
-        } finally {
-            pref.setValue(previous)
+    @Test fun pinButtonTogglesExistingFavoritesAndRemainsAvailableInEmptyStates() {
+        val ui = ClipboardUi(appContext, keyboard)
+        val selected = mutableListOf<ClipboardCategory>()
+        ui.setOnCategorySelectedListener { selected += it }
+        ui.setSelectedCategory(ClipboardCategory.Media)
+        assertFalse(ui.pinButton.isSelected)
+        assertEquals(appContext.getString(R.string.clipboard_show_pinned), ui.pinButton.contentDescription)
+        ui.pinButton.performClick()
+        assertTrue(ui.pinButton.isSelected)
+        assertTrue(ui.pinButton.isButtonActive)
+        assertEquals(appContext.getString(R.string.clipboard_show_all), ui.pinButton.contentDescription)
+        assertEquals(appContext.getString(R.string.clipboard_showing_pinned), androidx.core.view.ViewCompat.getStateDescription(ui.pinButton))
+        for (state in ClipboardStateMachine.State.values()) {
+            ui.switchUiByState(state)
+            assertEquals(View.VISIBLE, ui.pinButton.visibility)
         }
+        ui.pinButton.performClick()
+        assertEquals(listOf(ClipboardCategory.Favorites, ClipboardCategory.Media), selected)
+        assertFalse(ui.pinButton.isSelected)
     }
 
-    @Test fun cardsGroupsAndFeedbackUseEverySelectedPanelPalette() {
+    @Test fun cardsPinAndFeedbackUseEverySelectedPanelPalette() {
         val originalSelection = SettingsUiPreferences.read(appContext)
         val originalTheme = ReflectionHelpers.getStaticField<Theme?>(ThemeManager::class.java, "_activeTheme")
         try {
@@ -87,22 +74,10 @@ class ClipboardSearchAppearanceTest {
                 fun color(attr: Int) = context.settingsColor(attr)
                 val colors = ClipboardColors.panel(context)
                 val ui = ClipboardUi(context, keyboard, searchMode = true)
-                val buttons = children(ui.categoryBar).filterIsInstance<Chip>()
-                assertEquals(ClipboardCategory.values().size, buttons.size)
-                ClipboardCategory.values().forEach { category ->
-                    ui.setSelectedCategory(category)
-                    buttons.forEach { chip ->
-                        val selected = chip.text.toString() == context.getString(category.titleRes)
-                        assertEquals(selected, chip.isChecked)
-                        assertEquals(selected, chip.isSelected)
-                        assertEquals(color(if (selected) androidx.appcompat.R.attr.colorPrimary else
-                            com.google.android.material.R.attr.colorSurfaceContainerHighest), chip.chipBackgroundColor!!.defaultColor)
-                        assertEquals(color(if (selected) com.google.android.material.R.attr.colorOnPrimary else
-                            com.google.android.material.R.attr.colorOnSurface), chip.currentTextColor)
-                        assertEquals(if (selected) ColorUtils.setAlphaComponent(colors.onPrimary, 0x30) else colors.ripple,
-                            chip.rippleColor!!.defaultColor)
-                        assertEquals(color(com.google.android.material.R.attr.colorOutlineVariant), chip.chipStrokeColor!!.defaultColor)
-                    }
+                for (pinned in listOf(false, true)) {
+                    ui.setSelectedCategory(if (pinned) ClipboardCategory.Favorites else ClipboardCategory.All)
+                    assertEquals(pinned, ui.pinButton.isSelected)
+                    assertEquals(if (pinned) colors.onPrimary else colors.text, ui.pinButton.image.imageTintList!!.defaultColor)
                 }
                 val entry = ClipboardEntryUi(context, keyboard, 12f, colors)
                 assertEquals(color(com.google.android.material.R.attr.colorSurfaceBright), (entry.root.background as GradientDrawable).color!!.defaultColor)
@@ -132,45 +107,12 @@ class ClipboardSearchAppearanceTest {
         }
     }
 
-    @Test fun completeGroupsWrapInsideTheAvailableWidthWithLargeFontsAndRtl() {
-        for (width in listOf(280, 320, 393, 600)) for (scale in listOf(1f, 1.6f, 2f)) for (rtl in listOf(false, true)) {
-            val configuration = Configuration(appContext.resources.configuration).apply { fontScale = scale }
-            val context = SettingsUiPreferences.themedContext(appContext.createConfigurationContext(configuration), SettingsUiPreferences.read(appContext))
-            val ui = ClipboardUi(context, keyboard, searchMode = true)
-            ui.setSelectedCategory(ClipboardCategory.Remote)
-            val groups = ui.categoryBar
-            groups.layoutDirection = if (rtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
-            val available = width - 32 // Panel padding plus the rounded-corner inset.
-            groups.measure(View.MeasureSpec.makeMeasureSpec(available, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
-            groups.layout(0, 0, groups.measuredWidth, groups.measuredHeight)
-            val chips = children(groups).filterIsInstance<Chip>()
-            chips.forEach { chip ->
-                val case = "width=$width scale=$scale rtl=$rtl ${chip.text}"
-                assertTrue("Left boundary: $case", chip.left >= groups.paddingLeft)
-                assertTrue("Right boundary: $case", chip.right <= available - groups.paddingRight)
-                assertTrue("Bottom boundary: $case", chip.bottom <= groups.height - groups.paddingBottom)
-                assertTrue("Touch height: $case", chip.height >= 48)
-                assertEquals("Complete label: $case", chip.text.toString(), chip.layout.text.toString())
-                assertEquals("No truncated label: $case", 0, chip.layout.getEllipsisCount(0))
-            }
-            if (width == 600 && scale == 1f) assertEquals("Compact at normal font when all groups fit", 1, chips.map { it.top }.distinct().size)
-            if (width == 280) assertTrue("Narrow screen must wrap whole buttons", chips.map { it.top }.distinct().size > 1)
-        }
-    }
-
-    @Test fun ordinaryKeyboardClipboardKeepsItsOwnThemeColorsAndCompactGroupHeight() {
+    @Test fun ordinaryKeyboardClipboardKeepsItsOwnThemeColors() {
         val colors = ClipboardColors.keyboard(keyboard)
         val ui = ClipboardUi(appContext, keyboard)
         ui.setSelectedCategory(ClipboardCategory.Favorites)
-        ui.categoryBar.measure(View.MeasureSpec.makeMeasureSpec(393, View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
-        children(ui.categoryBar).filterIsInstance<TextView>().forEach {
-            assertEquals("The keyboard page retains its original 30 dp groups", 30, it.measuredHeight)
-        }
-        val selected = children(ui.categoryBar).filterIsInstance<TextView>().single { it.isSelected }
-        assertEquals(keyboard.accentKeyTextColor, selected.currentTextColor)
-        assertEquals(keyboard.accentKeyBackgroundColor, ((selected.background as RippleDrawable).getDrawable(0) as GradientDrawable).color!!.defaultColor)
+        assertTrue(ui.pinButton.isSelected)
+        assertEquals(keyboard.accentKeyBackgroundColor, ui.pinButton.image.imageTintList!!.defaultColor)
         val entry = ClipboardEntryUi(appContext, keyboard, 12f)
         assertEquals(keyboard.clipboardEntryColor, (entry.root.background as GradientDrawable).color!!.defaultColor)
         assertEquals(keyboard.keyTextColor, entry.textView.currentTextColor)
@@ -178,6 +120,4 @@ class ClipboardSearchAppearanceTest {
         assertEquals(keyboard.popupTextColor, colors.onSnackbar)
     }
 
-    private fun children(view: View): List<View> = listOf(view) + if (view is ViewGroup)
-        (0 until view.childCount).flatMap { children(view.getChildAt(it)) } else emptyList()
 }

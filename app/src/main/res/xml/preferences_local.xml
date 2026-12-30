@@ -8,9 +8,9 @@
         app:defaultValue="false" />
 
     <Preference
-        app:key="server_profile"
-        app:title="@string/server_profile_title"
-        app:summary="@string/server_profile_summary" />
+        app:key="server_address"
+        app:title="@string/server_address_field_title"
+        app:summary="@string/server_address_summary" />
 
     <Preference
         app:key="sync_account"

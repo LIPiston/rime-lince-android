@@ -88,7 +88,7 @@
 | VOICE-01 | 外部语音遵循所选服务授权；失效编辑器拒写，过长选区不靠截断覆盖原文。 |
 | VOICE-02 | 包可见性、Action、Binder descriptor、PCM 与回调以[语音 AIDL](../lib/common/src/main/aidl/org/fcitx/fcitx5/android/common/ipc/)和现行调用为准。 |
 | LAYOUT-01 | 修改先定位 profile／entry／普通或分体／行列，最小改动并保留未知字段；输出标准 UTF-8 JSON。见 [布局说明](layout/README.md)。 |
-| LAYOUT-05 | 文本编辑网格支持 12 键型（最多 32 行／512 键），见 [special-layouts.md](layout/references/special-layouts.md)；普通键盘 14 键型见 [keys.md](layout/references/keys.md)。 |
+| LAYOUT-05 | 保留的通用编辑网格解析支持 12 键型（最多 32 行／512 键），运行时文本编辑固定原生内置面板，见 [special-layouts.md](layout/references/special-layouts.md)；普通键盘 14 键型见 [keys.md](layout/references/keys.md)。 |
 | LAYOUT-06 | 局部修改不重建整行；普通／分体 rows 独立，高度元数据共享。见 [format.md](layout/references/format.md) 与 [special-layouts.md](layout/references/special-layouts.md)。 |
 | LAYOUT-07 | 格式只在 [format.md](layout/references/format.md)、键型只在 [keys.md](layout/references/keys.md)、动作只在 [actions.md](layout/references/actions.md) 维护。 |
 | LAYOUT-10 | 编辑网格／ButtonsLayout／弹窗／工具栏文件夹各自独立格式；排错见 [troubleshooting.md](layout/references/troubleshooting.md)。 |

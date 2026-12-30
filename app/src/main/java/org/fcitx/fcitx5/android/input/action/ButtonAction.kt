@@ -169,9 +169,6 @@ sealed class ButtonAction {
                 SettingsDeveloperAction,
                 SettingsAboutAction,
                 SettingsLicenseAction,
-                EditTextKeyboardLayoutAction,
-                TextKeyboardLayoutFileSelectAction,
-                TextKeyboardLayoutProfilesAction,
                 SwitchInputMethodAction,
                 RimeSchemaMenuAction,
                 MoreAction

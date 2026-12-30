@@ -71,13 +71,27 @@ object UpdatePrefs {
 
     fun loadSelectedMirrorId(context: Context): String? {
         val sp = PreferenceManager.getDefaultSharedPreferences(context)
-        return sp.getString(KEY_SELECTED_MIRROR, null)
+        if (sp.contains(KEY_SELECTED_MIRROR)) {
+            return sp.getString(KEY_SELECTED_MIRROR, null)?.takeIf { it.isNotBlank() }
+        }
+        // Old versions represented an explicit direct choice by removing this key. A saved
+        // update cache or rule list is evidence of an existing update setup: preserve
+        // its old direct behavior rather than silently enabling a proxy. Resolve before the
+        // first manifest fetch writes its cache, and persist the result for later offers.
+        // An automatic attempt is recorded before the first request, so it cannot tell a
+        // legacy choice apart from a fresh install's first automatic check.
+        val existingSetup = listOf(KEY_MIRROR_RULES, KEY_RELEASE_CACHE).any(sp::contains)
+        val selected = if (existingSetup) null else DEFAULT_GH_PROXY_MIRROR.id
+        sp.edit { putString(KEY_SELECTED_MIRROR, selected.orEmpty()) }
+        return selected
     }
 
     fun saveSelectedMirrorId(context: Context, id: String?) {
         val sp = PreferenceManager.getDefaultSharedPreferences(context)
         sp.edit {
-            putString(KEY_SELECTED_MIRROR, id)
+            // SharedPreferences removes null strings. Persist direct explicitly so a later
+            // launch can distinguish a deliberate choice from the absence of a preference.
+            putString(KEY_SELECTED_MIRROR, id.orEmpty())
         }
     }
 

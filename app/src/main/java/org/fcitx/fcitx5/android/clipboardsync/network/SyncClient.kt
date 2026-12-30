@@ -33,22 +33,6 @@ import java.util.concurrent.TimeUnit
 object SyncClient {
     class StaleClipboardContentException(message: String, cause: Throwable? = null) : IOException(message, cause)
 
-    enum class ServerBackend {
-        SYNCCLIPBOARD,
-        ONECLIP,
-        CLIPCASCADE;
-
-        companion object {
-            fun fromProfileType(profileType: String?): ServerBackend {
-                return when {
-                    profileType.equals("oneclip", ignoreCase = true) -> ONECLIP
-                    profileType.equals("clipcascade", ignoreCase = true) -> CLIPCASCADE
-                    else -> SYNCCLIPBOARD
-                }
-            }
-        }
-    }
-
     data class FetchResult(
         val items: List<ClipboardData> = emptyList(),
         val revision: String?
@@ -69,7 +53,6 @@ object SyncClient {
     private const val SAVED_URI_READY_RETRY_DELAY_MS = 150L
     private const val CLIPBOARD_CACHE_DIR = "clipboard_shared"
     private const val FILE_PROVIDER_SUFFIX = ".fileprovider"
-    private val ONECLIP_UNSUPPORTED_FILE_TYPES = setOf("code", "file")
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -95,139 +78,17 @@ object SyncClient {
         )
     }
 
-    suspend fun fetchClipboard(
-        context: Context,
-        serverUrl: String,
-        username: String,
-        pass: String,
-        backend: ServerBackend,
-        lastRevision: String? = null,
-        downloadDirUri: Uri? = null,
-        preDownloadFilter: ((ClipboardData) -> Boolean)? = null
-    ): FetchResult {
-        return when (backend) {
-            ServerBackend.SYNCCLIPBOARD -> fetchSyncClipboard(
-                context = context,
-                serverUrl = serverUrl,
-                username = username,
-                pass = pass,
-                lastRevision = lastRevision,
-                downloadDirUri = downloadDirUri,
-                preDownloadFilter = preDownloadFilter
-            )
-
-            ServerBackend.ONECLIP -> fetchOneClipClipboard(
-                context = context,
-                serverUrl = serverUrl,
-                lastRevision = lastRevision,
-                downloadDirUri = downloadDirUri,
-                preDownloadFilter = preDownloadFilter
-            )
-
-            ServerBackend.CLIPCASCADE -> {
-                throw UnsupportedOperationException("ClipCascade uses a live websocket session instead of polling")
-            }
-        }
-    }
-
-    /**
-     * Suspend, not blocking: the CLIPCASCADE branch used `runBlocking`, which masks cancellation.
-     *
-     * That call sits on the health-monitor path, so a server that never completes the STOMP
-     * handshake pinned the monitor coroutine and `stopHealthMonitor()`'s cancel() did nothing —
-     * sync never recovered before a process restart (see C16). Every caller was already inside a
-     * coroutine.
-     */
-    suspend fun putClipboard(
-        context: Context,
-        serverUrl: String,
-        username: String,
-        pass: String,
-        backend: ServerBackend,
-        content: String
-    ) {
-        when (backend) {
-            ServerBackend.SYNCCLIPBOARD -> putSyncClipboard(
-                context = context,
-                serverUrl = serverUrl,
-                username = username,
-                pass = pass,
-                content = content
-            )
-
-            ServerBackend.ONECLIP -> putOneClip(
-                context = context,
-                serverUrl = serverUrl,
-                content = content
-            )
-
-            ServerBackend.CLIPCASCADE -> {
-                val client = ClipCascadeClient(
-                    serverUrl = serverUrl,
-                    username = username,
-                    password = pass
-                )
-                try {
-                    client.connect { }
-                    val outgoing = buildClipCascadeClipboardData(context, content)
-                    client.sendClipboard(
-                        payload = outgoing.payload,
-                        type = outgoing.type,
-                        filename = outgoing.filename
-                    )
-                } finally {
-                    client.close()
-                }
-            }
-        }
-    }
-
-    /** Suspend for the same reason as [putClipboard]; see C16. */
-    suspend fun testConnection(
-        serverUrl: String,
-        username: String,
-        pass: String,
-        backend: ServerBackend
-    ): Result<String> {
+    fun testConnection(serverUrl: String, username: String, pass: String): Result<String> {
         return try {
-            val request = when (backend) {
-                ServerBackend.SYNCCLIPBOARD -> {
-                    val (_, jsonUrl) = getBaseAndJsonUrl(serverUrl)
-                    Log.d(TAG, "[Test] Testing SyncClipboard connection to $jsonUrl")
-                    Request.Builder()
-                        .url(jsonUrl)
-                        .header("Authorization", Credentials.basic(username, pass))
-                        .get()
-                        .build()
-                }
-
-                ServerBackend.ONECLIP -> {
-                    val historyUrl = oneClipUrl(serverUrl, "/api/current")
-                    Log.d(TAG, "[Test] Testing OneClip connection to $historyUrl")
-                    Request.Builder()
-                        .url(historyUrl)
-                        .get()
-                        .build()
-                }
-
-                ServerBackend.CLIPCASCADE -> {
-                    return runCatching {
-                        ClipCascadeClient(serverUrl, username, pass).testConnection()
-                    }.onFailure {
-                        // runCatching swallows Throwable, cancellation included: connect()
-                        // suspends on the handshake, so a cancelled test would otherwise be
-                        // reported to the caller as a connection failure.
-                        if (it is CancellationException) throw it
-                    }
-                }
-            }
-
+            val (_, jsonUrl) = getBaseAndJsonUrl(serverUrl)
+            val request = Request.Builder()
+                .url(jsonUrl)
+                .header("Authorization", Credentials.basic(username, pass))
+                .get()
+                .build()
             client.newCall(request).execute().use { response ->
-                if (response.isSuccessful) {
-                    Result.success("Connection Successful: ${response.code}")
-                } else {
-                    Result.failure(IOException("HTTP ${response.code}: ${response.message}"))
-                }
+                if (response.isSuccessful) Result.success("Connection Successful: ${response.code}")
+                else Result.failure(IOException("HTTP ${response.code}: ${response.message}"))
             }
         } catch (e: CancellationException) {
             throw e
@@ -237,14 +98,14 @@ object SyncClient {
         }
     }
 
-    private suspend fun fetchSyncClipboard(
+    suspend fun fetchClipboard(
         context: Context,
         serverUrl: String,
         username: String,
         pass: String,
-        lastRevision: String?,
-        downloadDirUri: Uri?,
-        preDownloadFilter: ((ClipboardData) -> Boolean)?
+        lastRevision: String? = null,
+        downloadDirUri: Uri? = null,
+        preDownloadFilter: ((ClipboardData) -> Boolean)? = null
     ): FetchResult {
         fetchSyncClipboardHistory(
             context = context,
@@ -408,64 +269,7 @@ object SyncClient {
         return FetchResult(items, encodeSyncClipboardHistoryCursor(nextCursor))
     }
 
-    private suspend fun fetchOneClipClipboard(
-        context: Context,
-        serverUrl: String,
-        lastRevision: String?,
-        downloadDirUri: Uri?,
-        preDownloadFilter: ((ClipboardData) -> Boolean)?
-    ): FetchResult {
-        val currentRequest = Request.Builder()
-            .url(oneClipUrl(serverUrl, "/api/current"))
-            .get()
-            .build()
-
-        client.newCall(currentRequest).execute().use { response ->
-            if (!response.isSuccessful) {
-                throw IOException("Failed to load OneClip current item: ${response.code} ${response.message}")
-            }
-
-            val item = json.decodeFromString<ClipboardData>(response.bodyStringAtMost())
-            if (item.id.isBlank()) {
-                return fetchResult(null, lastRevision)
-            }
-            val revision = buildOneClipRevision(item)
-
-            if (revision == lastRevision) {
-                return fetchResult(null, revision)
-            }
-            if (preDownloadFilter?.invoke(item) == false) {
-                return fetchResult(null, revision)
-            }
-
-            val normalizedType = item.type.lowercase(Locale.ROOT)
-            if (normalizedType == "image" || item.hasImage) {
-                val imageData = downloadOneClipImage(
-                    context = context,
-                    serverUrl = serverUrl,
-                    itemId = item.id,
-                    timestamp = item.timestamp,
-                    downloadDirUri = downloadDirUri
-                )
-                return fetchResult(imageData, revision)
-            }
-            if (normalizedType in ONECLIP_UNSUPPORTED_FILE_TYPES) {
-                Log.d(TAG, "[Pull] Ignoring unsupported OneClip file-like item: type=$normalizedType id=${item.id}")
-                return fetchResult(null, revision)
-            }
-
-            return fetchResult(
-                item.copy(
-                    type = "Text",
-                    hash = item.id,
-                    remoteTimestamp = (item.timestamp * 1000).toLong()
-                ),
-                revision
-            )
-        }
-    }
-
-    private fun putSyncClipboard(
+    fun putClipboard(
         context: Context,
         serverUrl: String,
         username: String,
@@ -521,29 +325,6 @@ object SyncClient {
             }
         } catch (e: Exception) {
             Log.e(TAG, "[Push] Error", e)
-            throw e
-        }
-    }
-
-    private fun putOneClip(
-        context: Context,
-        serverUrl: String,
-        content: String
-    ) {
-        val uri = content.toClipboardUriOrNull()
-        try {
-            primeOneClipSession(serverUrl)
-            if (uri != null && isImageUri(context, uri)) {
-                val bytes = readClipboardUriBytes(context, uri)
-                    ?: throw StaleClipboardContentException("Clipboard image URI is no longer readable: $uri")
-                uploadOneClipImage(serverUrl, bytes)
-            } else if (uri != null && !isReadableClipboardUri(context, uri)) {
-                throw StaleClipboardContentException("Clipboard URI is no longer readable: $uri")
-            } else {
-                uploadOneClipText(serverUrl, content)
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "[Push] OneClip upload failed", e)
             throw e
         }
     }
@@ -674,105 +455,6 @@ object SyncClient {
         }
     }
 
-    private fun uploadOneClipText(serverUrl: String, text: String) {
-        val requestBody = json.encodeToString(OneClipUploadTextRequest(text))
-            .toRequestBody(JSON_MEDIA_TYPE)
-        val request = Request.Builder()
-            .url(oneClipUrl(serverUrl, "/api/upload"))
-            .post(requestBody)
-            .build()
-
-        client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) {
-                throw IOException("OneClip text upload failed: ${response.code} ${response.message}")
-            }
-
-            val resultBody = response.bodyStringAtMost()
-            val result = runCatching { json.decodeFromString<OneClipUploadResponse>(resultBody) }.getOrNull()
-            if (result != null && !result.status.equals("success", ignoreCase = true)) {
-                throw IOException(result.message.ifBlank { "OneClip text upload failed" })
-            }
-        }
-    }
-
-    private fun uploadOneClipImage(serverUrl: String, bytes: ByteArray) {
-        val base64Image = Base64.encodeToString(bytes, Base64.NO_WRAP)
-        val requestBody = json.encodeToString(OneClipUploadImageRequest(base64Image))
-            .toRequestBody(JSON_MEDIA_TYPE)
-        val request = Request.Builder()
-            .url(oneClipUrl(serverUrl, "/api/upload-image"))
-            .post(requestBody)
-            .build()
-
-        client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) {
-                throw IOException("OneClip image upload failed: ${response.code} ${response.message}")
-            }
-
-            val resultBody = response.bodyStringAtMost()
-            val result = runCatching { json.decodeFromString<OneClipUploadResponse>(resultBody) }.getOrNull()
-            if (result != null && !result.status.equals("success", ignoreCase = true)) {
-                throw IOException(result.message.ifBlank { "OneClip image upload failed" })
-            }
-        }
-    }
-
-    private fun primeOneClipSession(serverUrl: String) {
-        val warmupPaths = listOf("/", "/api/current")
-        for (path in warmupPaths) {
-            val request = Request.Builder()
-                .url(oneClipUrl(serverUrl, path))
-                .get()
-                .build()
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    throw IOException("OneClip warmup failed for $path: ${response.code} ${response.message}")
-                }
-            }
-        }
-    }
-
-    private suspend fun downloadOneClipImage(
-        context: Context,
-        serverUrl: String,
-        itemId: String,
-        timestamp: Double,
-        downloadDirUri: Uri?
-    ): ClipboardData {
-        val request = Request.Builder()
-            .url(oneClipUrl(serverUrl, "/api/image/$itemId"))
-            .get()
-            .build()
-
-        client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) {
-                throw IOException("Failed to download OneClip image: ${response.code} ${response.message}")
-            }
-
-            val mimeType = response.body?.contentType()?.toString().orEmpty().ifBlank { "image/png" }
-            val bytes = response.bodyBytesAtMost(MAX_TRANSFER_BYTES)
-            val fileName = buildOneClipImageFileName(itemId, timestamp, mimeType)
-            val savedUri = saveIncomingBytes(
-                context = context,
-                dirUri = downloadDirUri,
-                fileName = fileName,
-                bytes = bytes,
-                mimeType = mimeType
-            )
-
-            return ClipboardData(
-                id = itemId,
-                type = "Image",
-                text = savedUri?.toString().orEmpty(),
-                hash = itemId,
-                hasData = true,
-                dataName = fileName,
-                size = bytes.size.toLong(),
-                mimeType = mimeType
-            )
-        }
-    }
-
     suspend fun saveIncomingBytes(
         context: Context,
         dirUri: Uri?,
@@ -799,66 +481,6 @@ object SyncClient {
             context = context,
             fileName = fileName,
             bytes = bytes
-        )
-    }
-
-    fun buildClipCascadeImageFileName(filename: String?): String {
-        val normalized = filename
-            ?.substringAfterLast('/')
-            ?.trim()
-            .orEmpty()
-        if (normalized.isNotEmpty()) {
-            return normalized
-        }
-        return "ClipCascade-${System.currentTimeMillis()}.png"
-    }
-
-    fun guessClipCascadeImageMimeType(filename: String?): String {
-        val extension = filename
-            ?.substringAfterLast('.', "")
-            ?.lowercase(Locale.ROOT)
-            .orEmpty()
-        return when (extension) {
-            "jpg", "jpeg" -> "image/jpeg"
-            "webp" -> "image/webp"
-            "gif" -> "image/gif"
-            else -> "image/png"
-        }
-    }
-
-    fun buildClipCascadeClipboardData(
-        context: Context,
-        content: String
-    ): ClipCascadeClipboardData {
-        val uri = content.toClipboardUriOrNull()
-        if (uri != null) {
-            val transferLimit = minOf(MAX_TRANSFER_BYTES, ClipCascadePayloadBudget.DEFAULT.maxOutgoingBinaryBytes)
-            // Pre-check the declared size so a huge file is rejected before it is read (A9).
-            val declaredSize = runCatching {
-                context.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize }
-            }.getOrNull() ?: -1L
-            if (declaredSize > transferLimit) {
-                throw IOException("ClipCascade file of $declaredSize bytes exceeds the send budget of $transferLimit bytes")
-            }
-            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readAtMost(transferLimit) }
-            if (bytes != null) {
-                val fileName = getFileName(context, uri) ?: "clipcascade-file"
-                val payloadType = if (isImageUri(context, uri)) {
-                    "image"
-                } else {
-                    "file_eager"
-                }
-                return ClipCascadeClipboardData(
-                    payload = Base64.encodeToString(bytes, Base64.NO_WRAP),
-                    type = payloadType,
-                    filename = fileName
-                )
-            }
-        }
-
-        return ClipCascadeClipboardData(
-            payload = content,
-            type = "text"
         )
     }
 
@@ -1105,23 +727,6 @@ object SyncClient {
         }
         Log.w(TAG, "[Pull] Saved file is not readable yet: $uri")
         return null
-    }
-
-    private fun buildOneClipImageFileName(itemId: String, timestamp: Double, mimeType: String): String {
-        val normalizedSubtype = mimeType
-            .substringAfter('/', "png")
-            .substringBefore(';')
-            .substringBefore('+')
-            .lowercase(Locale.ROOT)
-            .let {
-                when (it) {
-                    "jpeg" -> "jpg"
-                    "svg+xml" -> "svg"
-                    else -> it.ifBlank { "png" }
-                }
-            }
-        val unixSeconds = timestamp.toLong().takeIf { it > 0 } ?: System.currentTimeMillis() / 1000
-        return "OneClip-$unixSeconds-$itemId.$normalizedSubtype"
     }
 
     private fun querySyncClipboardHistoryPage(
@@ -1416,27 +1021,6 @@ object SyncClient {
         return result
     }
 
-    private fun isImageUri(context: Context, uri: Uri): Boolean {
-        val mimeType = runCatching { context.contentResolver.getType(uri) }.getOrNull()
-            ?: getFileName(context, uri)?.substringAfterLast('.', "")?.let { extension ->
-                when (extension.lowercase(Locale.ROOT)) {
-                    "png" -> "image/png"
-                    "jpg", "jpeg" -> "image/jpeg"
-                    "webp" -> "image/webp"
-                    "gif" -> "image/gif"
-                    else -> null
-                }
-            }
-
-        return mimeType?.startsWith("image/") == true
-    }
-
-    private fun isReadableClipboardUri(context: Context, uri: Uri): Boolean {
-        return runCatching {
-            context.contentResolver.openInputStream(uri)?.use { true } == true
-        }.getOrDefault(false)
-    }
-
     private fun readClipboardUriBytes(context: Context, uri: Uri): ByteArray? {
         return runCatching {
             context.contentResolver.openInputStream(uri)?.use { it.readAtMost(MAX_TRANSFER_BYTES) }
@@ -1501,34 +1085,9 @@ object SyncClient {
 
     private fun buildRevisionToken(data: ClipboardData): String? {
         return when {
-            data.id.isNotBlank() -> REVISION_ONECLIP_PREFIX + data.id
             data.hash.isNotBlank() -> REVISION_HASH_PREFIX + data.hash
             data.text.isNotBlank() -> REVISION_TEXT_PREFIX + HashUtils.sha256(data.text)
             else -> null
-        }
-    }
-
-    private fun buildOneClipRevision(data: ClipboardData): String {
-        val timestampPart = data.timestamp
-            .takeIf { it > 0.0 }
-            ?.toString()
-            .orEmpty()
-        val contentPart = when {
-            data.text.isNotBlank() -> HashUtils.sha256(data.text)
-            data.hasImage -> "image"
-            else -> data.type.lowercase(Locale.ROOT)
-        }
-        return buildString {
-            append(REVISION_ONECLIP_PREFIX)
-            append(data.id)
-            if (timestampPart.isNotEmpty()) {
-                append(':')
-                append(timestampPart)
-            }
-            if (contentPart.isNotEmpty()) {
-                append(':')
-                append(contentPart)
-            }
         }
     }
 
@@ -1546,15 +1105,8 @@ object SyncClient {
         return url to "${url}SyncClipboard.json"
     }
 
-    private fun oneClipUrl(serverUrl: String, path: String): String {
-        val base = resolveUrl(serverUrl).trimEnd('/')
-        val normalizedPath = if (path.startsWith("/")) path else "/$path"
-        return base + normalizedPath
-    }
-
     private const val REVISION_ETAG_PREFIX = "etag:"
     private const val REVISION_HASH_PREFIX = "hash:"
     private const val REVISION_SYNCCLIPBOARD_HISTORY_PREFIX = "synchistory:"
     private const val REVISION_TEXT_PREFIX = "text:"
-    private const val REVISION_ONECLIP_PREFIX = "oneclip:"
 }

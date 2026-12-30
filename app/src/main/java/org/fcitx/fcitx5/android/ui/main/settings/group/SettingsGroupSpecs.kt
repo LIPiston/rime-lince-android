@@ -9,6 +9,7 @@ import android.app.Activity
 import android.content.Context
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import org.fcitx.fcitx5.android.clipboardsync.ui.ClipboardSyncSettingsActivity
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.ui.main.settings.SettingsRoute
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.KeyboardGroupFragment
@@ -218,6 +219,12 @@ object SettingsGroupSpecs {
                         SettingsRoute.Clipboard,
                         summary = R.string.tools_clipboard_summary,
                         sectionTitle = R.string.tools_section_panels
+                    ),
+                    SettingsGroupEntry.activity(
+                        R.string.clipboard_sync_settings,
+                        R.drawable.ic_baseline_sync_24,
+                        ClipboardSyncSettingsActivity::class.java,
+                        summary = R.string.clipboard_sync_settings_summary
                     ),
                     SettingsGroupEntry.route(
                         R.string.text_editing,

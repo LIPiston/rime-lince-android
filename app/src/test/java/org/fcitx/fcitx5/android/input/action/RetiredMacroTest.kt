@@ -26,13 +26,22 @@ class RetiredMacroTest {
                 calls += text.toString(); return true
             }
         }
-        for (target in listOf("js.calc", "js_app:js:calc/calc", "js_service:calc", "text_processing", "edit_fontset")) {
+        for (target in listOf("js.calc", "js_app:js:calc/calc", "js_service:calc", "text_processing", "edit_fontset",
+            "edit_text_keyboard_layout", "text_keyboard_layout_file_select", "text_keyboard_layout_profiles", "web_editor_bridge")) {
             executeMacroSteps(listOf(MacroStep.Edit("selectAll"), MacroStep.Text("prefix"),
                 MacroStep.AppAction(target)), service)
             assertTrue(target, calls.isEmpty())
         }
         executeMacroSteps(listOf(MacroStep.Edit("selectAll"), MacroStep.Text("normal")), service)
         assertEquals(listOf("edit:${android.R.id.selectAll}", "normal"), calls)
+    }
+
+    @Test fun customKeyboardEntrancesAreRetiredButTheirImplementationsRemain() {
+        for (id in listOf("edit_text_keyboard_layout", "text_keyboard_layout_file_select", "text_keyboard_layout_profiles", "web_editor_bridge")) {
+            assertNull(ButtonAction.fromId(id))
+            assertTrue(org.fcitx.fcitx5.android.input.config.isRetiredButtonId(id))
+            assertFalse(org.fcitx.fcitx5.android.ui.main.settings.behavior.dialog.MacroEditorDialogFragment.APP_ACTION_IDS.contains(id))
+        }
     }
 
     @Test fun fontEditorIsNoLongerOfferedAsAnAction() {

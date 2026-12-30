@@ -575,7 +575,7 @@ class MaterialSettingsPagesTest {
                     assertTrue(dialog.isShowing)
                 } finally { dialog.dismiss() }
                 // The clipboard-sync forms also inflate in the selected dialog theme.
-                for (layout in listOf(R.layout.dialog_storage_location, R.layout.dialog_server_profile,
+                for (layout in listOf(R.layout.dialog_storage_location, R.layout.dialog_sync_server,
                     R.layout.dialog_sync_account, R.layout.dialog_test_push)) {
                     assertTrue(descendants(activity.layoutInflater.inflate(layout, null)).any { it is TextInputLayout })
                 }
