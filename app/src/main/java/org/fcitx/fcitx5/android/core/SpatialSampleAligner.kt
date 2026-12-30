@@ -33,6 +33,7 @@ internal class SpatialSampleAligner(
     private val taps = ArrayDeque<Tap>()
     private var context: SpatialCompositionContext? = null
     private var deletion: Deletion? = null
+    private var hadDeletion = false
     private var lastEventTimeMs: Long = -1
 
     init {
@@ -103,6 +104,7 @@ internal class SpatialSampleAligner(
         }
         taps.removeLast()
         deletion = Deletion(last, monotonicTimeMs)
+        hadDeletion = true
         lastEventTimeMs = monotonicTimeMs
         return true
     }
@@ -152,9 +154,47 @@ internal class SpatialSampleAligner(
         }
     }
 
+    /**
+     * Emits one WEAK clean-tap sample per observed baseline letter tap of an unmodified commit.
+     * Any deletion history, redirection, unobserved input or invalid residual rejects the whole commit.
+     * The ledger is always consumed so repeated or late commits cannot learn twice.
+     */
+    fun collectCleanCommitWeakSamples(
+        context: SpatialCompositionContext,
+        raw: String,
+        permit: SpatialLearningPermit,
+    ): List<SpatialSample> {
+        try {
+            if (!authorize(context, permit)) return emptyList()
+            if (deletion != null || hadDeletion || !validRaw(raw) || raw.isEmpty() || !matchesLedger(raw)) {
+                return emptyList()
+            }
+            val result = ArrayList<SpatialSample>(taps.size)
+            for (tap in taps) {
+                val origin = tap.origin
+                val geometry = tap.geometry
+                if (origin.decisionSource != SpatialDecisionSource.BASELINE ||
+                    origin.baselineChar != origin.resolvedChar ||
+                    origin.geometryEpoch != context.geometryEpoch ||
+                    origin.physicalKeyId != geometry.keyId ||
+                    !geometry.isLetter
+                ) return emptyList()
+                val dx = (origin.rawX - geometry.centerX) / geometry.width
+                val dy = (origin.rawY - geometry.centerY) / geometry.height
+                if (!SpatialModel.validResidual(dx, dy)) return emptyList()
+                result.add(SpatialSample(context.profile, context.geometryEpoch, geometry.keyId, geometry.keyId,
+                    dx, dy, geometry.neighborIds.toList(), SpatialSampleStrength.WEAK))
+            }
+            return result
+        } finally {
+            clear()
+        }
+    }
+
     fun clear() {
         taps.clear()
         deletion = null
+        hadDeletion = false
         context = null
         lastEventTimeMs = -1
     }

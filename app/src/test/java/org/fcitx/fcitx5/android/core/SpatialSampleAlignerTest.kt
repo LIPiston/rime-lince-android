@@ -45,7 +45,8 @@ class SpatialSampleAlignerTest {
         val model = SpatialModel()
         assertTrue(model.update(sample, 7))
         assertEquals(mapOf(b to 1), model.state(profile, a).confusionCounts)
-        assertEquals(1L, model.state(profile, b).count)
+        assertEquals(0L, model.state(profile, b).count)
+        assertEquals(SpatialOffset.ZERO, model.offset(profile, b))
     }
 
     @Test fun inclusiveTimingLimitsAndConfigurableWindow() {
@@ -184,6 +185,114 @@ class SpatialSampleAlignerTest {
         tap(aligner, ga, "a", 150)
         assertTrue(delete(aligner, before = "aa", after = "a"))
         assertFalse(delete(aligner, time = 250))
+        assertEquals(0, aligner.pendingTouchCount)
+    }
+
+    private fun collect(aligner: SpatialSampleAligner, raw: String = "a",
+        ctx: SpatialCompositionContext = context, p: SpatialLearningPermit = permit) =
+        aligner.collectCleanCommitWeakSamples(ctx, raw, p)
+
+    @Test fun cleanCommitProducesOneWeakSamplePerBaselineTapAndConsumesLedger() {
+        val aligner = SpatialSampleAligner()
+        tap(aligner, ga, "", 100, point = origin(ga, 100, x = 99f))
+        tap(aligner, gb, "a", 200, point = origin(gb, 200, x = 149f))
+        val samples = collect(aligner, "ab")
+        assertEquals(2, samples.size)
+        val first = samples[0]
+        assertEquals(profile, first.profile)
+        assertEquals(7L, first.geometryEpoch)
+        assertEquals(a, first.sourceKeyId)
+        assertEquals(a, first.targetKeyId)
+        assertEquals(0.49f, first.residualX, 0.00001f)
+        assertEquals(0f, first.residualY, 0.00001f)
+        assertEquals(listOf(b), first.neighborIds)
+        assertEquals(SpatialSampleStrength.WEAK, first.strength)
+        val second = samples[1]
+        assertEquals(b, second.sourceKeyId)
+        assertEquals(b, second.targetKeyId)
+        assertEquals(-0.01f, second.residualX, 0.00001f)
+        assertEquals(listOf(a), second.neighborIds)
+        assertEquals(SpatialSampleStrength.WEAK, second.strength)
+        assertEquals(0, aligner.pendingTouchCount)
+        assertTrue(collect(aligner, "ab").isEmpty())
+        val model = SpatialModel()
+        samples.forEach { assertTrue(model.update(it, 7)) }
+        assertEquals(1L, model.state(profile, a).count)
+        assertEquals(1L, model.state(profile, b).count)
+    }
+
+    @Test fun anyBackspaceHistoryRejectsCleanCommitAndClearsLedger() {
+        val consumed = SpatialSampleAligner()
+        tap(consumed, ga, "", 100)
+        tap(consumed, ga, "a", 150)
+        assertTrue(delete(consumed, time = 200, before = "aa", after = "a"))
+        tap(consumed, gb, "a", 300, point = origin(gb, 300, x = 149f))
+        assertEquals(2, consumed.pendingTouchCount)
+        assertTrue(collect(consumed, "ab").isEmpty())
+        assertEquals(0, consumed.pendingTouchCount)
+
+        val pending = SpatialSampleAligner()
+        tap(pending, ga, "", 100)
+        tap(pending, gb, "a", 150, point = origin(gb, 150, x = 149f))
+        assertTrue(delete(pending, time = 200, before = "ab", after = "a"))
+        assertTrue(collect(pending, "a").isEmpty())
+        assertEquals(0, pending.pendingTouchCount)
+    }
+
+    @Test fun cleanCommitRejectsLengthMismatchInvalidRawAndUnobservedInput() {
+        for (raw in listOf("ab", "", "A", "a ")) {
+            val aligner = SpatialSampleAligner()
+            tap(aligner, ga, "", 100)
+            assertTrue(collect(aligner, raw).isEmpty())
+            assertEquals(0, aligner.pendingTouchCount)
+        }
+        val unobserved = SpatialSampleAligner()
+        tap(unobserved, ga, before = "n", time = 100)
+        assertEquals(0, unobserved.pendingTouchCount)
+        assertTrue(collect(unobserved, "na").isEmpty())
+        assertEquals(0, unobserved.pendingTouchCount)
+    }
+
+    @Test fun cleanCommitRejectsRevokedPermissionAndContextChanges() {
+        val aligner = SpatialSampleAligner()
+        tap(aligner, ga, "", 100)
+        assertTrue(collect(aligner, "a", p = SpatialLearningPermit.DENIED).isEmpty())
+        assertEquals(0, aligner.pendingTouchCount)
+        tap(aligner, ga, "", 100)
+        assertTrue(collect(aligner, "a", ctx = context.copy(geometryEpoch = 8)).isEmpty())
+        assertEquals(0, aligner.pendingTouchCount)
+        tap(aligner, ga, "", 100)
+        assertTrue(collect(aligner, "a", ctx = context.copy(identity = identity.copy(consentToken = 5))).isEmpty())
+        assertEquals(0, aligner.pendingTouchCount)
+    }
+
+    @Test fun cleanCommitRejectsRedirectedProvenanceAndNonLetterGeometry() {
+        for (point in listOf(
+            origin().copy(decisionSource = SpatialDecisionSource.SPATIAL),
+            origin().copy(decisionSource = SpatialDecisionSource.SPATIAL_WITH_PRIOR),
+            origin().copy(baselineChar = 98.toChar()),
+            origin().copy(geometryEpoch = 8),
+            origin().copy(physicalKeyId = b),
+        )) {
+            val aligner = SpatialSampleAligner()
+            tap(aligner, point = point)
+            assertTrue(collect(aligner, "a").isEmpty())
+            assertEquals(0, aligner.pendingTouchCount)
+        }
+        val nonLetter = KeyHitGeometry(c, null, 250f, 50f, 100f, 100f, true)
+        val point = TouchOrigin(100, 0, 100, 250f, 50f, 7, c, 'c', 'c', 1, SpatialDecisionSource.BASELINE)
+        val aligner = SpatialSampleAligner()
+        tap(aligner, nonLetter, "", 100, point = point)
+        assertTrue(collect(aligner, "a").isEmpty())
+        assertEquals(0, aligner.pendingTouchCount)
+    }
+
+    @Test fun cleanCommitRejectsWholeBatchOnAnyOutOfRangeResidual() {
+        val aligner = SpatialSampleAligner()
+        tap(aligner, ga, "", 100, point = origin(ga, 100, x = 99f))
+        tap(aligner, gb, "a", 200, point = origin(gb, 200, x = 500f))
+        assertEquals(2, aligner.pendingTouchCount)
+        assertTrue(collect(aligner, "ab").isEmpty())
         assertEquals(0, aligner.pendingTouchCount)
     }
 }

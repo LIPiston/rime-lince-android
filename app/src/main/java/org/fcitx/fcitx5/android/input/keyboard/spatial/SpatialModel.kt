@@ -46,7 +46,7 @@ data class SpatialSample(
     val residualX: Float,
     val residualY: Float,
     val neighborIds: List<SpatialKeyId>,
-    val strength: SpatialSampleStrength = SpatialSampleStrength.STRONG,
+    val strength: SpatialSampleStrength = SpatialSampleStrength.WEAK,
 )
 
 data class SpatialOffset(val dx: Float, val dy: Float) {
@@ -60,6 +60,7 @@ data class SpatialOffset(val dx: Float, val dy: Float) {
 class SpatialModel(val config: Config = Config()) {
     data class Config(
         val strongAlpha: Float = 0.01f,
+        /** Legacy rate retained for source compatibility; WEAK updates are driven by [effectiveWindow]. */
         val weakAlpha: Float = 0.002f,
         val minimumSamples: Long = 30,
         val maxProfiles: Int = 16,
@@ -67,6 +68,10 @@ class SpatialModel(val config: Config = Config()) {
         val maxConfusionsPerKey: Int = 8,
         val maxConfusionCount: Int = 65_535,
         val maxSampleCount: Long = 1_000_000,
+        /** STRONG is a mis-tap correction; by default it only updates source confusion counts. */
+        val strongUpdatesOffset: Boolean = false,
+        /** Uniform-weight tap window that drives the count-based WEAK running mean. */
+        val effectiveWindow: Long = 800,
     ) {
         init {
             require(strongAlpha.isFinite() && strongAlpha > 0f && strongAlpha <= 1f)
@@ -74,6 +79,7 @@ class SpatialModel(val config: Config = Config()) {
             require(minimumSamples in 1..maxSampleCount && maxSampleCount <= 1_000_000)
             require(maxProfiles in 1..16 && maxKeysPerProfile in 1..128)
             require(maxConfusionsPerKey in 1..8 && maxConfusionCount in 1..65_535)
+            require(effectiveWindow in 1..maxSampleCount)
         }
     }
 
@@ -104,27 +110,73 @@ class SpatialModel(val config: Config = Config()) {
         return if (state.count >= config.minimumSamples) state.offset else SpatialOffset.ZERO
     }
 
+    fun confusionCount(profile: SpatialProfileKey, sourceKeyId: SpatialKeyId, targetKeyId: SpatialKeyId): Int =
+        profiles[profile]?.get(sourceKeyId)?.confusionCounts?.get(targetKeyId) ?: 0
+
+    /**
+     * Empirical Bayes shrinkage toward the weighted mean of [clusterKeys] using w = sample count.
+     * Returns zero when the cluster has no valid samples or [priorWeight] is not positive and finite.
+     */
+    fun offsetWithShrinkage(
+        profile: SpatialProfileKey,
+        keyId: SpatialKeyId,
+        clusterKeys: Collection<SpatialKeyId>,
+        priorWeight: Float = 15f,
+    ): SpatialOffset {
+        if (!priorWeight.isFinite() || priorWeight <= 0f) return SpatialOffset.ZERO
+        val keys = profiles[profile] ?: return SpatialOffset.ZERO
+        var totalCount = 0L
+        var weightedX = 0.0
+        var weightedY = 0.0
+        for (clusterKey in clusterKeys.distinct()) {
+            val state = keys[clusterKey] ?: continue
+            if (state.count <= 0L) continue
+            totalCount += state.count
+            weightedX += state.count.toDouble() * state.dx
+            weightedY += state.count.toDouble() * state.dy
+        }
+        if (totalCount <= 0L) return SpatialOffset.ZERO
+        val clusterDx = (weightedX / totalCount).toFloat()
+        val clusterDy = (weightedY / totalCount).toFloat()
+        val own = keys[keyId]
+        val ownCount = own?.count ?: 0L
+        val ownDx = own?.dx ?: 0f
+        val ownDy = own?.dy ?: 0f
+        val denominator = ownCount.toDouble() + priorWeight.toDouble()
+        val dx = ((ownCount.toDouble() * ownDx + priorWeight.toDouble() * clusterDx) / denominator).toFloat()
+        val dy = ((ownCount.toDouble() * ownDy + priorWeight.toDouble() * clusterDy) / denominator).toFloat()
+        return clampedOffset(dx, dy)
+    }
+
     fun update(sample: SpatialSample, currentGeometryEpoch: Long): Boolean {
         if (sample.geometryEpoch < 0 || sample.geometryEpoch != currentGeometryEpoch ||
             !validResidual(sample.residualX, sample.residualY) ||
             (sample.sourceKeyId != sample.targetKeyId && sample.targetKeyId !in sample.neighborIds)
         ) return false
+        val confusionOnly = sample.strength == SpatialSampleStrength.STRONG && !config.strongUpdatesOffset
+        if (confusionOnly && sample.sourceKeyId == sample.targetKeyId) return false
         val previous = profiles[sample.profile]
         if (previous == null && profiles.size >= config.maxProfiles) return false
-        val extraKeys = setOf(sample.sourceKeyId, sample.targetKeyId).count { previous?.containsKey(it) != true }
+        val requiredKeys = if (confusionOnly) setOf(sample.sourceKeyId) else setOf(sample.sourceKeyId, sample.targetKeyId)
+        val extraKeys = requiredKeys.count { previous?.containsKey(it) != true }
         if ((previous?.size ?: 0) + extraKeys > config.maxKeysPerProfile) return false
+        if (confusionOnly) {
+            val source = previous?.get(sample.sourceKeyId) ?: KeyState()
+            val counts = LinkedHashMap(source.confusionCounts)
+            if (sample.targetKeyId !in counts && counts.size >= config.maxConfusionsPerKey) return false
+            counts[sample.targetKeyId] = ((counts[sample.targetKeyId] ?: 0) + 1).coerceAtMost(config.maxConfusionCount)
+            val keys = previous ?: LinkedHashMap<SpatialKeyId, KeyState>().also { profiles[sample.profile] = it }
+            keys[sample.sourceKeyId] = source.copy(confusionCounts = frozen(counts))
+            advanceVersion()
+            return true
+        }
         val keys = previous ?: LinkedHashMap<SpatialKeyId, KeyState>().also { profiles[sample.profile] = it }
         val old = keys[sample.targetKeyId] ?: KeyState()
-        val alpha = if (sample.strength == SpatialSampleStrength.STRONG) config.strongAlpha else config.weakAlpha
-        var dx = (old.dx + alpha * (sample.residualX - old.dx)).coerceIn(-MAX_AXIS_OFFSET, MAX_AXIS_OFFSET)
-        var dy = (old.dy + alpha * (sample.residualY - old.dy)).coerceIn(-MAX_AXIS_OFFSET, MAX_AXIS_OFFSET)
-        val length = sqrt(dx * dx + dy * dy)
-        if (length > MAX_VECTOR_OFFSET) {
-            val scale = MAX_VECTOR_OFFSET / length
-            dx *= scale
-            dy *= scale
-        }
-        keys[sample.targetKeyId] = old.copy(dx = dx, dy = dy, count = (old.count + 1).coerceAtMost(config.maxSampleCount))
+        val alpha = if (sample.strength == SpatialSampleStrength.STRONG) config.strongAlpha
+            else 1f / minOf(old.count + 1L, config.effectiveWindow).toFloat()
+        val offset = clampedOffset(old.dx + alpha * (sample.residualX - old.dx), old.dy + alpha * (sample.residualY - old.dy))
+        keys[sample.targetKeyId] = old.copy(dx = offset.dx, dy = offset.dy,
+            count = (old.count + 1).coerceAtMost(config.maxSampleCount))
         if (sample.sourceKeyId != sample.targetKeyId) {
             val source = keys[sample.sourceKeyId] ?: KeyState()
             val counts = LinkedHashMap(source.confusionCounts)
@@ -183,6 +235,18 @@ class SpatialModel(val config: Config = Config()) {
         const val MAX_RESIDUAL = 0.75f
         fun validResidual(x: Float, y: Float): Boolean =
             x.isFinite() && y.isFinite() && abs(x) <= MAX_RESIDUAL && abs(y) <= MAX_RESIDUAL
+
+        private fun clampedOffset(rawX: Float, rawY: Float): SpatialOffset {
+            var dx = rawX.coerceIn(-MAX_AXIS_OFFSET, MAX_AXIS_OFFSET)
+            var dy = rawY.coerceIn(-MAX_AXIS_OFFSET, MAX_AXIS_OFFSET)
+            val length = sqrt(dx * dx + dy * dy)
+            if (length > MAX_VECTOR_OFFSET) {
+                val scale = MAX_VECTOR_OFFSET / length
+                dx *= scale
+                dy *= scale
+            }
+            return SpatialOffset(dx, dy)
+        }
 
         private fun frozen(source: Map<SpatialKeyId, Int>): Map<SpatialKeyId, Int> =
             Collections.unmodifiableMap(LinkedHashMap(source))
