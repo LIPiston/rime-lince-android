@@ -138,7 +138,7 @@ class DirectRimeInteractionContractTest {
             assertEquals(generation, value)
             candidateReads += offset to limit
             onCandidates(offset)
-            val count = minOf(limit, (20 - offset).coerceAtLeast(0))
+            val count = minOf(limit, (32 - offset).coerceAtLeast(0))
             return Array(count * 2) { index ->
                 if (index % 2 == 0) "word-${offset + index / 2}" else "comment-${offset + index / 2}"
             }
@@ -543,9 +543,9 @@ class DirectRimeInteractionContractTest {
         backend.sendKey('n', 0u, 0, true, 0)
         assertTrue(native.revision > previousRevision)
         assertEquals(expected, backend.candidateActionContext)
-        val page = backend.getCandidates(0, 12)
-        assertEquals(listOf(0 to 8, 8 to 4), native.candidateReads)
-        assertEquals((0 until 12).map { "word-$it" }, page.map { it.text })
+        val page = backend.getCandidates(0, 32)
+        assertEquals(listOf(0 to 24, 24 to 8), native.candidateReads)
+        assertEquals((0 until 32).map { "word-$it" }, page.map { it.text })
         page.forEachIndexed { index, word ->
             assertEquals(CandidateSelectionTarget(expected, index, true), word.selectionTarget)
         }
@@ -555,10 +555,10 @@ class DirectRimeInteractionContractTest {
     @Test fun candidateInvalidationBetweenNativeBatchesNeverReturnsAPartialOldPage() = runBlocking {
         native.onCandidates = { if (it == 0) ReflectionHelpers.setField(publication, "candidateVersion", backend.candidateActionContext.version + 1) }
         try {
-            backend.getCandidates(0, 16)
+            backend.getCandidates(0, 32)
             fail("A page from an invalidated candidate list was returned")
         } catch (_: CancellationException) {
-            assertEquals(listOf(0 to 8), native.candidateReads)
+            assertEquals(listOf(0 to 24), native.candidateReads)
         }
     }
 
