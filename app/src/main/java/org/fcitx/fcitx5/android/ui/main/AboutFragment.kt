@@ -146,6 +146,9 @@ class AboutFragment : PaddingPreferenceFragment() {
                 addPreference("LatinIME", "参考纠错建议展示与自动接受的区分") {
                     open("https://github.com/LineageOS/android_packages_inputmethods_LatinIME")
                 }
+                addPreference("Ifboard", "初版纠错思路参考致谢；未移植代码、词典或个人触点学习") {
+                    open("https://github.com/Wlaina/Ifboard")
+                }
                 addPreference("CHIME · IJCAI 2011", "参考键盘噪声下的拼音与中文联合解码思路；未移植模型或数据") {
                     open("https://www.ijcai.org/Abstract/11/424")
                 }

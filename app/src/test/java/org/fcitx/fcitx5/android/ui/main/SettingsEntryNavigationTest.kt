@@ -1116,6 +1116,7 @@ class SettingsEntryNavigationTest {
         val credits = about.preferenceScreen.find(activity.getString(R.string.direct_rime_about_credits)) as PreferenceGroup
         for ((title, url) in listOf(
             "CJIME" to "https://github.com/onlyjco/CJIME",
+            "Ifboard" to "https://github.com/Wlaina/Ifboard",
             "清简 / qingjian" to "https://github.com/qingjian-team/qingjian",
             "CHIME · IJCAI 2011" to "https://www.ijcai.org/Abstract/11/424",
             "KNPTC" to "https://arxiv.org/abs/1805.00741",
