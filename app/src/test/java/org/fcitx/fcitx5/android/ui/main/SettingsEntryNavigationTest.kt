@@ -1114,16 +1114,28 @@ class SettingsEntryNavigationTest {
         sources.find("雾凇拼音 / rime-ice").performClick()
         assertEquals("https://github.com/iDvel/rime-ice", shadowOf(activity).nextStartedActivity.data.toString())
         val credits = about.preferenceScreen.find(activity.getString(R.string.direct_rime_about_credits)) as PreferenceGroup
+        assertEquals("初版纠错参考 CyIME 等已有输入法；全拼纠错思路及 14 键编码与滑动约定；中文纠错对照见 CJIME",
+            credits.find("CyIME").summary.toString())
+        assertEquals("第二版纠错思路参考致谢；未移植代码、词典或个人触点学习",
+            credits.find("Ifboard").summary.toString())
         for ((title, url) in listOf(
             "CJIME" to "https://github.com/onlyjco/CJIME",
+            "CyIME" to "https://github.com/Cyletix/CyIME",
             "Ifboard" to "https://github.com/Wlaina/Ifboard",
             "清简 / qingjian" to "https://github.com/qingjian-team/qingjian",
+            "ACL 2000 · 统计拼音输入" to "https://aclanthology.org/P00-1031/",
+            "ACL 2014 · 联合图模型" to "https://aclanthology.org/P14-1142/",
+            "MobileHCI 2022 · Gboard 空间模型" to "https://research.google/pubs/spatial-model-personalization-in-gboard/",
+            "EMNLP 2024 · Gboard 解码器" to "https://aclanthology.org/2024.emnlp-industry.93/",
             "CHIME · IJCAI 2011" to "https://www.ijcai.org/Abstract/11/424",
             "KNPTC" to "https://arxiv.org/abs/1805.00741",
-            "ACL 2014 · 联合图模型" to "https://aclanthology.org/P14-1142/",
         )) {
             credits.find(title).performClick()
             assertEquals(url, shadowOf(activity).nextStartedActivity.data.toString())
+        }
+        for (title in listOf("ACL 2000 · 统计拼音输入", "ACL 2014 · 联合图模型",
+            "MobileHCI 2022 · Gboard 空间模型", "EMNLP 2024 · Gboard 解码器")) {
+            assertTrue(credits.find(title).summary.toString().endsWith("；第三版纠错参考，未移植模型或数据"))
         }
         credits.find("完整致谢与参考说明").performClick()
         assertNull(shadowOf(activity).nextStartedActivity)
@@ -1131,6 +1143,12 @@ class SettingsEntryNavigationTest {
         val noticeBody = requireNotNull(notice.findViewById<TextView>(android.R.id.message)).text.toString()
         assertTrue(noticeBody.contains("CHIME"))
         assertTrue(noticeBody.contains("CJIME"))
+        assertTrue(noticeBody.contains("初版纠错参考了 CyIME 等已有输入法"))
+        assertTrue(noticeBody.contains("第二版纠错参考"))
+        assertTrue(noticeBody.contains("A New Statistical Approach To Chinese Pinyin Input"))
+        assertTrue(noticeBody.contains("A Joint Graph Model for Pinyin-to-Chinese Conversion with Typo Correction"))
+        assertTrue(noticeBody.contains("Spatial Model Personalization in Gboard"))
+        assertTrue(noticeBody.contains("Neural Search Space in Gboard Decoder"))
         notice.dismiss()
         val privacy = sources.find(activity.getString(R.string.privacy_policy))
         assertTrue(privacy.summary.toString().contains("离线"))

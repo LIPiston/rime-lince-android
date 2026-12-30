@@ -2,7 +2,7 @@
 
 导航：[文档索引](DOCUMENTATION.zh-CN.md) · [许可审计](LICENSE_AUDIT.zh-CN.md) · [发行规则](RULES.zh-CN.md#许可签名与发行)
 
-更新日期：2026-12-30。本文列出作者、许可、来源及包内声明；资源明细见固定子模块的 [Credits.md](../rime/rime-lince/others/docs/Credits.md)。
+更新日期：2026-12-31。本文列出作者、许可、来源及包内声明；资源明细见固定子模块的 [Credits.md](../rime/rime-lince/others/docs/Credits.md)。
 
 ## 贡献者说明
 
@@ -12,7 +12,7 @@
 
 本项目从 [SandyYuR/Zhongzhou-Goose](https://github.com/SandyYuR/Zhongzhou-Goose) 衍生，继承 [Fcitx5 Android](https://github.com/fcitx5-android/fcitx5-android) 及 [fxliang 的实现](https://github.com/fxliang/fcitx5-android)。感谢原作者及全部贡献者；保留原始历史、版权头及组件声明。
 
-感谢 [CyIME](https://github.com/Cyletix/CyIME) 的作者与贡献者，本项目输入法层的自动纠错参考了 CyIME 的全拼纠错思路；内置 14 键参考其大写合并码、小写精确字母与左右滑动约定。另感谢 [Wlaina/Ifboard](https://github.com/Wlaina/Ifboard) 提供的初版纠错思路。
+感谢 [CyIME](https://github.com/Cyletix/CyIME) 的作者与贡献者，初版纠错参考了 CyIME 等已有输入法的全拼纠错思路；内置 14 键参考其大写合并码、小写精确字母与左右滑动约定。第二版纠错参考 [Wlaina/Ifboard](https://github.com/Wlaina/Ifboard)；第三版纠错参考以下四篇公开论文，均仅参考公开研究思路，未复制代码、词库或模型。
 
 整段纠错的设计参考如下；该纠错实现未复制这些项目的代码、词库或模型，仅参考公开研究思路。
 
@@ -20,12 +20,14 @@
 | --- | --- |
 | [Fcitx5 Android](https://github.com/fcitx5-android/fcitx5-android)／[Chinese addons](https://github.com/fcitx/fcitx5-chinese-addons)／[libime](https://github.com/fcitx/libime) | 拼音调用链中的音节邻键映射、解码路径的纠错标记，以及纠错与正常选词衔接的方式 |
 | [CJIME](https://github.com/onlyjco/CJIME) | `RimeDictionary.patch` 对原始、模糊与纠错读音的区分、原始路径保护、键盘邻键几何及有界搜索 |
-| [CyIME](https://github.com/Cyletix/CyIME) | 全拼纠错的产品思路；主线 `TypoCorrection.kt` 用于直接输入路径的非中文纠正，中文解码对照采用 CJIME 补丁 |
+| [CyIME](https://github.com/Cyletix/CyIME) | 初版纠错参考：全拼纠错的产品思路；主线 `TypoCorrection.kt` 用于直接输入路径的非中文纠正，中文解码对照采用 CJIME 补丁 |
 | [清简 / qingjian](https://github.com/qingjian-team/qingjian) | 联合比较中文解码分数与键盘编辑代价、合法拼音判断及原始路径处理          |
 | [LatinIME](https://github.com/LineageOS/android_packages_inputmethods_LatinIME) | 区分建议展示与自动接受；英文阈值不直接用于中文 |
-| [Ifboard](https://github.com/Wlaina/Ifboard) | `TypoCorrector.kt` 文件头描述的触点二维概率、词频先验和按键偏移自适应；本项目只参考算法思路，现有采集没有触点样本，未移植代码、词典或个人触点学习 |
+| [Ifboard](https://github.com/Wlaina/Ifboard) | 第二版纠错参考：`TypoCorrector.kt` 文件头描述的触点二维概率、词频先验和按键偏移自适应；本项目只参考算法思路，现有采集没有触点样本，未移植代码、词典或个人触点学习 |
 
-另参考 [CHIME（IJCAI 2011）](https://www.ijcai.org/Abstract/11/424)、[KNPTC](https://arxiv.org/abs/1805.00741)、[ACL 2014 联合图模型](https://aclanthology.org/P14-1142/)的键盘噪声、拼音切分与中文联合解码研究，未移植其模型或数据。新增 Kotlin、Python、宿主 C++ 工具和测试沿用 LGPL-2.1-or-later；Android 纠错脚本 `lince_correction_score.lua` 为 GPL-3.0-only。
+第三版纠错参考四篇公开论文：Chen & Lee, ACL 2000, *A New Statistical Approach To Chinese Pinyin Input*（[P00-1031](https://aclanthology.org/P00-1031/)）；Jia & Zhao, ACL 2014, *A Joint Graph Model for Pinyin-to-Chinese Conversion with Typo Correction*（[P14-1142](https://aclanthology.org/P14-1142/)）；Sivek & Riley, MobileHCI 2022, *Spatial Model Personalization in Gboard*（[研究页面](https://research.google/pubs/spatial-model-personalization-in-gboard/)）；Zhang et al., EMNLP 2024 Industry, *Neural Search Space in Gboard Decoder*（[2024.emnlp-industry.93](https://aclanthology.org/2024.emnlp-industry.93/)）。
+
+另参考 [CHIME（IJCAI 2011）](https://www.ijcai.org/Abstract/11/424)、[KNPTC](https://arxiv.org/abs/1805.00741)的键盘噪声、拼音切分与中文联合解码研究，未移植其模型或数据。新增 Kotlin、Python、宿主 C++ 工具和测试沿用 LGPL-2.1-or-later；Android 纠错脚本 `lince_correction_score.lua` 为 GPL-3.0-only。
 
 Android 前端及其修改沿用 [LGPL-2.1-or-later](../LICENSE)。Android 侧主要修改包括独立应用身份与图标、固定猞猁资源生成和事务安装、方案范围、原生设置与交互调整，以及用户统计的按需读取。具体变更以源码、历史和生成清单为准。猞猁方案主体及其对雾凇的修改为 GPL-3.0-only；第三方词表、脚本、原生库、素材各自保留条款，根 LICENSE 不替代它们的许可，也不单独决定组合 APK 的分发条件。
 
