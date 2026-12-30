@@ -4,6 +4,8 @@ package org.fcitx.fcitx5.android.input.keyboard.spatial
 import android.content.res.Configuration
 import android.view.View
 import android.view.ViewConfiguration
+import org.fcitx.fcitx5.android.core.CorrectionKeyGeometry
+import org.fcitx.fcitx5.android.core.CorrectionKeyLayout
 import org.fcitx.fcitx5.android.core.SpatialLearningPermit
 import org.fcitx.fcitx5.android.core.SpatialSessionIdentity
 import org.fcitx.fcitx5.android.input.keyboard.KeyView
@@ -39,6 +41,8 @@ internal class KeyboardSpatialRuntime {
 
     /** Last four arguments: centerX, centerY, width, height in keyboard-local coordinates. */
     var onSpatialTouch: ((TouchOrigin, SpatialProfileKey, List<SpatialKeyId>, Float, Float, Float, Float) -> Unit)? = null
+    /** Static numeric geometry only; never touch coordinates or editor identity. */
+    var onCorrectionLayoutChanged: ((CorrectionKeyLayout?) -> Unit)? = null
     var geometryEpoch = 0L
         private set
     val hasPendingOrigin: Boolean get() = controller?.hasPendingOrigin == true
@@ -67,7 +71,23 @@ internal class KeyboardSpatialRuntime {
         views = emptyMap()
         ids = emptyMap()
         profile = null
+        onCorrectionLayoutChanged?.invoke(null)
     }
+
+    /** Current static 26-key letter geometry; null when invalidated or incomplete. */
+    fun correctionLayout(): CorrectionKeyLayout? = CorrectionKeyLayout.fromGeometries(
+        geometryEpoch,
+        geometries.filter { it.isLetter }.map { geometry ->
+            CorrectionKeyGeometry(
+                geometry.character!!,
+                geometry.keyId.side.ordinal,
+                geometry.centerX,
+                geometry.centerY,
+                geometry.width,
+                geometry.height,
+            )
+        },
+    )
 
     /** Called after layout, never during ACTION_DOWN; duplicated split letters remain distinct. */
     fun rebuild(keyboard: View, rows: List<List<KeyView>>, variant: LayoutVariant,
@@ -120,6 +140,7 @@ internal class KeyboardSpatialRuntime {
         slop = ViewConfiguration.get(keyboard.context).scaledTouchSlop.toFloat()
         resolver = SpatialHitResolver(geometries)
         controller = SpatialTouchController(resolver!!, model)
+        onCorrectionLayoutChanged?.invoke(correctionLayout())
     }
 
     fun down(baseline: KeyView?, eventTime: Long, pointerId: Int, x: Float, y: Float, eligible: Boolean,

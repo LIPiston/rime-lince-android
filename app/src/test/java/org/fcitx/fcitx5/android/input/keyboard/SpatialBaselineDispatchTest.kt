@@ -11,6 +11,7 @@ import androidx.core.view.allViews
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import java.time.Duration
 import org.fcitx.fcitx5.android.FcitxApplication
+import org.fcitx.fcitx5.android.core.CorrectionKeyLayout
 import org.fcitx.fcitx5.android.core.InputMethodEntry
 import org.fcitx.fcitx5.android.core.InputMethodSubMode
 import org.fcitx.fcitx5.android.core.SpatialLearningPermit
@@ -221,6 +222,23 @@ class SpatialBaselineDispatchTest {
             strokeDownAt(keyboard, rect.exactCenterX(), rect.exactCenterY())
             assertTrue("stroke gesture must dispatch StrokeFilter", events.any { it.first is KeyAction.StrokeFilter })
             assertTrue("stroke gesture must not emit TouchOrigin", events.all { it.second == null })
+        }
+    }
+
+    @Test fun spatialRuntimePublishesCorrectionLayoutAfterRebuildAndClearsOnInvalidate() {
+        withKeyboard(strokeEnabled = false, strokeAvailable = false) { keyboard, _, _ ->
+            assertNotNull(keyboard.spatialRuntime.correctionLayout())
+            var published: CorrectionKeyLayout? = null
+            var changes = 0
+            keyboard.spatialRuntime.onCorrectionLayoutChanged = { published = it; changes++ }
+            layout(keyboard)
+            assertEquals(2, changes)
+            assertNotNull(published)
+            assertEquals(keyboard.spatialRuntime.geometryEpoch, published!!.geometryEpoch)
+            keyboard.spatialRuntime.invalidateGeometry()
+            assertEquals(3, changes)
+            assertNull(published)
+            assertNull(keyboard.spatialRuntime.correctionLayout())
         }
     }
 

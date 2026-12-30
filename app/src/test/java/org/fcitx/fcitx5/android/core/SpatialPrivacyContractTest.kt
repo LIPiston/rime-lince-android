@@ -47,6 +47,98 @@ class SpatialPrivacyContractTest {
         } finally { scope.cancel() }
     }
 
+    @Test fun cleanCommitProducesWeakSamplesAndConvergesOffsetToMean() = runBlocking {
+        val permit = SpatialLearningPermit(true, 1, 2, 3, 4)
+        val live = AtomicReference(permit)
+        val storage = FakeStorage()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val learning = DirectRimeSpatialLearning(scope, live::get, { true }, { storage })
+        try {
+            learning.synchronizePermission(permit)
+            withTimeout(2_000) { while (storage.loads == 0) delay(5) }
+            delay(30)
+            for (i in 0 until 30) {
+                val time = 1_000L + i * 20
+                val x = if (i % 2 == 0) 60f else 48f // residuals +0.10 / -0.02, mean +0.04
+                learning.record(origin(ga, time, x), profile, ga, permit)
+                learning.observeKey('a'.code, false, true, true, "", "a", 0, 1, time + 1, permit)
+                learning.observeCleanCommit("a", permit)
+                assertEquals(0, learning.pendingTouchCount)
+            }
+            val state = learning.model.value.state(profile, a)
+            assertEquals(30L, state.count)
+            assertEquals(0, state.confusionCounts.size)
+            val offset = learning.model.value.offset(profile, a)
+            assertEquals(0.04f, offset.dx, 1e-4f)
+            assertEquals(0f, offset.dy, 1e-4f)
+        } finally { scope.cancel() }
+    }
+
+    @Test fun cleanCommitRejectsDeletionHistoryNonLetterAndRedirection() = runBlocking {
+        val permit = SpatialLearningPermit(true, 1, 2, 3, 4)
+        val live = AtomicReference(permit)
+        val storage = FakeStorage()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val learning = DirectRimeSpatialLearning(scope, live::get, { true }, { storage })
+        try {
+            learning.synchronizePermission(permit)
+            withTimeout(2_000) { while (storage.loads == 0) delay(5) }
+            delay(30)
+
+            // Tap, delete, retype the same letter: no STRONG sample, and the deletion poisons the commit.
+            learning.record(origin(ga, 100, 50f), profile, ga, permit)
+            learning.observeKey('a'.code, false, true, true, "", "a", 0, 1, 101, permit)
+            learning.observeKey(0xff08, false, true, true, "a", "", 1, 0, 200, permit)
+            learning.record(origin(ga, 300, 50f), profile, ga, permit)
+            learning.observeKey('a'.code, false, true, true, "", "a", 0, 1, 301, permit)
+            learning.observeCleanCommit("a", permit)
+            assertEquals(0, learning.pendingTouchCount)
+            assertEquals(0, learning.model.value.records().size)
+
+            // A non-letter/cursor key clears the composition before the commit.
+            learning.record(origin(ga, 400, 50f), profile, ga, permit)
+            learning.observeKey('a'.code, false, true, true, "", "a", 0, 1, 401, permit)
+            learning.observeKey(0xff52, false, true, true, "a", "a", 1, 1, 402, permit)
+            learning.observeCleanCommit("a", permit)
+            assertEquals(0, learning.pendingTouchCount)
+            assertEquals(0, learning.model.value.records().size)
+
+            // A redirected (non-BASELINE) touch never enters the ledger or a clean commit.
+            val redirected = TouchOrigin(
+                500, 0, 500, 150f, 50f, 7, gb.keyId, 'a', 'b', 0,
+                SpatialDecisionSource.SPATIAL,
+            )
+            learning.record(redirected, profile, gb, permit)
+            learning.observeKey('b'.code, false, true, true, "", "b", 0, 1, 501, permit)
+            learning.observeCleanCommit("b", permit)
+            assertEquals(0, learning.pendingTouchCount)
+            assertEquals(0, learning.model.value.records().size)
+        } finally { scope.cancel() }
+    }
+
+    @Test fun revocationBeforeCleanCommitLearnsNothingAndClearsLedger() = runBlocking {
+        val permit = SpatialLearningPermit(true, 1, 2, 3, 4)
+        val live = AtomicReference(permit)
+        val storage = FakeStorage()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val learning = DirectRimeSpatialLearning(scope, live::get, { true }, { storage })
+        try {
+            learning.synchronizePermission(permit)
+            withTimeout(2_000) { while (storage.loads == 0) delay(5) }
+            delay(30)
+            learning.record(origin(ga, 100, 60f), profile, ga, permit)
+            learning.observeKey('a'.code, false, true, true, "", "a", 0, 1, 101, permit)
+            live.set(SpatialLearningPermit.DENIED)
+            learning.observeCleanCommit("a", permit)
+            assertEquals(0, learning.pendingTouchCount)
+            assertEquals(0, learning.model.value.records().size)
+            live.set(permit)
+            learning.observeCleanCommit("a", permit)
+            assertEquals(0, learning.pendingTouchCount)
+            assertEquals(0, learning.model.value.records().size)
+        } finally { scope.cancel() }
+    }
+
     @Test fun revokedSessionRejectsQueuedLoadAndCorrectionAndClearRemovesAggregate() = runBlocking {
         val permit = SpatialLearningPermit(true, 1, 2, 3, 4)
         val live = AtomicReference(permit)

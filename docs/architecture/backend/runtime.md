@@ -15,4 +15,4 @@
 
 ### 个性化触控热区学习
 
-`DirectRimeBackend` 是唯一许可 owner：只在普通、已解锁、非敏感编辑器且原生 `hostContextAllowed`/policy revision 允许时发布包含 generation、input epoch、policy revision、consent token 的 `SpatialLearningPermit`。触摸来源由输入 FIFO 在对应 `sendKey` 前提交；owner 只对原生已处理且 raw/caret 证明为末尾 ASCII 字母真实删除、随后相邻字母重新输入的序列产生强样本。`DirectRimeSpatialLearning` 只持有短暂对齐账本和有界空间聚合，异步使用现有 owner scope 落盘到 `noBackupFilesDir/keyboard-spatial/model-v1`；撤权同步清内存与账本，设置页确认清空后异步擦除文件。
+`DirectRimeBackend` 是唯一许可 owner：只在普通、已解锁、非敏感编辑器且原生 `hostContextAllowed`/policy revision 允许时发布包含 generation、input epoch、policy revision、consent token 的 `SpatialLearningPermit`。触摸来源由输入 FIFO 在对应 `sendKey` 前提交；owner 只对原生已处理且 raw/caret 证明为末尾 ASCII 字母真实删除、随后相邻字母重新输入的序列产生 `STRONG` 样本（仅更新混淆计数），并在无退格历史、无纠错覆盖、无重定向触点且 raw 与观察基线逐键一致的干净非空提交时产生 `WEAK` 样本（按计数均值更新偏移）。`DirectRimeSpatialLearning` 只持有短暂对齐账本和有界空间聚合，异步使用现有 owner scope 落盘到 `noBackupFilesDir/keyboard-spatial/model-v1`；撤权同步清内存与账本，设置页确认清空后异步擦除文件。

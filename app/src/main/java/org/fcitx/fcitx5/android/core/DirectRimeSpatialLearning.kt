@@ -155,6 +155,34 @@ internal class DirectRimeSpatialLearning(
         }
     }
 
+    /** True only when a permitted composition holds observed baseline taps for a clean commit. */
+    fun hasCleanComposition(permit: SpatialLearningPermit): Boolean = synchronized(lock) {
+        authorized(permit, workRevision) && loadedFor == permit && composition != null &&
+            aligner.pendingTouchCount > 0
+    }
+
+    /**
+     * Raw ASCII from the owner after its privacy check; never logged. Only a whole, deletion-free,
+     * baseline-tap composition yields WEAK samples; every path consumes and clears the ledger.
+     */
+    fun observeCleanCommit(raw: String, permit: SpatialLearningPermit) = synchronized(lock) {
+        if (!authorized(permit, workRevision) || loadedFor != permit) {
+            clearTransientLocked(); return@synchronized
+        }
+        val context = composition
+        if (context == null) {
+            clearTransientLocked(); return@synchronized
+        }
+        val samples = aligner.collectCleanCommitWeakSamples(context, raw, permit)
+        var changed = false
+        for (sample in samples) changed = aggregate.update(sample, context.geometryEpoch) || changed
+        if (changed) {
+            publishedModel.value = aggregate.detachedCopy()
+            scheduleSave(permit)
+        }
+        clearTransientLocked()
+    }
+
     fun clear(): CompletableDeferred<Boolean> = synchronized(lock) {
         clearResult?.takeIf { !it.isCompleted }?.let { return@synchronized it }
         invalidate()

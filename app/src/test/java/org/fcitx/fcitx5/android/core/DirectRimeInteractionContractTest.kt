@@ -3,6 +3,7 @@ package org.fcitx.fcitx5.android.core
 
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
+import org.fcitx.fcitx5.android.input.keyboard.spatial.SpatialKeyId
 import org.fcitx.directrime.RawInputState
 import org.fcitx.directrime.Snapshot
 import org.fcitx.fcitx5.android.FcitxApplication
@@ -215,6 +216,92 @@ class DirectRimeInteractionContractTest {
         } finally {
             preference.setValue(original)
         }
+    }
+
+    @Test fun correctionUsesStaticKeyboardLayoutForNearbySubstitutionCost() = runBlocking {
+        val preference = AppPrefs.getInstance().keyboard.autoCorrection
+        val original = preference.getValue()
+        try {
+            preference.setValue(true)
+            backend.updateCorrectionLayout(correctionLayout { if (it == 'i') -5f else 0f })
+            withContext(owner) {
+                native.clearCalls()
+                native.schema = "lince"
+                native.rawText = "numenhao"
+                native.rawCaret = native.rawText.length
+                native.preedit = "nu men hao"
+                native.cursorBytes = native.preedit.length
+                backend.sendKey('o', 0u, 0, false, 0)
+            }
+            val job = withContext(owner) { ReflectionHelpers.getField<Job>(backend, "correctionJob") }
+            withTimeout(5_000) { job.join() }
+            withContext(owner) {
+                assertEquals(listOf(19 to 0), native.actions)
+                assertTrue(native.actionArguments.single().lineSequence().any { it == "nimenhao\t0.625" })
+            }
+        } finally {
+            ReflectionHelpers.setField(backend, "started", false)
+            backend.updateCorrectionLayout(null)
+            preference.setValue(original)
+        }
+    }
+
+    @Test fun doublePinyinLengthEditsFollowTheRawSeparatorFlag() = runBlocking {
+        val preference = AppPrefs.getInstance().keyboard.autoCorrection
+        val original = preference.getValue()
+        try {
+            preference.setValue(true)
+            backend.updateCorrectionLayout(null)
+            withContext(owner) {
+                native.clearCalls()
+                native.schema = "double_pinyin"
+                native.rawText = "ni'hc"
+                native.rawCaret = native.rawText.length
+                native.preedit = "ni'hc"
+                native.cursorBytes = native.preedit.length
+                backend.sendKey('c', 0u, 0, false, 0)
+            }
+            val separated = withContext(owner) { ReflectionHelpers.getField<Job>(backend, "correctionJob") }
+            withTimeout(5_000) { separated.join() }
+            withContext(owner) {
+                assertEquals(listOf(19 to 0), native.actions)
+                assertTrue(native.actionArguments.single().lineSequence().any { it.startsWith("n'hc\t") })
+            }
+            withContext(owner) {
+                native.clearCalls()
+                native.rawText = "nihc"
+                native.rawCaret = native.rawText.length
+                native.preedit = "nihc"
+                native.cursorBytes = native.preedit.length
+                backend.sendKey('c', 0u, 0, false, 0)
+            }
+            val bare = withContext(owner) { ReflectionHelpers.getField<Job>(backend, "correctionJob") }
+            withTimeout(5_000) { bare.join() }
+            withContext(owner) {
+                assertEquals(listOf(19 to 0), native.actions)
+                val inputs = native.actionArguments.single().lineSequence()
+                    .map { it.substringBefore('\t') }.filter { it.isNotEmpty() }.toList()
+                assertTrue(inputs.isNotEmpty())
+                assertTrue(inputs.all { it.replace("'", "").length % 2 == 0 })
+            }
+        } finally {
+            ReflectionHelpers.setField(backend, "started", false)
+            preference.setValue(original)
+        }
+    }
+
+    private fun correctionLayout(shift: (Char) -> Float): CorrectionKeyLayout {
+        val rows = listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")
+        val geometries = rows.flatMapIndexed { row, letters ->
+            letters.mapIndexed { column, letter ->
+                CorrectionKeyGeometry(
+                    letter, SpatialKeyId(row, column).side.ordinal,
+                    20f + column * 10f + shift(letter),
+                    20f + row * 10f, 10f, 10f,
+                )
+            }
+        }
+        return checkNotNull(CorrectionKeyLayout.fromGeometries(7L, geometries))
     }
 
     @Test fun strokeActionsUseLatestOwnerRevisionAndAllowRapidAppendUndo() = runBlocking {

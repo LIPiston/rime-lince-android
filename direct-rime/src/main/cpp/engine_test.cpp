@@ -1121,6 +1121,17 @@ void testCorrectionCoverageRules() {
     CHECK(!probeMetadata("LC1:0:8:-2x"));
     CHECK(!probeMetadata("LC1:0:8:-2:"));
     CHECK(!probeMetadata("LC2:0:8:-2"));
+    CHECK(probeMetadata("LC2:0:8:-2:phrase:2"));
+    CHECK(probeMetadata("LC2:0:8:-1.5:sentence:4"));
+    CHECK(probeMetadata("LC2:0:8:0:phrase:0"));
+    CHECK(!probeMetadata("LC2:0:9:-2:phrase:2"));
+    CHECK(!probeMetadata("LC2:0:8:-2:Phrase:2"));
+    CHECK(!probeMetadata("LC2:0:8:-2:phrase"));
+    CHECK(!probeMetadata("LC2:0:8:-2:phrase:2:extra"));
+    CHECK(!probeMetadata("LC2:0:8:-2::2"));
+    CHECK(!probeMetadata("LC2:0:8:-2:phrase:-1"));
+    CHECK(!probeMetadata("LC2:0:8:1:phrase:2"));
+    CHECK(!probeMetadata("LC2:-1:8:-2:phrase:2"));
     CHECK(!probeMetadata("LC1:1:8:-2"));
     CHECK(!probeMetadata(std::string(97, 'x')));
     CHECK(!probeMetadata("LC1:-1:8:-2"));
@@ -1703,6 +1714,11 @@ void testCorrectionMenu() {
         "你们号", "纠错 · nimehhao", originals[2], "", "你们哈", "纠错 · nimenha", originals[3], "",
         originals[4], "", originals[5], "", originals[6], ""};
     checkSlices(menu);
+    // LC2 metadata shares the LC1 validation and scoring contract.
+    originalMetadata[0] = "LC2:0:8:-2:phrase:2";
+    metadata["nimenhao"] = "LC2:0:8:-2:phrase:3";
+    offer("numenhao", variants);
+    checkSlices(menu);
     CHECK(engine.candidateUsage(1, value.revision, 1, false) ==
         std::vector<std::string>({"numenhao", "你们好", "nimenhao", "1", "1", "nimenhao", "你们好", originals[0]}));
     CHECK(engine.candidateUsage(1, value.revision, 2, false) ==
@@ -1928,7 +1944,8 @@ void testCorrectionMenu() {
 
     resetScores();
     // Malformed or absent metadata must never create an arbitrary insertion.
-    for (const auto& invalid : {"LC1:1:8:-1", "LC1:0:7:-1", "LC1:0:8:nan", "LC1:0:8:1", "LC1:0:8:-1 trailing", ""}) {
+    for (const auto& invalid : {"LC1:1:8:-1", "LC1:0:7:-1", "LC1:0:8:nan", "LC1:0:8:1", "LC1:0:8:-1 trailing",
+        "LC2:0:8:-1", "LC2:0:8:-1:phrase", "LC2:0:8:-1:phrase:2:extra", "LC2:0:8:-1:phrase:x", ""}) {
         metadata["nimenhao"] = invalid;
         offer("numenhao", "nimenhao");
         CHECK(value.candidates[1] == originals[1] && value.comments[1].empty());

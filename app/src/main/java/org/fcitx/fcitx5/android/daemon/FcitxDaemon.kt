@@ -15,6 +15,7 @@ import org.fcitx.fcitx5.android.FcitxApplication
 import org.fcitx.fcitx5.android.core.InputEngine
 import org.fcitx.fcitx5.android.core.InputEngineApi
 import org.fcitx.fcitx5.android.core.CapabilityFlags
+import org.fcitx.fcitx5.android.core.CorrectionKeyLayout
 import org.fcitx.fcitx5.android.core.InputKeyGate
 import org.fcitx.fcitx5.android.core.DirectRimeBackend
 import org.fcitx.fcitx5.android.R
@@ -130,6 +131,9 @@ object FcitxDaemon {
 
     internal val spatialLearningPermit get() = engine.spatialLearningPermit
     internal val spatialModel get() = engine.spatialModel
+    internal fun updateCorrectionLayout(layout: CorrectionKeyLayout?) {
+        (engine as? DirectRimeBackend)?.updateCorrectionLayout(layout)
+    }
 
     val currentInputSession get() = engine.inputSession
     fun prepareInputSession(generation: Long, program: String, flags: CapabilityFlags, needsRime: Boolean) =

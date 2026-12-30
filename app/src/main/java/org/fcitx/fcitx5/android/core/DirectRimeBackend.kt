@@ -56,6 +56,10 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
         openPrior = { this.context.assets.open("bundled/rime-lince/data/lince-correction-prior.bin") },
         onUnavailable = { Timber.w("Correction prior unavailable: %s", it.javaClass.simpleName) },
     )
+    @Volatile private var correctionLayout: CorrectionKeyLayout? = null
+    internal fun updateCorrectionLayout(layout: CorrectionKeyLayout?) {
+        correctionLayout = layout
+    }
     private val correctionPreferenceListener = ManagedPreference.OnChangeListener<Boolean> { _, _ ->
         engineScope.launch {
             correctionJob?.cancel()
@@ -864,8 +868,10 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
             val touchPermit = spatialPermit.value
             val observeTouch = !bypass && touchPermit.allowed && previous?.ready == true &&
                 spatialLearning.needsObservation(sym, up)
-            val rawBefore = if (observeTouch && !up && noModifierStates &&
-                (sym in 'a'.code..'z'.code || sym == 0xff08))
+            val prepareCleanCommit = !up && !bypass && touchPermit.allowed && previous?.ready == true &&
+                noModifierStates && spatialLearning.hasCleanComposition(touchPermit)
+            val rawBefore = if (!up && noModifierStates && previous != null &&
+                (prepareCleanCommit || (observeTouch && (sym in 'a'.code..'z'.code || sym == 0xff08))))
                 Native.rawInput(previous.generation, previous.revision) else null
             val personalOrderTargetNative = if (!up && !bypass && noModifierStates && previous != null) {
                 val map = activePersonalOrderMap
@@ -909,7 +915,16 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
                 spatialLearning.observeKey(sym, up, noModifierStates, result.handled,
                     rawBefore?.text, rawAfter?.text, rawBefore?.caretBytes ?: -1, rawAfter?.caretBytes ?: -1,
                     SystemClock.uptimeMillis(), touchPermit)
-            } else if (!up) spatialLearning.clearTransient()
+            } else if (!up) {
+                val cleanCommit = result?.ready == true && result.generation == expected &&
+                    result.gate != 3 && result.commit.isNotEmpty() && !bypass &&
+                    touchPermit.allowed && spatialPermit.value == touchPermit && rawBefore != null &&
+                    rawBefore.caretBytes == rawBefore.text.length &&
+                    previous?.comments?.none { it.startsWith("纠错 · ") } == true &&
+                    result.comments.none { it.startsWith("纠错 · ") }
+                if (cleanCommit) spatialLearning.observeCleanCommit(rawBefore.text, touchPermit)
+                else spatialLearning.clearTransient()
+            }
             if (!up && result?.ready == true) {
                 bindingKeys++
                 if (BuildConfig.INPUT_DIAGNOSTICS && (bindingKeys <= 3 || nativeAt - queuedAt >= 100_000_000L))
@@ -951,7 +966,9 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
                     // ASCII codes only; middle edits stay manual.
                     return@launch
                 }
-                val variants = correctionSearch.rankedVariants(raw.text, latest.schema)
+                val variants = correctionSearch.rankedVariants(
+                    raw.text, latest.schema, correctionLayout, '\'' in raw.text,
+                )
                 // Search resumes cancellably on the same native owner. Releases may
                 // advance revision; revalidate the live input instead of using the old one.
                 val live = snapshot ?: return@launch

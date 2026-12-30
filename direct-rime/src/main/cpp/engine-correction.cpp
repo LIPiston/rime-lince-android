@@ -60,23 +60,16 @@ int editCount(const std::string& raw, const std::string& target) {
     return cost[raw.size()][target.size()];
 }
 std::optional<double> probeWeight(const std::string& comment, size_t inputLength, bool whole) {
-    if (comment.rfind("LC1:", 0) != 0 || comment.size() > 96) return std::nullopt;
-    std::istringstream metadata(comment.substr(4));
-    metadata.imbue(std::locale::classic());
-    int start = -1, end = -1;
-    double weight = 0;
-    char separator = 0;
-    if (!(metadata >> start >> separator) || separator != ':' || !(metadata >> end >> separator) ||
-        separator != ':' || !(metadata >> weight) || metadata.peek() != std::char_traits<char>::eof() ||
-        start != 0 || end <= 0 || end > static_cast<int>(inputLength) || !std::isfinite(weight) ||
-        weight > 0 || weight <= -10000) return std::nullopt;
-    if (end != static_cast<int>(inputLength)) {
+    // Reuse the audit parser so LC1 and LC2 share one validation contract.
+    const auto metadata = parseCoverageMetadata(comment, inputLength);
+    if (metadata.state != CoverageMetadata::State::Valid) return std::nullopt;
+    if (metadata.end != static_cast<int>(inputLength)) {
         if (whole) return std::nullopt;
         // A prefix cannot be compared as though its log weight explained the
         // remaining input. Complete explanations compete before partial ones.
         return -std::numeric_limits<double>::infinity();
     }
-    return weight;
+    return metadata.weight;
 }
 bool outranksOriginal(double correctionScore, double originalWeight) {
     // Valid prefix metadata yields -infinity: an incomplete explanation does
@@ -159,7 +152,7 @@ void Engine::buildCorrection(const std::string& variants) {
             if (found == originalWeights.end()) originalWeights.emplace(probedOriginals[i], *weight);
             else found->second = std::max(found->second, *weight);
         }
-        // LC1 is emitted only for genuine Phrase/Sentence objects. Requiring
+        // LC1/LC2 metadata is emitted only for genuine Phrase/Sentence objects. Requiring
         // full coverage distinguishes "gists" from a plain raw-code echo and
         // rejects prefix dictionary matches even if their text happens to fit.
         if (explicitAsciiMatch(probedOriginals[i], original) &&

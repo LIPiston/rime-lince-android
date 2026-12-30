@@ -272,6 +272,9 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(KeyboardWin
     private fun syncSpatialStateTo(keyboard: BaseKeyboard) {
         keyboard.spatialRuntime.permit = FcitxDaemon.spatialLearningPermit.value
         keyboard.spatialRuntime.model = FcitxDaemon.spatialModel.value
+        keyboard.spatialRuntime.onCorrectionLayoutChanged = { layout ->
+            FcitxDaemon.updateCorrectionLayout(layout)
+        }
     }
 
     private val keyActionListener = object : KeyActionListener {
