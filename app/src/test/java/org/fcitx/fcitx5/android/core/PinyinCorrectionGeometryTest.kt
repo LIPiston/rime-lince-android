@@ -1,0 +1,222 @@
+/* SPDX-License-Identifier: LGPL-2.1-or-later */
+package org.fcitx.fcitx5.android.core
+
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class PinyinCorrectionGeometryTest {
+    private fun qwertyGeometry(): List<CorrectionKeyGeometry> = buildList {
+        listOf("qwertyuiop", "asdfghjkl", "zxcvbnm").forEachIndexed { row, keys ->
+            keys.forEachIndexed { column, key ->
+                add(CorrectionKeyGeometry(
+                    character = key,
+                    side = 0,
+                    centerX = 1f + column + row * 0.5f,
+                    centerY = 1f + row,
+                    width = 1f,
+                    height = 1f,
+                ))
+            }
+        }
+    }
+
+    private fun buildLayout(
+        geometries: List<CorrectionKeyGeometry> = qwertyGeometry(),
+    ): CorrectionKeyLayout = requireNotNull(CorrectionKeyLayout.fromGeometries(7L, geometries))
+
+    @Test fun `null layout keeps the built-in qwerty costs`() {
+        val expected = PinyinCorrection.rankedVariants("numenhao", "lince")
+        assertEquals("nimenhao", expected.first().input)
+        assertEquals(1.0, expected.single { it.input == "nimenhao" }.editCost, 1e-9)
+        assertEquals(expected, PinyinCorrection.rankedVariants("numenhao", "lince", layout = null))
+        assertEquals(expected, PinyinCorrection.rankedVariants("numenhao", "lince", layout = buildLayout()))
+    }
+
+    @Test fun `invalid geometries are rejected and fall back to qwerty`() {
+        val base = qwertyGeometry()
+        assertNotNull(CorrectionKeyLayout.fromGeometries(1L, base))
+        assertNull(CorrectionKeyLayout.fromGeometries(1L, base.filter { it.character != 'q' }))
+        assertNull(CorrectionKeyLayout.fromGeometries(1L, base.map {
+            if (it.character == 'a') it.copy(width = 0f) else it
+        }))
+        assertNull(CorrectionKeyLayout.fromGeometries(1L, base.map {
+            if (it.character == 'a') it.copy(height = -1f) else it
+        }))
+        assertNull(CorrectionKeyLayout.fromGeometries(1L, base.map {
+            if (it.character == 'a') it.copy(width = Float.NaN) else it
+        }))
+        assertNull(CorrectionKeyLayout.fromGeometries(1L, base.map {
+            if (it.character == 'a') it.copy(centerX = Float.NaN) else it
+        }))
+        assertNull(CorrectionKeyLayout.fromGeometries(1L, base.map {
+            if (it.character == 'a') it.copy(centerY = Float.POSITIVE_INFINITY) else it
+        }))
+        assertNull(CorrectionKeyLayout.fromGeometries(1L, base.map {
+            if (it.character == 'a') it.copy(centerX = 0f) else it
+        }))
+        // A rejected layout leaves callers on the built-in QWERTY fallback.
+        val fallback = PinyinCorrection.rankedVariants(
+            "numenhao", "lince", layout = CorrectionKeyLayout.fromGeometries(1L, emptyList()),
+        )
+        assertEquals(PinyinCorrection.rankedVariants("numenhao", "lince"), fallback)
+    }
+
+    @Test fun `moving a key closer changes substitution cost and farther removes it`() {
+        val base = qwertyGeometry()
+        val closer = buildLayout(base.map {
+            if (it.character == 'i') it.copy(centerX = it.centerX - 0.5f) else it
+        })
+        val far = buildLayout(base.map {
+            if (it.character == 'i') it.copy(centerX = it.centerX + 12f) else it
+        })
+        val defaultCost = PinyinCorrection.rankedVariants("numenhao", "lince")
+            .single { it.input == "nimenhao" }.editCost
+        val closerCost = PinyinCorrection.rankedVariants("numenhao", "lince", layout = closer)
+            .single { it.input == "nimenhao" }.editCost
+        assertEquals(0.625, closerCost, 1e-9)
+        assertTrue(closerCost < defaultCost)
+        val farVariants = PinyinCorrection.rankedVariants("numenhao", "lince", layout = far)
+        assertFalse(farVariants.any { it.input == "nimenhao" })
+    }
+
+    @Test fun `split layout never matches keys across sides`() {
+        val base = qwertyGeometry()
+        // Split between 'u' (left half) and 'i' (right half); 'a' and 's' stay left.
+        val splitGeometries = base.map {
+            if (it.centerX >= 7.5f) it.copy(side = 1) else it
+        }
+        val split = buildLayout(splitGeometries)
+        assertEquals(Double.POSITIVE_INFINITY, split.distance('u', 'i'), 0.0)
+        assertEquals(1.0, split.distance('a', 's'), 1e-9)
+        val variants = PinyinCorrection.rankedVariants("numenhao", "lince", layout = split)
+        assertFalse(variants.any { it.input == "nimenhao" })
+
+        // The same letter on both halves only matches within one side; the adjacent
+        // left-side 'u' must not neighbor the right-side 'i'.
+        val bothSides = buildLayout(splitGeometries + listOf(
+            CorrectionKeyGeometry('u', side = 1, centerX = 25f, centerY = 1f, width = 1f, height = 1f),
+        ))
+        val distance = bothSides.distance('u', 'i')
+        assertTrue(distance.isFinite())
+        assertTrue(distance > 2.0)
+        assertFalse(PinyinCorrection.rankedVariants("numenhao", "lince", layout = bothSides)
+            .any { it.input == "nimenhao" })
+    }
+
+    @Test fun `double pinyin length edits stay disabled by default`() {
+        val raw = "ni'hc"
+        val defaults = PinyinCorrection.rankedVariants(raw, "double_pinyin")
+        assertTrue(defaults.isNotEmpty())
+        assertEquals(defaults, PinyinCorrection.rankedVariants(
+            raw, "double_pinyin", allowDoublePinyinLengthEdits = false,
+        ))
+        assertTrue(defaults.all { variant -> variant.input.split('\'').all { it.length % 2 == 0 } })
+        assertFalse(defaults.any { it.input == "n'hc" })
+    }
+
+    @Test fun `double pinyin length edits use an independent quota after equal length variants`() {
+        val raw = "ni'hc"
+        val equal = PinyinCorrection.rankedVariants(raw, "double_pinyin")
+        val allowed = PinyinCorrection.rankedVariants(
+            raw, "double_pinyin", allowDoublePinyinLengthEdits = true,
+        )
+        assertEquals(equal, allowed.take(equal.size))
+        val lengthEdits = allowed.drop(equal.size)
+        assertTrue(lengthEdits.isNotEmpty())
+        assertEquals(PinyinCorrection.MAX_DOUBLE_PINYIN_LENGTH_VARIANTS, lengthEdits.size)
+        assertEquals(equal.size + lengthEdits.size, allowed.size)
+        assertTrue(allowed.size <= PinyinCorrection.MAX_VARIANTS)
+        assertTrue(lengthEdits.all { variant -> variant.input.split('\'').any { it.length % 2 != 0 } })
+        assertTrue(allowed.all { variant ->
+            val parts = variant.input.split('\'')
+            parts.isNotEmpty() && parts.none { it.isEmpty() } &&
+                !variant.input.startsWith("'") && !variant.input.endsWith("'") &&
+                "''" !in variant.input && variant.input.length in 2..25
+        })
+        assertTrue("n'hc" in allowed.map { it.input })
+        assertEquals(3.0, lengthEdits.first().cost, 1e-9)
+        assertEquals(lengthEdits.map { it.cost }, lengthEdits.map { it.cost }.sorted())
+    }
+
+    @Test fun `double pinyin length edits never displace complete pair variants`() {
+        val raw = "qwertyuiopasdfghjklzxcvb"
+        val equal = PinyinCorrection.rankedVariants(raw, "double_pinyin_flypy")
+        assertEquals(PinyinCorrection.MAX_VARIANTS, equal.size)
+        val allowed = PinyinCorrection.rankedVariants(
+            raw, "double_pinyin_flypy", allowDoublePinyinLengthEdits = true,
+        )
+        assertEquals(equal, allowed)
+        assertTrue(allowed.all { variant -> variant.input.split('\'').all { it.length % 2 == 0 } })
+    }
+
+    @Test fun `double pinyin length edits reject empty segments and out of range lengths`() {
+        val oddRaw = PinyinCorrection.rankedVariants(
+            "a'hc", "double_pinyin", allowDoublePinyinLengthEdits = true,
+        )
+        assertTrue(oddRaw.isNotEmpty())
+        assertTrue(oddRaw.all { variant ->
+            val parts = variant.input.split('\'')
+            parts.none { it.isEmpty() } && !variant.input.startsWith("'") &&
+                !variant.input.endsWith("'") && "''" !in variant.input &&
+                variant.input.length in 2..25
+        })
+        assertFalse(oddRaw.any { it.input.startsWith("'") || it.input.endsWith("'") })
+
+        val short = PinyinCorrection.rankedVariants(
+            "nh", "double_pinyin", allowDoublePinyinLengthEdits = true,
+        )
+        assertTrue(short.isNotEmpty())
+        val shortEqual = PinyinCorrection.rankedVariants("nh", "double_pinyin")
+        assertEquals(shortEqual, short.take(shortEqual.size))
+        val shortLength = short.drop(shortEqual.size)
+        assertTrue(shortLength.isNotEmpty())
+        assertTrue(shortLength.all { it.input.length == 3 })
+        assertTrue(shortLength.size <= PinyinCorrection.MAX_DOUBLE_PINYIN_LENGTH_VARIANTS)
+
+        assertTrue(PinyinCorrection.rankedVariants(
+            "a", "double_pinyin", allowDoublePinyinLengthEdits = true,
+        ).isEmpty())
+        assertTrue(PinyinCorrection.rankedVariants(
+            "a".repeat(25), "double_pinyin", allowDoublePinyinLengthEdits = true,
+        ).isEmpty())
+        val long = PinyinCorrection.rankedVariants(
+            "qwertyuiopasdfghjklzxcvb", "double_pinyin_flypy", allowDoublePinyinLengthEdits = true,
+        )
+        assertTrue(long.isNotEmpty())
+        assertTrue(long.all { it.input.length in 2..25 })
+    }
+
+    @Test fun `search forwards layout and double pinyin length edits`() = runBlocking {
+        val caller = Thread.currentThread()
+        val search = PinyinCorrectionSearch(
+            openPrior = { throw IllegalStateException("prior unavailable") },
+            onUnavailable = {},
+        )
+        val raw = "ni'hc"
+        val expected = PinyinCorrection.rankedVariants(raw, "double_pinyin", null, null, true)
+        val viaSearch = search.rankedVariants(
+            raw, "double_pinyin", allowDoublePinyinLengthEdits = true,
+        )
+        assertEquals(expected, viaSearch)
+        assertTrue(viaSearch.any { it.input == "n'hc" })
+        assertEquals(
+            PinyinCorrection.rankedVariants(raw, "double_pinyin"),
+            search.rankedVariants(raw, "double_pinyin"),
+        )
+        assertSame(caller, Thread.currentThread())
+
+        val closer = buildLayout(qwertyGeometry().map {
+            if (it.character == 'i') it.copy(centerX = it.centerX - 0.5f) else it
+        })
+        val linceExpected = PinyinCorrection.rankedVariants("numenhao", "lince", null, closer)
+        val linceViaSearch = search.rankedVariants("numenhao", "lince", layout = closer)
+        assertEquals(linceExpected, linceViaSearch)
+        assertEquals(0.625, linceViaSearch.single { it.input == "nimenhao" }.editCost, 1e-9)
+    }
+}

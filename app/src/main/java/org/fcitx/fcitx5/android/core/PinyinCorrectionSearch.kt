@@ -23,9 +23,16 @@ internal class PinyinCorrectionSearch(
         }
     }
 
-    suspend fun rankedVariants(raw: String, schema: String) = withContext(Dispatchers.Default) {
+    suspend fun rankedVariants(
+        raw: String,
+        schema: String,
+        layout: CorrectionKeyLayout? = null,
+        allowDoublePinyinLengthEdits: Boolean = false,
+    ) = withContext(Dispatchers.Default) {
         val table = if (schema == "lince") prior else null
         ensureActive()
-        PinyinCorrection.rankedVariants(raw, schema, table) { ensureActive() }
+        PinyinCorrection.rankedVariants(
+            raw, schema, table, layout, allowDoublePinyinLengthEdits,
+        ) { ensureActive() }
     }
 }
