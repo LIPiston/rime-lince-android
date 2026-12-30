@@ -1565,13 +1565,17 @@ void testCorrectionMenu() {
     static bool rejectSelection;
     static bool middleCaret;
     static bool confirmedPrefix;
-    inputs.clear(); options.clear(); metadata.clear(); selectedInput.clear(); rejectSelection = middleCaret = confirmedPrefix = false;
+    static std::string currentSchema;
+    static bool slowOriginalProbe;
+    inputs.clear(); options.clear(); metadata.clear(); selectedInput.clear();
+    rejectSelection = middleCaret = confirmedPrefix = slowOriginalProbe = false;
+    currentSchema = "lince";
     f = {}; f.schema = "lince"; f.schemas = {{"lince", "Lince"}};
     auto a = api();
     a.create_session = []() -> RimeSessionId { return 6 + ++f.created; };
     a.select_schema = [](RimeSessionId, const char*) -> Bool { return true; };
     a.get_current_schema = [](RimeSessionId, char* id, size_t size) -> Bool {
-        std::strncpy(id, "lince", size); return true;
+        std::strncpy(id, currentSchema.c_str(), size); id[size - 1] = '\0'; return true;
     };
     a.set_option = [](RimeSessionId id, const char* key, Bool value) { options[id][key] = value; };
     a.get_option = [](RimeSessionId id, const char* key) -> Bool { return options[id][key]; };
@@ -1606,6 +1610,10 @@ void testCorrectionMenu() {
     a.candidate_list_next = [](RimeCandidateListIterator* it) -> Bool {
         if (++it->index >= static_cast<int>(originals.size())) return false;
         const auto id = reinterpret_cast<RimeSessionId>(it->ptr);
+        if (slowOriginalProbe && options[id]["_lince_correction_probe"] && it->index == 0) {
+            slowOriginalProbe = false;
+            std::this_thread::sleep_for(std::chrono::milliseconds(35));
+        }
         it->candidate = {originals[it->index].data(), nullptr, nullptr};
         if (options[id]["_lince_correction_probe"] && static_cast<size_t>(it->index) < originalMetadata.size())
             it->candidate.comment = originalMetadata[it->index].data();
@@ -1901,6 +1909,22 @@ void testCorrectionMenu() {
     value = engine.action(1, value.revision, 11, 1, "");
     CHECK(selectedInput == "nimenba");
     decoded["nimenba"] = "你们吧";
+
+    // double_pinyin_shoudao is supported by Kotlin PinyinCorrection and must also
+    // be accepted by the native correction gate.
+    resetScores();
+    currentSchema = "double_pinyin_shoudao";
+    originalMetadata.assign(7, "LC1:0:8:-12");
+    offer("numenhao", "nimenhao\t1");
+    CHECK(value.candidates[0] == "你们好" && value.comments[0] == "纠错 · nimenhao");
+    currentSchema = "lince";
+
+    // The 24ms variant-probing budget must not be exhausted by the original probe.
+    resetScores();
+    originalMetadata.assign(7, "LC1:0:8:-12");
+    slowOriginalProbe = true;
+    offer("numenhao", "nimenhao\t1");
+    CHECK(value.candidates[0] == "你们好" && value.comments[0] == "纠错 · nimenhao");
     resetScores();
     // Incomplete raw spelling can be corrected, but failed real recomposition restores it.
     originalMetadata.assign(7, "LC1:0:1:-1");

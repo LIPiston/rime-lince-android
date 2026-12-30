@@ -78,7 +78,7 @@ class RoundTwoValidityTest(unittest.TestCase):
         self.assertEqual(21443628, constants['size'])
         self.assertEqual('qwen-zh-hans', patch['grammar/language'])
         self.assertEqual(-14, patch['grammar/collocation_penalty'])
-        self.assertIs(False, patch['translator/contextual_suggestions'])
+        self.assertIs(True, patch['translator/contextual_suggestions'])
 
     def test_harm_to_normal_input_cannot_be_offset_by_typo_gains(self):
         self.assertFalse(r.gate(dict(top1=0, top3=1), dict(top1=10, top3=10, changed_first=1)))

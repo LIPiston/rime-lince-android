@@ -41,6 +41,7 @@ internal class KeyboardSpatialRuntime {
     var onSpatialTouch: ((TouchOrigin, SpatialProfileKey, List<SpatialKeyId>, Float, Float, Float, Float) -> Unit)? = null
     var geometryEpoch = 0L
         private set
+    val hasPendingOrigin: Boolean get() = controller?.hasPendingOrigin == true
     var profile: SpatialProfileKey? = null
         private set
     var geometries: List<KeyHitGeometry> = emptyList()
@@ -121,7 +122,8 @@ internal class KeyboardSpatialRuntime {
         controller = SpatialTouchController(resolver!!, model)
     }
 
-    fun down(baseline: KeyView?, eventTime: Long, pointerId: Int, x: Float, y: Float, eligible: Boolean): KeyView? {
+    fun down(baseline: KeyView?, eventTime: Long, pointerId: Int, x: Float, y: Float, eligible: Boolean,
+        allowRetarget: Boolean = true): KeyView? {
         cancel()
         if (!eligible || !enabled || !permit.matches(identity())) return baseline
         val id = ids[baseline] ?: return baseline
@@ -130,7 +132,7 @@ internal class KeyboardSpatialRuntime {
         if (!g.isLetter || !g.contains(x, y)) return baseline
         touchSequence = if (touchSequence == Long.MAX_VALUE) 1 else touchSequence + 1
         val decision = controller?.onDown(touchSequence, pointerId, eventTime, x, y, geometryEpoch,
-            p, id, permit, identity()) ?: return baseline
+            p, id, permit, identity(), allowRetarget = allowRetarget) ?: return baseline
         val target = views[decision.keyId] ?: return baseline
         controllerPointerId = pointerId
         sampledTarget = target

@@ -145,17 +145,28 @@ abstract class BaseKeyboard(
     private var spatialGeometryDirty = true
     private var spatialRemappedTarget: KeyView? = null
     private var spatialOriginForClick: TouchOrigin? = null
+    private var spatialBaselinePointerId: Int = -1
     private val spatialRoutedTargets = linkedMapOf<Int, KeyView>()
     private val spatialLocation = IntArray(2)
     protected open val supportsStrokeGesture: Boolean get() = false
 
+    private fun strokeGestureEnabled(): Boolean =
+        supportsStrokeGesture && !keepT9Symbols && keyActionListener != null &&
+            prefs.keyboard.strokeGestureEnabled.getValue() &&
+            getService()?.stickyModifiers?.hasActiveModifiers != true
+
+    private fun strokeGestureCouldStart(baseline: KeyView): Boolean =
+        strokeGestureEnabled() && strokeFilterState.available &&
+            baseline.strokeStartEnabled && !baseline.repeatEnabled && !baseline.doubleTapEnabled
+
     private fun strokeInput(): StrokeGestureInput = strokeGestureInput ?: StrokeGestureInput(
         this, theme, { strokeFilterState }, { candidateFilterSource },
-        { supportsStrokeGesture && !keepT9Symbols && keyActionListener != null &&
-            prefs.keyboard.strokeGestureEnabled.getValue() &&
-            getService()?.stickyModifiers?.hasActiveModifiers != true },
+        ::strokeGestureEnabled,
         { x, y -> findTargetChild(x, y) as? KeyView },
         {
+            spatialRuntime.cancel()
+            spatialBaselinePointerId = -1
+            spatialOriginForClick = null
             if (::keyRows.isInitialized) keyRows.forEach { row ->
                 row.children.filterIsInstance<KeyView>().forEach { it.cancelGestures() }
             }
@@ -3339,6 +3350,8 @@ abstract class BaseKeyboard(
 
     private fun invalidateSpatialGeometry() {
         spatialGeometryDirty = true
+        spatialBaselinePointerId = -1
+        spatialOriginForClick = null
         spatialRuntime.invalidateGeometry()
     }
 
@@ -3358,9 +3371,11 @@ abstract class BaseKeyboard(
     private fun spatialTarget(baseline: KeyView?, eventTime: Long, pointerId: Int, x: Float, y: Float): KeyView? {
         if (baseline == null) return null
         spatialRuntime.enabled = prefs.internal.spatialTouchEnabled.getValue()
-        val eligible = spatialLayoutEligible && spatialRuntime.enabled && !supportsStrokeGesture &&
+        val eligible = spatialLayoutEligible && spatialRuntime.enabled &&
             baseline.spatialLetter != null && !baseline.repeatEnabled
-        val target = spatialRuntime.down(baseline, eventTime, pointerId, x, y, eligible) ?: baseline
+        // Preserve stroke gesture start keys on DOWN; still record BASELINE origins for learning.
+        val allowRetarget = !strokeGestureCouldStart(baseline)
+        val target = spatialRuntime.down(baseline, eventTime, pointerId, x, y, eligible, allowRetarget) ?: baseline
         if (target !== baseline) {
             val targetLocation = IntArray(2).also(target::getLocationInWindow)
             target.setSpatialAcceptedBounds(
@@ -3441,16 +3456,22 @@ abstract class BaseKeyboard(
     private fun dispatchKeysTouchEvent(event: MotionEvent): Boolean = super.dispatchTouchEvent(event)
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        if (!vivoKeypressWorkaround && spatialRuntime.enabled && spatialLayoutEligible) {
+        var clearBaselineOrigin = false
+        if (!vivoKeypressWorkaround && spatialLayoutEligible) {
             val pid = ev.getPointerId(ev.actionIndex.coerceAtMost(ev.pointerCount - 1))
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    spatialBaselinePointerId = -1
+                    spatialOriginForClick = null
                     val baseline = findTargetChild(ev.x, ev.y) as? KeyView
                     val target = spatialTarget(baseline, ev.eventTime, pid, ev.x, ev.y)
                     if (target != null && target !== baseline) {
                         spatialRoutedTargets[pid] = target
                         dispatchMotionEventToTarget(ev, MotionEvent.ACTION_DOWN, 0, TouchTarget(target))
                         return true
+                    }
+                    if (target != null && spatialRuntime.hasPendingOrigin) {
+                        spatialBaselinePointerId = pid
                     }
                 }
                 MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
@@ -3471,12 +3492,38 @@ abstract class BaseKeyboard(
                         }
                         return true
                     }
+                    if (pid == spatialBaselinePointerId) {
+                        when (ev.actionMasked) {
+                            MotionEvent.ACTION_UP -> {
+                                spatialBaselinePointerId = -1
+                                spatialOriginForClick = spatialRuntime.up(pid, ev.eventTime, ev.x, ev.y, true)
+                                clearBaselineOrigin = true
+                            }
+                            MotionEvent.ACTION_CANCEL -> {
+                                spatialBaselinePointerId = -1
+                                spatialOriginForClick = null
+                                spatialRuntime.cancel()
+                            }
+                            else -> spatialRuntime.move(pid, ev.eventTime, ev.x, ev.y, true)
+                        }
+                    }
                 }
-                MotionEvent.ACTION_POINTER_DOWN -> spatialRuntime.disqualify()
+                MotionEvent.ACTION_POINTER_DOWN -> {
+                    spatialBaselinePointerId = -1
+                    spatialOriginForClick = null
+                    spatialRuntime.disqualify()
+                }
             }
         }
-        val handled = if (supportsStrokeGesture) strokeInput().dispatch(ev, ::dispatchKeysTouchEvent)
+        val handled = try {
+            if (supportsStrokeGesture) strokeInput().dispatch(ev, ::dispatchKeysTouchEvent)
             else dispatchKeysTouchEvent(ev)
+        } finally {
+            if (clearBaselineOrigin) {
+                spatialOriginForClick?.let(spatialRuntime::emit)
+                spatialOriginForClick = null
+            }
+        }
         // The ordinary (non-vivo) path never populates touchTargets, so this is where a
         // deferred compose recreation gets its chance to run once the gesture is over.
         // POINTER_UP counts too: motion event splitting is on, so with two fingers down the

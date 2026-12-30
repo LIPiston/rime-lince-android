@@ -24,7 +24,8 @@ inline bool correctionSpelling(const std::string& value) {
 }
 
 inline bool correctionSchemaSupported(const std::string& schema) {
-    return schema == "lince" || schema == "double_pinyin" || schema == "double_pinyin_flypy";
+    return schema == "lince" || schema == "double_pinyin" ||
+        schema == "double_pinyin_flypy" || schema == "double_pinyin_shoudao";
 }
 
 enum class CoverageKind {

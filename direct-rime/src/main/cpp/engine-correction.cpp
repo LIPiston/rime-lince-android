@@ -149,7 +149,6 @@ void Engine::buildCorrection(const std::string& variants) {
     api_->set_option(probe, "private_mode", true);
     api_->set_option(probe, "_no_learning", true);
     api_->set_option(probe, "_lince_correction_probe", true);
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(24);
     // Obtain comparable original-spelling weights in the same private session.
     // Match text, not indices: probe-only filters may change which items appear.
     std::map<std::string, double> originalWeights;
@@ -183,6 +182,8 @@ void Engine::buildCorrection(const std::string& variants) {
     if (!protectedOriginals.empty() && protectedOriginals.front() == 0) return;
     // External profiles without metadata have no defensible common score scale.
     if (!originals.empty() && originalWeights.empty()) return;
+    // Budget variant probing separately so original-spelling lookup does not consume the 24ms window.
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(24);
     std::istringstream lines(variants);
     std::string variant;
     int count = 0;

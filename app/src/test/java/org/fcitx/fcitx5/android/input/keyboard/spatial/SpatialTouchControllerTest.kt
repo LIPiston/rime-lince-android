@@ -150,4 +150,17 @@ class SpatialTouchControllerTest {
         down(c)
         assertNull(up(c, p = permit.copy(allowed = false)))
     }
+
+    @Test fun disallowingRetargetPreservesBaselineOriginForLearning() {
+        val c = controller()
+        val decision = c.onDown(20, 0, 100, 99f, 50f, 7, profile, a, permit, identity, allowRetarget = false)
+        assertEquals(a, decision.keyId)
+        assertEquals(SpatialDecisionSource.BASELINE, decision.decisionSource)
+        assertTrue(c.hasPendingOrigin)
+        val origin = checkNotNull(up(c))
+        assertEquals(a, origin.physicalKeyId)
+        assertEquals('a', origin.baselineChar)
+        assertEquals('a', origin.resolvedChar)
+        assertEquals(SpatialDecisionSource.BASELINE, origin.decisionSource)
+    }
 }

@@ -24,6 +24,7 @@ import org.fcitx.fcitx5.android.core.DirectRimeInputMethodEntryCache
 import org.fcitx.fcitx5.android.core.InputMethodEntry
 import org.fcitx.fcitx5.android.core.KeyState
 import org.fcitx.fcitx5.android.core.KeyStates
+import org.fcitx.fcitx5.android.core.PinyinCorrection
 import org.fcitx.fcitx5.android.input.FcitxInputMethodService
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.prefs.ManagedPreference
@@ -84,7 +85,7 @@ class TextKeyboard private constructor(
     override val supportsStrokeGesture: Boolean get() = !isPreview
     override val spatialLayoutEligible: Boolean
         get() = !isPreview && !passwordDefaultLayout &&
-            layoutState.ime?.subMode?.icon?.equals("fcitx-rime:lince", ignoreCase = true) == true
+            PinyinCorrection.supports(schemaIdFromSubModeIcon(layoutState.ime?.subMode?.icon.orEmpty()).lowercase())
 
     enum class CapsState { None, Once, Lock }
 

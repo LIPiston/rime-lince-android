@@ -22,7 +22,11 @@ def model_settings():
     patch = {key: int(value) for key, value in re.findall(r'"([^"]+)" to (-?\d+)', numbers)}
     if len(patch) != 8:
         raise ValueError('product model parameters changed; review adapter')
-    patch.update({'grammar/language': constants['MODEL'], 'translator/contextual_suggestions': False})
+    contextual = re.search(r'set\("translator/contextual_suggestions",\s*yaml\.scalar\((true|false)\)\)', source)
+    if contextual is None:
+        raise ValueError('product contextual_suggestions setting changed; review adapter')
+    patch.update({'grammar/language': constants['MODEL'],
+                  'translator/contextual_suggestions': contextual[1] == 'true'})
     return constants, patch
 
 

@@ -56,6 +56,7 @@ internal class SpatialTouchController(private val resolver: SpatialHitResolver, 
         nextValidLetterMask: Int = 0,
         priorRevision: Long = -1,
         currentRevision: Long = -1,
+        allowRetarget: Boolean = true,
     ): SpatialHitDecision {
         val baseline = resolver.baseline(baselineKeyId, model.version)
         if (pointerCount != 1 || kind != SpatialTouchKind.TAP) {
@@ -72,8 +73,12 @@ internal class SpatialTouchController(private val resolver: SpatialHitResolver, 
         ) return baseline
         val geometry = resolver.geometry(baselineKeyId) ?: return baseline
         if (!geometry.isLetter || !geometry.contains(rawX, rawY)) return baseline
-        val decision = resolver.resolve(profile, model, baselineKeyId, rawX, rawY,
-            nextValidLetterMask, priorRevision, currentRevision)
+        val decision = if (allowRetarget) {
+            resolver.resolve(profile, model, baselineKeyId, rawX, rawY,
+                nextValidLetterMask, priorRevision, currentRevision)
+        } else {
+            baseline
+        }
         val target = decision.keyId ?: return baseline
         val resolved = decision.character ?: return baseline
         locked = decision
