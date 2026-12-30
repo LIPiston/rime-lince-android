@@ -155,6 +155,18 @@ internal class DirectRimeSpatialLearning(
         }
     }
 
+    /**
+     * Ephemeral normalized residuals for the current clean BASELINE composition matching [raw].
+     * Read-only and never persisted or logged; any non-baseline, deletion, revocation or mismatch
+     * returns null so correction scoring falls back to static geometry.
+     */
+    fun currentBaselineResiduals(raw: String, permit: SpatialLearningPermit): List<TapResidual>? =
+        synchronized(lock) {
+            if (!authorized(permit, workRevision) || loadedFor != permit) return@synchronized null
+            val context = composition ?: return@synchronized null
+            aligner.baselineResiduals(context, raw, permit)
+        }
+
     /** True only when a permitted composition holds observed baseline taps for a clean commit. */
     fun hasCleanComposition(permit: SpatialLearningPermit): Boolean = synchronized(lock) {
         authorized(permit, workRevision) && loadedFor == permit && composition != null &&

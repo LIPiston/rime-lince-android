@@ -191,6 +191,37 @@ internal class SpatialSampleAligner(
         }
     }
 
+    /**
+     * Read-only snapshot of normalized residuals for a clean, deletion-free, all-BASELINE
+     * composition matching [raw]. Never consumes or clears the ledger; any mismatch returns null.
+     */
+    fun baselineResiduals(
+        context: SpatialCompositionContext,
+        raw: String,
+        permit: SpatialLearningPermit,
+    ): List<TapResidual>? {
+        if (!permit.matches(context.identity) || this.context != context) return null
+        if (deletion != null || hadDeletion || !validRaw(raw) || raw.isEmpty() || !matchesLedger(raw)) return null
+        val result = ArrayList<TapResidual>(taps.size)
+        for (tap in taps) {
+            val origin = tap.origin
+            val geometry = tap.geometry
+            if (origin.decisionSource != SpatialDecisionSource.BASELINE ||
+                origin.baselineChar != origin.resolvedChar ||
+                origin.geometryEpoch != context.geometryEpoch ||
+                origin.physicalKeyId != geometry.keyId ||
+                !geometry.isLetter
+            ) return null
+            val letter = geometry.character ?: return null
+            if (letter != origin.resolvedChar) return null
+            val dx = (origin.rawX - geometry.centerX) / geometry.width
+            val dy = (origin.rawY - geometry.centerY) / geometry.height
+            if (!SpatialModel.validResidual(dx, dy)) return null
+            result.add(TapResidual(letter, dx, dy))
+        }
+        return result
+    }
+
     fun clear() {
         taps.clear()
         deletion = null

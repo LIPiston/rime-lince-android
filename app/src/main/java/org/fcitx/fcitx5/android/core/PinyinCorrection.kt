@@ -1,6 +1,18 @@
 /* SPDX-License-Identifier: LGPL-2.1-or-later */
 package org.fcitx.fcitx5.android.core
 
+import kotlin.math.abs
+
+private const val MAX_TAP_RESIDUAL = 0.75f
+
+/**
+ * Ephemeral normalized tap residual for one raw letter; never absolute pixels, text or persisted.
+ * The scorer validates every entry and fails closed to static geometry unless all entries match.
+ */
+internal data class TapResidual(val letter: Char, val dx: Float, val dy: Float) {
+    override fun toString(): String = "TapResidual(redacted)"
+}
+
 /** Pure numeric key geometry captured from the active keyboard layout. */
 internal data class CorrectionKeyGeometry(
     val character: Char,
@@ -17,6 +29,25 @@ internal class CorrectionKeyLayout private constructor(
     private val keys: Map<Char, List<Key>>,
 ) {
     private data class Key(val x: Double, val y: Double, val side: Int)
+
+    /** Same-side nearest normalized key-center delta (target - source); null without a same-side pair. */
+    fun delta(a: Char, b: Char): Pair<Double, Double>? {
+        val from = keys[a] ?: return null
+        val to = keys[b] ?: return null
+        var best: Pair<Double, Double>? = null
+        var bestDistance = Double.POSITIVE_INFINITY
+        for (p in from) for (q in to) {
+            if (p.side != q.side) continue
+            val dx = q.x - p.x
+            val dy = q.y - p.y
+            val d = dx * dx + dy * dy * 1.5
+            if (d < bestDistance) {
+                bestDistance = d
+                best = dx to dy
+            }
+        }
+        return best
+    }
 
     /** Same-side squared key distance; missing or cross-side keys never match. */
     fun distance(a: Char, b: Char): Double {
@@ -86,6 +117,10 @@ internal object PinyinCorrection {
     private const val MAX_EDITS = 3
     // Prefer a nearby key completing one syllable over splitting it into several fragments.
     private const val SYLLABLE_COST = 1.25
+    private const val MIN_SUBSTITUTION_COST = 0.5
+    private const val MAX_SUBSTITUTION_COST = 2.0
+    private const val RESIDUAL_PROJECTION_LIMIT = 0.5
+    private const val RESIDUAL_COST_WEIGHT = 0.5
     private data class EditCosts(
         val duplicate: Double,
         val deletion: Double,
@@ -138,6 +173,45 @@ internal object PinyinCorrection {
         return (p.first - q.first) * (p.first - q.first) + (p.second - q.second) * (p.second - q.second) * 1.5
     }
 
+    private fun keyDelta(a: Char, b: Char, layout: CorrectionKeyLayout?): Pair<Double, Double>? {
+        if (layout != null) return layout.delta(a, b)
+        val p = positions[a] ?: return null
+        val q = positions[b] ?: return null
+        return (q.first - p.first) to (q.second.toDouble() - p.second.toDouble())
+    }
+
+    /** Strict fail-closed validation: any mismatch or non-finite/out-of-range entry disables all residuals. */
+    private fun validatedResiduals(raw: String, residuals: List<TapResidual>?): List<TapResidual>? {
+        if (residuals == null || residuals.size != raw.length || '\'' in raw) return null
+        for (i in raw.indices) {
+            val residual = residuals[i]
+            if (residual.letter != raw[i] || residual.letter !in 'a'..'z') return null
+            if (!residual.dx.isFinite() || !residual.dy.isFinite()) return null
+            if (abs(residual.dx) > MAX_TAP_RESIDUAL || abs(residual.dy) > MAX_TAP_RESIDUAL) return null
+        }
+        return residuals
+    }
+
+    /** Bounded substitution adjustment along the source-to-target key direction; never changes eligibility. */
+    private fun substitutionCost(
+        base: Double,
+        from: Char,
+        to: Char,
+        residual: TapResidual?,
+        layout: CorrectionKeyLayout?,
+    ): Double {
+        if (residual == null) return base
+        val vector = keyDelta(from, to, layout) ?: return base
+        val lengthSquared = vector.first * vector.first + vector.second * vector.second
+        if (!(lengthSquared > 0.0) || !lengthSquared.isFinite()) return base
+        val projection = (residual.dx.toDouble() * vector.first +
+            residual.dy.toDouble() * vector.second) / lengthSquared
+        if (!projection.isFinite()) return base
+        val delta = -RESIDUAL_COST_WEIGHT * projection.coerceIn(-RESIDUAL_PROJECTION_LIMIT, RESIDUAL_PROJECTION_LIMIT)
+        val adjusted = base + delta
+        return if (adjusted.isFinite()) adjusted.coerceIn(MIN_SUBSTITUTION_COST, MAX_SUBSTITUTION_COST) else base
+    }
+
     data class Variant(val input: String, val cost: Double, val editCost: Double = cost)
 
     fun variants(raw: String, schema: String): List<String> = rankedVariants(raw, schema).map { it.input }
@@ -147,14 +221,16 @@ internal object PinyinCorrection {
     fun rankedVariants(raw: String, schema: String, prior: PinyinCorrectionPrior? = null,
                        layout: CorrectionKeyLayout? = null,
                        allowDoublePinyinLengthEdits: Boolean = false,
+                       tapResiduals: List<TapResidual>? = null,
                        checkActive: () -> Unit = {}): List<Variant> {
         checkActive()
         if (!supports(schema) || raw.length !in (if (schema == "lince") 3 else 2)..24 || raw.any { it !in 'a'..'z' && it != '\'' } ||
             raw.first() == '\'' || raw.last() == '\'' || "''" in raw) return emptyList()
         val double = schema != "lince"
         val alphabet = "abcdefghijklmnopqrstuvwxyz"
+        val residuals = validatedResiduals(raw, tapResiduals)
         if (!double) {
-            val variants = fullPinyinVariants(raw, checkActive, layout)
+            val variants = fullPinyinVariants(raw, checkActive, layout, residuals)
             if (prior == null) return variants
             // Keep the strongest keyboard path first: a short native budget may end
             // before the prior's order reaches it. Use the prior for the remaining
@@ -181,7 +257,7 @@ internal object PinyinCorrection {
                 lengthEdits[value] = minOf(lengthEdits[value] ?: Double.POSITIVE_INFINITY, cost)
             }
         }
-        singleEdits(raw, alphabet, doublePinyinCosts, layout, ::add)
+        singleEdits(raw, alphabet, doublePinyinCosts, layout, residuals, ::add)
         val result = ArrayList<Variant>(MAX_VARIANTS)
         edits.entries.sortedWith(compareBy({ it.value }, { it.key })).take(MAX_VARIANTS)
             .mapTo(result) { Variant(it.key, it.value) }
@@ -198,6 +274,7 @@ internal object PinyinCorrection {
         alphabet: String,
         costs: EditCosts,
         layout: CorrectionKeyLayout?,
+        residuals: List<TapResidual>?,
         add: (String, Double, Boolean) -> Unit,
     ) {
         for (i in raw.indices) {
@@ -221,7 +298,9 @@ internal object PinyinCorrection {
             for (replacement in alphabet) {
                 val d = distance(c, replacement, layout)
                 if (replacement != c && d <= 2.0) {
-                    add(raw.take(i) + replacement + raw.drop(i + 1), 1.0 + (d - 1.0) * 0.5, false)
+                    val base = 1.0 + (d - 1.0) * 0.5
+                    add(raw.take(i) + replacement + raw.drop(i + 1),
+                        substitutionCost(base, c, replacement, residuals?.getOrNull(i), layout), false)
                 }
             }
         }
@@ -234,7 +313,13 @@ internal object PinyinCorrection {
 
     // Search the small syllable lexicon directly instead of allocating every possible
     // insertion/replacement string (almost all of which are not valid syllables).
-    private fun syllableEditCost(raw: String, target: String, layout: CorrectionKeyLayout?): Double? {
+    private fun syllableEditCost(
+        raw: String,
+        target: String,
+        layout: CorrectionKeyLayout?,
+        residuals: List<TapResidual>?,
+        offset: Int,
+    ): Double? {
         var first = 0
         val common = minOf(raw.length, target.length)
         while (first < common && raw[first] == target[first]) first++
@@ -250,7 +335,9 @@ internal object PinyinCorrection {
             0 -> {
                 if (first == common) return null // Already added as an unedited syllable.
                 val d = distance(raw[first], target[first], layout)
-                if (d <= 2.0 && sameTail(first + 1, first + 1)) 1.0 + (d - 1.0) * 0.5
+                if (d <= 2.0 && sameTail(first + 1, first + 1))
+                    substitutionCost(1.0 + (d - 1.0) * 0.5, raw[first], target[first],
+                        residuals?.getOrNull(offset + first), layout)
                 else if (first + 1 < common && raw[first] == target[first + 1] &&
                     raw[first + 1] == target[first] && sameTail(first + 2, first + 2)) fullPinyinCosts.transposition
                 else null
@@ -274,6 +361,7 @@ internal object PinyinCorrection {
         raw: String,
         checkActive: () -> Unit,
         layout: CorrectionKeyLayout?,
+        residuals: List<TapResidual>?,
     ): List<Variant> {
         // A bounded lattice combines local edits across syllables, including inputs whose
         // intermediate spelling is still invalid. Each bucket retains separate edit budgets.
@@ -291,7 +379,7 @@ internal object PinyinCorrection {
                     if (part in syllables) matches.add(SyllableEdit(end, part, SYLLABLE_COST, 0))
                     for (length in maxOf(1, part.length - 1)..part.length + 1) {
                         for (value in syllablesByLength[length].orEmpty()) {
-                            val cost = syllableEditCost(part, value, layout) ?: continue
+                            val cost = syllableEditCost(part, value, layout, residuals, start) ?: continue
                             // For equally close keys, retain the onset of a valid syllable
                             // or short fragment. Longer invalid fragments may have a mistyped
                             // onset or span several syllables, so do not anchor their first key.
@@ -322,12 +410,17 @@ internal object PinyinCorrection {
             if (value != raw && value.length in 2..25) results[value] = minOf(results[value] ?: Double.POSITIVE_INFINITY, cost)
         } }
         return results.entries.sortedWith(compareBy({ it.value }, { it.key })).take(MAX_FULL_PINYIN_VARIANTS)
-            .map { Variant(it.key, it.value, keyboardEditCost(raw, it.key, layout)) }
+            .map { Variant(it.key, it.value, keyboardEditCost(raw, it.key, layout, residuals)) }
     }
 
     // The search's syllable-count penalty prunes fragmented spellings, but must
     // not favor shorter Chinese text once real candidates are available.
-    private fun keyboardEditCost(raw: String, target: String, layout: CorrectionKeyLayout?): Double {
+    private fun keyboardEditCost(
+        raw: String,
+        target: String,
+        layout: CorrectionKeyLayout?,
+        residuals: List<TapResidual>?,
+    ): Double {
         val costs = fullPinyinCosts
         val dp = Array(raw.length + 1) { DoubleArray(target.length + 1) { Double.POSITIVE_INFINITY } }
         dp[0][0] = 0.0
@@ -348,7 +441,9 @@ internal object PinyinCorrection {
                 dp[i][j + 1] = minOf(dp[i][j + 1], cost + costs.insertion)
             if (i < raw.length && j < target.length) {
                 val d = distance(raw[i], target[j], layout)
-                val substitution = if (raw[i] == target[j]) 0.0 else if (d <= 2.0) 1.0 + (d - 1.0) * 0.5
+                val substitution = if (raw[i] == target[j]) 0.0 else if (d <= 2.0)
+                    substitutionCost(1.0 + (d - 1.0) * 0.5, raw[i], target[j],
+                        residuals?.getOrNull(i), layout)
                     else Double.POSITIVE_INFINITY
                 dp[i + 1][j + 1] = minOf(dp[i + 1][j + 1], cost + substitution)
                 if (i + 1 < raw.length && j + 1 < target.length && raw[i] != '\'' && raw[i + 1] != '\'' &&

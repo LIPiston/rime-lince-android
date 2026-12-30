@@ -219,4 +219,82 @@ class PinyinCorrectionGeometryTest {
         assertEquals(linceExpected, linceViaSearch)
         assertEquals(0.625, linceViaSearch.single { it.input == "nimenhao" }.editCost, 1e-9)
     }
+
+    @Test fun `tap residual redacts numeric offsets in string form`() {
+        assertEquals("TapResidual(redacted)", TapResidual('a', 0.25f, -0.5f).toString())
+    }
+
+    @Test fun `tap residuals bias adjacent substitutions toward the touched side and clamp`() {
+        val raw = "numenhao"
+        val staticCost = PinyinCorrection.rankedVariants(raw, "lince")
+            .single { it.input == "nimenhao" }.editCost
+        fun cost(dx: Float, dy: Float = 0f): Double {
+            val residuals = raw.mapIndexed { index, letter ->
+                if (index == 1) TapResidual(letter, dx, dy) else TapResidual(letter, 0f, 0f)
+            }
+            return PinyinCorrection.rankedVariants(raw, "lince", tapResiduals = residuals)
+                .single { it.input == "nimenhao" }.editCost
+        }
+        assertEquals(1.0, staticCost, 1e-6)
+        val toward = cost(0.4f)
+        val away = cost(-0.4f)
+        assertEquals(0.8, toward, 1e-6)
+        assertEquals(1.2, away, 1e-6)
+        assertTrue(toward < staticCost && staticCost < away)
+        // Extreme residuals clamp projection to [-0.5, 0.5] and keep a strictly positive cost.
+        assertEquals(0.75, cost(0.75f), 1e-6)
+        assertEquals(1.25, cost(-0.75f), 1e-6)
+        assertTrue(cost(0.75f) >= 0.5)
+        assertTrue(cost(0.75f) < cost(-0.75f))
+        // A residual perpendicular to the key vector contributes nothing.
+        assertEquals(1.0, cost(0f, 0.5f), 1e-6)
+        // Residuals never make a far key eligible.
+        val extreme = raw.mapIndexed { index, letter ->
+            TapResidual(letter, if (index == 1) 0.75f else 0f, 0f)
+        }
+        assertFalse(PinyinCorrection.rankedVariants(raw, "lince", tapResiduals = extreme)
+            .any { it.input == "nomenhao" })
+    }
+
+    @Test fun `invalid or misaligned tap residuals fall back to static geometry`() {
+        val raw = "numenhao"
+        val expected = PinyinCorrection.rankedVariants(raw, "lince")
+        val valid = raw.map { TapResidual(it, 0.4f, 0f) }
+        val invalid = listOf(
+            null,
+            valid.dropLast(1),
+            valid.toMutableList().also { it[1] = TapResidual('x', 0.4f, 0f) },
+            valid.toMutableList().also { it[1] = TapResidual('u', Float.NaN, 0f) },
+            valid.toMutableList().also { it[1] = TapResidual('u', 0.4f, Float.POSITIVE_INFINITY) },
+            valid.toMutableList().also { it[1] = TapResidual('u', 0.76f, 0f) },
+            valid.toMutableList().also { it[1] = TapResidual('\'', 0.4f, 0f) },
+        )
+        for (residuals in invalid) {
+            assertEquals(expected, PinyinCorrection.rankedVariants(raw, "lince", tapResiduals = residuals))
+        }
+        val apostropheRaw = "nu'menhao"
+        val apostropheExpected = PinyinCorrection.rankedVariants(apostropheRaw, "lince")
+        val apostropheResiduals = apostropheRaw.map { TapResidual(it, 0.4f, 0f) }
+        assertEquals(apostropheExpected,
+            PinyinCorrection.rankedVariants(apostropheRaw, "lince", tapResiduals = apostropheResiduals))
+        assertTrue(expected != PinyinCorrection.rankedVariants(raw, "lince", tapResiduals = valid))
+    }
+
+    @Test fun `tap residuals adjust double pinyin substitutions without changing eligibility`() = runBlocking {
+        val raw = "nihc"
+        val static = PinyinCorrection.rankedVariants(raw, "double_pinyin")
+        assertEquals(1.0, static.single { it.input == "nihv" }.cost, 1e-6)
+        val residuals = raw.mapIndexed { index, letter ->
+            TapResidual(letter, if (index == 3) 0.4f else 0f, 0f)
+        }
+        val biased = PinyinCorrection.rankedVariants(raw, "double_pinyin", tapResiduals = residuals)
+        assertEquals(0.8, biased.single { it.input == "nihv" }.cost, 1e-6)
+        assertFalse(biased.any { it.input == "niho" })
+        val search = PinyinCorrectionSearch(
+            openPrior = { throw IllegalStateException("prior unavailable") },
+            onUnavailable = {},
+        )
+        assertEquals(biased,
+            search.rankedVariants(raw, "double_pinyin", tapResiduals = residuals))
+    }
 }

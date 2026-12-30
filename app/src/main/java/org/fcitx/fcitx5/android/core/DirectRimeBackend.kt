@@ -966,8 +966,11 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
                     // ASCII codes only; middle edits stay manual.
                     return@launch
                 }
+                val touchPermit = spatialPermit.value
+                val tapResiduals = if (touchPermit.allowed)
+                    spatialLearning.currentBaselineResiduals(raw.text, touchPermit) else null
                 val variants = correctionSearch.rankedVariants(
-                    raw.text, latest.schema, correctionLayout, '\'' in raw.text,
+                    raw.text, latest.schema, correctionLayout, '\'' in raw.text, tapResiduals,
                 )
                 // Search resumes cancellably on the same native owner. Releases may
                 // advance revision; revalidate the live input instead of using the old one.

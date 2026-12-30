@@ -47,6 +47,82 @@ class SpatialPrivacyContractTest {
         } finally { scope.cancel() }
     }
 
+    @Test fun cleanBaselineCompositionExposesMatchingResidualsAndFailsClosed() = runBlocking {
+        val permit = SpatialLearningPermit(true, 1, 2, 3, 4)
+        val live = AtomicReference(permit)
+        val storage = FakeStorage()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val learning = DirectRimeSpatialLearning(scope, live::get, { true }, { storage })
+        try {
+            learning.synchronizePermission(permit)
+            withTimeout(2_000) { while (storage.loads == 0) delay(5) }
+            delay(30)
+            learning.record(origin(ga, 100, 55f), profile, ga, permit)
+            learning.observeKey('a'.code, false, true, true, "", "a", 0, 1, 101, permit)
+            learning.record(origin(gb, 200, 155f), profile, gb, permit)
+            learning.observeKey('b'.code, false, true, true, "a", "ab", 1, 2, 201, permit)
+            val residuals = learning.currentBaselineResiduals("ab", permit)
+            assertNotNull(residuals)
+            assertEquals(2, residuals!!.size)
+            assertEquals('a', residuals[0].letter)
+            assertEquals('b', residuals[1].letter)
+            assertEquals(0.05f, residuals[0].dx, 1e-4f)
+            assertEquals(0.05f, residuals[1].dx, 1e-4f)
+            assertEquals(0f, residuals[0].dy, 1e-4f)
+            assertEquals("TapResidual(redacted)", residuals[0].toString())
+            // Read-only: the ledger stays available for repeated reads and later learning.
+            assertEquals(residuals, learning.currentBaselineResiduals("ab", permit))
+            assertEquals(2, learning.pendingTouchCount)
+            assertNull(learning.currentBaselineResiduals("a", permit))
+            assertNull(learning.currentBaselineResiduals("ba", permit))
+            assertNull(learning.currentBaselineResiduals("ab'", permit))
+            assertNull(learning.currentBaselineResiduals("ab", SpatialLearningPermit.DENIED))
+            live.set(SpatialLearningPermit.DENIED)
+            assertNull(learning.currentBaselineResiduals("ab", permit))
+            live.set(permit)
+
+            // Any backspace history poisons residuals even after retyping the same raw.
+            learning.observeKey(0xff08, false, true, true, "ab", "a", 2, 1, 300, permit)
+            assertNull(learning.currentBaselineResiduals("ab", permit))
+            assertNull(learning.currentBaselineResiduals("a", permit))
+            learning.record(origin(gb, 400, 155f), profile, gb, permit)
+            learning.observeKey('b'.code, false, true, true, "a", "ab", 1, 2, 401, permit)
+            assertNull(learning.currentBaselineResiduals("ab", permit))
+        } finally { scope.cancel() }
+    }
+
+    @Test fun redirectedTapAndRevocationEraseBaselineResiduals() = runBlocking {
+        val permit = SpatialLearningPermit(true, 1, 2, 3, 4)
+        val live = AtomicReference(permit)
+        val storage = FakeStorage()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val learning = DirectRimeSpatialLearning(scope, live::get, { true }, { storage })
+        try {
+            learning.synchronizePermission(permit)
+            withTimeout(2_000) { while (storage.loads == 0) delay(5) }
+            delay(30)
+            val redirected = TouchOrigin(
+                100, 0, 100, 155f, 50f, 7, gb.keyId, 'a', 'b', 0,
+                SpatialDecisionSource.SPATIAL,
+            )
+            learning.record(redirected, profile, gb, permit)
+            learning.observeKey('b'.code, false, true, true, "", "b", 0, 1, 101, permit)
+            assertNull(learning.currentBaselineResiduals("b", permit))
+            assertEquals(0, learning.pendingTouchCount)
+
+            learning.record(origin(ga, 200, 55f), profile, ga, permit)
+            learning.observeKey('a'.code, false, true, true, "", "a", 0, 1, 201, permit)
+            assertNotNull(learning.currentBaselineResiduals("a", permit))
+
+            // Disabling spatial touch / revoking permission invalidates the live permit and ledger.
+            live.set(SpatialLearningPermit.DENIED)
+            assertNull(learning.currentBaselineResiduals("a", permit))
+            live.set(permit)
+            learning.invalidate()
+            assertNull(learning.currentBaselineResiduals("a", permit))
+        } finally { scope.cancel() }
+    }
+
     @Test fun cleanCommitProducesWeakSamplesAndConvergesOffsetToMean() = runBlocking {
         val permit = SpatialLearningPermit(true, 1, 2, 3, 4)
         val live = AtomicReference(permit)
