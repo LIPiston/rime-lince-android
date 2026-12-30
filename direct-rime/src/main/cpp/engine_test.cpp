@@ -1955,12 +1955,14 @@ void testCorrectionMenu() {
     CHECK(value.candidates == std::vector<std::string>(originals.begin(), originals.begin() + 3));
     resetScores();
     // Weighted keyboard evidence and later, better explanations of the same word survive.
-    metadata["nimenhao"] = "LC1:0:8:-10"; metadata["nimenha"] = "LC1:0:7:-8";
-    offer("numenhao", "nimenha\t2.875\nnimenhao\t2.375");
+    // Costs sit at or below the full-pinyin 2.0 cap while keeping the same
+    // score gap (-16 - 6*1.375 = -24.25 vs -14 - 6*1.875 = -25.25).
+    metadata["nimenhao"] = "LC1:0:8:-16"; metadata["nimenha"] = "LC1:0:7:-14";
+    offer("numenhao", "nimenha\t1.875\nnimenhao\t1.375");
     CHECK(engine.candidates(1, 3, 3) == std::vector<std::string>({"你们好", "纠错 · nimenhao", originals[3], "",
         "你们哈", "纠错 · nimenha"}));
     for (const auto& invalid : {"nan", "inf", "-1", "101", "1 trailing", "1\t2", ""}) {
-        offer("numenhao", std::string("nimenha\t") + invalid + "\nnimenhao\t2.375");
+        offer("numenhao", std::string("nimenha\t") + invalid + "\nnimenhao\t1.375");
         CHECK(engine.candidates(1, 3, 2) == std::vector<std::string>({"你们好", "纠错 · nimenhao", originals[3], ""}));
     }
     resetScores(); decoded["nimenba"] = "你们好"; metadata["nimenba"] = "LC1:0:7:0";
@@ -1977,6 +1979,33 @@ void testCorrectionMenu() {
     originalMetadata.assign(7, "LC1:0:8:-12");
     offer("numenhao", "nimenhao\t1");
     CHECK(value.candidates[0] == "你们好" && value.comments[0] == "纠错 · nimenhao");
+    currentSchema = "lince";
+
+    // Full pinyin skips variants above editCost 2.0 before probing; the exact
+    // boundary 2.0 is still probed.
+    resetScores();
+    offer("numenhao", "nimenhao\t2.001");
+    CHECK(inputs[static_cast<RimeSessionId>(6 + f.created)] == "numenhao"); // set_input never saw the variant
+    CHECK(engine.correctionDiagnostics().variantsTried == 0);
+    CHECK(engine.candidates(1, 0, 64).size() == originals.size() * 2);
+    resetScores();
+    offer("numenhao", "nimenhao\t2");
+    CHECK(inputs[static_cast<RimeSessionId>(6 + f.created)] == "nimenhao");
+    CHECK(engine.correctionDiagnostics().variantsTried == 1);
+    CHECK(engine.candidates(1, 2, 1) == std::vector<std::string>({"你们好", "纠错 · nimenhao"}));
+
+    // Double-pinyin single-key deletion (3.0) and insertion (3.5) stay above the
+    // full-pinyin 2.0 cap and must still be probed for every double-pinyin schema.
+    for (const auto* schema : {"double_pinyin", "double_pinyin_flypy", "double_pinyin_shoudao"}) {
+        currentSchema = schema;
+        for (const auto* cost : {"3.0", "3.5"}) {
+            resetScores();
+            offer("numenhao", std::string("nimenhao\t") + cost);
+            CHECK(value.candidates[0] == originals[0] && value.candidates[1] == originals[1]);
+            CHECK(engine.candidates(1, 3, 1) == std::vector<std::string>({"你们好", "纠错 · nimenhao"}));
+            CHECK(engine.correctionDiagnostics().variantsTried == 1);
+        }
+    }
     currentSchema = "lince";
 
     // The 24ms variant-probing budget must not be exhausted by the original probe.
@@ -2008,54 +2037,61 @@ void testCorrectionMenu() {
     value = engine.action(1, value.revision, 19, 0, "nimenhao");
     CHECK(f.created == created && value.candidates[1] == originals[1]);
 
-    // K=2 variant probing: a complete Chinese explanation in slot 1 is recalled even
-    // when slot 0 is a prefix, malformed metadata, or a non-Chinese echo.
+    // K=1 variant probing: only the highest native candidate is read. A slot-1
+    // complete Chinese word never displaces a slot-0 prefix, non-Chinese echo,
+    // or invalid metadata.
     options[7]["private_mode"] = false;
     resetScores();
     multiMenus["nimenhao"] = {{"前缀词", "LC1:0:7:-2"}, {"你们好", "LC1:0:8:-2"}};
     offer("numenhao", "nimenhao\t1");
-    CHECK(value.candidates[1] == "你们好" && value.comments[1] == "纠错 · nimenhao");
+    CHECK(value.candidates[0] == originals[0] && value.candidates[1] == originals[1]);
     CHECK(engine.correctionDiagnostics().variantsTried == 1);
-    CHECK(engine.correctionDiagnostics().secondaryHits == 1);
+    CHECK(engine.correctionDiagnostics().secondaryHits == 0);
     CHECK(!engine.correctionDiagnostics().budgetExhausted);
     resetScores();
     multiMenus["nimenhao"] = {{"abc", "LC1:0:8:-2"}, {"你们好", "LC1:0:8:-2"}};
     offer("numenhao", "nimenhao\t1");
-    CHECK(value.candidates[1] == "你们好");
+    CHECK(value.candidates[0] == originals[0] && value.candidates[1] == originals[1]);
+    CHECK(engine.correctionDiagnostics().variantsTried == 1);
     resetScores();
     multiMenus["nimenhao"] = {{"坏词", "LC1:0:9:-2"}, {"你们好", "LC1:0:8:-2"}};
     offer("numenhao", "nimenhao\t1");
-    CHECK(value.candidates[1] == "你们好");
+    CHECK(value.candidates[0] == originals[0] && value.candidates[1] == originals[1]);
     resetScores();
-    // Only the first two native candidates are read; a slot-2 word is not recalled.
+    // Slot 0 is the only native candidate read, even when later slots hold words.
     multiMenus["nimenhao"] = {{"前缀甲", "LC1:0:7:-2"}, {"前缀乙", "LC1:0:7:-2"}, {"你们好", "LC1:0:8:-2"}};
     offer("numenhao", "nimenhao\t1");
     CHECK(value.candidates[0] == originals[0] && value.candidates[1] == originals[1]);
     CHECK(engine.correctionDiagnostics().secondaryHits == 0);
     resetScores();
-    // Duplicate text across slots keeps the highest score.
+    // Duplicate text in slot 1 is not read; slot 0's score (-5 -> -11) stays
+    // behind the -12 original instead of promoting at slot 1's -8.
     multiMenus["nimenhao"] = {{"你们好", "LC1:0:8:-5"}, {"你们好", "LC1:0:8:-2"}};
     offer("numenhao", "nimenhao\t1");
-    CHECK(value.candidates[1] == "你们好" && value.comments[1] == "纠错 · nimenhao");
-    CHECK(engine.correctionDiagnostics().secondaryHits == 1);
+    CHECK(value.candidates == std::vector<std::string>({originals[0], originals[1], "你们好"}));
+    CHECK(value.comments[2] == "纠错 · nimenhao");
+    CHECK(engine.correctionDiagnostics().secondaryHits == 0);
 
-    // Replay selects the exact native index when the correction sits at slot 1.
+    // Replay verifies the real session's slot-0 candidate and commit preview
+    // before selecting the single probed correction.
     resetScores();
-    multiMenus["nimenhao"] = {{"前缀词", "LC1:0:7:-2"}, {"你们好", "LC1:0:8:-2"}};
+    multiMenus["nimenhao"] = {{"你们好", "LC1:0:8:-2"}, {"前缀词", "LC1:0:7:-2"}};
     realMenus["nimenhao"] = multiMenus["nimenhao"];
     offer("numenhao", "nimenhao\t1");
     CHECK(value.candidates[1] == "你们好");
     selectedInput.clear();
     f.selectedGlobal = -1;
     value = engine.action(1, value.revision, 11, 1, "");
-    CHECK(selectedInput == "nimenhao" && f.selectedGlobal == 1);
+    CHECK(selectedInput == "nimenhao" && f.selectedGlobal == 0);
     CHECK(inputs[7] == "nimenhao");
 
-    // Replay must not select a wrong item when the target is beyond the K=2 window.
+    // Replay must not select a wrong item when the real session's slot 0 differs
+    // from the probed correction text, even if that word appears later.
     resetScores();
-    multiMenus["nimenhao"] = {{"前缀词", "LC1:0:7:-2"}, {"你们好", "LC1:0:8:-2"}};
+    multiMenus["nimenhao"] = {{"你们好", "LC1:0:8:-2"}, {"前缀词", "LC1:0:7:-2"}};
     offer("numenhao", "nimenhao\t1");
-    realMenus["nimenhao"] = {{"前缀词", ""}, {"别的词", ""}, {"你们好", ""}};
+    CHECK(value.candidates[1] == "你们好");
+    realMenus["nimenhao"] = {{"别的词", ""}, {"你们好", ""}};
     selectedInput.clear();
     f.selectedGlobal = -1;
     value = engine.action(1, value.revision, 11, 1, "");

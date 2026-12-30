@@ -13,8 +13,16 @@ namespace direct_rime {
 namespace {
 constexpr size_t maxCorrections = 3;
 constexpr int competitionLimit = 32;
-// Read at most the two highest native candidates from each variant probe.
-constexpr int variantCandidateLimit = 2;
+// W11 heldout-v5 blind test: reading only the highest native candidate per
+// variant probe (K=1) kept recall while cutting probe work.
+constexpr int variantCandidateLimit = 1;
+// W11 heldout-v5 validation (373 rows): skipping full-pinyin variants above
+// this edit cost before probing reduced garbage corrections, budget
+// exhaustion and latency without losing clean/proper-name recall. Deliberately
+// limited to "lince": double-pinyin costs (duplicate 2.0, deletion 3.0,
+// insertion 3.5) would make a 2.0 cap drop every single-key deletion/insertion
+// variant, so double-pinyin keeps its existing recall until separately measured.
+constexpr double maxFullPinyinProbeEditCost = 2.0;
 // Dictionary log weights need a keyboard prior; otherwise a common but less
 // plausible edit can outrank a nearby-key explanation. This is a heuristic.
 constexpr double keyboardCostWeight = 6.0;
@@ -188,6 +196,7 @@ void Engine::buildCorrection(const std::string& variants) {
     std::istringstream lines(variants);
     std::string variant;
     int count = 0;
+    const bool fullPinyin = std::string(schema) == "lince";
     while (count++ < 96 && std::getline(lines, variant)) {
         if (std::chrono::steady_clock::now() >= deadline) {
             correctionDiagnostics_.budgetExhausted = true;
@@ -204,6 +213,7 @@ void Engine::buildCorrection(const std::string& variants) {
             searchCost = value;
             variant.resize(delimiter);
         }
+        if (fullPinyin && searchCost && *searchCost > maxFullPinyinProbeEditCost) continue;
         if (!correctionSpelling(variant) || variant == original) continue;
         ++correctionDiagnostics_.variantsTried;
         api_->clear_composition(probe);
