@@ -409,4 +409,64 @@ class PinyinCorrectionGeometryTest {
         assertEquals(biased,
             search.rankedVariants(raw, "double_pinyin", tapResiduals = residuals))
     }
+
+    @Test fun `explicit substitutions stay eligible across layouts and ignore residuals`() {
+        val far = buildLayout(qwertyGeometry().map {
+            if (it.character == 'h') it.copy(centerX = it.centerX + 12f) else it
+        })
+        assertTrue(far.distance('h', 'f') > 2.0)
+        val raw = "han"
+        val residuals = raw.mapIndexed { index, letter ->
+            TapResidual(letter, if (index == 0) 0.4f else 0f, 0f)
+        }
+        fun cost(
+            layout: CorrectionKeyLayout?,
+            slope: Double? = null,
+            tapResiduals: List<TapResidual>? = null,
+        ): Double {
+            val variants = PinyinCorrection.rankedVariants(raw, "lince", layout = layout,
+                diagonalSlope = slope ?: PinyinCorrection.DEFAULT_DIAGONAL_SLOPE,
+                tapResiduals = tapResiduals)
+            return variants.single { it.input == "fan" }.editCost
+        }
+        assertEquals(1.25, cost(far), 0.0)
+        assertEquals(1.25, cost(far, tapResiduals = residuals), 0.0)
+        assertEquals(1.25, cost(far, PinyinCorrection.MODEL_DIAGONAL_SLOPE, residuals), 0.0)
+        assertEquals(1.25, cost(null), 0.0)
+        // Double pinyin single edits also keep the fixed cost without residual projection.
+        val doubleRaw = "lh"
+        val doubleResiduals = doubleRaw.mapIndexed { index, letter ->
+            TapResidual(letter, if (index == 0) 0.4f else 0f, 0f)
+        }
+        val doubleVariants = PinyinCorrection.rankedVariants(doubleRaw, "double_pinyin_flypy",
+            layout = far, tapResiduals = doubleResiduals)
+        assertEquals(1.25, doubleVariants.single { it.input == "nh" }.cost, 0.0)
+    }
+
+    @Test fun `nearby explicit keys use keyboard geometry and residual instead of fixed cost`() {
+        // Move 'f' beside 'h' (distance 1.75) so keyboard geometry wins over the explicit pair.
+        val near = buildLayout(qwertyGeometry().map {
+            if (it.character == 'f') it.copy(centerX = 6f, centerY = 1f) else it
+        })
+        assertEquals(1.75, near.distance('h', 'f'), 1e-9)
+        val raw = "han"
+        fun cost(slope: Double? = null, residuals: List<TapResidual>? = null): Double {
+            val variants = PinyinCorrection.rankedVariants(raw, "lince", layout = near,
+                diagonalSlope = slope ?: PinyinCorrection.DEFAULT_DIAGONAL_SLOPE,
+                tapResiduals = residuals)
+            return variants.single { it.input == "fan" }.editCost
+        }
+        assertEquals(1.0 + 0.75 * PinyinCorrection.DEFAULT_DIAGONAL_SLOPE, cost(), 1e-9)
+        assertEquals(1.0 + 0.75 * PinyinCorrection.MODEL_DIAGONAL_SLOPE,
+            cost(PinyinCorrection.MODEL_DIAGONAL_SLOPE), 1e-9)
+        fun residualCost(dx: Float, dy: Float): Double {
+            val residuals = raw.mapIndexed { index, letter ->
+                if (index == 0) TapResidual(letter, dx, dy) else TapResidual(letter, 0f, 0f)
+            }
+            return cost(residuals = residuals)
+        }
+        // Residual projection along h->f moves the keyboard cost, not the fixed 1.25.
+        assertEquals(1.175, residualCost(-0.2f, -0.4f), 1e-6)
+        assertEquals(1.575, residualCost(0.2f, 0.4f), 1e-6)
+    }
 }

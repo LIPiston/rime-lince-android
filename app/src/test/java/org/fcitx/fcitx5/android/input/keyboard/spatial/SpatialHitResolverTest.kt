@@ -19,6 +19,12 @@ class SpatialHitResolverTest {
         assertTrue(it.replaceRecords(listOf(SpatialModel.Record(profile, a, SpatialModel.KeyState(dxA, 0f, 30)),
             SpatialModel.Record(profile, b, SpatialModel.KeyState(dxB, 0f, 30)))))
     }
+    private fun unshifted(confusions: Map<SpatialKeyId, Int> = emptyMap(),
+        targets: List<SpatialKeyId> = listOf(b)): SpatialModel = SpatialModel().also { model ->
+        assertTrue(model.replaceRecords(listOf(SpatialModel.Record(profile, a,
+            SpatialModel.KeyState(0f, 0f, 30, confusions))) +
+            targets.map { SpatialModel.Record(profile, it, SpatialModel.KeyState(0f, 0f, 30)) }))
+    }
 
     @Test fun noModelColdStartAndZeroOffsetsExactlyPreserveProvidedBaseline() {
         val resolver = resolver()
@@ -39,6 +45,64 @@ class SpatialHitResolverTest {
         assertEquals('b', changed.character)
         assertEquals(SpatialDecisionSource.SPATIAL, changed.decisionSource)
         assertEquals(asymmetric.version, changed.modelVersion)
+    }
+
+    @Test fun defaultConfusionPriorRetargetsZeroOffsetBoundaryTapOnlyAtSaturation() {
+        val r = resolver()
+        assertEquals(a, r.resolve(profile, unshifted(), a, 99.9f, 50f).keyId)
+        for (count in 1..7) {
+            assertEquals(a, r.resolve(profile, unshifted(mapOf(b to count)), a, 99.9f, 50f).keyId)
+        }
+        val changed = r.resolve(profile, unshifted(mapOf(b to 8)), a, 99.9f, 50f)
+        assertEquals(b, changed.keyId)
+        assertEquals('b', changed.character)
+        assertEquals(SpatialDecisionSource.SPATIAL, changed.decisionSource)
+    }
+
+    @Test fun confusionBonusIsBoundedBySaturation() {
+        val saturated = resolver(SpatialHitResolver.Config(confusionBonus = 0.03f, confusionSaturation = 8))
+        val atSaturation = saturated.resolve(profile, unshifted(mapOf(b to 8)), a, 99.9f, 50f)
+        assertEquals(b, atSaturation.keyId)
+        assertEquals(atSaturation, saturated.resolve(profile, unshifted(mapOf(b to 65_535)), a, 99.9f, 50f))
+        val wide = resolver(SpatialHitResolver.Config(confusionBonus = 0.03f, confusionSaturation = 64))
+        assertEquals(a, wide.resolve(profile, unshifted(mapOf(b to 8)), a, 99.9f, 50f).keyId)
+        assertEquals(b, wide.resolve(profile, unshifted(mapOf(b to 64)), a, 99.9f, 50f).keyId)
+        assertEquals(b, wide.resolve(profile, unshifted(mapOf(b to 65_535)), a, 99.9f, 50f).keyId)
+    }
+
+    @Test fun centeredAndInteriorTapsIgnoreConfusionEvidence() {
+        val model = unshifted(mapOf(b to 8))
+        for (x in listOf(45f, 50f, 60f, 75f, 84f)) {
+            assertEquals(a, resolver(SpatialHitResolver.Config(confusionBonus = 0.03f))
+                .resolve(profile, model, a, x, 50f).keyId)
+        }
+    }
+
+    @Test fun confusionEvidenceRequiresConfiguredNeighborAndPhysicalGeometry() {
+        val config = SpatialHitResolver.Config(confusionBonus = 0.03f)
+        val confusedB = unshifted(mapOf(b to 8))
+        val noNeighbor = SpatialHitResolver(listOf(geometry(a, neighbors = emptyList()),
+            geometry(b, 'b', 150f, neighbors = listOf(a))), config)
+        assertEquals(a, noNeighbor.resolve(profile, confusedB, a, 99.9f, 50f).keyId)
+        val largeGap = SpatialHitResolver(listOf(geometry(a),
+            geometry(b, 'b', 170f, neighbors = listOf(a))), config)
+        assertEquals(a, largeGap.resolve(profile, confusedB, a, 99.9f, 50f).keyId)
+        val functionNeighbor = SpatialHitResolver(listOf(geometry(a),
+            geometry(b, null, 150f, letters = false, neighbors = listOf(a))), config)
+        assertEquals(a, functionNeighbor.resolve(profile, confusedB, a, 99.9f, 50f).keyId)
+        val inactiveNeighbor = SpatialModel().also {
+            assertTrue(it.replaceRecords(listOf(
+                SpatialModel.Record(profile, a, SpatialModel.KeyState(0f, 0f, 30, mapOf(b to 8))),
+                SpatialModel.Record(profile, b, SpatialModel.KeyState(0f, 0f, 29)))))
+        }
+        assertEquals(a, resolver(config).resolve(profile, inactiveNeighbor, a, 99.9f, 50f).keyId)
+        val confusedNonNeighbor = unshifted(mapOf(c to 8), targets = listOf(b, c))
+        val nonNeighbor = SpatialHitResolver(listOf(
+            geometry(a, neighbors = listOf(b)),
+            geometry(c, 'c', 150f, neighbors = listOf(a)),
+            geometry(b, 'b', 250f, neighbors = listOf(a)),
+        ), config)
+        assertEquals(a, nonNeighbor.resolve(profile, confusedNonNeighbor, a, 99.9f, 50f).keyId)
     }
 
     @Test fun centeredAndInteriorTapsRemainLockedToTheOriginalKey() {
@@ -114,5 +178,13 @@ class SpatialHitResolverTest {
         assertThrows(IllegalArgumentException::class.java) { SpatialHitResolver(listOf(geometry(a), geometry(a))) }
         assertThrows(IllegalArgumentException::class.java) { SpatialHitResolver.Config(letterPriorBonus = 1f) }
         assertThrows(IllegalArgumentException::class.java) { SpatialHitResolver.Config(minimumScoreDifference = 0f) }
+        for (bonus in listOf(-0.001f, 0.0301f, Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY)) {
+            assertThrows(IllegalArgumentException::class.java) { SpatialHitResolver.Config(confusionBonus = bonus) }
+        }
+        for (saturation in listOf(0, 65, -8)) {
+            assertThrows(IllegalArgumentException::class.java) { SpatialHitResolver.Config(confusionSaturation = saturation) }
+        }
+        SpatialHitResolver.Config(confusionBonus = 0f, confusionSaturation = 1)
+        SpatialHitResolver.Config(confusionBonus = 0.03f, confusionSaturation = 64)
     }
 }
