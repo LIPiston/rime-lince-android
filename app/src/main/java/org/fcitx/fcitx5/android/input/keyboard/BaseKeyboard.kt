@@ -408,17 +408,14 @@ abstract class BaseKeyboard(
     /**
      * 按当前开关设定空格键的两轴阈值。两种模式互斥，所以同一时刻只有一套阈值生效。
      *
-     * 光标模式用小的选择阈值（逐格移动光标）；划动模式关掉横向、纵向用常规输入阈值
+     * 光标模式横向用小的空格专用阈值（逐格移动光标），纵向用常规输入阈值，避免按压空格
+     * 时轻微上下抖动误触发上/下移动；划动模式关掉横向、纵向同样用常规输入阈值
      * （与其它键的 [KeyDef.Behavior.Swipe] 一致）。
      */
     private fun applySpaceSwipeThresholds(view: KeyView) {
-        if (spaceSwipeMoveCursor.getValue()) {
-            view.swipeThresholdX = spaceCursorSwipeThreshold
-            view.swipeThresholdY = selectionSwipeThreshold * 1.5f
-        } else {
-            view.swipeThresholdX = disabledSwipeThreshold
-            view.swipeThresholdY = inputSwipeThreshold
-        }
+        val thresholds = resolveSpaceSwipeThresholdsDp(spaceSwipeMoveCursor.getValue())
+        view.swipeThresholdX = dp(thresholds.x)
+        view.swipeThresholdY = dp(thresholds.y)
     }
 
     private fun moveSpaceCursor(view: View, event: CustomGestureView.Event): Boolean {
@@ -550,20 +547,10 @@ abstract class BaseKeyboard(
 
 
     private val selectionSwipeThreshold = dp(10f)
-    private val inputSwipeThreshold = dp(36f)
-
-    /**
-     * 空格键光标模式每格位移。
-     *
-     * 比 [selectionSwipeThreshold]（10dp，退格键等选择类手势）大一档：10dp 一格时手指在手
-     * 机上随便一划就是 5–6 个字，用户想挪两三个字极易冲过头；放大到 16dp 后同样的手部
-     * 过冲只多出不到一个字。起步不足一格的小幅拖动由
-     * [CustomGestureView.commitSwipeStepIfPending] 在抬手时补算一格，不影响「只想挪一个字」。
-     */
-    private val spaceCursorSwipeThreshold = dp(16f)
+    private val inputSwipeThreshold = dp(INPUT_SWIPE_THRESHOLD_DP)
 
     // a rather large threshold effectively disables swipe of the direction
-    private val disabledSwipeThreshold = dp(800f)
+    private val disabledSwipeThreshold = dp(DISABLED_SWIPE_THRESHOLD_DP)
 
     private val bounds = Rect()
     private lateinit var keyRows: List<ConstraintLayout>

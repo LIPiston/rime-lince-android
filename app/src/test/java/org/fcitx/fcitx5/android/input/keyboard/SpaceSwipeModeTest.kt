@@ -4,6 +4,7 @@
  */
 package org.fcitx.fcitx5.android.input.keyboard
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -54,5 +55,19 @@ class SpaceSwipeModeTest {
             "开关关闭且没有划动动作时空格键不参与手势，避免滑动取消长按（按住说话）",
             resolveSpaceSwipeEnabled(cursorSwipeEnabled = false, swipeAction = null)
         )
+    }
+
+    @Test
+    fun cursorModeKeepsHorizontal16dpAndRaisesVerticalTo36dp() {
+        val thresholds = resolveSpaceSwipeThresholdsDp(cursorSwipeEnabled = true)
+        assertEquals("光标模式横向手感保持 16dp", 16f, thresholds.x, 0f)
+        assertEquals("光标模式纵向阈值提高到与常规输入键一致的 36dp", 36f, thresholds.y, 0f)
+    }
+
+    @Test
+    fun swipeActionModeDisablesHorizontalAndKeepsVertical36dp() {
+        val thresholds = resolveSpaceSwipeThresholdsDp(cursorSwipeEnabled = false)
+        assertEquals("关闭光标模式后横向划动禁用", 800f, thresholds.x, 0f)
+        assertEquals("关闭光标模式后纵向仍为 36dp", 36f, thresholds.y, 0f)
     }
 }
