@@ -23,6 +23,43 @@ class PinyinCorrectionPriorTest {
         }
     }.toByteArray()
 
+    private fun priorBytes(labels: List<String>, cost: (Int, Int) -> Int): ByteArray =
+        ByteArrayOutputStream().also { bytes ->
+            DataOutputStream(bytes).use { data ->
+                data.writeInt(0x4c435031)
+                data.writeShort(labels.size)
+                for (label in labels) {
+                    data.writeByte(label.length)
+                    data.writeBytes(label)
+                }
+                for (previous in 0..labels.size) for (id in labels.indices) {
+                    data.writeShort(cost(previous, id))
+                }
+            }
+        }.toByteArray()
+
+    private fun referenceCost(labels: List<String>, cost: (Int, Int) -> Int, raw: String): Double {
+        val ids = labels.withIndex().associate { it.value to it.index }
+        val width = labels.size
+        val paths = Array(raw.length + 1) { mutableMapOf<Int, Double>() }
+        paths[0][0] = 0.0
+        for (start in raw.indices) {
+            if (raw[start] == '\'') {
+                paths[start + 1].putAll(paths[start])
+                continue
+            }
+            for (end in start + 1..minOf(raw.length, start + 6)) {
+                val id = ids[raw.substring(start, end)] ?: continue
+                for ((previous, score) in paths[start]) {
+                    val next = score + cost(previous, id) / 256.0
+                    val row = paths[end]
+                    row[id + 1] = minOf(row[id + 1] ?: Double.POSITIVE_INFINITY, next)
+                }
+            }
+        }
+        return paths.last().values.minOrNull() ?: Double.POSITIVE_INFINITY
+    }
+
     @Test fun `only full pinyin opens the prior once off the caller thread`() = runBlocking {
         val caller = Thread.currentThread()
         val bytes = fixture()
@@ -84,6 +121,52 @@ class PinyinCorrectionPriorTest {
         assertEquals(prior.cost("nihao"), prior.cost("ni'hao"), 0.0)
         assertEquals(20.0, prior.cost("naho"), 0.0)
         assertTrue(prior.cost("nihaoz").isInfinite())
+    }
+
+    @Test fun `syllable ids and pair costs expose the raw table with strict bounds`() {
+        val prior = PinyinCorrectionPrior.read(fixture().inputStream())
+        assertEquals(0, prior.syllableId("ni"))
+        assertEquals(1, prior.syllableId("hao"))
+        assertEquals(2, prior.syllableId("na"))
+        assertEquals(3, prior.syllableId("ho"))
+        assertEquals(-1, prior.syllableId("zz"))
+        assertEquals(-1, prior.syllableId(""))
+        assertEquals(2560, prior.pairCostUnits(0, 0))
+        assertEquals(256, prior.pairCostUnits(1, 1))
+        assertEquals(2560, prior.pairCostUnits(4, 3))
+        assertEquals(10.0, prior.pairCost(0, 0), 0.0)
+        assertEquals(1.0, prior.pairCost(1, 1), 0.0)
+        for ((previous, id) in listOf(-1 to 0, 5 to 0, 0 to -1, 0 to 4)) {
+            try {
+                prior.pairCostUnits(previous, id)
+                fail("Accepted invalid pair ($previous, $id)")
+            } catch (_: IllegalArgumentException) {
+            }
+        }
+    }
+
+    @Test fun `integer cost matches the reference DP including apostrophes and unknown input`() {
+        val labels = listOf("a", "ai", "an", "na", "n", "i", "ni", "hao", "ho", "o")
+        fun cost(previous: Int, id: Int): Int = (previous * 37 + id * 17 + 5) % 60 + 1
+        val prior = PinyinCorrectionPrior.read(priorBytes(labels, ::cost).inputStream())
+        val raws = mutableListOf(
+            "", "'", "''", "a", "an", "anana", "a'nana", "ni", "nihao", "ni'hao", "ni''hao",
+            "ni'hao'na", "nihaoz", "zz", "haoni", "ha'o", "o'ni'hao", "n'ih'ao", "aian",
+            "a'an", "nihaoni", "nihaonihao", "niHao", "ni2",
+        )
+        val random = kotlin.random.Random(42)
+        val alphabet = "anih'o"
+        repeat(300) {
+            raws.add(buildString {
+                repeat(random.nextInt(0, 14)) { append(alphabet[random.nextInt(alphabet.length)]) }
+            })
+        }
+        for (raw in raws) {
+            val expected = referenceCost(labels, ::cost, raw)
+            val actual = prior.cost(raw)
+            if (expected.isInfinite()) assertTrue("$raw -> $actual", actual.isInfinite())
+            else assertEquals(raw, expected, actual, 0.0)
+        }
     }
 
     @Test fun `prior changes search order while keeping spellings and final keyboard costs`() {

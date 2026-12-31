@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: LGPL-2.1-or-later */
 package org.fcitx.fcitx5.android.core
 
+import java.io.ByteArrayOutputStream
+import java.io.DataOutputStream
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -8,6 +10,23 @@ import org.junit.Assert.fail
 import org.junit.Test
 
 class PinyinCorrectionTest {
+    private fun fixturePrior(): PinyinCorrectionPrior {
+        val bytes = ByteArrayOutputStream().also { output ->
+            DataOutputStream(output).use { data ->
+                data.writeInt(0x4c435031)
+                data.writeShort(4)
+                listOf("ni", "hao", "na", "ho").forEach {
+                    data.writeByte(it.length)
+                    data.writeBytes(it)
+                }
+                repeat(5) { previous -> repeat(4) { current ->
+                    data.writeShort(if (previous == 1 && current == 1) 256 else 2560)
+                } }
+            }
+        }.toByteArray()
+        return PinyinCorrectionPrior.read(bytes.inputStream())
+    }
+
     @Test fun `obsolete spelling search can stop within the lattice`() {
         var checks = 0
         val cancelled = IllegalStateException("cancelled test search")
@@ -41,6 +60,95 @@ class PinyinCorrectionTest {
         assertEquals("nimenhao", PinyinCorrection.variants("numenhao", "lince").first())
         assertTrue(PinyinCorrection.variants("github", "lince").isNotEmpty())
         assertTrue(PinyinCorrection.fullySegmentable("nihao"))
+    }
+
+    @Test fun `isFullySegmentable requires complete legal syllable coverage`() {
+        for (raw in listOf("nihao", "wo'men", "rangwokankanriyejiucuo", "a".repeat(64))) {
+            assertTrue(raw, PinyinCorrection.isFullySegmentable(raw))
+            assertEquals(raw, PinyinCorrection.isFullySegmentable(raw),
+                PinyinCorrection.fullySegmentable(raw))
+        }
+        for (raw in listOf(
+            "rangwokabkamriuejiucuo", "rangwokabkamriuejiucup",
+            "", "'", "''", "'nihao", "nihao'", "ni''hao", "ni2hao", "NIHAO", "ni hao",
+            "你hao", "nihaoq", "a".repeat(65),
+        )) {
+            assertFalse(raw, PinyinCorrection.isFullySegmentable(raw))
+        }
+    }
+
+    @Test fun `long unsegmentable screenshots reach their target with relaxed generation`() {
+        for (raw in listOf("rangwokabkamriuejiucuo", "rangwokabkamriuejiucup")) {
+            assertFalse(raw, PinyinCorrection.isFullySegmentable(raw))
+            val variants = PinyinCorrection.rankedVariants(
+                raw, "lince", null,
+                diagonalSlope = PinyinCorrection.MODEL_DIAGONAL_SLOPE,
+                maxEdits = CorrectionVariantPolicy.RELAXED_MAX_EDITS,
+                maxFullVariants = CorrectionVariantPolicy.RELAXED_MAX_FULL_VARIANTS,
+                priorInDp = true,
+                priorWeight = CorrectionVariantPolicy.PRIOR_WEIGHT,
+            )
+            assertTrue(raw, variants.any { it.input == "rangwokankanriyejiucuo" })
+            assertTrue(raw, variants.all { it.editCost.isFinite() && it.editCost >= 0.0 })
+            assertTrue(raw, variants.size <= CorrectionVariantPolicy.RELAXED_MAX_FULL_VARIANTS)
+            assertTrue(raw, variants.any { it.editCost > CorrectionVariantPolicy.BASE_PROBE_CAP })
+        }
+    }
+
+    @Test fun `prior in lattice keeps keyboard edit costs and exact prior rerank cost`() {
+        val prior = fixturePrior()
+        val variants = PinyinCorrection.rankedVariants(
+            "niho", "lince", prior,
+            diagonalSlope = PinyinCorrection.DEFAULT_DIAGONAL_SLOPE,
+            maxEdits = CorrectionVariantPolicy.RELAXED_MAX_EDITS,
+            maxFullVariants = CorrectionVariantPolicy.RELAXED_MAX_FULL_VARIANTS,
+            priorInDp = true,
+            priorWeight = CorrectionVariantPolicy.PRIOR_WEIGHT,
+        )
+        assertEquals(1.75, variants.single { it.input == "nihao" }.editCost, 0.0)
+        val plain = PinyinCorrection.rankedVariants(
+            "niho", "lince", prior,
+            diagonalSlope = PinyinCorrection.DEFAULT_DIAGONAL_SLOPE,
+            maxEdits = CorrectionVariantPolicy.RELAXED_MAX_EDITS,
+            maxFullVariants = CorrectionVariantPolicy.RELAXED_MAX_FULL_VARIANTS,
+        )
+        val plainEditCost = plain.associate { it.input to it.editCost }
+        assertTrue(plainEditCost.containsKey("nihao"))
+        for (variant in variants) {
+            plainEditCost[variant.input]?.let {
+                assertEquals(variant.input, it, variant.editCost, 0.0)
+            }
+            val expected = variant.editCost + CorrectionVariantPolicy.PRIOR_WEIGHT *
+                (prior.cost(variant.input) - 3.0 * variant.input.length)
+            assertEquals(variant.input, expected, variant.cost, 0.0)
+        }
+    }
+
+    @Test fun `invalid tuning parameters fail closed to production defaults`() {
+        val defaults = PinyinCorrection.rankedVariants("nihao", "lince")
+        for (invalid in listOf(-1, 9, Int.MIN_VALUE, Int.MAX_VALUE)) {
+            assertEquals(defaults, PinyinCorrection.rankedVariants("nihao", "lince", maxEdits = invalid))
+        }
+        for (invalid in listOf(0, -1, PinyinCorrection.MAX_VARIANTS + 1)) {
+            assertEquals(defaults, PinyinCorrection.rankedVariants(
+                "nihao", "lince", maxFullVariants = invalid,
+            ))
+        }
+        val prior = fixturePrior()
+        val valid = PinyinCorrection.rankedVariants("niho", "lince", prior)
+        for (invalid in listOf(
+            Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, -0.1,
+        )) {
+            assertEquals(valid, PinyinCorrection.rankedVariants(
+                "niho", "lince", prior, priorWeight = invalid,
+            ))
+        }
+        val plain = PinyinCorrection.rankedVariants(
+            "niho", "lince", null, maxEdits = 4, maxFullVariants = 48,
+        )
+        assertEquals(plain, PinyinCorrection.rankedVariants(
+            "niho", "lince", null, maxEdits = 4, maxFullVariants = 48, priorInDp = true,
+        ))
     }
 
     @Test fun `three nearby key errors can be corrected in the same sentence`() {

@@ -30,12 +30,16 @@ internal class PinyinCorrectionSearch(
         allowDoublePinyinLengthEdits: Boolean = false,
         tapResiduals: List<TapResidual>? = null,
         diagonalSlope: Double = PinyinCorrection.DEFAULT_DIAGONAL_SLOPE,
+        maxEdits: Int = PinyinCorrection.MAX_EDITS,
+        maxFullVariants: Int = PinyinCorrection.MAX_FULL_PINYIN_VARIANTS,
+        priorInDp: Boolean = false,
+        priorWeight: Double = CorrectionVariantPolicy.PRIOR_WEIGHT,
     ) = withContext(Dispatchers.Default) {
         val table = if (schema == "lince") prior else null
         ensureActive()
         PinyinCorrection.rankedVariants(
             raw, schema, table, layout, allowDoublePinyinLengthEdits, tapResiduals,
-            diagonalSlope,
+            diagonalSlope, maxEdits, maxFullVariants, priorInDp, priorWeight,
         ) { ensureActive() }
     }
 }

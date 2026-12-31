@@ -978,7 +978,15 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
                 val touchPermit = spatialPermit.value
                 val tapResiduals = if (touchPermit.allowed)
                     spatialLearning.currentBaselineResiduals(raw.text, touchPermit) else null
-                val variants = correctionSearch.rankedVariants(
+                val lince = latest.schema == "lince"
+                val variants = if (lince) correctionSearch.rankedVariants(
+                    raw.text, latest.schema, correctionLayout, '\'' in raw.text, tapResiduals,
+                    diagonalSlope,
+                    maxEdits = CorrectionVariantPolicy.RELAXED_MAX_EDITS,
+                    maxFullVariants = CorrectionVariantPolicy.RELAXED_MAX_FULL_VARIANTS,
+                    priorInDp = true,
+                    priorWeight = CorrectionVariantPolicy.PRIOR_WEIGHT,
+                ) else correctionSearch.rankedVariants(
                     raw.text, latest.schema, correctionLayout, '\'' in raw.text, tapResiduals,
                     diagonalSlope,
                 )
@@ -989,7 +997,13 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
                     live.schema != latest.schema) return@launch
                 val liveRaw = Native.rawInput(live.generation, live.revision) ?: return@launch
                 if (liveRaw.text != raw.text || liveRaw.caretBytes != raw.caretBytes) return@launch
-                act(19, value = variants.joinToString("\n") { "${it.input}\t${it.editCost}" })
+                val relaxed = CorrectionVariantPolicy.shouldRelax(
+                    modelActive, latest.schema, raw.text,
+                    PinyinCorrection.isFullySegmentable(raw.text),
+                )
+                val payload = CorrectionVariantPolicy.formatPayload(latest.schema, variants, relaxed)
+                if (payload.isEmpty()) return@launch
+                act(19, value = payload)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {

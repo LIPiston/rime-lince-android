@@ -184,7 +184,7 @@ internal object PinyinCorrection {
     const val MAX_DOUBLE_PINYIN_LENGTH_VARIANTS = 16
     const val DEFAULT_DIAGONAL_SLOPE = 0.5
     const val MODEL_DIAGONAL_SLOPE = 0.15
-    private const val MAX_EDITS = 3
+    const val MAX_EDITS = 3
     // Prefer a nearby key completing one syllable over splitting it into several fragments.
     private const val SYLLABLE_COST = 1.25
     private const val MIN_SUBSTITUTION_COST = 0.5
@@ -212,8 +212,11 @@ internal object PinyinCorrection {
     )
     fun supports(schema: String) = schema in schemas
 
-    /** Syntactic segmentability only; a legal spelling can still be the wrong word. */
-    fun fullySegmentable(raw: String): Boolean {
+    /**
+     * Syntactic segmentability only; a legal spelling can still be the wrong word.
+     * Exact spelling check: every apostrophe-delimited part must be fully covered by valid syllables.
+     */
+    fun isFullySegmentable(raw: String): Boolean {
         if (raw.isEmpty() || raw.length > 64 || raw.any { it !in 'a'..'z' && it != '\'' }) return false
         return raw.split('\'').all { part ->
             if (part.isEmpty()) return@all false
@@ -227,6 +230,9 @@ internal object PinyinCorrection {
             reachable[part.length]
         }
     }
+
+    /** Kept for existing callers; identical to [isFullySegmentable]. */
+    fun fullySegmentable(raw: String): Boolean = isFullySegmentable(raw)
 
     // Standard QWERTY fallback.
     private val positions = buildMap {
@@ -293,6 +299,10 @@ internal object PinyinCorrection {
                        allowDoublePinyinLengthEdits: Boolean = false,
                        tapResiduals: List<TapResidual>? = null,
                        diagonalSlope: Double = DEFAULT_DIAGONAL_SLOPE,
+                       maxEdits: Int = MAX_EDITS,
+                       maxFullVariants: Int = MAX_FULL_PINYIN_VARIANTS,
+                       priorInDp: Boolean = false,
+                       priorWeight: Double = 0.1,
                        checkActive: () -> Unit = {}): List<Variant> {
         checkActive()
         if (!supports(schema) || raw.length !in (if (schema == "lince") 3 else 2)..24 || raw.any { it !in 'a'..'z' && it != '\'' } ||
@@ -302,14 +312,20 @@ internal object PinyinCorrection {
         val residuals = validatedResiduals(raw, tapResiduals)
         val slope = if (diagonalSlope.isFinite() && diagonalSlope >= 0.0) diagonalSlope else DEFAULT_DIAGONAL_SLOPE
         if (!double) {
-            val variants = fullPinyinVariants(raw, checkActive, layout, residuals, slope)
+            // Invalid tuning values fail closed to the production defaults.
+            val edits = if (maxEdits in 0..8) maxEdits else MAX_EDITS
+            val variantsLimit = if (maxFullVariants in 1..MAX_VARIANTS) maxFullVariants
+                else MAX_FULL_PINYIN_VARIANTS
+            val weight = if (priorWeight.isFinite() && priorWeight >= 0.0) priorWeight else 0.1
+            val variants = fullPinyinVariants(raw, checkActive, layout, residuals, slope,
+                edits, variantsLimit, prior, priorInDp, weight)
             if (prior == null) return variants
             // Keep the strongest keyboard path first: a short native budget may end
             // before the prior's order reaches it. Use the prior for the remaining
             // probes only; it is deliberately absent from final Chinese scoring.
             val ranked = variants.map { variant ->
                 checkActive()
-                variant.copy(cost = variant.editCost + 0.1 *
+                variant.copy(cost = variant.editCost + weight *
                     (prior.cost(variant.input) - 3.0 * variant.input.length))
             }
             return ranked.take(1) + ranked.drop(1).sortedBy { it.cost }
@@ -382,10 +398,158 @@ internal object PinyinCorrection {
         }
     }
 
-    private data class SyllableEdit(val end: Int, val text: String, val cost: Double, val edits: Int)
+    private data class SyllableEdit(
+        val end: Int,
+        val text: String,
+        val cost: Double,
+        val edits: Int,
+        val priorId: Int = -1,
+    )
 
-    // Search the small syllable lexicon directly instead of allocating every possible
-    // insertion/replacement string (almost all of which are not valid syllables).
+    private class DpState(
+        val key: String,
+        var cost: Double,
+        var row: Int,
+        var priorUnits: Int,
+        var rank: Double,
+    ) {
+        var heapIndex = -1
+    }
+
+    private fun rankOf(
+        cost: Double,
+        priorUnits: Int,
+        length: Int,
+        priorActive: Boolean,
+        priorWeight: Double,
+    ): Double = if (!priorActive) cost
+    else if (priorUnits < 0) Double.POSITIVE_INFINITY
+    else cost + priorWeight * (priorUnits / 256.0 - 3.0 * length)
+
+    /**
+     * Bounded top-K bucket. [limit] is small (32..64): a binary max-heap keeps the worst
+     * retained entry at the root, so a candidate worse than the current K-th entry is dropped
+     * before any map/state allocation. Rank only improves as better paths arrive, so dropping
+     * a non-top-K spelling is exact: a later better path to the same spelling re-enters.
+     */
+    private class DpBucket(private val limit: Int) {
+        private val map = HashMap<String, DpState>((limit * 4) / 3 + 8)
+        private val heap = arrayOfNulls<DpState>(limit)
+        var size = 0
+            private set
+
+        fun stateAt(index: Int): DpState = heap[index]!!
+
+        private fun isWorse(a: DpState, b: DpState): Boolean {
+            val cmp = a.rank.compareTo(b.rank)
+            return cmp > 0 || (cmp == 0 && a.key > b.key)
+        }
+
+        private fun isBetter(rank: Double, key: String, other: DpState): Boolean {
+            val cmp = rank.compareTo(other.rank)
+            return cmp < 0 || (cmp == 0 && key < other.key)
+        }
+
+        private fun swap(a: Int, b: Int) {
+            val first = heap[a]!!
+            val second = heap[b]!!
+            heap[a] = second
+            heap[b] = first
+            second.heapIndex = a
+            first.heapIndex = b
+        }
+
+        private fun siftUp(index: Int) {
+            var child = index
+            while (child > 0) {
+                val parent = (child - 1) ushr 1
+                if (!isWorse(heap[child]!!, heap[parent]!!)) break
+                swap(child, parent)
+                child = parent
+            }
+        }
+
+        private fun siftDown(index: Int) {
+            var parent = index
+            while (true) {
+                val left = parent * 2 + 1
+                if (left >= size) break
+                val right = left + 1
+                var worst = left
+                if (right < size && isWorse(heap[right]!!, heap[left]!!)) worst = right
+                if (!isWorse(heap[worst]!!, heap[parent]!!)) break
+                swap(worst, parent)
+                parent = worst
+            }
+        }
+
+        fun add(key: String, cost: Double, row: Int, priorUnits: Int, rank: Double) {
+            val existing = map[key]
+            if (existing != null) {
+                val cmp = rank.compareTo(existing.rank)
+                if (cmp < 0 || (cmp == 0 && cost < existing.cost)) {
+                    existing.cost = cost
+                    existing.row = row
+                    existing.priorUnits = priorUnits
+                    existing.rank = rank
+                    siftDown(existing.heapIndex)
+                }
+                return
+            }
+            if (size < limit) {
+                val state = DpState(key, cost, row, priorUnits, rank)
+                map[key] = state
+                state.heapIndex = size
+                heap[size] = state
+                size++
+                siftUp(state.heapIndex)
+                return
+            }
+            val worst = heap[0]!!
+            if (!isBetter(rank, key, worst)) return
+            map.remove(worst.key)
+            val state = DpState(key, cost, row, priorUnits, rank)
+            map[key] = state
+            heap[0] = state
+            state.heapIndex = 0
+            siftDown(0)
+        }
+    }
+
+    private val dpStateOrder = Comparator<DpState> { a, b ->
+        val cmp = a.rank.compareTo(b.rank)
+        if (cmp != 0) cmp else a.key.compareTo(b.key)
+    }
+
+    private fun editableMatch(
+        part: String,
+        partIsSyllable: Boolean,
+        value: String,
+        end: Int,
+        cost: Double,
+        prior: PinyinCorrectionPrior?,
+        cachePriorId: Boolean,
+    ): SyllableEdit {
+        // For equally close keys, retain the onset of a valid syllable or short fragment.
+        // Longer invalid fragments may have a mistyped onset or span several syllables,
+        // so do not anchor their first key.
+        val initialCost = if (part[0] != value[0]) {
+            (if (partIsSyllable) 0.125 else if (part.length <= 2) 0.0625 else 0.0) +
+                (if (part[0] !in "aeiouv" && value[0] in "aeiouv") 0.25 else 0.0)
+        } else 0.0
+        val id = if (cachePriorId) prior?.syllableId(value) ?: -1 else -1
+        return SyllableEdit(end, value, cost + initialCost + SYLLABLE_COST, 1, id)
+    }
+
+    private fun oneCharInsertion(part: String, value: String): Boolean {
+        val length = part.length
+        if (value.length != length + 1) return false
+        var i = 0
+        while (i < length && part[i] == value[i]) i++
+        while (i < length && part[i] == value[i + 1]) i++
+        return i == length
+    }
+
     private fun syllableEditCost(
         raw: String,
         target: String,
@@ -431,61 +595,187 @@ internal object PinyinCorrection {
         }
     }
 
+    // Generate the small set of one-edit candidate spellings and look them up in the
+    // syllable set, instead of testing every same-length syllable against every fragment.
+    private fun syllableMatches(
+        raw: String,
+        start: Int,
+        layout: CorrectionKeyLayout?,
+        residuals: List<TapResidual>?,
+        diagonalSlope: Double,
+        prior: PinyinCorrectionPrior?,
+        cachePriorId: Boolean,
+    ): MutableList<SyllableEdit> {
+        val matches = ArrayList<SyllableEdit>(24)
+        if (raw[start] == '\'') {
+            matches.add(SyllableEdit(start + 1, "'", 0.0, 0, -2))
+            return matches
+        }
+        val alphabet = "abcdefghijklmnopqrstuvwxyz"
+        val boundary = raw.indexOf('\'', start).let { if (it < 0) raw.length else it }
+        for (end in start + 1..minOf(boundary, start + 7)) {
+            val part = raw.substring(start, end)
+            val length = part.length
+            val partIsSyllable = part in syllables
+            if (partIsSyllable) {
+                val id = if (cachePriorId) prior?.syllableId(part) ?: -1 else -1
+                matches.add(SyllableEdit(end, part, SYLLABLE_COST, 0, id))
+            }
+            // Same-length edits: single substitution or adjacent transposition.
+            if (length in 1..MAX_SYLLABLE_LENGTH) {
+                for (i in 0 until length) {
+                    val from = part[i]
+                    val prefix = part.substring(0, i)
+                    val suffix = part.substring(i + 1)
+                    for (c in alphabet) {
+                        if (c == from) continue
+                        val d = distance(from, c, layout)
+                        if (d > 2.0) continue
+                        val candidate = prefix + c + suffix
+                        if (candidate !in syllables) continue
+                        val base = 1.0 + (d - 1.0) * diagonalSlope
+                        val cost = substitutionCost(base, from, c,
+                            residuals?.getOrNull(start + i), layout)
+                        matches.add(editableMatch(part, partIsSyllable, candidate, end, cost, prior, cachePriorId))
+                    }
+                    if (i + 1 < length) {
+                        val next = part[i + 1]
+                        if (next != from) {
+                            val candidate = part.substring(0, i) + next + from + part.substring(i + 2)
+                            if (candidate in syllables) {
+                                matches.add(editableMatch(part, partIsSyllable, candidate, end,
+                                    fullPinyinCosts.transposition, prior, cachePriorId))
+                            }
+                        }
+                    }
+                }
+            }
+            // Deletion: remove one byte (first mismatch is always at the deleted byte or
+            // the first duplicate it collapses into; syllableEditCost computes that exactly).
+            if (length >= 2 && length - 1 <= MAX_SYLLABLE_LENGTH) {
+                for (i in 0 until length) {
+                    if (i > 0 && part[i] == part[i - 1]) continue
+                    val candidate = part.substring(0, i) + part.substring(i + 1)
+                    if (candidate !in syllables) continue
+                    val cost = syllableEditCost(part, candidate, layout, residuals, start, diagonalSlope) ?: continue
+                    matches.add(editableMatch(part, partIsSyllable, candidate, end, cost, prior, cachePriorId))
+                }
+            }
+            // Insertion: either generate every one-byte insertion or scan the shorter
+            // destination bucket, whichever is cheaper.
+            val insertedLength = length + 1
+            if (insertedLength <= MAX_SYLLABLE_LENGTH) {
+                val bucket = syllablesByLength[insertedLength]
+                if (bucket.size <= alphabet.length * insertedLength) {
+                    for (value in bucket) {
+                        if (!oneCharInsertion(part, value)) continue
+                        matches.add(editableMatch(part, partIsSyllable, value, end,
+                            fullPinyinCosts.insertion, prior, cachePriorId))
+                    }
+                } else {
+                    for (i in 0..length) {
+                        val prefix = part.substring(0, i)
+                        val suffix = part.substring(i)
+                        for (c in alphabet) {
+                            if (i > 0 && part[i - 1] == c) continue
+                            val candidate = prefix + c + suffix
+                            if (candidate !in syllables) continue
+                            matches.add(editableMatch(part, partIsSyllable, candidate, end,
+                                fullPinyinCosts.insertion, prior, cachePriorId))
+                        }
+                    }
+                }
+            }
+        }
+        return matches
+    }
+
     private fun fullPinyinVariants(
         raw: String,
         checkActive: () -> Unit,
         layout: CorrectionKeyLayout?,
         residuals: List<TapResidual>?,
         diagonalSlope: Double,
+        maxEdits: Int,
+        maxFullVariants: Int,
+        prior: PinyinCorrectionPrior?,
+        priorInDp: Boolean,
+        priorWeight: Double,
     ): List<Variant> {
         // A bounded lattice combines local edits across syllables, including inputs whose
         // intermediate spelling is still invalid. Each bucket retains separate edit budgets.
-        val paths = Array(raw.length + 1) { Array(MAX_EDITS + 1) { mutableMapOf<String, Double>() } }
-        paths[0][0][""] = 0.0
+        val priorTable = if (priorInDp) prior else null
+        val priorActive = priorTable != null
+        val bands = Array(raw.length + 1) { arrayOfNulls<DpBucket>(maxEdits + 1) }
+        val initial = DpBucket(maxFullVariants)
+        initial.add("", 0.0, 0, 0, 0.0)
+        bands[0][0] = initial
         for (start in raw.indices) {
             checkActive()
-            val matches = mutableListOf<SyllableEdit>()
-            if (raw[start] == '\'') {
-                matches.add(SyllableEdit(start + 1, "'", 0.0, 0))
-            } else {
-                val boundary = raw.indexOf('\'', start).let { if (it < 0) raw.length else it }
-                for (end in start + 1..minOf(boundary, start + 7)) {
-                    val part = raw.substring(start, end)
-                    if (part in syllables) matches.add(SyllableEdit(end, part, SYLLABLE_COST, 0))
-                    for (length in maxOf(1, part.length - 1)..part.length + 1) {
-                        for (value in syllablesByLength[length].orEmpty()) {
-                            val cost = syllableEditCost(part, value, layout, residuals, start, diagonalSlope) ?: continue
-                            // For equally close keys, retain the onset of a valid syllable
-                            // or short fragment. Longer invalid fragments may have a mistyped
-                            // onset or span several syllables, so do not anchor their first key.
-                            val initialCost = if (part.first() != value.first()) {
-                                (if (part in syllables) 0.125 else if (part.length <= 2) 0.0625 else 0.0) +
-                                    (if (part.first() !in "aeiouv" && value.first() in "aeiouv") 0.25 else 0.0)
-                            } else 0.0
-                            matches.add(SyllableEdit(end, value, cost + initialCost + SYLLABLE_COST, 1))
+            val matches = syllableMatches(raw, start, layout, residuals, diagonalSlope,
+                priorTable, priorActive)
+            for (used in 0..maxEdits) {
+                checkActive()
+                val bucket = bands[start][used] ?: continue
+                for (index in 0 until bucket.size) {
+                    val state = bucket.stateAt(index)
+                    val prefix = state.key
+                    for (match in matches) {
+                        val nextUsed = used + match.edits
+                        if (nextUsed > maxEdits) continue
+                        val nextLength = prefix.length + match.text.length
+                        if (nextLength > 25) continue
+                        val nextCost = state.cost + match.cost
+                        var nextRow = 0
+                        var nextPrior = 0
+                        if (priorTable != null) {
+                            if (match.text == "'") {
+                                nextRow = state.row
+                                nextPrior = state.priorUnits
+                            } else if (state.priorUnits >= 0 && match.priorId >= 0) {
+                                nextRow = match.priorId + 1
+                                nextPrior = state.priorUnits +
+                                    priorTable.pairCostUnits(state.row, match.priorId)
+                            } else {
+                                nextRow = -1
+                                nextPrior = -1
+                            }
                         }
+                        val nextRank = rankOf(nextCost, nextPrior, nextLength,
+                            priorActive, priorWeight)
+                        val value = prefix + match.text
+                        var target = bands[match.end][nextUsed]
+                        if (target == null) {
+                            target = DpBucket(maxFullVariants)
+                            bands[match.end][nextUsed] = target
+                        }
+                        target.add(value, nextCost, nextRow, nextPrior, nextRank)
                     }
                 }
-            }
-            for (used in 0..MAX_EDITS) {
-                checkActive()
-                val best = paths[start][used].entries.sortedWith(compareBy({ it.value }, { it.key }))
-                    .take(MAX_FULL_PINYIN_VARIANTS)
-                for ((prefix, cost) in best) for (match in matches) {
-                    if (used + match.edits > MAX_EDITS || prefix.length + match.text.length > 25) continue
-                    val bucket = paths[match.end][used + match.edits]
-                    val value = prefix + match.text
-                    bucket[value] = minOf(bucket[value] ?: Double.POSITIVE_INFINITY, cost + match.cost)
-                }
-                paths[start][used].clear()
+                bands[start][used] = null
             }
         }
-        val results = mutableMapOf<String, Double>()
-        paths.last().forEach { bucket -> bucket.forEach { (value, cost) ->
-            if (value != raw && value.length in 2..25) results[value] = minOf(results[value] ?: Double.POSITIVE_INFINITY, cost)
-        } }
-        return results.entries.sortedWith(compareBy({ it.value }, { it.key })).take(MAX_FULL_PINYIN_VARIANTS)
-            .map { Variant(it.key, it.value, keyboardEditCost(raw, it.key, layout, residuals, diagonalSlope)) }
+        val results = DpBucket(maxFullVariants)
+        for (used in 0..maxEdits) {
+            val bucket = bands[raw.length][used] ?: continue
+            for (index in 0 until bucket.size) {
+                val state = bucket.stateAt(index)
+                val value = state.key
+                if (value == raw || value.length !in 2..25) continue
+                results.add(value, state.cost, state.row, state.priorUnits, state.rank)
+            }
+        }
+        val ranked = ArrayList<DpState>(results.size)
+        for (index in 0 until results.size) ranked.add(results.stateAt(index))
+        ranked.sortWith(dpStateOrder)
+        val limit = minOf(ranked.size, maxFullVariants)
+        val out = ArrayList<Variant>(limit)
+        for (index in 0 until limit) {
+            val state = ranked[index]
+            out.add(Variant(state.key, state.cost,
+                keyboardEditCost(raw, state.key, layout, residuals, diagonalSlope)))
+        }
+        return out
     }
 
     // The search's syllable-count penalty prunes fragmented spellings, but must
@@ -498,31 +788,39 @@ internal object PinyinCorrection {
         diagonalSlope: Double,
     ): Double {
         val costs = fullPinyinCosts
-        val dp = Array(raw.length + 1) { DoubleArray(target.length + 1) { Double.POSITIVE_INFINITY } }
-        dp[0][0] = 0.0
-        fun deletion(i: Int): Double {
+        val rawLength = raw.length
+        val targetLength = target.length
+        // The deletion cost only depends on the raw byte, not on the target prefix.
+        val deletions = DoubleArray(rawLength)
+        for (i in 0 until rawLength) {
             val c = raw[i]
-            if (c == '\'') return Double.POSITIVE_INFINITY
+            deletions[i] = if (c == '\'') Double.POSITIVE_INFINITY
             // Search gives repeated taps an early probe, but decoded ranking treats
             // repeated and nearby accidental extras alike. A cheap search edge
             // alone is not evidence for deleting a letter from the final sentence.
-            if (raw.getOrNull(i - 1) == c || raw.getOrNull(i + 1) == c) return costs.nearbyDeletion
-            return if (raw.getOrNull(i - 1)?.let { distance(c, it, layout) <= 2.0 } == true ||
-                raw.getOrNull(i + 1)?.let { distance(c, it, layout) <= 2.0 } == true) costs.nearbyDeletion else costs.deletion
+            else if (raw.getOrNull(i - 1) == c || raw.getOrNull(i + 1) == c) costs.nearbyDeletion
+            else if (raw.getOrNull(i - 1)?.let { distance(c, it, layout) <= 2.0 } == true ||
+                raw.getOrNull(i + 1)?.let { distance(c, it, layout) <= 2.0 } == true) costs.nearbyDeletion
+            else costs.deletion
         }
-        for (i in 0..raw.length) for (j in 0..target.length) {
+        val dp = Array(rawLength + 1) { DoubleArray(targetLength + 1) { Double.POSITIVE_INFINITY } }
+        dp[0][0] = 0.0
+        for (i in 0..rawLength) for (j in 0..targetLength) {
             val cost = dp[i][j]
-            if (i < raw.length) dp[i + 1][j] = minOf(dp[i + 1][j], cost + deletion(i))
-            if (j < target.length && target[j] != '\'')
+            if (i < rawLength) dp[i + 1][j] = minOf(dp[i + 1][j], cost + deletions[i])
+            if (j < targetLength && target[j] != '\'')
                 dp[i][j + 1] = minOf(dp[i][j + 1], cost + costs.insertion)
-            if (i < raw.length && j < target.length) {
-                val d = distance(raw[i], target[j], layout)
-                val substitution = if (raw[i] == target[j]) 0.0 else if (d <= 2.0)
-                    substitutionCost(1.0 + (d - 1.0) * diagonalSlope, raw[i], target[j],
-                        residuals?.getOrNull(i), layout)
+            if (i < rawLength && j < targetLength) {
+                val same = raw[i] == target[j]
+                val substitution = if (same) 0.0 else {
+                    val d = distance(raw[i], target[j], layout)
+                    if (d <= 2.0)
+                        substitutionCost(1.0 + (d - 1.0) * diagonalSlope, raw[i], target[j],
+                            residuals?.getOrNull(i), layout)
                     else Double.POSITIVE_INFINITY
+                }
                 dp[i + 1][j + 1] = minOf(dp[i + 1][j + 1], cost + substitution)
-                if (i + 1 < raw.length && j + 1 < target.length && raw[i] != '\'' && raw[i + 1] != '\'' &&
+                if (i + 1 < rawLength && j + 1 < targetLength && raw[i] != '\'' && raw[i + 1] != '\'' &&
                     raw[i] == target[j + 1] && raw[i + 1] == target[j])
                     dp[i + 2][j + 2] = minOf(dp[i + 2][j + 2], cost + costs.transposition)
             }
@@ -549,5 +847,9 @@ internal object PinyinCorrection {
         ya yan yang yao ye yi yin ying yo yong you yu yuan yue yun
         za zai zan zang zao ze zei zen zeng zha zhai zhan zhang zhao zhe zhei zhen zheng zhi zhong zhou zhu zhua zhuai zhuan zhuang zhui zhun zhuo zi zong zou zu zuan zui zun zuo
     """).trim().split(Regex("\\s+")).toSet()
-    private val syllablesByLength = syllables.groupBy { it.length }
+    private const val MAX_SYLLABLE_LENGTH = 6
+    private val syllablesByLength: Array<List<String>> = run {
+        val grouped = syllables.groupBy { it.length }
+        Array(MAX_SYLLABLE_LENGTH + 1) { length -> grouped[length] ?: emptyList() }
+    }
 }
