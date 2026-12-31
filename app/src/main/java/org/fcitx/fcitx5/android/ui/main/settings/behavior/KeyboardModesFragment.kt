@@ -125,7 +125,7 @@ class KeyboardModesFragment : PaddingPreferenceFragment() {
             key = internal.floatingModeEnabled.key
             setTitle(R.string.floating_keyboard_enabled)
             setSummary(R.string.floating_keyboard_enabled_summary)
-            setDefaultValue(false)
+            setDefaultValue(internal.floatingModeEnabled.defaultValue)
             isIconSpaceReserved = false
             isSingleLineTitle = false
             setOnPreferenceChangeListener { _, newValue ->
@@ -138,7 +138,7 @@ class KeyboardModesFragment : PaddingPreferenceFragment() {
             key = internal.autoFloatingLandscape.key
             setTitle(R.string.auto_floating_landscape)
             setSummary(R.string.auto_floating_landscape_summary)
-            setDefaultValue(false)
+            setDefaultValue(internal.autoFloatingLandscape.defaultValue)
             isIconSpaceReserved = false
             isSingleLineTitle = false
         }

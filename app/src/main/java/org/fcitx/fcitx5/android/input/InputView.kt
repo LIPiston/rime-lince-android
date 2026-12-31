@@ -1809,6 +1809,12 @@ class InputView(
     // 当前浮动是否由「横屏自动浮动」规则触发（而非用户手动）。只有自动触发的浮动才会在
     // 转回竖屏时被自动收回；用户手动开的浮动不受此规则影响。
     private var autoFloatingActive = false
+    private val autoFloatingLandscapePreferenceListener =
+        SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == autoFloatingLandscapePref.key) {
+                post { applyAutoFloatingForOrientation() }
+            }
+        }
     private var oneHandWidthPortraitRatioPref by internalPrefs.oneHandKeyboardWidthPortraitRatio
     private var oneHandWidthLandscapeRatioPref by internalPrefs.oneHandKeyboardWidthLandscapeRatio
     private var oneHandWidthRatioLegacyPref by internalPrefs.oneHandKeyboardWidthRatio
@@ -1866,6 +1872,8 @@ class InputView(
     private val isLayoutLandscape: Boolean
         get() {
             if (isLandscapeOrientation) return true
+            // 浮动形态下按键区是窄卡片，不能触发分体或其横屏布局参数。
+            if (isEffectiveFloating) return false
 
             if (!splitKeyboardUseLandscapeLayout.getValue()) return false
 
@@ -2765,11 +2773,12 @@ class InputView(
             isFloating = false
             resolveOneHandWidth()
         }
-        // 「横屏时自动使用浮动键盘」：仅在用户未手动开浮动/单手时介入。这里是 InputView
-        // 刚创建（含转屏后由框架重建）的路径，直接设 isFloating 标记即可——随后的
-        // updateFloatingState() 会据此布局；不走 toggleFloatingMode（init 期视图尚未成型，
-        // 且不应写回偏好）。标记 autoFloatingActive，使其在转回竖屏时能被自动收回。
+        // 「横屏时自动使用浮动键盘」：仅在用户未手动开浮动/单手、且未开启分体键盘时介入。
+        // 这里是 InputView 刚创建（含转屏后由框架重建）的路径，直接设 isFloating 标记即可——
+        // 随后的 updateFloatingState() 会据此布局；不走 toggleFloatingMode（init 期视图尚未
+        // 成型，且不应写回偏好）。标记 autoFloatingActive，使其在转回竖屏时能被自动收回。
         if (autoFloatingLandscapePref.getValue() && isLandscapeOrientation &&
+            !keyboardPrefs.splitKeyboardEnabled.getValue() &&
             !isFloating && !isOneHanded
         ) {
             isFloating = true
@@ -2778,20 +2787,27 @@ class InputView(
     }
 
     /**
-     * 响应屏幕方向变化，应用「横屏时自动使用浮动键盘」规则。
+     * 响应屏幕方向或相关设置变化，应用「横屏时自动使用浮动键盘」规则。
      *
      * 用于 InputView 被复用（未随转屏重建）时的路径；重建路径由
      * [restoreFloatingAndOneHandState] 覆盖。只改运行时形态、不写回偏好
      * （[toggleFloatingMode] persist=false）。单手与调整模式下不介入。
+     * 分体键盘开启或自动浮动开关关闭时，收回自动触发的浮动；用户手动形态保持不变。
      */
     private fun applyAutoFloatingForOrientation() {
         if (isAdjustingMode) return
-        val enabled = autoFloatingLandscapePref.getValue()
+        val enabled = autoFloatingLandscapePref.getValue() &&
+            !keyboardPrefs.splitKeyboardEnabled.getValue()
         if (isLandscapeOrientation) {
-            // 进入横屏：规则开启、且当前既非浮动也非单手时自动切到浮动。
-            if (enabled && !isFloating && !isOneHanded) {
-                autoFloatingActive = true
-                toggleFloatingMode(persist = false)
+            if (enabled) {
+                // 进入横屏（或规则重新允许）：当前既非浮动也非单手时自动切到浮动。
+                if (!isFloating && !isOneHanded) {
+                    autoFloatingActive = true
+                    toggleFloatingMode(persist = false)
+                }
+            } else if (autoFloatingActive) {
+                autoFloatingActive = false
+                if (isFloating) toggleFloatingMode(persist = false)
             }
         } else {
             // 回到竖屏：只收回「自动开」的浮动，用户手动开的浮动保留。
@@ -3356,6 +3372,9 @@ class InputView(
             kawaiiBar.setFloatingState(isEffectiveFloating)
             updateKeyboardSize()
             service.updateFullscreenMode()
+            if (key == keyboardPrefs.splitKeyboardEnabled.key) {
+                applyAutoFloatingForOrientation()
+            }
         }
     }
 
@@ -4122,6 +4141,8 @@ class InputView(
         floatingHandlesWereEffective = false
         internalPrefs.autoHideFloatingMoveHandle.sharedPreferences
             .unregisterOnSharedPreferenceChangeListener(autoHideMoveHandlePreferenceListener)
+        internalPrefs.autoFloatingLandscape.sharedPreferences
+            .unregisterOnSharedPreferenceChangeListener(autoFloatingLandscapePreferenceListener)
         // 视图即将销毁：取消缩放手柄的按帧提交回调并清空挂起尺寸。
         // 这里不 flush——detach 时提交出来的几何没有任何意义（视图随即被换掉），却会在拆解
         // 过程中触碰 windowManager 并往已 detach 的 keyboardView 上 post 任务；但回调和
@@ -4166,6 +4187,8 @@ class InputView(
         panelPreloader.start()
         internalPrefs.autoHideFloatingMoveHandle.sharedPreferences
             .registerOnSharedPreferenceChangeListener(autoHideMoveHandlePreferenceListener)
+        internalPrefs.autoFloatingLandscape.sharedPreferences
+            .registerOnSharedPreferenceChangeListener(autoFloatingLandscapePreferenceListener)
         if (autoHideFloatingMoveHandlePref && isEffectiveFloating) {
             showFloatingMoveHandle()
         } else {

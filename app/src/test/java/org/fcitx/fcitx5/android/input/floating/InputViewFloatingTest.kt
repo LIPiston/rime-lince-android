@@ -33,6 +33,7 @@ import org.fcitx.fcitx5.android.input.InputView
 import org.fcitx.fcitx5.android.input.KeyboardDismissalGuideView
 import org.fcitx.fcitx5.android.input.OneHandGeometry
 import org.fcitx.fcitx5.android.input.keyboard.KeyboardWindow
+import org.fcitx.fcitx5.android.input.keyboard.LayoutVariant
 import org.fcitx.fcitx5.android.input.preedit.PreeditComponent
 import org.fcitx.fcitx5.android.input.bar.KawaiiBarComponent
 import org.fcitx.fcitx5.android.input.wm.InputWindowManager
@@ -295,6 +296,61 @@ class InputViewFloatingTest {
             input.keyboardView.translationX.toInt() + input.keyboardView.width,
             input.keyboardView.translationY.toInt() + input.keyboardView.height),
             ReflectionHelpers.getField<Rect>(chrome.frame, "target"))
+    }
+
+    @Test @Config(qualifiers = "w851dp-h393dp-land-xhdpi")
+    fun landscapeAutoFloatingDoesNotPersistManualFloatingPreference() {
+        create(floating = false, autoFloating = true)
+        assertTrue(input.isFloating)
+        assertFalse(prefs.floatingModeEnabled.getValue())
+    }
+
+    @Test @Config(qualifiers = "w851dp-h393dp-land-xhdpi")
+    fun disablingAutoFloatingInLandscapeExitsAutomaticFloating() {
+        create(floating = false, autoFloating = true)
+        attachToWindow()
+        assertTrue(input.isFloating)
+        prefs.autoFloatingLandscape.setValue(false)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertFalse(input.isFloating)
+        assertFalse(prefs.floatingModeEnabled.getValue())
+    }
+
+    @Test @Config(qualifiers = "w851dp-h393dp-land-xhdpi")
+    fun landscapeAutoFloatingYieldsToEnabledSplitKeyboard() {
+        create(floating = false, autoFloating = true, split = true)
+        assertFalse(input.isFloating)
+        assertFalse(prefs.floatingModeEnabled.getValue())
+        attachToWindow()
+        shadowOf(Looper.getMainLooper()).idle()
+        layout()
+        val keyboard = (wm.getEssentialWindow(KeyboardWindow) as KeyboardWindow).currentKeyboard!!
+        assertEquals(LayoutVariant.Split, ReflectionHelpers.getField(keyboard, "currentLayoutVariant"))
+    }
+
+    @Test @Config(qualifiers = "w851dp-h393dp-land-xhdpi")
+    fun enabledSplitKeyboardExitsAutomaticLandscapeFloating() {
+        create(floating = false, autoFloating = true)
+        assertTrue(input.isFloating)
+        AppPrefs.getInstance().keyboard.splitKeyboardEnabled.setValue(true)
+        shadowOf(Looper.getMainLooper()).idle()
+        layout()
+        assertFalse(input.isFloating)
+        assertFalse(prefs.floatingModeEnabled.getValue())
+        val keyboard = (wm.getEssentialWindow(KeyboardWindow) as KeyboardWindow).currentKeyboard!!
+        assertEquals(LayoutVariant.Split, ReflectionHelpers.getField(keyboard, "currentLayoutVariant"))
+    }
+
+    @Test @Config(qualifiers = "w851dp-h393dp-land-xhdpi")
+    fun floatingKeyboardSuppressesSplitLayout() {
+        // Floating landscape width is ~314dp; a 300dp threshold would otherwise split the card.
+        AppPrefs.getInstance().keyboard.splitKeyboardThresholdLandscape.setValue(300)
+        create(floating = true, split = true)
+        attachToWindow()
+        shadowOf(Looper.getMainLooper()).idle()
+        layout()
+        val keyboard = (wm.getEssentialWindow(KeyboardWindow) as KeyboardWindow).currentKeyboard!!
+        assertEquals(LayoutVariant.Docked, ReflectionHelpers.getField(keyboard, "currentLayoutVariant"))
     }
 
     @Test @Config(qualifiers = "w851dp-h393dp-land-xhdpi")
@@ -572,13 +628,14 @@ class InputViewFloatingTest {
         assertEquals(.65f, prefs.oneHandKeyboardWidthLandscapeRatio.getValue(), .0001f)
     }
 
-    private fun create(floating: Boolean = true) {
+    private fun create(floating: Boolean = true, autoFloating: Boolean = false, split: Boolean = false) {
         SplitKeyboardStateManager.init(RuntimeEnvironment.getApplication())
         AppPrefs.getInstance().advanced.disableAnimation.setValue(true)
         AppPrefs.getInstance().advanced.keyboardHeightPercentBase.setValue(KeyboardHeightPercentBase.DisplayMetrics)
         prefs.floatingModeEnabled.setValue(floating)
         prefs.oneHandModeEnabled.setValue(false)
-        prefs.autoFloatingLandscape.setValue(false)
+        prefs.autoFloatingLandscape.setValue(autoFloating)
+        AppPrefs.getInstance().keyboard.splitKeyboardEnabled.setValue(split)
         prefs.floatingKeyboardWidthPortraitRatio.setValue(.7f)
         prefs.floatingKeyboardHeightPortraitRatio.setValue(.22f)
         prefs.floatingKeyboardXPortraitRatio.setValue(.1f)

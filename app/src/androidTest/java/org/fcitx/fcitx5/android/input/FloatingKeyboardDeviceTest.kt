@@ -151,7 +151,8 @@ class FloatingKeyboardDeviceTest {
     private fun record(message: String) = Log.i("FloatingKeyboardDevice", message)
     private fun near(expected: Int, actual: Int) = assertTrue("Expected $expected, got $actual", abs(expected - actual) <= 2)
     private fun trackedKey(key: String): Boolean = key.startsWith("floating_keyboard_") ||
-        key.startsWith("one_hand_") || key in setOf("floating_mode_enabled", "auto_floating_landscape", "auto_hide_floating_move_handle")
+        key.startsWith("one_hand_") || key in setOf("floating_mode_enabled", "auto_floating_landscape",
+        "auto_hide_floating_move_handle", "split_keyboard_enabled")
     private fun restorePreferences(prefs: SharedPreferences, saved: Map<String, *>) {
         val editor = prefs.edit()
         prefs.all.keys.filter(::trackedKey).forEach(editor::remove)
@@ -193,6 +194,8 @@ class FloatingKeyboardDeviceTest {
                 prefs.oneHandModeEnabled.setValue(false)
                 prefs.autoFloatingLandscape.setValue(false)
                 prefs.autoHideFloatingMoveHandle.setValue(false)
+                // Manual split takes precedence over automatic landscape floating.
+                AppPrefs.getInstance().keyboard.splitKeyboardEnabled.setValue(false)
             }
             activity = instrumentation.startActivitySync(Intent(context, RimeImportActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as RimeImportActivity

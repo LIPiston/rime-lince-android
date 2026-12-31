@@ -867,7 +867,7 @@ abstract class BaseKeyboard(
         composeAwareKeys.clear()
 
         layoutOrientation = resources.configuration.orientation
-        val splitKeyboard = splitKeyboardManager.shouldUseSplitKeyboard(resources, width)
+        val splitKeyboard = shouldSplitKeyboard(width)
         // 自动判定结果单独留存：onSizeChanged 靠它判断"这一趟宽度变化是否改变了自动分体
         // 状态"，预览的强制覆盖不该参与那个比较（预览宽度不会自己变到阈值）。
         lastSplitState = splitKeyboard
@@ -3265,9 +3265,13 @@ abstract class BaseKeyboard(
         if (newConfig.orientation != layoutOrientation) postSplitReload()
     }
 
+    private fun shouldSplitKeyboard(widthPx: Int): Boolean =
+        getService()?.inputView?.isFloating != true &&
+            splitKeyboardManager.shouldUseSplitKeyboard(resources, widthPx)
+
     private fun splitStateChanged(widthPx: Int): Boolean =
         layoutVariantOverride == null &&
-            splitKeyboardManager.shouldUseSplitKeyboard(resources, widthPx) != lastSplitState
+            shouldSplitKeyboard(widthPx) != lastSplitState
 
     private fun postSplitReload() {
         if (pendingSplitReload) return

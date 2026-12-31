@@ -46,6 +46,9 @@ object SmartDefaultInitializer {
     /**
      * Get smart defaults based on device type.
      *
+     * Phones keep split off so landscape uses the default automatic floating keyboard;
+     * tablets and foldables keep always-split as their device default.
+     *
      * @return Pair<enable split, threshold dp>
      */
     fun getSmartDefaults(deviceType: DeviceType): Pair<Boolean, Int> {
@@ -56,14 +59,14 @@ object SmartDefaultInitializer {
             // Foldable: enabled + balanced threshold for inner/outer screens
             DeviceType.FOLDABLE -> true to 440
 
-            // Large phone: enabled + high threshold, split in landscape only
-            DeviceType.LARGE_PHONE -> true to 520
+            // Large phone: disabled by default; threshold kept for manual split
+            DeviceType.LARGE_PHONE -> false to 520
 
-            // Small phone: enabled + higher threshold, rarely split
-            DeviceType.SMALL_PHONE -> true to 500
+            // Small phone: disabled by default; threshold kept for manual split
+            DeviceType.SMALL_PHONE -> false to 500
 
-            // Standard phone: enabled + standard threshold
-            DeviceType.PHONE -> true to 470
+            // Standard phone: disabled by default; threshold kept for manual split
+            DeviceType.PHONE -> false to 470
         }
     }
 }

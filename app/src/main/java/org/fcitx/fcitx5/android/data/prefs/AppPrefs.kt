@@ -82,14 +82,14 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
         val oneHandModeEnabled = bool("one_hand_mode_enabled", false)
 
         /**
-         * 横屏时自动使用浮动键盘（竖屏恢复停靠）。
+         * 横屏时自动使用浮动键盘（竖屏恢复停靠），默认开启。
          *
          * 与 [floatingModeEnabled] 是两回事：后者记录**用户手动**选择的键盘形态，
          * 前者只是一个「横屏自动切过去」的规则。因此自动切换只改运行时的 `isFloating`，
          * 不写回 [floatingModeEnabled]——否则一次横屏就把用户的选择永久改写成浮动，
-         * 转回竖屏再也恢复不了停靠。
+         * 转回竖屏再也恢复不了停靠。用户开启分体键盘时自动浮动让位，保留分体选择。
          */
-        val autoFloatingLandscape = bool("auto_floating_landscape", false)
+        val autoFloatingLandscape = bool("auto_floating_landscape", true)
         val oneHandKeyboardWidthPortraitRatio = float("one_hand_keyboard_width_portrait_ratio", 0f)
         val oneHandKeyboardWidthLandscapeRatio = float("one_hand_keyboard_width_landscape_ratio", 0f)
         // legacy single (orientation-agnostic) ratio pref kept for one-time migration
@@ -437,7 +437,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
         val splitKeyboardEnabled = switch(
             R.string.split_keyboard_enabled,
             "split_keyboard_enabled",
-            true  // Default enabled; may be adjusted based on device type on first install
+            false  // Default disabled; first install enables it for tablets/foldables only
         )
 
         // The shared values seed both orientations for older preferences and on first install.
