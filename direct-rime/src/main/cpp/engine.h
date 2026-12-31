@@ -76,6 +76,9 @@ public:
     std::vector<std::string> candidateUsageEnter(int64_t generation, int64_t revision, int mask);
     std::vector<std::string> candidateUsageKey(int64_t generation, int64_t revision, int sym, int mask);
     bool deploy();
+    // True only when the live schema enables translator/contextual_suggestions and its
+    // grammar/language <lang>.gram exists in the user or shared data directory.
+    bool contextualModelActive(const std::string& schema);
     // True when the last forced deployment reported failures but left a usable workspace.
     bool deploymentDegraded() const;
     // Strict result for committing a bundled resource transaction; does not create a session.
@@ -256,6 +259,8 @@ private:
     std::set<std::string> pendingOptionNotifications_;
     bool userOptionCacheLoaded_ = false;
     std::map<std::string, std::optional<bool>> userOptionCache_;
+    // Cleared on start/stop/deploy; only the owner reads or writes it.
+    std::map<std::string, bool> contextualModelCache_;
     bool saveOptionFlushFailureLogged_ = false;
     // Preferences only: never retain composition, commits or a prior editor snapshot.
     std::map<std::string, std::string> inputTypePreferences_;

@@ -153,6 +153,8 @@ internal object Native {
     external fun candidateUsage(generation: Long, revision: Long, index: Int, pageLocal: Boolean): Array<String>
     external fun candidateUsageEnter(generation: Long, revision: Long, mask: Int): Array<String>
     external fun rawInput(generation: Long, revision: Long): RawInputState?
+    /** True only when the live schema enables contextual suggestions and its .gram file exists. */
+    external fun contextualModelActive(schema: String): Boolean
     external fun deploy(): Boolean
     /** Strict deployment result without creating an editor session or consuming an input epoch. */
     external fun deploymentSucceeded(): Boolean

@@ -26,10 +26,20 @@ constexpr double maxFullPinyinProbeEditCost = 2.0;
 // Dictionary log weights need a keyboard prior; otherwise a common but less
 // plausible edit can outrank a nearby-key explanation. This is a heuristic.
 constexpr double keyboardCostWeight = 6.0;
+// When the live schema actually enables the contextual language model
+// (translator/contextual_suggestions and an existing grammar/language .gram),
+// the model's own sentence weights already rank words, so the keyboard prior
+// and flip margin can be looser. Otherwise fail closed to the base constants.
+constexpr double contextualKeyboardCostWeight = 4.5;
 // A complete original spelling is already a plausible explanation. Require
 // more than three score points before displacing it; small gains keep the
 // correction available further down without changing the user's blind choice.
 constexpr double wholeOriginalFlipMargin = 3.0;
+constexpr double contextualWholeOriginalFlipMargin = 2.0;
+// With the contextual model active, a correction far below the original top
+// score is noise; skip it. Only applied when a complete original top weight is
+// finite, matching the W15/W16 frozen window semantics.
+constexpr double contextualMaxScoreDropFromOriginalTop = 6.0;
 // Keep original candidates between corrections when a complete path exists.
 // The total recall cap stays unchanged, including corrections after the menu.
 constexpr size_t maxCorrectionsBeforeWholeOriginal = 1;
@@ -79,11 +89,11 @@ std::optional<double> probeWeight(const std::string& comment, size_t inputLength
     }
     return metadata.weight;
 }
-bool outranksOriginal(double correctionScore, double originalWeight) {
+bool outranksOriginal(double correctionScore, double originalWeight, double flipMargin) {
     // Valid prefix metadata yields -infinity: an incomplete explanation does
     // not gain the protection intended for a complete, legal original path.
     return correctionScore > originalWeight +
-        (std::isfinite(originalWeight) ? wholeOriginalFlipMargin : 0.0);
+        (std::isfinite(originalWeight) ? flipMargin : 0.0);
 }
 }
 void Engine::clearCorrection() {
@@ -118,6 +128,11 @@ void Engine::buildCorrection(const std::string& variants) {
         root.composition.cursor_pos == root.composition.length && root.menu.highlighted_candidate_index <= 0;
     api_->free_context(&root);
     if (!eligible) return;
+    const bool modelActive = contextualModelActive(schema);
+    const double activeKeyboardCostWeight = modelActive ? contextualKeyboardCostWeight : keyboardCostWeight;
+    const double activeFlipMargin = modelActive ? contextualWholeOriginalFlipMargin : wholeOriginalFlipMargin;
+    const std::optional<double> activeDropWindow = modelActive ?
+        std::optional<double>(contextualMaxScoreDropFromOriginalTop) : std::nullopt;
     const auto originals = rawCandidates(0, competitionLimit);
     std::map<std::string, int> originalIndices;
     for (size_t i = 0; i + 1 < originals.size(); i += 2) {
@@ -176,6 +191,11 @@ void Engine::buildCorrection(const std::string& variants) {
         const auto weight = originalWeights.find(originals[i]);
         if (weight != originalWeights.end() && std::isfinite(weight->second)) hasWholeOriginal = true;
     }
+    std::optional<double> originalTopWeight;
+    if (activeDropWindow && hasWholeOriginal && originals.size() >= 2) {
+        const auto top = originalWeights.find(originals[0]);
+        if (top != originalWeights.end() && std::isfinite(top->second)) originalTopWeight = top->second;
+    }
     // Keep a full English dictionary match at the top; lower matches form a
     // barrier before which no corrections can be inserted. This does not skip
     // segmentable Chinese pinyin: “我们在聊一会／我们再聊一会” still competes.
@@ -197,6 +217,9 @@ void Engine::buildCorrection(const std::string& variants) {
     std::string variant;
     int count = 0;
     const bool fullPinyin = std::string(schema) == "lince";
+    // An explicit apostrophe boundary is a deliberate whole-spelling hint: keep
+    // originals[0] first while still allowing corrections from slot 2 onward.
+    const bool protectApostropheTop = fullPinyin && hasWholeOriginal && original.find('\'') != std::string::npos;
     while (count++ < 96 && std::getline(lines, variant)) {
         if (std::chrono::steady_clock::now() >= deadline) {
             correctionDiagnostics_.budgetExhausted = true;
@@ -240,7 +263,7 @@ void Engine::buildCorrection(const std::string& variants) {
                 const auto weight = probeWeight(comment, variant.size(), true);
                 const bool prefixTruncation = original.size() > variant.size() &&
                     original.compare(0, variant.size(), variant) == 0;
-                const auto score = weight ? std::optional<double>(*weight - keyboardCostWeight *
+                const auto score = weight ? std::optional<double>(*weight - activeKeyboardCostWeight *
                     (searchCost.value_or(editCount(original, variant)) +
                      (prefixTruncation ? prefixTruncationPenalty : 0.0))) : std::nullopt;
                 const auto originalWeight = originalWeights.find(word);
@@ -248,7 +271,10 @@ void Engine::buildCorrection(const std::string& variants) {
                 // hiding the original duplicate must not bypass its protection.
                 // A partial duplicate still yields to a complete correction.
                 if (!score || (existing != originalIndices.end() &&
-                    (originalWeight == originalWeights.end() || !outranksOriginal(*score, originalWeight->second)))) continue;
+                    (originalWeight == originalWeights.end() ||
+                     !outranksOriginal(*score, originalWeight->second, activeFlipMargin)))) continue;
+                if (activeDropWindow && originalTopWeight &&
+                    *score < *originalTopWeight - *activeDropWindow) continue;
                 CorrectionCandidate candidate{variant, word, "纠错 · " + variant,
                     existing == originalIndices.end() ? -1 : existing->second, score};
                 const auto duplicate = std::find_if(corrections_.begin(), corrections_.end(),
@@ -285,7 +311,9 @@ void Engine::buildCorrection(const std::string& variants) {
             [](const auto& a, const auto& b) { return *a.score > *b.score; });
         if (corrections_.size() > maxCorrections) corrections_.resize(maxCorrections);
         for (const auto& item : corrections_)
-            if (item.originalIndex >= 0) correctionPromoted_.push_back(item.originalIndex);
+            if (item.originalIndex >= 0 &&
+                !(protectApostropheTop && item.originalIndex == 0))
+                correctionPromoted_.push_back(item.originalIndex);
         std::sort(correctionPromoted_.begin(), correctionPromoted_.end());
         // Preserve Rime's original order, require a clear lead over complete
         // candidates, and interleave corrections instead of flooding a menu
@@ -300,8 +328,10 @@ void Engine::buildCorrection(const std::string& variants) {
             size_t inserted = 0;
             const auto insertionLimit = hasWholeOriginal ? maxCorrectionsBeforeWholeOriginal : maxCorrections;
             // Unscored schema items keep their native priority.
-            while (!beforeProtected && next < corrections_.size() && weight != originalWeights.end() &&
-                   inserted < insertionLimit && outranksOriginal(*corrections_[next].score, weight->second)) {
+            while (!(protectApostropheTop && i == 0) && !beforeProtected &&
+                   next < corrections_.size() && weight != originalWeights.end() &&
+                   inserted < insertionLimit &&
+                   outranksOriginal(*corrections_[next].score, weight->second, activeFlipMargin)) {
                 correctionPositions_.push_back(position++);
                 ++next;
                 ++inserted;

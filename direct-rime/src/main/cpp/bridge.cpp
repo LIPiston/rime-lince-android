@@ -411,6 +411,10 @@ extern "C" JNIEXPORT jobjectArray JNICALL JNI_METHOD(candidateUsageEnter)(JNIEnv
     try { return strings(env, instance().candidateUsageEnter(generation, revision, mask)); }
     catch (const std::exception& e) { error(env, e); return nullptr; }
 }
+extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(contextualModelActive)(JNIEnv* env, jobject, jstring schema) {
+    try { return instance().contextualModelActive(string(env, schema)); }
+    catch (const std::exception& e) { error(env, e); return false; }
+}
 extern "C" JNIEXPORT jobject JNICALL JNI_METHOD(rawInput)(JNIEnv* env, jobject, jlong generation, jlong revision) {
     try {
         auto value = instance().rawInput(generation, revision);

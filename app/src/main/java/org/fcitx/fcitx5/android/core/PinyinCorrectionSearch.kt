@@ -29,11 +29,13 @@ internal class PinyinCorrectionSearch(
         layout: CorrectionKeyLayout? = null,
         allowDoublePinyinLengthEdits: Boolean = false,
         tapResiduals: List<TapResidual>? = null,
+        diagonalSlope: Double = PinyinCorrection.DEFAULT_DIAGONAL_SLOPE,
     ) = withContext(Dispatchers.Default) {
         val table = if (schema == "lince") prior else null
         ensureActive()
         PinyinCorrection.rankedVariants(
             raw, schema, table, layout, allowDoublePinyinLengthEdits, tapResiduals,
+            diagonalSlope,
         ) { ensureActive() }
     }
 }

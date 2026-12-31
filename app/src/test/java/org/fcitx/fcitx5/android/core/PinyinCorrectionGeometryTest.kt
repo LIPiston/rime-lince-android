@@ -300,6 +300,38 @@ class PinyinCorrectionGeometryTest {
         assertEquals(0.625, linceViaSearch.single { it.input == "nimenhao" }.editCost, 1e-9)
     }
 
+    @Test fun `diagonal slope scales nearby substitution costs and invalid values fall back`() = runBlocking {
+        assertEquals(0.5, PinyinCorrection.DEFAULT_DIAGONAL_SLOPE, 0.0)
+        assertEquals(0.15, PinyinCorrection.MODEL_DIAGONAL_SLOPE, 0.0)
+        val raw = "zhd"
+        fun cost(layout: CorrectionKeyLayout?, slope: Double?): Double {
+            val variants = if (slope == null) PinyinCorrection.rankedVariants(raw, "lince", layout = layout)
+                else PinyinCorrection.rankedVariants(raw, "lince", layout = layout, diagonalSlope = slope)
+            return variants.single { it.input == "zhe" }.editCost
+        }
+        val layout = buildLayout()
+        // d/e are 1.75 apart: 1 + 0.75 * slope.
+        assertEquals(1.0 + 0.75 * PinyinCorrection.DEFAULT_DIAGONAL_SLOPE, cost(null, null), 1e-9)
+        assertEquals(1.0 + 0.75 * PinyinCorrection.DEFAULT_DIAGONAL_SLOPE,
+            cost(layout, PinyinCorrection.DEFAULT_DIAGONAL_SLOPE), 1e-9)
+        val model = PinyinCorrection.MODEL_DIAGONAL_SLOPE
+        assertEquals(1.0 + 0.75 * model, cost(null, model), 1e-9)
+        assertEquals(1.0 + 0.75 * model, cost(layout, model), 1e-9)
+        val defaultVariants = PinyinCorrection.rankedVariants(raw, "lince", layout = layout)
+        for (invalid in listOf(Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, -0.1)) {
+            assertEquals(defaultVariants,
+                PinyinCorrection.rankedVariants(raw, "lince", layout = layout, diagonalSlope = invalid))
+        }
+        val search = PinyinCorrectionSearch(
+            openPrior = { throw IllegalStateException("prior unavailable") },
+            onUnavailable = {},
+        )
+        assertEquals(
+            PinyinCorrection.rankedVariants(raw, "lince", layout = layout, diagonalSlope = model),
+            search.rankedVariants(raw, "lince", layout = layout, diagonalSlope = model),
+        )
+    }
+
     @Test fun `tap residual redacts numeric offsets in string form`() {
         assertEquals("TapResidual(redacted)", TapResidual('a', 0.25f, -0.5f).toString())
     }

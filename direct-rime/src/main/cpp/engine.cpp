@@ -675,6 +675,7 @@ void Engine::start(const std::string& shared, const std::string& user,
     Trace trace("rime.direct.initialize");
     owner();
     if (started_) throw std::logic_error("engine already started");
+    contextualModelCache_.clear();
     shared_ = shared; user_ = user; version_ = version;
     minLogLevel_ = std::clamp(minLogLevel, 0, 3);
     initialize(fullCheck);
@@ -736,6 +737,7 @@ void Engine::initialize(bool fullCheck) {
 }
 void Engine::stop() {
     owner();
+    contextualModelCache_.clear();
     clearCorrection();
     correctionSuppressedReleases_.clear();
     clearStroke();
@@ -1494,6 +1496,7 @@ Snapshot Engine::snapshot(int64_t generation, bool handled, int64_t inputStatist
 }
 bool Engine::deploy() {
     owner();
+    contextualModelCache_.clear();
     // A failed forced initialization may already have finalized the runtime.
     // Keep deployment retryable after the user fixes the files/permissions.
     if (shared_.empty() || user_.empty()) return false;
@@ -1504,6 +1507,36 @@ bool Engine::deploy() {
     initialize(true);
     acceptUsableDeployment();
     return !deployFailed_.load();
+}
+bool Engine::contextualModelActive(const std::string& schema) {
+    owner();
+    const auto cached = contextualModelCache_.find(schema);
+    if (cached != contextualModelCache_.end()) return cached->second;
+    bool active = false;
+    if (started_ && safeComponent(schema) &&
+        RIME_API_AVAILABLE(api_, schema_open) && RIME_API_AVAILABLE(api_, config_close) &&
+        RIME_API_AVAILABLE(api_, config_get_bool) && RIME_API_AVAILABLE(api_, config_get_cstring)) {
+        RimeConfig config{};
+        if (api_->schema_open(schema.c_str(), &config)) {
+            ScopeExit close([&] { api_->config_close(&config); });
+            Bool contextual = False;
+            if (api_->config_get_bool(&config, "translator/contextual_suggestions", &contextual) &&
+                contextual) {
+                const std::string language = safe(api_->config_get_cstring(&config, "grammar/language"));
+                if (safeComponent(language)) {
+                    const auto file = language + ".gram";
+                    std::error_code ec;
+                    if ((!user_.empty() &&
+                         std::filesystem::is_regular_file(std::filesystem::path(user_) / file, ec)) ||
+                        (!shared_.empty() &&
+                         std::filesystem::is_regular_file(std::filesystem::path(shared_) / file, ec)))
+                        active = true;
+                }
+            }
+        }
+    }
+    contextualModelCache_.emplace(schema, active);
+    return active;
 }
 bool Engine::deploymentDegraded() const {
     return deployDegraded_.load();

@@ -95,6 +95,9 @@ struct Fake {
     std::map<std::string, bool> inputTypeValues;
     bool genericInputOptions = false, throwInputSelection = false;
     bool prismSet = false, prismsRefSet = false, prismsListSet = false;
+    bool contextualSuggestionsPresent = false, contextualSuggestions = false;
+    bool schemaOpenFails = false;
+    std::string grammarLanguage;
     std::string prismName, prismsRef;
     std::vector<std::pair<std::string, std::string>> prismsList;
     std::vector<std::string> algebraKeys;
@@ -374,7 +377,10 @@ RimeApi api() {
         config->ptr = &f.userConfigHandle; return true;
     };
     a.config_close = [](RimeConfig*) -> Bool { return true; };
-    a.schema_open = [](const char*, RimeConfig* config) -> Bool { config->ptr = &f.schemaConfigHandle; return true; };
+    a.schema_open = [](const char*, RimeConfig* config) -> Bool {
+        if (f.schemaOpenFails) return false;
+        config->ptr = &f.schemaConfigHandle; return true;
+    };
     a.config_get_string = [](RimeConfig*, const char* key, char* value, size_t size) -> Bool {
         const std::string name(key);
         if (name == "var/previously_selected_schema") {
@@ -446,6 +452,13 @@ RimeApi api() {
             if (found == f.initialOptions.end()) return false;
             *value = found->second; return true;
         }
+        if (config && config->ptr == &f.schemaConfigHandle) {
+            if (f.contextualSuggestionsPresent &&
+                std::strcmp(key, "translator/contextual_suggestions") == 0) {
+                *value = f.contextualSuggestions; return true;
+            }
+            return false;
+        }
         if (std::strcmp(key, "switcher/fix_schema_list_order")) return false;
         *value = f.fixSchemaListOrder; return true;
     };
@@ -510,6 +523,10 @@ RimeApi api() {
         if (config && config->ptr == &f.userConfigHandle) {
             const auto node = fakeUserNode(name);
             return node && node->type == FakeConfigNode::Type::Scalar ? node->scalar.c_str() : nullptr;
+        }
+        if (config && config->ptr == &f.schemaConfigHandle) {
+            return name == "grammar/language" && !f.grammarLanguage.empty() ?
+                f.grammarLanguage.c_str() : nullptr;
         }
         const std::string prefix = "switcher/save_options/@";
         if (name.compare(0, prefix.size(), prefix)) return nullptr;
@@ -2110,6 +2127,222 @@ void testCorrectionMenu() {
     CHECK(inputs[7] == "numenhao");
     engine.stop();
 }
+void testContextualModelDetection() {
+    TemporaryDirectory dir;
+    const auto shared = dir.path() / "shared";
+    const auto user = dir.path() / "user";
+    std::filesystem::create_directories(shared);
+    std::filesystem::create_directories(user);
+    const auto userGram = user / "qwen-zh-hans.gram";
+    const auto sharedGram = shared / "qwen-zh-hans.gram";
+    const auto writeGram = [](const std::filesystem::path& path) {
+        std::ofstream(path) << "gram";
+    };
+    const auto removeGram = [](const std::filesystem::path& path) {
+        std::error_code ignored;
+        std::filesystem::remove(path, ignored);
+    };
+    f = {};
+    auto a = api();
+    Engine engine(&a);
+    engine.start(shared.string(), user.string());
+    writeGram(userGram);
+    // Missing option, explicitly disabled, missing language, traversal, missing file.
+    f.grammarLanguage = "qwen-zh-hans";
+    CHECK(!engine.contextualModelActive("missing_option"));
+    f.contextualSuggestionsPresent = true; f.contextualSuggestions = false;
+    CHECK(!engine.contextualModelActive("disabled"));
+    f.contextualSuggestions = true; f.grammarLanguage.clear();
+    CHECK(!engine.contextualModelActive("missing_language"));
+    f.grammarLanguage = "../evil";
+    writeGram(shared / "evil.gram");
+    CHECK(!engine.contextualModelActive("traversal"));
+    removeGram(shared / "evil.gram");
+    f.grammarLanguage = "qwen-zh-hans";
+    removeGram(userGram);
+    CHECK(!engine.contextualModelActive("missing_gram"));
+    // A regular file in either user or shared satisfies the model requirement.
+    writeGram(sharedGram);
+    CHECK(engine.contextualModelActive("shared_gram"));
+    writeGram(userGram);
+    CHECK(engine.contextualModelActive("user_gram"));
+    // Missing optional config_get_bool or schema_open fails closed.
+    a.config_get_bool = nullptr;
+    CHECK(!engine.contextualModelActive("missing_get_bool"));
+    a = api();
+    f.schemaOpenFails = true;
+    CHECK(!engine.contextualModelActive("schema_open_fails"));
+    f.schemaOpenFails = false;
+    // Deployment clears the cached decision, both off -> on and on -> off.
+    removeGram(userGram); removeGram(sharedGram);
+    CHECK(engine.deploy());
+    CHECK(!engine.contextualModelActive("lince"));
+    writeGram(userGram);
+    CHECK(engine.deploy());
+    CHECK(engine.contextualModelActive("lince"));
+    removeGram(userGram);
+    CHECK(engine.deploy());
+    CHECK(!engine.contextualModelActive("lince"));
+    writeGram(userGram);
+    CHECK(engine.deploy());
+    CHECK(engine.contextualModelActive("lince"));
+    engine.stop();
+    CHECK(!engine.contextualModelActive("after_stop"));
+}
+void testContextualModelCorrectionPolicy() {
+    TemporaryDirectory dir;
+    const auto sharedDir = dir.path() / "shared";
+    const auto userDir = dir.path() / "user";
+    std::filesystem::create_directories(sharedDir);
+    std::filesystem::create_directories(userDir);
+    static std::map<RimeSessionId, std::string> inputs;
+    static std::map<RimeSessionId, std::map<std::string, bool>> options;
+    static std::vector<std::string> originals{"李敖", "离奥", "李傲"};
+    static std::map<std::string, std::string> decoded{{"nimenhao", "你们好"}, {"liao", "离我"}};
+    static std::map<std::string, std::string> metadata;
+    static std::vector<std::string> originalMetadata;
+    static std::string currentSchema, rootInput;
+    static RimeSessionId liveSession = 0, lastCreated = 0;
+    inputs.clear(); options.clear(); metadata.clear(); originalMetadata.clear();
+    currentSchema = "lince"; rootInput.clear(); liveSession = lastCreated = 0;
+    f = {}; f.schema = "lince"; f.schemas = {{"lince", "Lince"}};
+    auto a = api();
+    a.create_session = []() -> RimeSessionId { return lastCreated = 6 + ++f.created; };
+    a.select_schema = [](RimeSessionId, const char*) -> Bool { return true; };
+    a.get_current_schema = [](RimeSessionId, char* id, size_t size) -> Bool {
+        std::strncpy(id, currentSchema.c_str(), size); id[size - 1] = '\0'; return true;
+    };
+    a.set_option = [](RimeSessionId id, const char* key, Bool value) { options[id][key] = value; };
+    a.get_option = [](RimeSessionId id, const char* key) -> Bool { return options[id][key]; };
+    a.get_input = [](RimeSessionId id) -> const char* { return inputs[id].c_str(); };
+    a.get_caret_pos = [](RimeSessionId id) -> size_t { return inputs[id].size(); };
+    a.set_input = [](RimeSessionId id, const char* value) -> Bool { inputs[id] = value; return true; };
+    a.clear_composition = [](RimeSessionId id) { inputs[id].clear(); };
+    a.get_context = [](RimeSessionId id, RimeContext* ctx) -> Bool {
+        static RimeCandidate words[8];
+        auto& input = inputs[id];
+        const bool probe = id != liveSession;
+        const bool variantInput = input != rootInput;
+        const auto found = variantInput ? decoded.find(input) : decoded.end();
+        ctx->composition.preedit = input.data();
+        ctx->composition.length = ctx->composition.sel_end = ctx->composition.cursor_pos = static_cast<int>(input.size());
+        ctx->menu.page_size = 3;
+        const int menuSize = found != decoded.end() ? 1 : std::min(3, static_cast<int>(originals.size()));
+        ctx->menu.num_candidates = input.empty() ? 0 : menuSize;
+        ctx->menu.is_last_page = found != decoded.end();
+        for (int i = 0; i < ctx->menu.num_candidates && i < 8; ++i) {
+            const char* word = found != decoded.end() ? found->second.c_str() : originals[i].c_str();
+            words[i] = {const_cast<char*>(word), nullptr, nullptr};
+        }
+        if (probe) {
+            if (found != decoded.end() && metadata.count(input)) {
+                words[0].comment = const_cast<char*>(metadata[input].c_str());
+            } else if (!variantInput) {
+                for (int i = 0; i < ctx->menu.num_candidates && i < 8; ++i)
+                    if (static_cast<size_t>(i) < originalMetadata.size())
+                        words[i].comment = const_cast<char*>(originalMetadata[i].c_str());
+            }
+        }
+        ctx->menu.candidates = words;
+        ctx->commit_text_preview = ctx->menu.num_candidates ? words[0].text : nullptr;
+        return true;
+    };
+    a.candidate_list_from_index = [](RimeSessionId id, RimeCandidateListIterator* it, int offset) -> Bool {
+        it->ptr = reinterpret_cast<void*>(id); it->index = offset - 1; return true;
+    };
+    a.candidate_list_next = [](RimeCandidateListIterator* it) -> Bool {
+        const auto id = reinterpret_cast<RimeSessionId>(it->ptr);
+        const auto& input = inputs[id];
+        const bool probe = id != liveSession;
+        const bool variantInput = input != rootInput;
+        const auto found = variantInput ? decoded.find(input) : decoded.end();
+        if (found != decoded.end()) {
+            if (++it->index >= 1) return false;
+            const char* comment = probe && metadata.count(input) ? metadata[input].c_str() : nullptr;
+            it->candidate = {const_cast<char*>(found->second.c_str()), const_cast<char*>(comment), nullptr};
+            return true;
+        }
+        if (++it->index >= static_cast<int>(originals.size())) return false;
+        it->candidate = {originals[it->index].data(), nullptr, nullptr};
+        if (probe && !variantInput && static_cast<size_t>(it->index) < originalMetadata.size())
+            it->candidate.comment = originalMetadata[it->index].data();
+        return true;
+    };
+    Engine engine(&a);
+    engine.start(sharedDir.string(), userDir.string());
+    int64_t generation = 1;
+    auto value = engine.begin(generation, "editor");
+    liveSession = lastCreated;
+    auto offer = [&](const std::string& raw, const std::string& variants) {
+        rootInput = raw;
+        inputs[liveSession] = raw;
+        value = engine.action(generation, value.revision, 19, 0, variants);
+        CHECK(value.gate == Ready);
+    };
+
+    // Model-off: weight -13, cost 1 => score -19. Base kw=6/margin=3 keeps the
+    // -20 original first; the correction remains available after the originals.
+    originalMetadata.assign(3, "LC1:0:8:-20");
+    metadata["nimenhao"] = "LC1:0:8:-13";
+    offer("numenhao", "nimenhao\t1");
+    CHECK(value.candidates[0] == originals[0] && value.comments[0].empty());
+    CHECK(engine.candidates(generation, 0, 64).size() == 8);
+    CHECK(engine.candidates(generation, 3, 1) == std::vector<std::string>({"你们好", "纠错 · nimenhao"}));
+    // Base margin=3 at zero edit cost: -17.5 does not displace -20.
+    metadata["nimenhao"] = "LC1:0:8:-17.5";
+    offer("numenhao", "nimenhao\t0");
+    CHECK(value.candidates[0] == originals[0] && value.comments[0].empty());
+    // Model-off has no drop window: a far-below correction is still kept.
+    metadata["nimenhao"] = "LC1:0:8:-33";
+    offer("numenhao", "nimenhao\t1");
+    CHECK(engine.candidates(generation, 0, 64).size() == 8);
+    CHECK(engine.candidates(generation, 3, 1) == std::vector<std::string>({"你们好", "纠错 · nimenhao"}));
+
+    // Enable the real contextual model and redeploy: the cache must refresh.
+    f.contextualSuggestionsPresent = true; f.contextualSuggestions = true;
+    f.grammarLanguage = "qwen-zh-hans";
+    std::ofstream(userDir / "qwen-zh-hans.gram") << "gram";
+    CHECK(engine.deploy());
+    ++generation;
+    value = engine.begin(generation, "editor");
+    liveSession = lastCreated;
+    CHECK(engine.contextualModelActive("lince"));
+    // Model-on cB: weight -13, cost 1 => -17.5 > -20 + 2 => flips top1.
+    originalMetadata.assign(3, "LC1:0:8:-20");
+    metadata["nimenhao"] = "LC1:0:8:-13";
+    offer("numenhao", "nimenhao\t1");
+    CHECK(value.candidates[0] == "你们好" && value.comments[0] == "纠错 · nimenhao");
+    // Model-on margin=2 at zero edit cost: -17.5 > -18 flips whereas model-off kept it.
+    metadata["nimenhao"] = "LC1:0:8:-17.5";
+    offer("numenhao", "nimenhao\t0");
+    CHECK(value.candidates[0] == "你们好" && value.comments[0] == "纠错 · nimenhao");
+    // Model-on drop window: score exactly top - 6 (-26) survives, below it is pruned.
+    metadata["nimenhao"] = "LC1:0:8:-17";
+    offer("numenhao", "nimenhao\t2");
+    CHECK(engine.candidates(generation, 0, 64).size() == 8);
+    metadata["nimenhao"] = "LC1:0:8:-17.001";
+    offer("numenhao", "nimenhao\t2");
+    CHECK(engine.candidates(generation, 0, 64).size() == 6);
+
+    // Full-pinyin apostrophe top-1 protection with the model active.
+    originals = {"李敖", "离奥", "李傲"};
+    originalMetadata.assign(3, "LC1:0:5:-20");
+    metadata.clear(); metadata["liao"] = "LC1:0:4:-13";
+    offer("li'ao", "liao\t1");
+    CHECK(value.candidates[0] == originals[0] && value.comments[0].empty());
+    CHECK(engine.candidates(generation, 1, 1) == std::vector<std::string>({"离我", "纠错 · liao"}));
+    // A same-text original at slot 0 is not promoted into correctionPromoted_ either.
+    originals[0] = "离我";
+    offer("li'ao", "liao\t1");
+    CHECK(value.candidates[0] == "离我" && value.comments[0].empty());
+    CHECK(engine.candidates(generation, 1, 1) == std::vector<std::string>({"离我", "纠错 · liao"}));
+    // double_pinyin* keeps normal top-1 competition; the apostrophe guard is lince-only.
+    originals = {"李敖", "离奥", "李傲"};
+    currentSchema = "double_pinyin";
+    offer("li'ao", "liao\t1");
+    CHECK(value.candidates[0] == "离我" && value.comments[0] == "纠错 · liao");
+    engine.stop();
+}
 void testOptionalInputStatistics() {
     f = {}; auto a = api();
     // The operation consumes its input. Statistics must describe the state BEFORE it.
@@ -3212,6 +3445,7 @@ int main(int argc, char** argv) {
         testInitialOptionsPreserveSavedChoices();
         testSettingsSessionPreservesEditorGenerationAndRejectsActiveEditors();
         testRawInputRespectsPrivacyBoundary(); testCandidateUsageObservation(); testCorrectionCoverageRules(); testCorrectionCoverageAudit(); testCorrectionMenu();
+        testContextualModelDetection(); testContextualModelCorrectionPolicy();
         testStrokeContract();
         testInputContract(); testUvvStatisticsIsReadOnly(); testEngineLogLevel(); testMaintenanceAndAbi(); testFrontendExtensions(); testCandidateSequenceKeys(); testCandidateSequence(); testCandidateDeleteKeys(); testReadOnlyRefresh(); testOptionalInputStatistics(); testInputStatisticsUnicodeAndPresentationReuse(); testSyncCompletion(); testUserDictionaryRestore(); testSyncDirectoryIsReadFromRime(); testPresentationReuse(); testUnicode(); testOptionInvalidation(); testStatusCache(); testCandidateIteratorFailureDoesNotReclosePartialApiState(); testFrontendWritesOnlySaveableOptions(); testAsciiToggleSharesSavedOptionRule(); testSavedOptionsFlushUserYamlAtomically(); testSavedOptionsFlushFailsClosedForUnaddressableKeys(); testSavedOptionsFlushRetriesAfterWriteFailure(); testDirtyPrimeStillFlushesPendingSaveOption(); testDirtyPrimeFlushFailureKeepsBaselineUnknown(); testInternalSwitcherSaveOptionFlushesUserYaml(); testSessionReuseAndEditorIsolation(); testCrossApplicationSessionReuse(); testLearningPolicyChangesReplaceNativeSession(); testGeneratedConfigInvalidation(); testUsableDeploymentWarning(); testEvoPrismResolution(); testInputTypeSelection(); testCurrentSchemaPreference(); std::cout << "engine contract: passed\n";
     }
