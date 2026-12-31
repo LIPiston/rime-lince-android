@@ -14,6 +14,9 @@
 | [heldout-v2.json](../../tools/correction-eval/heldout-v2.json) | 第二轮 144 条搜索／模型对照材料 |
 | [heldout-v3.json](../../tools/correction-eval/heldout-v3.json) | 第三轮 232 条初版先验材料，Android 回归后不再代表当前质量 |
 | [heldout-v4.json](../../tools/correction-eval/heldout-v4.json) | 修复后 232 条独立验收材料：40 正常句、160 错例、32 保护输入；100 错例在长度限制内、60 条超长 |
+| [heldout-v5.json](../../tools/correction-eval/heldout-v5.json) | 第五轮 653 条独立语料（dev 280 / validation 373），含正常句、罕见专名／人名、前缀截短与保护输入；与 v1–v4 零交集 |
+| [short-collision-dev.json](../../tools/correction-eval/short-collision-dev.json) | 29 条短词与简拼碰撞诊断语料（15 目标纠错、8 高频正常词、6 保护输入）；与 v5 零交集 |
+| [heldout-v6.json](../../tools/correction-eval/heldout-v6.json) | 第六轮 556 条独立盲测语料（含日常长句、短词、专名、前缀截短与保护输入）；与 v1–v5 及短词碰撞集零交集 |
 
 上述数据现均已曝光，只用于后续开发／回归。新算法验收须另建与旧短语及原始拼写隔离的语料，在解码前冻结实现、参数、输入摘要与门槛；不能看到验证结果后再调参或降低门槛。
 
