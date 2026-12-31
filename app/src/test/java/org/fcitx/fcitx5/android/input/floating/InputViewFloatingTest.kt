@@ -9,6 +9,7 @@ import android.graphics.Rect
 import android.graphics.Region
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import java.lang.reflect.Array
 import java.lang.reflect.Proxy
 import kotlinx.coroutines.CoroutineScope
@@ -30,6 +31,9 @@ import org.fcitx.fcitx5.android.data.theme.ThemePreset
 import org.fcitx.fcitx5.android.input.FcitxInputMethodService
 import org.fcitx.fcitx5.android.input.InputView
 import org.fcitx.fcitx5.android.input.KeyboardDismissalGuideView
+import org.fcitx.fcitx5.android.input.OneHandGeometry
+import org.fcitx.fcitx5.android.input.keyboard.KeyboardWindow
+import org.fcitx.fcitx5.android.input.preedit.PreeditComponent
 import org.fcitx.fcitx5.android.input.bar.KawaiiBarComponent
 import org.fcitx.fcitx5.android.input.wm.InputWindowManager
 import org.fcitx.fcitx5.android.input.keyboard.KeyboardHeightPercentBase
@@ -489,6 +493,68 @@ class InputViewFloatingTest {
         assertTrue(handle.performLongClick())
         assertFalse(input.isOneHanded)
         assertFalse(prefs.oneHandModeEnabled.getValue())
+    }
+
+    @Test fun oneHandDockedHeightGapAndPreeditPaddingResetAfterLeavingOneHand() {
+        create(floating = false)
+        prefs.oneHandKeyboardWidthPortraitRatio.setValue(.8f)
+        val containerWidth = input.width
+        assertTrue(containerWidth > 0)
+        val fullHeight = wm.view.layoutParams.height
+        val preeditRoot = ReflectionHelpers.getField<PreeditComponent>(input, "preedit").ui.root
+
+        input.toggleOneHandMode()
+        layout()
+        val oneHandWidth = ReflectionHelpers.callInstanceMethod<Int>(input, "resolveOneHandWidth")
+        val keyboard = (wm.getEssentialWindow(KeyboardWindow) as KeyboardWindow).currentKeyboard!!
+        assertEquals(
+            OneHandGeometry.dockedHeight(fullHeight, oneHandWidth, containerWidth, oneHand = true),
+            wm.view.layoutParams.height
+        )
+        assertTrue(wm.view.layoutParams.height < fullHeight)
+        assertEquals(
+            OneHandGeometry.dockedGapScale(oneHandWidth, containerWidth),
+            ReflectionHelpers.getField<Float>(keyboard, "horizontalGapScale"),
+            0.0001f
+        )
+        val remaining = containerWidth - oneHandWidth
+        assertEquals(remaining, preeditRoot.paddingLeft + preeditRoot.paddingRight)
+        assertEquals(0, preeditRoot.paddingTop)
+        assertEquals(0, preeditRoot.paddingBottom)
+        assertTrue(preeditRoot.paddingLeft == 0 || preeditRoot.paddingRight == 0)
+        assertTrue(preeditRoot.paddingLeft == remaining || preeditRoot.paddingRight == remaining)
+
+        input.toggleOneHandMode()
+        layout()
+        assertFalse(input.isOneHanded)
+        assertEquals(fullHeight, wm.view.layoutParams.height)
+        assertEquals(
+            1f,
+            ReflectionHelpers.getField<Float>(keyboard, "horizontalGapScale"),
+            0.0001f
+        )
+        assertEquals(0, preeditRoot.paddingLeft)
+        assertEquals(0, preeditRoot.paddingRight)
+        val bar = ReflectionHelpers.getField<KawaiiBarComponent>(input, "kawaiiBar")
+        assertEquals(ViewGroup.LayoutParams.MATCH_PARENT, bar.view.layoutParams.width)
+    }
+
+    @Test fun oneHandFullWidthKeepsFullHeightAndGap() {
+        create(floating = false)
+        prefs.oneHandKeyboardWidthPortraitRatio.setValue(1f)
+        val fullHeight = wm.view.layoutParams.height
+        val containerWidth = input.width
+        input.toggleOneHandMode()
+        layout()
+        val oneHandWidth = ReflectionHelpers.callInstanceMethod<Int>(input, "resolveOneHandWidth")
+        assertEquals(containerWidth, oneHandWidth)
+        assertEquals(fullHeight, wm.view.layoutParams.height)
+        val keyboard = (wm.getEssentialWindow(KeyboardWindow) as KeyboardWindow).currentKeyboard!!
+        assertEquals(
+            1f,
+            ReflectionHelpers.getField<Float>(keyboard, "horizontalGapScale"),
+            0.0001f
+        )
     }
 
     @Test fun oneHandWidthFollowsCurrentWindowWithoutOverwritingOrientationPreference() {

@@ -1367,8 +1367,7 @@ class InputView(
             keyboard.setHorizontalGapScale(1f)
             return
         }
-        val containerWidth = oneHandContainerWidth
-        val scale = resolveOneHandWidth().toFloat() / containerWidth.toFloat()
+        val scale = OneHandGeometry.dockedGapScale(resolveOneHandWidth(), oneHandContainerWidth)
         keyboard.setHorizontalGapScale(scale)
     }
 
@@ -3695,10 +3694,17 @@ class InputView(
             isPhysicalCandidateBarMode &&
                 windowManager.currentWindowOrNull() is KeyboardWindow &&
                 !isAdjustingMode
+        val dockedOneHand = isDockedOneHandMode
+        val oneHandContainer = if (dockedOneHand) oneHandContainerWidth else 0
+        val oneHandWidth = if (dockedOneHand) {
+            resolveOneHandWidth().coerceAtMost(oneHandContainer)
+        } else 0
         val targetHeight = when {
             collapseKeyboardWindow -> 1
             isEffectiveFloating -> resolveFloatingHeight()
-            else -> keyboardHeightPx
+            else -> OneHandGeometry.dockedHeight(
+                keyboardHeightPx, oneHandWidth, oneHandContainer, dockedOneHand
+            )
         }
         windowManager.view.visibility = if (collapseKeyboardWindow) INVISIBLE else VISIBLE
         windowManager.view.updateLayoutParams {
@@ -3707,10 +3713,8 @@ class InputView(
         bottomPaddingSpace.updateLayoutParams {
             height = keyboardBottomPaddingPx
         }
-        if (isDockedOneHandMode) {
-            val containerWidth = oneHandContainerWidth
-            val oneHandWidth = resolveOneHandWidth().coerceAtMost(containerWidth)
-            val remaining = (containerWidth - oneHandWidth).coerceAtLeast(0)
+        if (dockedOneHand) {
+            val remaining = (oneHandContainer - oneHandWidth).coerceAtLeast(0)
 
             leftPaddingSpace.visibility = VISIBLE
             rightPaddingSpace.visibility = VISIBLE
@@ -3766,6 +3770,15 @@ class InputView(
                 endToStart = unset
                 startOfParent()
                 endOfParent()
+            }
+            // 退出单手模式后工具栏必须重新回到父级全宽约束，不能继续挂在已隐藏的
+            // left/rightPaddingSpace 上（否则约束链仍引用单手分支留下的状态）。
+            kawaiiBar.view.updateLayoutParams<LayoutParams> {
+                width = LayoutParams.MATCH_PARENT
+                startToEnd = unset
+                endToStart = unset
+                startToStart = ConstraintLayout.LayoutParams.PARENT_ID
+                endToEnd = ConstraintLayout.LayoutParams.PARENT_ID
             }
         } else {
             leftPaddingSpace.visibility = VISIBLE
