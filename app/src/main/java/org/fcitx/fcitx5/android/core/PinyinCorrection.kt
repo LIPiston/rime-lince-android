@@ -65,6 +65,13 @@ internal class CorrectionKeyLayout private constructor(
     }
 
     companion object {
+        private const val ROW_BAND_HEIGHT = 0.5
+        private const val MIN_HORIZONTAL_STEP = 0.2
+        private const val MAX_HORIZONTAL_STEP = 2.5
+        private const val MIN_VERTICAL_STEP = 0.5
+        private const val MAX_VERTICAL_STEP = 2.5
+        private const val MAX_VERTICAL_STAGGER = 1.2
+
         fun fromGeometries(
             geometryEpoch: Long,
             geometries: List<CorrectionKeyGeometry>,
@@ -88,11 +95,14 @@ internal class CorrectionKeyLayout private constructor(
             val medianWidth = median(widths)
             val medianHeight = median(heights)
             if (!(medianWidth > 0.0) || !(medianHeight > 0.0)) return null
+            val letters = entries.values.flatten()
+            val horizontalPitch = horizontalPitch(letters, medianWidth, medianHeight)
+            val verticalPitch = verticalPitch(letters, horizontalPitch, medianHeight)
             val keys = entries.mapValues { (_, list) ->
                 list.map { geometry ->
                     Key(
-                        x = geometry.centerX.toDouble() / medianWidth,
-                        y = geometry.centerY.toDouble() / medianHeight,
+                        x = geometry.centerX.toDouble() / horizontalPitch,
+                        y = geometry.centerY.toDouble() / verticalPitch,
                         side = geometry.side,
                     )
                 }
@@ -100,11 +110,69 @@ internal class CorrectionKeyLayout private constructor(
             return CorrectionKeyLayout(geometryEpoch, keys)
         }
 
+        // Drawn key boxes exclude the theme margins; adjacent key centers include them.
+        private fun horizontalPitch(
+            letters: List<CorrectionKeyGeometry>,
+            medianWidth: Double,
+            medianHeight: Double,
+        ): Double {
+            val minStep = MIN_HORIZONTAL_STEP * medianWidth
+            val maxStep = MAX_HORIZONTAL_STEP * medianWidth
+            val rowBand = ROW_BAND_HEIGHT * medianHeight
+            val samples = ArrayList<Double>(letters.size)
+            for (from in letters) {
+                var best = Double.POSITIVE_INFINITY
+                val fromX = from.centerX.toDouble()
+                val fromY = from.centerY.toDouble()
+                for (to in letters) {
+                    if (to.side != from.side) continue
+                    if (abs(to.centerY.toDouble() - fromY) > rowBand) continue
+                    val dx = to.centerX.toDouble() - fromX
+                    if (dx > minStep && dx <= maxStep && dx < best) best = dx
+                }
+                if (best.isFinite()) samples.add(best)
+            }
+            return medianOf(samples).takeIf { it > 0.0 && it.isFinite() } ?: medianWidth
+        }
+
+        private fun verticalPitch(
+            letters: List<CorrectionKeyGeometry>,
+            horizontalPitch: Double,
+            medianHeight: Double,
+        ): Double {
+            val minStep = MIN_VERTICAL_STEP * medianHeight
+            val maxStep = MAX_VERTICAL_STEP * medianHeight
+            val maxStagger = MAX_VERTICAL_STAGGER * horizontalPitch
+            val samples = ArrayList<Double>(letters.size)
+            for (from in letters) {
+                var best = Double.POSITIVE_INFINITY
+                val fromX = from.centerX.toDouble()
+                val fromY = from.centerY.toDouble()
+                for (to in letters) {
+                    if (to.side != from.side) continue
+                    val dy = to.centerY.toDouble() - fromY
+                    if (dy <= minStep || dy > maxStep) continue
+                    if (abs(to.centerX.toDouble() - fromX) > maxStagger) continue
+                    if (dy < best) best = dy
+                }
+                if (best.isFinite()) samples.add(best)
+            }
+            return medianOf(samples).takeIf { it > 0.0 && it.isFinite() } ?: medianHeight
+        }
+
         private fun median(values: List<Float>): Double {
             val sorted = values.sorted()
             val middle = sorted.size / 2
             return if (sorted.size % 2 == 1) sorted[middle].toDouble()
                 else (sorted[middle - 1].toDouble() + sorted[middle].toDouble()) / 2.0
+        }
+
+        private fun medianOf(values: List<Double>): Double {
+            if (values.isEmpty()) return Double.NaN
+            val sorted = values.sorted()
+            val middle = sorted.size / 2
+            return if (sorted.size % 2 == 1) sorted[middle]
+                else (sorted[middle - 1] + sorted[middle]) / 2.0
         }
     }
 }

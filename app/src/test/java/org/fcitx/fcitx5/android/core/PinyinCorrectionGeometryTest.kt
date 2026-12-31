@@ -30,6 +30,86 @@ class PinyinCorrectionGeometryTest {
         geometries: List<CorrectionKeyGeometry> = qwertyGeometry(),
     ): CorrectionKeyLayout = requireNotNull(CorrectionKeyLayout.fromGeometries(7L, geometries))
 
+    private fun phoneGeometry(
+        density: Float = 2.625f,
+        widthPx: Float = 1080f,
+        horizontalMarginDp: Float = 2f,
+        verticalMarginDp: Float = 3f,
+        rowHeightDp: Float = 44f,
+    ): List<CorrectionKeyGeometry> {
+        val pitchX = widthPx / 10f
+        val keyWidth = pitchX - horizontalMarginDp * 2f * density
+        val pitchY = rowHeightDp * density
+        val keyHeight = pitchY - verticalMarginDp * 2f * density
+        return buildList {
+            listOf("qwertyuiop", "asdfghjkl", "zxcvbnm").forEachIndexed { row, letters ->
+                letters.forEachIndexed { column, key ->
+                    add(CorrectionKeyGeometry(
+                        character = key,
+                        side = 0,
+                        centerX = (column + 0.5f + row * 0.5f) * pitchX,
+                        centerY = (row + 0.5f) * pitchY,
+                        width = keyWidth,
+                        height = keyHeight,
+                    ))
+                }
+            }
+        }
+    }
+
+    @Test fun `phone margins normalize by adjacent key center pitch`() {
+        for ((density, rowHeight) in listOf(2.625f to 44f, 3.0f to 44f, 2.625f to 48f)) {
+            val layout = buildLayout(phoneGeometry(density = density, rowHeightDp = rowHeight))
+            assertEquals(1.0, layout.distance('j', 'h'), 1e-6)
+            assertEquals(1.0, layout.distance('m', 'n'), 1e-6)
+            assertEquals(1.75, layout.distance('e', 'd'), 1e-6)
+            for ((a, b) in listOf('e' to 'd', 'r' to 'f', 'i' to 'k', 'j' to 'n', 'z' to 'a', 's' to 'x')) {
+                val distance = layout.distance(a, b)
+                assertTrue("$a-$b=$distance", distance <= 2.0)
+                assertEquals(1.75, distance, 1e-6)
+            }
+            assertTrue(PinyinCorrection.rankedVariants("zhd", "lince", layout = layout)
+                .any { it.input == "zhe" })
+            assertTrue(PinyinCorrection.rankedVariants("nje", "lince", layout = layout)
+                .any { it.input == "nie" })
+            assertTrue(PinyinCorrection.rankedVariants("zje", "lince", layout = layout)
+                .any { it.input == "zie" })
+
+            // Residual projection uses the same pitch-normalized center delta as distance.
+            val delta = requireNotNull(layout.delta('u', 'i'))
+            assertEquals(1.0, delta.first, 1e-6)
+            assertEquals(0.0, delta.second, 1e-6)
+            val raw = "numenhao"
+            fun residualCost(dx: Float): Double {
+                val residuals = raw.mapIndexed { index, letter ->
+                    TapResidual(letter, if (index == 1) dx else 0f, 0f)
+                }
+                return PinyinCorrection.rankedVariants(raw, "lince", layout = layout,
+                    tapResiduals = residuals).single { it.input == "nimenhao" }.editCost
+            }
+            assertEquals(0.8, residualCost(0.4f), 1e-6)
+            assertEquals(1.2, residualCost(-0.4f), 1e-6)
+        }
+    }
+
+    @Test fun `split and narrow layouts normalize by same-side center pitch`() {
+        val base = phoneGeometry()
+        val split = base.map {
+            if (it.centerX >= 540f) it.copy(side = 1, centerX = it.centerX + 60f)
+            else it.copy(side = 0)
+        }
+        val splitLayout = buildLayout(split)
+        assertEquals(1.0, splitLayout.distance('a', 's'), 1e-6)
+        assertEquals(1.0, splitLayout.distance('j', 'k'), 1e-6)
+        assertEquals(1.75, splitLayout.distance('e', 'd'), 1e-6)
+        assertTrue(splitLayout.distance('t', 'y').isInfinite())
+        assertTrue(splitLayout.distance('f', 'g').isInfinite())
+
+        val narrow = buildLayout(phoneGeometry(widthPx = 1080f * 0.8f))
+        assertEquals(1.0, narrow.distance('j', 'h'), 1e-6)
+        assertEquals(1.75, narrow.distance('e', 'd'), 1e-6)
+    }
+
     @Test fun `null layout keeps the built-in qwerty costs`() {
         val expected = PinyinCorrection.rankedVariants("numenhao", "lince")
         assertEquals("nimenhao", expected.first().input)
