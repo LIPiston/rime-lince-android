@@ -28,7 +28,7 @@ constexpr double maxFullPinyinProbeEditCost = 2.0;
 // header is ignored unless the contextual model is active and the input is long
 // enough, so external callers cannot widen probing on their own.
 constexpr double contextualRelaxedFullPinyinProbeEditCost = 4.5;
-constexpr size_t contextualRelaxedMinInputLength = 16;
+constexpr size_t contextualRelaxedMinInputLength = 8;
 constexpr const char* relaxUnsegmentableHeader = "#relax-unsegmentable";
 // Dictionary log weights need a keyboard prior; otherwise a common but less
 // plausible edit can outrank a nearby-key explanation. This is a heuristic.

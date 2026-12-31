@@ -12,7 +12,7 @@ package org.fcitx.fcitx5.android.core
  */
 internal object CorrectionVariantPolicy {
     const val RELAXED_HEADER = "#relax-unsegmentable"
-    const val RELAXED_MIN_LENGTH = 16
+    const val RELAXED_MIN_LENGTH = 8
     const val RELAXED_MAX_EDITS = 4
     const val RELAXED_MAX_FULL_VARIANTS = 48
     const val PRIOR_WEIGHT = 0.1

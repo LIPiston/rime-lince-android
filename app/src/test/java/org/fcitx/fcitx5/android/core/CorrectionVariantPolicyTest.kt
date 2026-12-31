@@ -10,7 +10,7 @@ class CorrectionVariantPolicyTest {
     private fun variant(input: String, editCost: Double) =
         PinyinCorrection.Variant(input, editCost, editCost)
 
-    @Test fun `relax gate requires lince active model unsegmentable input length 16`() {
+    @Test fun `relax gate requires lince active model unsegmentable input length 8`() {
         val raw = "rangwokabkamriuejiucuo"
         assertTrue(CorrectionVariantPolicy.shouldRelax(true, "lince", raw, false))
         assertFalse(CorrectionVariantPolicy.shouldRelax(false, "lince", raw, false))
@@ -19,10 +19,10 @@ class CorrectionVariantPolicyTest {
             assertFalse(schema, CorrectionVariantPolicy.shouldRelax(true, schema, raw, false))
         }
         assertFalse(CorrectionVariantPolicy.shouldRelax(
-            true, "lince", "a".repeat(15), false,
+            true, "lince", "a".repeat(7), false,
         ))
         assertTrue(CorrectionVariantPolicy.shouldRelax(
-            true, "lince", "a".repeat(16), false,
+            true, "lince", "a".repeat(8), false,
         ))
     }
 

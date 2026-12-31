@@ -2359,15 +2359,15 @@ void testRelaxUnsegmentableProbeContract() {
     static RimeSessionId liveSession = 0, lastCreated = 0;
     inputs.clear(); options.clear(); metadata.clear(); originalMetadata.clear();
     currentSchema = "lince"; rootInput.clear(); liveSession = lastCreated = 0;
-    const std::string raw16 = "abcdefghijklmnop";
-    const std::string raw15 = "abcdefghijklmno";
-    const std::string raw16Apostrophe = "abcdefgh'ijklmno";
-    const std::string variant16 = "abcdefghijklmnoq";
-    const std::string variant16b = "abcdefghijklmnor";
-    const std::string variant15 = "abcdefghijklmnp";
-    const std::string variant15NoApostrophe = "abcdefghijklmno";
-    decoded = {{variant16, "长词结果"}, {variant16b, "长词备选"}, {variant15, "短词结果"},
-        {variant15NoApostrophe, "撇号结果"}};
+    const std::string raw8 = "abcdefgh";
+    const std::string raw7 = "abcdefg";
+    const std::string raw8Apostrophe = "abcd'efg";
+    const std::string variant8 = "abcdefgi";
+    const std::string variant8b = "abcdefgj";
+    const std::string variant7 = "abcdefh";
+    const std::string variant7NoApostrophe = "abcdefg";
+    decoded = {{variant8, "短词结果"}, {variant8b, "短词备选"}, {variant7, "短词结果"},
+        {variant7NoApostrophe, "撇号结果"}};
     f = {}; f.schema = "lince"; f.schemas = {{"lince", "Lince"}};
     f.contextualSuggestionsPresent = true; f.contextualSuggestions = false;
     f.grammarLanguage = "qwen-zh-hans";
@@ -2466,86 +2466,86 @@ void testRelaxUnsegmentableProbeContract() {
         return std::find(all.begin(), all.end(), "纠错 · " + variant) != all.end();
     };
 
-    // a) Without the header, model-on full-pinyin keeps the 2.0 cap at length 16.
+    // a) Without the header, model-on full-pinyin keeps the 2.0 cap at length 8.
     setModel(true);
-    prepare(16, "-30"); metadata[variant16] = "LC1:0:16:0";
-    offer(raw16, variant16 + "\t2.001");
+    prepare(8, "-30"); metadata[variant8] = "LC1:0:8:0";
+    offer(raw8, variant8 + "\t2.001");
     CHECK(engine.correctionDiagnostics().variantsTried == 0);
-    CHECK(!hasCorrection(variant16));
+    CHECK(!hasCorrection(variant8));
 
-    // b) Exact first-line header with model-on and length 16 probes up to 4.5,
+    // b) Exact first-line header with model-on and length 8 probes up to 4.5,
     // without counting the header as a tried variant.
-    offer(raw16, "#relax-unsegmentable\n" + variant16 + "\t4.0");
+    offer(raw8, "#relax-unsegmentable\n" + variant8 + "\t4.0");
     CHECK(engine.correctionDiagnostics().variantsTried == 1);
-    CHECK(hasCorrection(variant16));
-    offer(raw16, "#relax-unsegmentable\n" + variant16 + "\t4.5");
+    CHECK(hasCorrection(variant8));
+    offer(raw8, "#relax-unsegmentable\n" + variant8 + "\t4.5");
     CHECK(engine.correctionDiagnostics().variantsTried == 1);
-    CHECK(hasCorrection(variant16));
-    offer(raw16, "#relax-unsegmentable\n" + variant16 + "\t4.501");
+    CHECK(hasCorrection(variant8));
+    offer(raw8, "#relax-unsegmentable\n" + variant8 + "\t4.501");
     CHECK(engine.correctionDiagnostics().variantsTried == 0);
-    CHECK(!hasCorrection(variant16));
+    CHECK(!hasCorrection(variant8));
 
-    // c) Length 15 is one below the boundary and keeps the 2.0 cap.
-    prepare(15, "-30"); metadata[variant15] = "LC1:0:15:0";
-    offer(raw15, "#relax-unsegmentable\n" + variant15 + "\t2.001");
+    // c) Length 7 is one below the boundary and keeps the 2.0 cap.
+    prepare(7, "-30"); metadata[variant7] = "LC1:0:7:0";
+    offer(raw7, "#relax-unsegmentable\n" + variant7 + "\t2.001");
     CHECK(engine.correctionDiagnostics().variantsTried == 0);
-    CHECK(!hasCorrection(variant15));
-    offer(raw15, "#relax-unsegmentable\n" + variant15 + "\t2.0");
+    CHECK(!hasCorrection(variant7));
+    offer(raw7, "#relax-unsegmentable\n" + variant7 + "\t2.0");
     CHECK(engine.correctionDiagnostics().variantsTried == 1);
-    CHECK(hasCorrection(variant15));
+    CHECK(hasCorrection(variant7));
 
     // d) Model-off ignores the header and keeps the 2.0 cap.
     setModel(false);
-    prepare(16, "-30"); metadata[variant16] = "LC1:0:16:0";
-    offer(raw16, "#relax-unsegmentable\n" + variant16 + "\t2.001");
+    prepare(8, "-30"); metadata[variant8] = "LC1:0:8:0";
+    offer(raw8, "#relax-unsegmentable\n" + variant8 + "\t2.001");
     CHECK(engine.correctionDiagnostics().variantsTried == 0);
-    CHECK(!hasCorrection(variant16));
-    offer(raw16, "#relax-unsegmentable\n" + variant16 + "\t2.0");
+    CHECK(!hasCorrection(variant8));
+    offer(raw8, "#relax-unsegmentable\n" + variant8 + "\t2.0");
     CHECK(engine.correctionDiagnostics().variantsTried == 1);
-    CHECK(hasCorrection(variant16));
+    CHECK(hasCorrection(variant8));
 
     // e) A header on line 2 or with trailing space never activates the protocol.
     setModel(true);
-    prepare(16, "-30");
-    metadata[variant16] = "LC1:0:16:0"; metadata[variant16b] = "LC1:0:16:0";
-    offer(raw16, variant16 + "\t2.0\n#relax-unsegmentable\n" + variant16b + "\t4.0");
+    prepare(8, "-30");
+    metadata[variant8] = "LC1:0:8:0"; metadata[variant8b] = "LC1:0:8:0";
+    offer(raw8, variant8 + "\t2.0\n#relax-unsegmentable\n" + variant8b + "\t4.0");
     CHECK(engine.correctionDiagnostics().variantsTried == 1);
-    CHECK(hasCorrection(variant16));
-    CHECK(!hasCorrection(variant16b));
-    offer(raw16, "#relax-unsegmentable \n" + variant16b + "\t4.0");
+    CHECK(hasCorrection(variant8));
+    CHECK(!hasCorrection(variant8b));
+    offer(raw8, "#relax-unsegmentable \n" + variant8b + "\t4.0");
     CHECK(engine.correctionDiagnostics().variantsTried == 0);
-    CHECK(!hasCorrection(variant16b));
+    CHECK(!hasCorrection(variant8b));
 
     // f) double_pinyin keeps probing 3.0/3.5 with the header present.
     currentSchema = "double_pinyin";
-    prepare(16, "-30"); metadata[variant16] = "LC1:0:16:0";
-    offer(raw16, "#relax-unsegmentable\n" + variant16 + "\t3.0");
+    prepare(8, "-30"); metadata[variant8] = "LC1:0:8:0";
+    offer(raw8, "#relax-unsegmentable\n" + variant8 + "\t3.0");
     CHECK(engine.correctionDiagnostics().variantsTried == 1);
-    CHECK(hasCorrection(variant16));
-    offer(raw16, "#relax-unsegmentable\n" + variant16 + "\t3.5");
+    CHECK(hasCorrection(variant8));
+    offer(raw8, "#relax-unsegmentable\n" + variant8 + "\t3.5");
     CHECK(engine.correctionDiagnostics().variantsTried == 1);
-    CHECK(hasCorrection(variant16));
+    CHECK(hasCorrection(variant8));
     currentSchema = "lince";
 
     // g) Relaxed probing still honors apostrophe top protection and the 6.0 drop window.
-    prepare(16, "-30"); metadata[variant15NoApostrophe] = "LC1:0:15:-1";
-    offer(raw16Apostrophe, "#relax-unsegmentable\n" + variant15NoApostrophe + "\t0");
+    prepare(8, "-30"); metadata[variant7NoApostrophe] = "LC1:0:7:-1";
+    offer(raw8Apostrophe, "#relax-unsegmentable\n" + variant7NoApostrophe + "\t0");
     CHECK(value.candidates[0] == originals[0] && value.comments[0].empty());
-    CHECK(hasCorrection(variant15NoApostrophe));
-    prepare(16, "-12"); metadata[variant16] = "LC1:0:16:0";
-    offer(raw16, "#relax-unsegmentable\n" + variant16 + "\t4.0");
+    CHECK(hasCorrection(variant7NoApostrophe));
+    prepare(8, "-12"); metadata[variant8] = "LC1:0:8:0";
+    offer(raw8, "#relax-unsegmentable\n" + variant8 + "\t4.0");
     CHECK(engine.correctionDiagnostics().variantsTried == 1);
-    CHECK(hasCorrection(variant16));
-    offer(raw16, "#relax-unsegmentable\n" + variant16 + "\t4.5");
+    CHECK(hasCorrection(variant8));
+    offer(raw8, "#relax-unsegmentable\n" + variant8 + "\t4.5");
     CHECK(engine.correctionDiagnostics().variantsTried == 1);
-    CHECK(!hasCorrection(variant16));
+    CHECK(!hasCorrection(variant8));
 
     // h) A header-only payload is a no-op with zero tried variants and no correction.
-    prepare(16, "-30");
-    offer(raw16, "#relax-unsegmentable");
+    prepare(8, "-30");
+    offer(raw8, "#relax-unsegmentable");
     CHECK(engine.correctionDiagnostics().variantsTried == 0);
     CHECK(engine.candidates(generation, 0, 64).size() == originals.size() * 2);
-    offer(raw16, "#relax-unsegmentable\n");
+    offer(raw8, "#relax-unsegmentable\n");
     CHECK(engine.correctionDiagnostics().variantsTried == 0);
     CHECK(engine.candidates(generation, 0, 64).size() == originals.size() * 2);
     engine.stop();
