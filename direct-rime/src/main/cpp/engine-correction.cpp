@@ -23,6 +23,13 @@ constexpr int variantCandidateLimit = 1;
 // insertion 3.5) would make a 2.0 cap drop every single-key deletion/insertion
 // variant, so double-pinyin keeps its existing recall until separately measured.
 constexpr double maxFullPinyinProbeEditCost = 2.0;
+// W22 protocol: Kotlin prepends an exact "#relax-unsegmentable" first line when
+// a long unsegmentable full-pinyin input needs a wider pre-probe window. The
+// header is ignored unless the contextual model is active and the input is long
+// enough, so external callers cannot widen probing on their own.
+constexpr double contextualRelaxedFullPinyinProbeEditCost = 4.5;
+constexpr size_t contextualRelaxedMinInputLength = 16;
+constexpr const char* relaxUnsegmentableHeader = "#relax-unsegmentable";
 // Dictionary log weights need a keyboard prior; otherwise a common but less
 // plausible edit can outrank a nearby-key explanation. This is a heuristic.
 constexpr double keyboardCostWeight = 6.0;
@@ -215,8 +222,21 @@ void Engine::buildCorrection(const std::string& variants) {
     } variantProbeTimer{correctionDiagnostics_, variantProbeStart};
     std::istringstream lines(variants);
     std::string variant;
+    // Consume the optional relax header before counting variants; it is neither
+    // a probe candidate nor subject to the 96-variant cap.
+    bool relaxHeader = false;
+    if (std::getline(lines, variant) && variant == relaxUnsegmentableHeader) {
+        relaxHeader = true;
+    } else {
+        lines.clear();
+        lines.seekg(0);
+    }
     int count = 0;
     const bool fullPinyin = std::string(schema) == "lince";
+    const double activeMaxFullPinyinProbeEditCost =
+        (relaxHeader && modelActive && fullPinyin &&
+         original.size() >= contextualRelaxedMinInputLength) ?
+        contextualRelaxedFullPinyinProbeEditCost : maxFullPinyinProbeEditCost;
     // An explicit apostrophe boundary is a deliberate whole-spelling hint: keep
     // originals[0] first while still allowing corrections from slot 2 onward.
     const bool protectApostropheTop = fullPinyin && hasWholeOriginal && original.find('\'') != std::string::npos;
@@ -236,7 +256,7 @@ void Engine::buildCorrection(const std::string& variants) {
             searchCost = value;
             variant.resize(delimiter);
         }
-        if (fullPinyin && searchCost && *searchCost > maxFullPinyinProbeEditCost) continue;
+        if (fullPinyin && searchCost && *searchCost > activeMaxFullPinyinProbeEditCost) continue;
         if (!correctionSpelling(variant) || variant == original) continue;
         ++correctionDiagnostics_.variantsTried;
         api_->clear_composition(probe);

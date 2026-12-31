@@ -2343,6 +2343,213 @@ void testContextualModelCorrectionPolicy() {
     CHECK(value.candidates[0] == "离我" && value.comments[0] == "纠错 · liao");
     engine.stop();
 }
+void testRelaxUnsegmentableProbeContract() {
+    TemporaryDirectory dir;
+    const auto sharedDir = dir.path() / "shared";
+    const auto userDir = dir.path() / "user";
+    std::filesystem::create_directories(sharedDir);
+    std::filesystem::create_directories(userDir);
+    static std::map<RimeSessionId, std::string> inputs;
+    static std::map<RimeSessionId, std::map<std::string, bool>> options;
+    static std::vector<std::string> originals;
+    static std::map<std::string, std::string> decoded;
+    static std::map<std::string, std::string> metadata;
+    static std::vector<std::string> originalMetadata;
+    static std::string currentSchema, rootInput;
+    static RimeSessionId liveSession = 0, lastCreated = 0;
+    inputs.clear(); options.clear(); metadata.clear(); originalMetadata.clear();
+    currentSchema = "lince"; rootInput.clear(); liveSession = lastCreated = 0;
+    const std::string raw16 = "abcdefghijklmnop";
+    const std::string raw15 = "abcdefghijklmno";
+    const std::string raw16Apostrophe = "abcdefgh'ijklmno";
+    const std::string variant16 = "abcdefghijklmnoq";
+    const std::string variant16b = "abcdefghijklmnor";
+    const std::string variant15 = "abcdefghijklmnp";
+    const std::string variant15NoApostrophe = "abcdefghijklmno";
+    decoded = {{variant16, "长词结果"}, {variant16b, "长词备选"}, {variant15, "短词结果"},
+        {variant15NoApostrophe, "撇号结果"}};
+    f = {}; f.schema = "lince"; f.schemas = {{"lince", "Lince"}};
+    f.contextualSuggestionsPresent = true; f.contextualSuggestions = false;
+    f.grammarLanguage = "qwen-zh-hans";
+    auto a = api();
+    a.create_session = []() -> RimeSessionId { return lastCreated = 6 + ++f.created; };
+    a.select_schema = [](RimeSessionId, const char*) -> Bool { return true; };
+    a.get_current_schema = [](RimeSessionId, char* id, size_t size) -> Bool {
+        std::strncpy(id, currentSchema.c_str(), size); id[size - 1] = '\0'; return true;
+    };
+    a.set_option = [](RimeSessionId id, const char* key, Bool value) { options[id][key] = value; };
+    a.get_option = [](RimeSessionId id, const char* key) -> Bool { return options[id][key]; };
+    a.get_input = [](RimeSessionId id) -> const char* { return inputs[id].c_str(); };
+    a.get_caret_pos = [](RimeSessionId id) -> size_t { return inputs[id].size(); };
+    a.set_input = [](RimeSessionId id, const char* value) -> Bool { inputs[id] = value; return true; };
+    a.clear_composition = [](RimeSessionId id) { inputs[id].clear(); };
+    a.get_context = [](RimeSessionId id, RimeContext* ctx) -> Bool {
+        static RimeCandidate words[8];
+        auto& input = inputs[id];
+        const bool probe = id != liveSession;
+        const bool variantInput = input != rootInput;
+        const auto found = variantInput ? decoded.find(input) : decoded.end();
+        ctx->composition.preedit = input.data();
+        ctx->composition.length = ctx->composition.sel_end = ctx->composition.cursor_pos = static_cast<int>(input.size());
+        ctx->menu.page_size = 3;
+        const int menuSize = found != decoded.end() ? 1 : std::min(3, static_cast<int>(originals.size()));
+        ctx->menu.num_candidates = input.empty() ? 0 : menuSize;
+        ctx->menu.is_last_page = found != decoded.end();
+        for (int i = 0; i < ctx->menu.num_candidates && i < 8; ++i) {
+            const char* word = found != decoded.end() ? found->second.c_str() : originals[i].c_str();
+            words[i] = {const_cast<char*>(word), nullptr, nullptr};
+        }
+        if (probe) {
+            if (found != decoded.end() && metadata.count(input)) {
+                words[0].comment = const_cast<char*>(metadata[input].c_str());
+            } else if (!variantInput) {
+                for (int i = 0; i < ctx->menu.num_candidates && i < 8; ++i)
+                    if (static_cast<size_t>(i) < originalMetadata.size())
+                        words[i].comment = const_cast<char*>(originalMetadata[i].c_str());
+            }
+        }
+        ctx->menu.candidates = words;
+        ctx->commit_text_preview = ctx->menu.num_candidates ? words[0].text : nullptr;
+        return true;
+    };
+    a.candidate_list_from_index = [](RimeSessionId id, RimeCandidateListIterator* it, int offset) -> Bool {
+        it->ptr = reinterpret_cast<void*>(id); it->index = offset - 1; return true;
+    };
+    a.candidate_list_next = [](RimeCandidateListIterator* it) -> Bool {
+        const auto id = reinterpret_cast<RimeSessionId>(it->ptr);
+        const auto& input = inputs[id];
+        const bool probe = id != liveSession;
+        const bool variantInput = input != rootInput;
+        const auto found = variantInput ? decoded.find(input) : decoded.end();
+        if (found != decoded.end()) {
+            if (++it->index >= 1) return false;
+            const char* comment = probe && metadata.count(input) ? metadata[input].c_str() : nullptr;
+            it->candidate = {const_cast<char*>(found->second.c_str()), const_cast<char*>(comment), nullptr};
+            return true;
+        }
+        if (++it->index >= static_cast<int>(originals.size())) return false;
+        it->candidate = {originals[it->index].data(), nullptr, nullptr};
+        if (probe && !variantInput && static_cast<size_t>(it->index) < originalMetadata.size())
+            it->candidate.comment = originalMetadata[it->index].data();
+        return true;
+    };
+    Engine engine(&a);
+    engine.start(sharedDir.string(), userDir.string());
+    int64_t generation = 1;
+    auto value = engine.begin(generation, "editor");
+    liveSession = lastCreated;
+    auto setModel = [&](bool on) {
+        f.contextualSuggestions = on;
+        std::error_code ec;
+        const auto gram = userDir / "qwen-zh-hans.gram";
+        if (on) std::ofstream(gram) << "gram";
+        else std::filesystem::remove(gram, ec);
+        CHECK(engine.deploy());
+        ++generation;
+        value = engine.begin(generation, "editor");
+        liveSession = lastCreated;
+        CHECK(engine.contextualModelActive(currentSchema) == on);
+    };
+    auto prepare = [&](size_t rawLength, const std::string& topWeight) {
+        originals = {"长原首选", "长原次选", "长原三选"};
+        originalMetadata.assign(3, "LC1:0:" + std::to_string(rawLength) + ":" + topWeight);
+        metadata.clear();
+    };
+    auto offer = [&](const std::string& raw, const std::string& variants) {
+        rootInput = raw;
+        inputs[liveSession] = raw;
+        value = engine.action(generation, value.revision, 19, 0, variants);
+        CHECK(value.gate == Ready);
+    };
+    auto hasCorrection = [&](const std::string& variant) {
+        const auto all = engine.candidates(generation, 0, 64);
+        return std::find(all.begin(), all.end(), "纠错 · " + variant) != all.end();
+    };
+
+    // a) Without the header, model-on full-pinyin keeps the 2.0 cap at length 16.
+    setModel(true);
+    prepare(16, "-30"); metadata[variant16] = "LC1:0:16:0";
+    offer(raw16, variant16 + "\t2.001");
+    CHECK(engine.correctionDiagnostics().variantsTried == 0);
+    CHECK(!hasCorrection(variant16));
+
+    // b) Exact first-line header with model-on and length 16 probes up to 4.5,
+    // without counting the header as a tried variant.
+    offer(raw16, "#relax-unsegmentable\n" + variant16 + "\t4.0");
+    CHECK(engine.correctionDiagnostics().variantsTried == 1);
+    CHECK(hasCorrection(variant16));
+    offer(raw16, "#relax-unsegmentable\n" + variant16 + "\t4.5");
+    CHECK(engine.correctionDiagnostics().variantsTried == 1);
+    CHECK(hasCorrection(variant16));
+    offer(raw16, "#relax-unsegmentable\n" + variant16 + "\t4.501");
+    CHECK(engine.correctionDiagnostics().variantsTried == 0);
+    CHECK(!hasCorrection(variant16));
+
+    // c) Length 15 is one below the boundary and keeps the 2.0 cap.
+    prepare(15, "-30"); metadata[variant15] = "LC1:0:15:0";
+    offer(raw15, "#relax-unsegmentable\n" + variant15 + "\t2.001");
+    CHECK(engine.correctionDiagnostics().variantsTried == 0);
+    CHECK(!hasCorrection(variant15));
+    offer(raw15, "#relax-unsegmentable\n" + variant15 + "\t2.0");
+    CHECK(engine.correctionDiagnostics().variantsTried == 1);
+    CHECK(hasCorrection(variant15));
+
+    // d) Model-off ignores the header and keeps the 2.0 cap.
+    setModel(false);
+    prepare(16, "-30"); metadata[variant16] = "LC1:0:16:0";
+    offer(raw16, "#relax-unsegmentable\n" + variant16 + "\t2.001");
+    CHECK(engine.correctionDiagnostics().variantsTried == 0);
+    CHECK(!hasCorrection(variant16));
+    offer(raw16, "#relax-unsegmentable\n" + variant16 + "\t2.0");
+    CHECK(engine.correctionDiagnostics().variantsTried == 1);
+    CHECK(hasCorrection(variant16));
+
+    // e) A header on line 2 or with trailing space never activates the protocol.
+    setModel(true);
+    prepare(16, "-30");
+    metadata[variant16] = "LC1:0:16:0"; metadata[variant16b] = "LC1:0:16:0";
+    offer(raw16, variant16 + "\t2.0\n#relax-unsegmentable\n" + variant16b + "\t4.0");
+    CHECK(engine.correctionDiagnostics().variantsTried == 1);
+    CHECK(hasCorrection(variant16));
+    CHECK(!hasCorrection(variant16b));
+    offer(raw16, "#relax-unsegmentable \n" + variant16b + "\t4.0");
+    CHECK(engine.correctionDiagnostics().variantsTried == 0);
+    CHECK(!hasCorrection(variant16b));
+
+    // f) double_pinyin keeps probing 3.0/3.5 with the header present.
+    currentSchema = "double_pinyin";
+    prepare(16, "-30"); metadata[variant16] = "LC1:0:16:0";
+    offer(raw16, "#relax-unsegmentable\n" + variant16 + "\t3.0");
+    CHECK(engine.correctionDiagnostics().variantsTried == 1);
+    CHECK(hasCorrection(variant16));
+    offer(raw16, "#relax-unsegmentable\n" + variant16 + "\t3.5");
+    CHECK(engine.correctionDiagnostics().variantsTried == 1);
+    CHECK(hasCorrection(variant16));
+    currentSchema = "lince";
+
+    // g) Relaxed probing still honors apostrophe top protection and the 6.0 drop window.
+    prepare(16, "-30"); metadata[variant15NoApostrophe] = "LC1:0:15:-1";
+    offer(raw16Apostrophe, "#relax-unsegmentable\n" + variant15NoApostrophe + "\t0");
+    CHECK(value.candidates[0] == originals[0] && value.comments[0].empty());
+    CHECK(hasCorrection(variant15NoApostrophe));
+    prepare(16, "-12"); metadata[variant16] = "LC1:0:16:0";
+    offer(raw16, "#relax-unsegmentable\n" + variant16 + "\t4.0");
+    CHECK(engine.correctionDiagnostics().variantsTried == 1);
+    CHECK(hasCorrection(variant16));
+    offer(raw16, "#relax-unsegmentable\n" + variant16 + "\t4.5");
+    CHECK(engine.correctionDiagnostics().variantsTried == 1);
+    CHECK(!hasCorrection(variant16));
+
+    // h) A header-only payload is a no-op with zero tried variants and no correction.
+    prepare(16, "-30");
+    offer(raw16, "#relax-unsegmentable");
+    CHECK(engine.correctionDiagnostics().variantsTried == 0);
+    CHECK(engine.candidates(generation, 0, 64).size() == originals.size() * 2);
+    offer(raw16, "#relax-unsegmentable\n");
+    CHECK(engine.correctionDiagnostics().variantsTried == 0);
+    CHECK(engine.candidates(generation, 0, 64).size() == originals.size() * 2);
+    engine.stop();
+}
 void testOptionalInputStatistics() {
     f = {}; auto a = api();
     // The operation consumes its input. Statistics must describe the state BEFORE it.
@@ -3446,6 +3653,7 @@ int main(int argc, char** argv) {
         testSettingsSessionPreservesEditorGenerationAndRejectsActiveEditors();
         testRawInputRespectsPrivacyBoundary(); testCandidateUsageObservation(); testCorrectionCoverageRules(); testCorrectionCoverageAudit(); testCorrectionMenu();
         testContextualModelDetection(); testContextualModelCorrectionPolicy();
+        testRelaxUnsegmentableProbeContract();
         testStrokeContract();
         testInputContract(); testUvvStatisticsIsReadOnly(); testEngineLogLevel(); testMaintenanceAndAbi(); testFrontendExtensions(); testCandidateSequenceKeys(); testCandidateSequence(); testCandidateDeleteKeys(); testReadOnlyRefresh(); testOptionalInputStatistics(); testInputStatisticsUnicodeAndPresentationReuse(); testSyncCompletion(); testUserDictionaryRestore(); testSyncDirectoryIsReadFromRime(); testPresentationReuse(); testUnicode(); testOptionInvalidation(); testStatusCache(); testCandidateIteratorFailureDoesNotReclosePartialApiState(); testFrontendWritesOnlySaveableOptions(); testAsciiToggleSharesSavedOptionRule(); testSavedOptionsFlushUserYamlAtomically(); testSavedOptionsFlushFailsClosedForUnaddressableKeys(); testSavedOptionsFlushRetriesAfterWriteFailure(); testDirtyPrimeStillFlushesPendingSaveOption(); testDirtyPrimeFlushFailureKeepsBaselineUnknown(); testInternalSwitcherSaveOptionFlushesUserYaml(); testSessionReuseAndEditorIsolation(); testCrossApplicationSessionReuse(); testLearningPolicyChangesReplaceNativeSession(); testGeneratedConfigInvalidation(); testUsableDeploymentWarning(); testEvoPrismResolution(); testInputTypeSelection(); testCurrentSchemaPreference(); std::cout << "engine contract: passed\n";
     }
