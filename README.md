@@ -50,3 +50,7 @@ A5:86:21:A7:15:8A:50:8B:89:6D:C6:2A:B8:35:15:97:E0:59:C2:DD:1C:53:01:85:DA:D9:B3
 - [LIPiston](https://github.com/LIPiston)：当前维护者，负责猞猁拼音 Android 的后续开发与维护。
 
 上游项目及第三方组件的作者、来源与许可见[致谢与许可](docs/CREDITS.zh-CN.md)。
+
+## ios版本（？
+
+- [LeslieKeys/rime-lince-ios](https://github.com/LeslieKeys/rime-lince-ios)
