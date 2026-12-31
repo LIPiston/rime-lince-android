@@ -1,0 +1,41 @@
+{
+  "description": "W15 短词与噪声插位诊断集（仅开发／回归，与 heldout-v5 validation 严格分开）。只含通用词汇与本次公开例词，不含任何个人输入、账号或隐私数据。",
+  "schema": "lince",
+  "groups": {
+    "target_corrections": [
+      {"raw": "fenwu", "target": "任务", "note": "斜邻 f↔r；基线 #4 粪污/分区/分五 之后"},
+      {"raw": "xhesji", "target": "这是", "note": "横邻 x↔z、j↔h；两处编辑"},
+      {"raw": "dzsini", "target": "打死你", "note": "斜邻 z↔a；一处编辑"},
+      {"raw": "zje", "target": "这", "note": "横邻 j↔h；短词"},
+      {"raw": "mihao", "target": "你好", "note": "横邻 n↔m；两字常用词"},
+      {"raw": "leyi", "target": "可以", "note": "横邻 k↔l；两字常用词"},
+      {"raw": "womem", "target": "我们", "note": "横邻 n↔m；两字常用词"},
+      {"raw": "shemme", "target": "什么", "note": "横邻 n↔m；两字常用词"},
+      {"raw": "zhisao", "target": "知道", "note": "横邻 d↔s；两字常用词"},
+      {"raw": "kiushi", "target": "就是", "note": "横邻 j↔k；两字常用词"},
+      {"raw": "nushi", "target": "不是", "note": "横邻 b↔n；两字常用词"},
+      {"raw": "xihuam", "target": "喜欢", "note": "横邻 n↔m；两字常用词"},
+      {"raw": "zhewhi", "target": "这是", "note": "斜邻 s↔w；两字常用词"},
+      {"raw": "haoce", "target": "好的", "note": "斜邻 d↔c；两字常用词"},
+      {"raw": "dahia", "target": "大家", "note": "横邻 j↔h；两字常用词"}
+    ],
+    "normal": [
+      {"raw": "xiufu", "target": "修复", "note": "高频正常词；观察前排是否被媳妇/修读/袖箍等插入"},
+      {"raw": "dasini", "target": "打死你", "note": "高频正常词；观察前排是否被带你/刀死你等插入"},
+      {"raw": "renwu", "target": "任务", "note": "高频正常词"},
+      {"raw": "zheshi", "target": "这是", "note": "高频正常词"},
+      {"raw": "nihao", "target": "你好", "note": "高频正常词"},
+      {"raw": "women", "target": "我们", "note": "高频正常词"},
+      {"raw": "keyi", "target": "可以", "note": "高频正常词"},
+      {"raw": "meiyou", "target": "没有", "note": "高频正常词"}
+    ],
+    "protect": [
+      {"raw": "sji", "target": "设计", "observe": true, "note": "正常简拼保护；单独观察与误打纠错的权衡"},
+      {"raw": "zji", "target": "自己", "observe": true, "note": "正常简拼保护；单独观察与误打纠错的权衡"},
+      {"raw": "cji", "target": "成绩", "observe": true, "note": "正常简拼保护；单独观察与误打纠错的权衡"},
+      {"raw": "wde", "target": "我的", "observe": false, "note": "正常简拼保护"},
+      {"raw": "yig", "target": "一个", "observe": false, "note": "正常简拼保护"},
+      {"raw": "zhem", "target": "这么", "observe": false, "note": "正常简拼保护"}
+    ]
+  }
+}
