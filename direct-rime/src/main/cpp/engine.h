@@ -240,6 +240,8 @@ private:
         std::string input, text, comment;
         int originalIndex = -1; // Hidden original duplicate; also used for stale checks and deletion.
         std::optional<double> score;
+        bool secondary = false; // Native rank-2 candidate of this probe spelling; never exposed.
+        double orderScore = 0.0; // Final ordering score (same-spelling rank-1 clamp); not the menu score.
     };
     std::vector<CorrectionCandidate> corrections_;
     std::vector<int> correctionPositions_, correctionPromoted_;
@@ -247,6 +249,10 @@ private:
     CorrectionDiagnostics correctionDiagnostics_;
     int64_t correctionOptions_ = 0;
     int correctionPage_ = 0, correctionPageSize_ = 5, correctionHighlight_ = 0;
+    // Native candidate scan width used by selectCorrection to verify a replay.
+    int correctionScanLimit_ = 1;
+    // Host contract tests inspect the scan-width reset invariant.
+    friend struct EngineCorrectionTestPeer;
     // Probe notifications must never invalidate/persist the real editor's options.
     std::atomic<RimeSessionId> correctionProbe_{0};
     // Diagnostic-only coverage audit; disabled unless an explicit test/diagnostic call enables it.

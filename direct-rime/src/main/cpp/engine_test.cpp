@@ -19,6 +19,11 @@
 
 using namespace direct_rime;
 #define CHECK(condition) do { if (!(condition)) throw std::runtime_error(#condition); } while (0)
+namespace direct_rime {
+struct EngineCorrectionTestPeer {
+    static int correctionScanLimit(const Engine& engine) { return engine.correctionScanLimit_; }
+};
+}
 namespace {
 class TemporaryDirectory {
 public:
@@ -1600,9 +1605,10 @@ void testCorrectionMenu() {
     static bool confirmedPrefix;
     static std::string currentSchema;
     static bool slowOriginalProbe;
+    static bool shortRealMenu;
     inputs.clear(); options.clear(); metadata.clear(); selectedInput.clear();
     multiMenus.clear(); realMenus.clear(); previewOverrides.clear(); rootInput.clear();
-    rejectSelection = middleCaret = confirmedPrefix = slowOriginalProbe = false;
+    rejectSelection = middleCaret = confirmedPrefix = slowOriginalProbe = shortRealMenu = false;
     currentSchema = "lince";
     f = {}; f.schema = "lince"; f.schemas = {{"lince", "Lince"}};
     auto a = api();
@@ -1635,6 +1641,9 @@ void testCorrectionMenu() {
         const int menuSize = multi != activeMenus.end() ? static_cast<int>(multi->second.size()) :
             found != decoded.end() ? 1 : std::min(3, static_cast<int>(originals.size()));
         ctx->menu.num_candidates = input.empty() ? 0 : menuSize;
+        // Models a live menu whose declared candidate count is shorter than the
+        // iterator-visible list, so a rank-2 replay can still fall outside it.
+        if (!probe && shortRealMenu && ctx->menu.num_candidates > 1) ctx->menu.num_candidates = 1;
         ctx->menu.is_last_page = corrected;
         for (int i = 0; i < ctx->menu.num_candidates && i < 8; ++i) {
             const char* word = multi != activeMenus.end() ? multi->second[i].first.c_str() :
@@ -2054,43 +2063,48 @@ void testCorrectionMenu() {
     value = engine.action(1, value.revision, 19, 0, "nimenhao");
     CHECK(f.created == created && value.candidates[1] == originals[1]);
 
-    // K=1 variant probing: only the highest native candidate is read. A slot-1
-    // complete Chinese word never displaces a slot-0 prefix, non-Chinese echo,
-    // or invalid metadata.
+    // K=2 variant probing: each probe reads the top two native candidates. A
+    // slot-1 complete Chinese word pays the fixed rank-2 penalty and stays
+    // behind original[0] even when slot 0 is a prefix, non-Chinese echo, or
+    // invalid metadata.
     options[7]["private_mode"] = false;
     resetScores();
     multiMenus["nimenhao"] = {{"前缀词", "LC1:0:7:-2"}, {"你们好", "LC1:0:8:-2"}};
     offer("numenhao", "nimenhao\t1");
-    CHECK(value.candidates[0] == originals[0] && value.candidates[1] == originals[1]);
+    CHECK(engine.candidates(1, 0, 4) == std::vector<std::string>({originals[0], "", originals[1], "",
+        "你们好", "纠错 · nimenhao", originals[2], ""}));
     CHECK(engine.correctionDiagnostics().variantsTried == 1);
-    CHECK(engine.correctionDiagnostics().secondaryHits == 0);
+    CHECK(engine.correctionDiagnostics().secondaryHits == 1);
     CHECK(!engine.correctionDiagnostics().budgetExhausted);
     resetScores();
     multiMenus["nimenhao"] = {{"abc", "LC1:0:8:-2"}, {"你们好", "LC1:0:8:-2"}};
     offer("numenhao", "nimenhao\t1");
-    CHECK(value.candidates[0] == originals[0] && value.candidates[1] == originals[1]);
+    CHECK(engine.candidates(1, 0, 4) == std::vector<std::string>({originals[0], "", originals[1], "",
+        "你们好", "纠错 · nimenhao", originals[2], ""}));
     CHECK(engine.correctionDiagnostics().variantsTried == 1);
     resetScores();
     multiMenus["nimenhao"] = {{"坏词", "LC1:0:9:-2"}, {"你们好", "LC1:0:8:-2"}};
     offer("numenhao", "nimenhao\t1");
-    CHECK(value.candidates[0] == originals[0] && value.candidates[1] == originals[1]);
+    CHECK(engine.candidates(1, 0, 4) == std::vector<std::string>({originals[0], "", originals[1], "",
+        "你们好", "纠错 · nimenhao", originals[2], ""}));
     resetScores();
-    // Slot 0 is the only native candidate read, even when later slots hold words.
+    // Only the first two native candidates are read; a third slot is never probed.
     multiMenus["nimenhao"] = {{"前缀甲", "LC1:0:7:-2"}, {"前缀乙", "LC1:0:7:-2"}, {"你们好", "LC1:0:8:-2"}};
     offer("numenhao", "nimenhao\t1");
     CHECK(value.candidates[0] == originals[0] && value.candidates[1] == originals[1]);
     CHECK(engine.correctionDiagnostics().secondaryHits == 0);
+    CHECK(engine.candidates(1, 0, 64).size() == originals.size() * 2);
     resetScores();
-    // Duplicate text in slot 1 is not read; slot 0's score (-5 -> -11) stays
-    // behind the -12 original instead of promoting at slot 1's -8.
+    // Duplicate text in slot 1 is read too. Its penalized score (-10) beats slot
+    // 0's -11 and replaces it; the correction still lands before original[2].
     multiMenus["nimenhao"] = {{"你们好", "LC1:0:8:-5"}, {"你们好", "LC1:0:8:-2"}};
     offer("numenhao", "nimenhao\t1");
     CHECK(value.candidates == std::vector<std::string>({originals[0], originals[1], "你们好"}));
     CHECK(value.comments[2] == "纠错 · nimenhao");
-    CHECK(engine.correctionDiagnostics().secondaryHits == 0);
+    CHECK(engine.correctionDiagnostics().secondaryHits == 1);
 
-    // Replay verifies the real session's slot-0 candidate and commit preview
-    // before selecting the single probed correction.
+    // Replay verifies the real session's probed candidate and commit preview
+    // before selecting the correction.
     resetScores();
     multiMenus["nimenhao"] = {{"你们好", "LC1:0:8:-2"}, {"前缀词", "LC1:0:7:-2"}};
     realMenus["nimenhao"] = multiMenus["nimenhao"];
@@ -2102,13 +2116,13 @@ void testCorrectionMenu() {
     CHECK(selectedInput == "nimenhao" && f.selectedGlobal == 0);
     CHECK(inputs[7] == "nimenhao");
 
-    // Replay must not select a wrong item when the real session's slot 0 differs
-    // from the probed correction text, even if that word appears later.
+    // Replay must not select a wrong item when the real session holds neither
+    // probed slot of the correction.
     resetScores();
     multiMenus["nimenhao"] = {{"你们好", "LC1:0:8:-2"}, {"前缀词", "LC1:0:7:-2"}};
     offer("numenhao", "nimenhao\t1");
     CHECK(value.candidates[1] == "你们好");
-    realMenus["nimenhao"] = {{"别的词", ""}, {"你们好", ""}};
+    realMenus["nimenhao"] = {{"别的词", ""}, {"另一个", ""}};
     selectedInput.clear();
     f.selectedGlobal = -1;
     value = engine.action(1, value.revision, 11, 1, "");
@@ -2125,6 +2139,131 @@ void testCorrectionMenu() {
     value = engine.action(1, value.revision, 11, 1, "");
     CHECK(selectedInput.empty() && f.selectedGlobal == static_cast<size_t>(-1));
     CHECK(inputs[7] == "numenhao");
+
+    // Rank-2 pays the fixed 2.0 penalty before competition. With original[0] at
+    // -11 and original[1] at -13 (flip margin 3), a weight of -3 scores -9 as a
+    // primary and -11 as a rank-2; only the primary clears original[1].
+    resetScores();
+    originalMetadata[0] = "LC1:0:8:-11";
+    originalMetadata[1] = "LC1:0:8:-13";
+    multiMenus["nimenhao"] = {{"你们好", "LC1:0:8:-3"}};
+    offer("numenhao", "nimenhao\t1");
+    CHECK(engine.candidates(1, 0, 4) == std::vector<std::string>({originals[0], "", "你们好",
+        "纠错 · nimenhao", originals[1], "", originals[2], ""}));
+    resetScores();
+    originalMetadata[0] = "LC1:0:8:-11";
+    originalMetadata[1] = "LC1:0:8:-13";
+    multiMenus["nimenhao"] = {{"前缀词", "LC1:0:7:-2"}, {"你们好", "LC1:0:8:-3"}};
+    offer("numenhao", "nimenhao\t1");
+    CHECK(engine.candidates(1, 0, 4) == std::vector<std::string>({originals[0], "", originals[1], "",
+        "你们好", "纠错 · nimenhao", originals[2], ""}));
+
+    // A rank-2 candidate can outscore original[0] by a wide margin but still
+    // never occupies the top menu slot or displaces original[0].
+    resetScores();
+    originalMetadata.assign(7, "LC1:0:8:-50");
+    multiMenus["nimenhao"] = {{"前缀词", "LC1:0:7:-2"}, {"你们好", "LC1:0:8:0"}};
+    offer("numenhao", "nimenhao\t1");
+    CHECK(value.candidates[0] == originals[0] && value.comments[0].empty());
+    CHECK(value.preview == originals[0]);
+    CHECK(engine.candidates(1, 0, 2) == std::vector<std::string>({originals[0], "", "你们好", "纠错 · nimenhao"}));
+
+    // Rank-2 text identical to original[0] is skipped outright, even with a
+    // higher weight and a low original weight (no same-text promotion).
+    resetScores();
+    originals[0] = "你们好";
+    originalMetadata.assign(7, "LC1:0:8:-50");
+    multiMenus["nimenhao"] = {{"前缀词", "LC1:0:7:-2"}, {"你们好", "LC1:0:8:0"}};
+    offer("numenhao", "nimenhao\t1");
+    CHECK(value.candidates[0] == originals[0] && value.comments[0].empty());
+    CHECK(engine.candidates(1, 0, 64).size() == originals.size() * 2);
+
+    // Same-spelling ordering keeps the primary ahead of rank-2 even when the
+    // rank-2 raw weight would otherwise give a higher penalized score.
+    resetScores();
+    originalMetadata[0] = "LC1:0:8:-11";
+    originalMetadata[1] = "LC1:0:8:-50";
+    multiMenus["nimenhao"] = {{"你们好", "LC1:0:8:-10"}, {"你们吗", "LC1:0:8:-2"}};
+    offer("numenhao", "nimenhao\t1");
+    CHECK(engine.candidates(1, 0, 4) == std::vector<std::string>({originals[0], "", "你们好",
+        "纠错 · nimenhao", originals[1], "", "你们吗", "纠错 · nimenhao"}));
+    CHECK(engine.correctionDiagnostics().secondaryHits == 1);
+
+    // Cross-spelling dedupe keeps the higher score and prefers a primary on an
+    // exact tie; the surviving primary may lead the menu while rank-2 may not.
+    for (const char* order : {"nimenhao\t1\nnimehhao\t1", "nimehhao\t1\nnimenhao\t1"}) {
+        resetScores();
+        originalMetadata.assign(7, "LC1:0:8:-100");
+        multiMenus["nimenhao"] = {{"前缀词", "LC1:0:7:-2"}, {"你们好", "LC1:0:8:-2"}};
+        multiMenus["nimehhao"] = {{"你们好", "LC1:0:8:-4"}};
+        offer("numenhao", order);
+        CHECK(engine.candidates(1, 0, 1) == std::vector<std::string>({"你们好", "纠错 · nimehhao"}));
+    }
+
+    // Replay scans the K=2 window: a rank-2 target at real menu index 1 is
+    // accepted when it lies inside the live menu's candidate count.
+    resetScores();
+    originalMetadata.assign(7, "LC1:0:8:-50");
+    multiMenus["nimenhao"] = {{"前缀词", "LC1:0:7:-2"}, {"你们好", "LC1:0:8:-2"}};
+    realMenus["nimenhao"] = {{"其它词", ""}, {"你们好", ""}};
+    offer("numenhao", "nimenhao\t1");
+    CHECK(engine.candidates(1, 0, 2) == std::vector<std::string>({originals[0], "", "你们好", "纠错 · nimenhao"}));
+    selectedInput.clear();
+    f.selectedGlobal = 999;
+    value = engine.action(1, value.revision, 11, 1, "");
+    CHECK(selectedInput == "nimenhao" && f.selectedGlobal == 1);
+    CHECK(inputs[7] == "nimenhao");
+
+    // A rank-2 target outside the live menu's declared candidate count must not
+    // be selected; the original raw input is restored instead.
+    resetScores();
+    originalMetadata.assign(7, "LC1:0:8:-50");
+    multiMenus["nimenhao"] = {{"前缀词", "LC1:0:7:-2"}, {"你们好", "LC1:0:8:-2"}};
+    realMenus["nimenhao"] = {{"其它词", ""}, {"你们好", ""}};
+    offer("numenhao", "nimenhao\t1");
+    selectedInput.clear();
+    f.selectedGlobal = 999;
+    shortRealMenu = true;
+    value = engine.action(1, value.revision, 11, 1, "");
+    shortRealMenu = false;
+    CHECK(selectedInput.empty() && f.selectedGlobal == 999);
+    CHECK(inputs[7] == "numenhao");
+
+    // A missing rank-2 target restores the original input and selects nothing.
+    resetScores();
+    originalMetadata.assign(7, "LC1:0:8:-50");
+    multiMenus["nimenhao"] = {{"前缀词", "LC1:0:7:-2"}, {"你们好", "LC1:0:8:-2"}};
+    realMenus["nimenhao"] = {{"其它词", ""}, {"别的词", ""}};
+    offer("numenhao", "nimenhao\t1");
+    selectedInput.clear();
+    f.selectedGlobal = 999;
+    value = engine.action(1, value.revision, 11, 1, "");
+    CHECK(selectedInput.empty() && f.selectedGlobal == 999);
+    CHECK(inputs[7] == "numenhao");
+
+    // A broken whole-composition replay restores the original input safely.
+    resetScores();
+    originalMetadata.assign(7, "LC1:0:8:-50");
+    multiMenus["nimenhao"] = {{"前缀词", "LC1:0:7:-2"}, {"你们好", "LC1:0:8:-2"}};
+    realMenus["nimenhao"] = {{"其它词", ""}, {"你们好", ""}};
+    offer("numenhao", "nimenhao\t1");
+    selectedInput.clear();
+    f.selectedGlobal = 999;
+    confirmedPrefix = true;
+    value = engine.action(1, value.revision, 11, 1, "");
+    confirmedPrefix = false;
+    CHECK(selectedInput.empty() && f.selectedGlobal == 999);
+    CHECK(inputs[7] == "numenhao");
+
+    // A successful build records the K=2 scan width; clearCorrection resets it to 1.
+    resetScores();
+    multiMenus["nimenhao"] = {{"你们好", "LC1:0:8:-2"}};
+    offer("numenhao", "nimenhao\t1");
+    CHECK(EngineCorrectionTestPeer::correctionScanLimit(engine) == 2);
+    value = engine.action(1, value.revision, 20, 0, "");
+    CHECK(EngineCorrectionTestPeer::correctionScanLimit(engine) == 1);
+    value = engine.action(1, value.revision, 19, 0, "");
+    CHECK(EngineCorrectionTestPeer::correctionScanLimit(engine) == 1);
     engine.stop();
 }
 void testContextualModelDetection() {
