@@ -1,0 +1,462 @@
+{
+  "description": "Held-out v6 independent blind-test corpus (W16): generic daily phrases, common short words, public place names, prefix-truncation stress rows and protected inputs; five deterministic single-key error kinds reused from heldout-v5.",
+  "previous_corpora": [
+    "corpus.json",
+    "heldout-v2.json",
+    "heldout-v3.json",
+    "heldout-v4.json",
+    "heldout-v5.json",
+    "short-collision-dev.json"
+  ],
+  "error_kinds": [
+    "substitution",
+    "duplicate",
+    "omission",
+    "insertion",
+    "transposition"
+  ],
+  "phrases": [
+    [
+      "wo ming tian yao qu shang ban",
+      "我明天要去上班"
+    ],
+    [
+      "ji de dai hao yu san",
+      "记得带好雨伞"
+    ],
+    [
+      "wo men qu chi fan ba",
+      "我们去吃饭吧"
+    ],
+    [
+      "zhe jia dian de cai hen hao chi",
+      "这家店的菜很好吃"
+    ],
+    [
+      "qing gei wo yi bei shui",
+      "请给我一杯水"
+    ],
+    [
+      "ma fan bang wo na yi xia",
+      "麻烦帮我拿一下"
+    ],
+    [
+      "kuai di fang zai men kou",
+      "快递放在门口"
+    ],
+    [
+      "ming tian zao shang ba dian jian",
+      "明天早上八点见"
+    ],
+    [
+      "lu shang zhu yi an quan",
+      "路上注意安全"
+    ],
+    [
+      "huo che wan dian le",
+      "火车晚点了"
+    ],
+    [
+      "bang wo ding yi zhang piao",
+      "帮我订一张票"
+    ],
+    [
+      "hui yi shi zai san lou",
+      "会议室在三楼"
+    ],
+    [
+      "wen jian yi jing fa gei ni le",
+      "文件已经发给你了"
+    ],
+    [
+      "qing ba bao gao fa gei wo",
+      "请把报告发给我"
+    ],
+    [
+      "xiang mu jin zhan zen me yang",
+      "项目进展怎么样"
+    ],
+    [
+      "wo men xia wu zai tao lun",
+      "我们下午再讨论"
+    ],
+    [
+      "ni xian xiu xi yi xia ba",
+      "你先休息一下吧"
+    ],
+    [
+      "zhe ge wen ti you dian nan",
+      "这个问题有点难"
+    ],
+    [
+      "wo xiang mai dian shui guo",
+      "我想买点水果"
+    ],
+    [
+      "chao shi zai ma lu dui mian",
+      "超市在马路对面"
+    ],
+    [
+      "gong jiao che ma shang jiu dao le",
+      "公交车马上就到了"
+    ],
+    [
+      "qing wen di tie zhan zen me zou",
+      "请问地铁站怎么走"
+    ],
+    [
+      "wo zuo di tie qu gong si",
+      "我坐地铁去公司"
+    ],
+    [
+      "jin tian jia ban dao hen wan",
+      "今天加班到很晚"
+    ],
+    [
+      "wai mian xia yu le",
+      "外面下雨了"
+    ],
+    [
+      "yi fu hai mei liang ne",
+      "衣服还没晾呢"
+    ],
+    [
+      "fang jian xu yao da sao yi xia",
+      "房间需要打扫一下"
+    ],
+    [
+      "zhou mo yi qi qu pa shan",
+      "周末一起去爬山"
+    ],
+    [
+      "zhe ge zhou mo you kong ma",
+      "这个周末有空吗"
+    ],
+    [
+      "wo men qu kan dian ying ba",
+      "我们去看电影吧"
+    ],
+    [
+      "ni xi huan he shen me cha",
+      "你喜欢喝什么茶"
+    ],
+    [
+      "fu wu yuan qing guo lai yi xia",
+      "服务员请过来一下"
+    ],
+    [
+      "zhe ge duo shao qian",
+      "这个多少钱"
+    ],
+    [
+      "ke yi sao ma fu kuan ma",
+      "可以扫码付款吗"
+    ],
+    [
+      "wo xu yao yi fen fa piao",
+      "我需要一份发票"
+    ],
+    [
+      "qing wen xi shou jian zai na",
+      "请问洗手间在哪"
+    ],
+    [
+      "shou ji chong dian qi dai le mei",
+      "手机充电器带了没"
+    ],
+    [
+      "qing shao deng wo yi fen zhong",
+      "请稍等我一分钟"
+    ],
+    [
+      "wo ma shang jiu dao lou xia",
+      "我马上就到楼下"
+    ],
+    [
+      "tian qi leng ji de jia yi",
+      "天气冷记得加衣"
+    ],
+    [
+      "zhe fen biao ge yao qian zi",
+      "这份表格要签字"
+    ],
+    [
+      "ming tian you ge zhong yao hui yi",
+      "明天有个重要会议"
+    ],
+    [
+      "bang wo zhao kan yi xia hai zi",
+      "帮我照看一下孩子"
+    ],
+    [
+      "ji de guan hao men chuang",
+      "记得关好门窗"
+    ],
+    [
+      "wo jin wan xiang zao dian shui",
+      "我今晚想早点睡"
+    ],
+    [
+      "zhou mo zai jia xiu xi",
+      "周末在家休息"
+    ],
+    [
+      "xie xie ni bang le wo",
+      "谢谢你帮了我"
+    ],
+    [
+      "bing xiang li hai you niu nai",
+      "冰箱里还有牛奶"
+    ],
+    [
+      "chu men bie wang le dai yao shi",
+      "出门别忘了带钥匙"
+    ],
+    [
+      "ming tian ji de zao dian qi chuang",
+      "明天记得早点起床"
+    ]
+  ],
+  "short_words": [
+    [
+      "chi fan",
+      "吃饭"
+    ],
+    [
+      "shui jiao",
+      "睡觉"
+    ],
+    [
+      "shi jian",
+      "时间"
+    ],
+    [
+      "wen ti",
+      "问题"
+    ],
+    [
+      "zen me",
+      "怎么"
+    ],
+    [
+      "xian zai",
+      "现在"
+    ],
+    [
+      "di fang",
+      "地方"
+    ],
+    [
+      "shi qing",
+      "事情"
+    ],
+    [
+      "dong xi",
+      "东西"
+    ],
+    [
+      "ying gai",
+      "应该"
+    ],
+    [
+      "yi fu",
+      "衣服"
+    ],
+    [
+      "fang jian",
+      "房间"
+    ],
+    [
+      "di tie",
+      "地铁"
+    ],
+    [
+      "fa piao",
+      "发票"
+    ],
+    [
+      "mi ma",
+      "密码"
+    ],
+    [
+      "yao shi",
+      "钥匙"
+    ],
+    [
+      "kuai di",
+      "快递"
+    ],
+    [
+      "jia ban",
+      "加班"
+    ],
+    [
+      "niu nai",
+      "牛奶"
+    ],
+    [
+      "zhou mo",
+      "周末"
+    ]
+  ],
+  "proper_names": [
+    [
+      "zhang ye",
+      "张掖"
+    ],
+    [
+      "jiu quan",
+      "酒泉"
+    ],
+    [
+      "ge er mu",
+      "格尔木"
+    ],
+    [
+      "tu lu fan",
+      "吐鲁番"
+    ],
+    [
+      "ku er le",
+      "库尔勒"
+    ],
+    [
+      "a ke su",
+      "阿克苏"
+    ],
+    [
+      "ka shi",
+      "喀什"
+    ],
+    [
+      "hu lun bei er",
+      "呼伦贝尔"
+    ],
+    [
+      "xi lin guo le",
+      "锡林郭勒"
+    ],
+    [
+      "wu lan cha bu",
+      "乌兰察布"
+    ],
+    [
+      "ri ka ze",
+      "日喀则"
+    ],
+    [
+      "a ba",
+      "阿坝"
+    ],
+    [
+      "gan zi",
+      "甘孜"
+    ],
+    [
+      "bo er ta la",
+      "博尔塔拉"
+    ],
+    [
+      "ba yin guo leng",
+      "巴音郭楞"
+    ],
+    [
+      "ke zi le su",
+      "克孜勒苏"
+    ]
+  ],
+  "prefix_truncations": [
+    [
+      "kuaidifangzaimenkoule",
+      "kuaidifangzaimenkou",
+      "快递放在门口"
+    ],
+    [
+      "lushangzhuyianquana",
+      "lushangzhuyianquan",
+      "路上注意安全"
+    ],
+    [
+      "huochewandianlea",
+      "huochewandianle",
+      "火车晚点了"
+    ],
+    [
+      "waimianxiayuleba",
+      "waimianxiayule",
+      "外面下雨了"
+    ],
+    [
+      "zhegeduoshaoqianne",
+      "zhegeduoshaoqian",
+      "这个多少钱"
+    ],
+    [
+      "zhangyeshi",
+      "zhangye",
+      "张掖"
+    ],
+    [
+      "jiuquanba",
+      "jiuquan",
+      "酒泉"
+    ],
+    [
+      "geermude",
+      "geermu",
+      "格尔木"
+    ],
+    [
+      "kashile",
+      "kashi",
+      "喀什"
+    ],
+    [
+      "akesude",
+      "akesu",
+      "阿克苏"
+    ]
+  ],
+  "protected": {
+    "short": [
+      "ma",
+      "ne",
+      "zou",
+      "a",
+      "ge",
+      "jiu",
+      "dou",
+      "hen",
+      "tai",
+      "zhe"
+    ],
+    "english": [
+      "apple",
+      "water",
+      "happy",
+      "green",
+      "table",
+      "paper"
+    ],
+    "ambiguous": [
+      "yu'er",
+      "hai'ou",
+      "mu'er",
+      "li'ao",
+      "mei'nu",
+      "fu'wu"
+    ],
+    "abbreviation": [
+      "cq",
+      "cd",
+      "wh",
+      "nj"
+    ],
+    "incomplete": [
+      "zhon",
+      "chu",
+      "shu",
+      "qin"
+    ]
+  }
+}
