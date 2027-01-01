@@ -2621,7 +2621,7 @@ void testScoredDecodeContract() {
     const std::string legacyPayload = "nimenhao\t1";
     auto makePayload = [&](const std::string& raw, const std::string& legacy, bool modelActive) {
         std::string result = "LSD1\nlegacy_bytes=" + std::to_string(legacy.size()) +
-            "\nraw=" + raw + "\nparams=32,16,64,12," + std::string(modelActive ? "1" : "0") +
+            "\nraw=" + raw + "\nparams=32,16,16,24," + std::string(modelActive ? "1" : "0") +
             ",1.0,1.5,1.75,1.25,1.25\nkeys=" + std::to_string(raw.size()) + "\n";
         for (size_t i = 0; i < raw.size(); ++i)
             result += "k=" + std::to_string(i) + ";" + raw[i] + ":0.0:1\n";
@@ -2629,6 +2629,26 @@ void testScoredDecodeContract() {
         return result;
     };
     const auto payload = makePayload("numenhao", legacyPayload, false);
+    // Per-key key candidate cap is 8 (actual key + up to 7 substitutions).
+    auto makeKeyPayload = [&](int perKey) {
+        static const std::string extras = "bcdfgjk";
+        std::string result = "LSD1\nlegacy_bytes=" + std::to_string(legacyPayload.size()) +
+            "\nraw=numenhao\nparams=32,16,16,24,0,1.0,1.5,1.75,1.25,1.25\nkeys=8\n";
+        for (size_t i = 0; i < 8; ++i) {
+            result += "k=" + std::to_string(i) + ";" + "numenhao"[i] + ":0.0:1";
+            for (int extra = 1; extra < perKey; ++extra)
+                result += "," + std::string(1, extras[extra - 1]) + ":" +
+                    std::to_string(extra) + ".0:2";
+            result += "\n";
+        }
+        result += legacyPayload;
+        return result;
+    };
+    const auto eightPerKey = parseScoredPayload(makeKeyPayload(8));
+    CHECK(eightPerKey.valid && eightPerKey.keys.size() == 8);
+    CHECK(std::all_of(eightPerKey.keys.begin(), eightPerKey.keys.end(),
+        [](const auto& key) { return key.candidates.size() == 8; }));
+    CHECK(!parseScoredPayload(makeKeyPayload(9)).valid);
     auto freshEditor = [&](Engine& target) {
         resetFixture();
         value = freshFor(target);
@@ -2682,7 +2702,7 @@ void testScoredDecodeContract() {
     CHECK(scoredFakeA.lastRaw == "numenhao" && scoredFakeA.lastRawLen == 8);
     CHECK(scoredFakeA.lastFlags == 0 && scoredFakeA.lastKeyCount == 8 && scoredFakeA.lastKeyCandidateCount == 8);
     CHECK(scoredFakeA.lastMaxSpellings == 32 && scoredFakeA.lastMaxSentences == 16);
-    CHECK(scoredFakeA.lastBeamWidth == 64 && scoredFakeA.lastBudgetMs == 12);
+    CHECK(scoredFakeA.lastBeamWidth == 16 && scoredFakeA.lastBudgetMs == 24);
     CHECK(scoredFakeA.lastKeyOffsets.size() == 9 && scoredFakeA.lastKeyOffsets.back() == 8);
     CHECK(scoredFakeA.lastKeyChars.size() == 8 && scoredFakeA.lastKeyFlags.size() == 8 &&
           scoredFakeA.lastKeyCosts.size() == 8);
@@ -2856,6 +2876,8 @@ void testScoredDecodeContract() {
     runInvalid({"nimenhao", "你们好", -2, -2, -1, 1.0, 0}, ScoredFallbackResultInvalid);
     runInvalid({"nimenhao", "abc", -2, -2, 0, 1.0, 0}, ScoredFallbackResultInvalid);
     runInvalid({"nimenhao", "你们好", -3, -2, -1, 1.0, 0}, ScoredFallbackResultInvalid, 2);
+    // grammar_active == 0 requires grammar_weight == 0.0 even when total equals dictionary.
+    runInvalid({"nimenhao", "你们好", -2.0, -2.0, 0.5, 1.0, 0}, ScoredFallbackResultInvalid);
     // grammar_active must equal contextualModelActive(schema): inactive decoder claims grammar.
     runInvalid({"nimenhao", "你们好", -3, -2, -1, 1.0, 0}, ScoredFallbackGrammarMismatch, 1);
 
@@ -2978,6 +3000,14 @@ void testScoredDecodeContract() {
     CHECK(EngineCorrectionTestPeer::correctionCount(engine) == 3);
     CHECK(EngineCorrectionTestPeer::correctionPositions(engine) == std::vector<int>({0, 2, 4}));
     CHECK(scoredFakeA.queryCalls == 1 && scoredFakeA.freeCalls == 1);
+    // A positive grammar collocation sum is valid while total/dictionary stay <= 0.
+    freshEditor(engine);
+    scoredFakeCandidates = {{"nimenhao", "你们好", -9.8352, -10.0, 0.1648, 1.0, 0}};
+    scoredFakeGrammarActive = 1;
+    runScored(engine, makePayload("numenhao", legacyPayload, true));
+    diag = engine.correctionDiagnostics();
+    CHECK(diag.scoredFallback == 0 && diag.scoredAccepted == 1);
+    CHECK(scoredFakeA.queryCalls == 2 && scoredFakeA.freeCalls == 2);
     // Active legacy baseline for the matching fallback comparison.
     freshEditor(engine);
     value = engine.action(generation, value.revision, 19, 0, legacyPayload);
@@ -2987,7 +3017,20 @@ void testScoredDecodeContract() {
     scoredFakeGrammarActive = 0; // wrong for active model
     runScored(engine, makePayload("numenhao", legacyPayload, true));
     assertLegacyFallback(engine, activeLegacyBaseline, ScoredFallbackGrammarMismatch);
-    CHECK(scoredFakeA.queryCalls == 2 && scoredFakeA.freeCalls == 2);
+    CHECK(scoredFakeA.queryCalls == 3 && scoredFakeA.freeCalls == 3);
+    // Grammar above +100 and positive total weights still reject the whole package.
+    freshEditor(engine);
+    scoredFakeCandidates = {{"nimenhao", "你们好", -99.999, -200.0, 100.001, 1.0, 0}};
+    scoredFakeGrammarActive = 1;
+    runScored(engine, makePayload("numenhao", legacyPayload, true));
+    assertLegacyFallback(engine, activeLegacyBaseline, ScoredFallbackResultInvalid);
+    CHECK(scoredFakeA.queryCalls == 4 && scoredFakeA.freeCalls == 4);
+    freshEditor(engine);
+    scoredFakeCandidates = {{"nimenhao", "你们好", 1.0, -2.0, 3.0, 1.0, 0}};
+    scoredFakeGrammarActive = 1;
+    runScored(engine, makePayload("numenhao", legacyPayload, true));
+    assertLegacyFallback(engine, activeLegacyBaseline, ScoredFallbackResultInvalid);
+    CHECK(scoredFakeA.queryCalls == 5 && scoredFakeA.freeCalls == 5);
     engine.stop();
 }
 void testContextualModelDetection() {

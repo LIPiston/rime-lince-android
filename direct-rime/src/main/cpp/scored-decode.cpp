@@ -263,8 +263,12 @@ int validateScoredResult(const lince_scored_query_v1& query, const lince_scored_
             return std::isfinite(value) && value <= 0.0 &&
                 value > LINCE_SCORED_WEIGHT_FLOOR;
         };
+        const auto finiteGrammar = [](double value) {
+            return std::isfinite(value) && value > LINCE_SCORED_WEIGHT_FLOOR &&
+                value <= 100.0;
+        };
         if (!finiteWeight(candidate.total_weight) || !finiteWeight(candidate.dictionary_weight) ||
-            !finiteWeight(candidate.grammar_weight))
+            !finiteGrammar(candidate.grammar_weight))
             return invalid;
         if (!std::isfinite(candidate.spelling_cost) || candidate.spelling_cost < 0.0 ||
             candidate.spelling_cost > LINCE_SCORED_MAX_COST)

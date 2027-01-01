@@ -8,8 +8,8 @@ package org.fcitx.fcitx5.android.core
 internal object ScoredCorrection {
     const val MAX_SPELLINGS = 32
     const val MAX_SENTENCES = 16
-    const val BEAM_WIDTH = 64
-    const val BUDGET_MS = 12
+    const val BEAM_WIDTH = 16
+    const val BUDGET_MS = 24
     const val QUERY_MODEL_ACTIVE = 1
 
     fun eligible(schema: String, raw: String): Boolean =
@@ -49,7 +49,7 @@ internal object ScoredCorrection {
         builder.append("keys=").append(raw.length).append('\n')
         for (i in keys.indices) {
             val candidates = keys[i]
-            if (candidates.isEmpty() || candidates.size > 4) return null
+            if (candidates.isEmpty() || candidates.size > 8) return null
             val actual = candidates.filter { it.flags and PinyinCorrection.KEY_FLAG_ACTUAL != 0 }
             if (actual.size != 1 || actual[0].char != raw[i] || actual[0].cost != 0.0) return null
             builder.append("k=").append(i).append(';')

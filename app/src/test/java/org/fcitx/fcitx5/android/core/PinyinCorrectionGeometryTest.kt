@@ -469,4 +469,32 @@ class PinyinCorrectionGeometryTest {
         assertEquals(1.175, residualCost(-0.2f, -0.4f), 1e-6)
         assertEquals(1.575, residualCost(0.2f, 0.4f), 1e-6)
     }
+
+    @Test fun `scored key candidates keep explicit confusions and x to s at model slope`() {
+        val model = PinyinCorrection.MODEL_DIAGONAL_SLOPE
+        fun keyCandidates(letter: Char, slope: Double): List<PinyinCorrection.KeyCandidate> =
+            PinyinCorrection.keyCandidates(letter.toString(), null, null, slope).single()
+        for (slope in listOf(model, PinyinCorrection.DEFAULT_DIAGONAL_SLOPE)) {
+            val x = keyCandidates('x', slope)
+            val s = x.single { it.char == 's' }
+            assertEquals(1.0 + 0.75 * slope, s.cost, 1e-9)
+            assertEquals(PinyinCorrection.KEY_FLAG_ADJACENT, s.flags)
+            assertTrue(x.any { it.char == 'd' })
+        }
+        for ((raw, expected) in listOf('h' to 'f', 'l' to 'n', 'n' to 'l')) {
+            val candidates = keyCandidates(raw, model)
+            val explicit = candidates.single { it.char == expected }
+            assertEquals(1.25, explicit.cost, 0.0)
+            assertEquals(PinyinCorrection.KEY_FLAG_EXPLICIT, explicit.flags)
+        }
+        val keys = PinyinCorrection.keyCandidates("xhl", null, null, model)
+        assertEquals(3, keys.size)
+        for ((index, candidates) in keys.withIndex()) {
+            assertTrue(candidates.size in 1..8)
+            val actual = candidates.filter { it.flags and PinyinCorrection.KEY_FLAG_ACTUAL != 0 }
+            assertEquals(1, actual.size)
+            assertEquals("xhl"[index], actual.single().char)
+            assertEquals(0.0, actual.single().cost, 0.0)
+        }
+    }
 }

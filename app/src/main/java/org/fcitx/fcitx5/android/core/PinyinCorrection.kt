@@ -343,7 +343,7 @@ internal object PinyinCorrection {
 
     /**
      * Per-key candidates for the private scored decoder. Uses the same layout, residual and
-     * explicit-substitution costs as [rankedVariants]; actual key costs 0, at most 4 per key.
+     * explicit-substitution costs as [rankedVariants]; actual key costs 0, at most 8 per key.
      * Returns emptyList when raw is not a bounded pure a-z spelling.
      */
     fun keyCandidates(
@@ -381,7 +381,7 @@ internal object PinyinCorrection {
                     offer(to, EXPLICIT_SUBSTITUTION_COST, KEY_FLAG_EXPLICIT)
                 }
             }
-            keys += best.values.sortedWith(compareBy({ it.cost }, { it.char })).take(4)
+            keys += best.values.sortedWith(compareBy({ it.cost }, { it.char })).take(8)
         }
         return keys
     }
