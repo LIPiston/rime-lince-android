@@ -664,19 +664,52 @@ void testEngineLogLevel() {
     logged.start("shared", "user");
     CHECK(handler && context);
     handler(context, RIME_LOG_WARNING, "engine.cc", 1, "ordinary warning");
-    logged.begin(1, "password-editor", true);
+    auto value = logged.begin(1, "password-editor", true);
     std::thread worker([] { handler(context, RIME_LOG_ERROR, "plugin.cc", 2, "private fixture"); });
     worker.join();
     handler(context, RIME_LOG_FATAL, "plugin.cc", 3, "private fatal fixture");
-    logged.begin(2, "ordinary-editor", false);
+    value = logged.action(1, value.revision, 8, 0, "private_mode");
+    CHECK(f.privateMode); // The editor's no-learning policy cannot be overridden.
+    f.privateMode = false; // Model a schema reset before the next owner snapshot.
+    handler(context, RIME_LOG_INFO, "plugin.cc", 3, "sensitive candidate");
+    value = logged.begin(2, "ordinary-editor", false);
     handler(context, RIME_LOG_INFO, "engine.cc", 4, "resumed");
     CHECK(records.size() == 3);
     CHECK(records[0].first == RIME_LOG_WARNING && records[0].second == "ordinary warning");
     CHECK(records[1].first == RIME_LOG_FATAL && records[1].second == "Fatal engine error during private input");
     CHECK(records[2].first == RIME_LOG_INFO && records[2].second == "resumed");
+    value = logged.action(2, value.revision, 8, 1, "private_mode");
+    CHECK(f.privateMode && !f.noLearning);
+    const auto readsBeforeCallback = f.hostPermissionReads;
+    std::thread privateCandidate([] {
+        handler(context, RIME_LOG_INFO, "poet.cc", 4, "schema private candidate");
+    });
+    privateCandidate.join();
+    CHECK(records.size() == 3 && f.hostPermissionReads == readsBeforeCallback);
+    value = logged.action(2, value.revision, 8, 0, "private_mode");
+    handler(context, RIME_LOG_INFO, "poet.cc", 4, "public candidate");
+    CHECK(records.size() == 4 && records.back().second == "public candidate");
+    // Schema/key notifications close the logging gate immediately; only the
+    // owner may read options and reopen it. The callback never queries Rime.
+    f.noLearning = true;
+    f.callback(f.context, 7, "option", "_no_learning");
+    handler(context, RIME_LOG_INFO, "poet.cc", 4, "notification candidate");
+    value = logged.action(2, value.revision, 13, 0, "");
+    handler(context, RIME_LOG_INFO, "poet.cc", 4, "no-learning candidate");
+    CHECK(records.size() == 4);
+    value = logged.action(2, value.revision, 8, 0, "_no_learning");
+    CHECK(f.noLearning); // UI option writes cannot disable no-learning.
+    value = logged.action(2, value.revision, 8, 0, "private_mode");
+    handler(context, RIME_LOG_INFO, "poet.cc", 4, "still no-learning candidate");
+    CHECK(records.size() == 4);
+    f.noLearning = false;
+    f.callback(f.context, 7, "option", "!_no_learning");
+    value = logged.action(2, value.revision, 13, 0, "");
+    handler(context, RIME_LOG_INFO, "poet.cc", 4, "learning resumed");
+    CHECK(records.size() == 5 && records.back().second == "learning resumed");
     logged.end(2);
-    handler(context, RIME_LOG_ERROR, "engine.cc", 5, "idle error");
-    CHECK(records.size() == 4 && records.back().second == "idle error");
+    handler(context, RIME_LOG_ERROR, "engine.cc", 5, "unfinished idle candidate");
+    CHECK(records.size() == 5); // clearSession leaves _no_learning enabled.
     logged.stop(); CHECK(!handler && !context);
 #endif
 }
@@ -1704,7 +1737,52 @@ void testCorrectionMenu() {
     a.select_candidate = [](RimeSessionId id, size_t index) -> Bool {
         selectedInput = inputs[id]; f.selectedGlobal = index; return !rejectSelection;
     };
-    Engine engine(&a); engine.start("shared", "user");
+    EngineLog probeLog{};
+#ifdef DIRECT_RIME_HAS_LOG_HANDLER
+    static RimeLogHandler probeHandler;
+    static void* probeContext;
+    static int probeAttempts, deliveredLogs;
+    static bool throwProbeInput;
+    probeAttempts = deliveredLogs = 0; throwProbeInput = false;
+    static const auto emitProbeLog = [](RimeSessionId id) {
+        if (id != 7 && probeHandler) {
+            ++probeAttempts;
+            probeHandler(probeContext, RIME_LOG_INFO, "probe.cc", 1, "private probe candidate");
+        }
+    };
+    static decltype(a.create_session) createProbeSession;
+    static decltype(a.set_input) setProbeInput;
+    static decltype(a.destroy_session) destroyProbeSession;
+    createProbeSession = a.create_session;
+    setProbeInput = a.set_input;
+    destroyProbeSession = a.destroy_session;
+    a.create_session = []() -> RimeSessionId {
+        emitProbeLog(7 + f.created); // Log before a private probe ID is available.
+        return createProbeSession();
+    };
+    a.set_input = [](RimeSessionId id, const char* text) -> Bool {
+        emitProbeLog(id);
+        if (id != 7 && throwProbeInput) {
+            throwProbeInput = false;
+            throw std::runtime_error("probe input failure");
+        }
+        return setProbeInput(id, text);
+    };
+    a.destroy_session = [](RimeSessionId id) -> Bool {
+        emitProbeLog(id);
+        return destroyProbeSession(id);
+    };
+    probeLog = {
+        [](RimeLogHandler next, void* data) { probeHandler = next; probeContext = data; },
+        [](RimeLogLevel, const char* text) {
+            // INPUT_DIAGNOSTICS also emits an allowed, text-free numeric summary.
+            // Count the private/public canaries rather than that separate diagnostic.
+            if (!std::strcmp(text, "private probe candidate") ||
+                !std::strcmp(text, "public after probe") ||
+                !std::strcmp(text, "public after probe failure")) ++deliveredLogs;
+        }};
+#endif
+    Engine engine(&a, probeLog); engine.start("shared", "user");
     auto value = engine.begin(1, "editor");
     auto offer = [&](const std::string& raw, const std::string& corrected) {
         rootInput = raw;
@@ -1738,6 +1816,20 @@ void testCorrectionMenu() {
     };
     resetScores();
     offer("numenhao", variants);
+#ifdef DIRECT_RIME_HAS_LOG_HANDLER
+    CHECK(probeAttempts >= 3);
+    CHECK(deliveredLogs == 0);
+    probeHandler(probeContext, RIME_LOG_INFO, "engine.cc", 1, "public after probe");
+    CHECK(deliveredLogs == 1);
+    throwProbeInput = true;
+    bool probeThrew = false;
+    try { offer("numenhao", variants); }
+    catch (const std::runtime_error&) { probeThrew = true; }
+    CHECK(probeThrew && f.destroyed == f.created - 1 && deliveredLogs == 1);
+    probeHandler(probeContext, RIME_LOG_INFO, "engine.cc", 1, "public after probe failure");
+    CHECK(deliveredLogs == 2);
+    offer("numenhao", variants);
+#endif
     // All three remain available at their actual scores (-8, -18, -28).
     // Each clears the complete original it precedes by four points.
     const std::vector<std::string> menu{originals[0], "", "你们好", "纠错 · nimenhao", originals[1], "",

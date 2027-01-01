@@ -613,7 +613,8 @@ void Engine::configureLog(bool enable) {
     }
     log_.setHandler([](void* context, RimeLogLevel level, const char*, int, const char* message) {
         const auto& engine = *static_cast<Engine*>(context);
-        if (engine.sessionNoLearning_.load()) {
+        if (engine.logSuppressed_.load() || engine.logSuppressionDepth_.load() ||
+            engine.logPolicyRevision_.load() != engine.optionsRevision_.load()) {
             if (level != RIME_LOG_FATAL) return;
             message = "Fatal engine error during private input";
         }
@@ -623,6 +624,18 @@ void Engine::configureLog(bool enable) {
     (void)enable;
     (void)log_;
 #endif
+}
+void Engine::refreshLogPolicy() {
+    owner();
+    const auto revision = optionsRevision_.load();
+    if (logPolicyRevision_.load() == revision) return;
+    // Invalidate before any Rime read. Notifications can invalidate this cache from
+    // another thread without calling Rime or reopening the logging gate themselves.
+    logSuppressed_ = true;
+    logPrivateMode_ = session_ && api_->get_option(session_, "private_mode");
+    logNoLearning_ = session_ && api_->get_option(session_, "_no_learning");
+    logSuppressed_ = sessionNoLearning_.load() || logPrivateMode_ || logNoLearning_;
+    logPolicyRevision_ = revision;
 }
 void Engine::owner() const {
     if (owner_ != std::this_thread::get_id()) throw std::logic_error("librime thread owner violated");
@@ -716,6 +729,8 @@ void Engine::initialize(bool fullCheck) {
     // cannot change it, so the developer switch takes effect after the app restarts.
     traits.log_dir = ""; traits.min_log_level = minLogLevel_;
     sessionNoLearning_ = false;
+    logSuppressed_ = false;
+    logPolicyRevision_ = optionsRevision_.load();
     configureLog(true);
     try {
         if (!setup_) { api_->setup(&traits); setup_ = true; }
@@ -737,6 +752,7 @@ void Engine::initialize(bool fullCheck) {
 }
 void Engine::stop() {
     owner();
+    PrivateLogScope privateLogs(*this);
     contextualModelCache_.clear();
     // Scored-decode symbol bindings are resolved lazily for the current engine identity;
     // stop clears them so a later start (or identity switch) re-resolves from scratch.
@@ -816,6 +832,8 @@ bool Engine::clearPredictionLearning(int64_t generation) {
         std::string(result) == "done";
 }
 void Engine::clearSession() {
+    PrivateLogScope privateLogs(*this);
+    logPolicyRevision_ = -1;
     clearCorrection();
     correctionSuppressedReleases_.clear();
     clearStroke();
@@ -838,8 +856,11 @@ void Engine::clearSession() {
     tabs_.clear();
     if (!sensitive && !alreadyPrivate) api_->set_option(session_, "private_mode", false);
     sessionNoLearning_ = sensitive;
+    refreshLogPolicy();
 }
 void Engine::bindSession(bool noLearning, bool reuse, bool resetAscii) {
+    PrivateLogScope privateLogs(*this);
+    logPolicyRevision_ = -1;
     active_ = false;
     if (noLearning) sessionNoLearning_ = true;
     if (reuse) {
@@ -867,6 +888,8 @@ void Engine::bindSession(bool noLearning, bool reuse, bool resetAscii) {
         if (noLearning) api_->set_option(session_, "ascii_mode", false);
         else setOption("ascii_mode", false);
     }
+    logPolicyRevision_ = -1;
+    refreshLogPolicy();
     primeUserOptionCache();
     active_ = true;
     flushNotifiedSaveOptions();
@@ -877,6 +900,7 @@ Snapshot Engine::begin(int64_t generation, const std::string& program, bool noLe
     owner();
     timing_.fill(0);
     if (generation <= generation_) { Snapshot s; s.generation = generation; s.gate = Stale; return s; }
+    PrivateLogScope privateLogs(*this);
     clearCorrection();
     correctionSuppressedReleases_.clear();
     if (noLearning) sessionNoLearning_ = true;
@@ -1359,6 +1383,7 @@ Snapshot Engine::snapshot(int64_t generation, bool handled, int64_t inputStatist
     Trace trace("rime.direct.snapshot");
     Snapshot s; s.generation = generation; s.revision = revision_; s.handled = handled; s.gate = gate(generation);
     if (s.gate == Stale) return s;
+    refreshLogPolicy();
     s.revision = ++revision_;
     if (s.gate != Ready) {
         if (hostContextAllowed_) {
@@ -1446,8 +1471,9 @@ Snapshot Engine::snapshot(int64_t generation, bool handled, int64_t inputStatist
         // Keep the already checked native decision without two extra get_option calls
         // on every ordinary key.
     } else {
-        const bool privateMode = api_->get_option(session_, "private_mode");
-        const bool noLearning = api_->get_option(session_, "_no_learning");
+        refreshLogPolicy();
+        const bool privateMode = logPrivateMode_;
+        const bool noLearning = logNoLearning_;
         const auto policyOptionsAfter = optionsRevision_.load();
         const bool hostContextAllowed = statusStable && policyOptionsBefore == policyOptionsAfter &&
             !s.schema.empty() && !settingsSession_ && !sessionNoLearning_.load() && !privateMode && !noLearning;
@@ -1868,6 +1894,8 @@ std::vector<std::string> Engine::options() {
     return result;
 }
 void Engine::setOption(const std::string& option, bool value) {
+    PrivateLogScope privateLogs(*this);
+    if (option == "private_mode" || option == "_no_learning") logPolicyRevision_ = -1;
     api_->set_option(session_, option.c_str(), value);
     if (saveableOption(option)) rememberOption(option, value);
 }

@@ -19,6 +19,7 @@ import org.fcitx.fcitx5.android.core.CandidateWord
 import org.fcitx.fcitx5.android.core.FcitxAPI
 import org.fcitx.fcitx5.android.core.FcitxEvent
 import org.fcitx.fcitx5.android.core.FormattedText
+import org.fcitx.fcitx5.android.core.HostContextPermission
 import org.fcitx.fcitx5.android.core.InputMethodEntry
 import org.fcitx.fcitx5.android.daemon.FcitxConnection
 import org.fcitx.fcitx5.android.data.prefs.SplitKeyboardStateManager
@@ -79,6 +80,7 @@ class KeyboardWindowLayoutNotificationTest {
             "getInputPanelCached" -> panel
             "getCandidateEventCached" -> candidateEvent
             "getCandidateActionContext" -> candidateContext
+            "getHostContextPermission" -> HostContextPermission()
             "isReady", "getAcceptsInput" -> true
             "getInputSession" -> candidateContext.inputSession
             "translate" -> args?.firstOrNull() as? String ?: ""

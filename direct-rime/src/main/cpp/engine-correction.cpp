@@ -376,6 +376,7 @@ void Engine::finalizeCorrection(const CorrectionContext& context, int scanLimit)
     clearStroke();
 }
 void Engine::buildCorrection(const std::string& variants) {
+    PrivateLogScope privateLogs(*this);
     clearCorrection();
     correctionDiagnostics_ = {};
     if (variants.empty() || variants.size() > 4096) return;
@@ -511,6 +512,7 @@ Engine::ScoredBindingState Engine::resolveScoredDecode() {
     return scoredDecode_.state;
 }
 void Engine::buildScoredCorrection(const std::string& payload) {
+    PrivateLogScope privateLogs(*this);
     clearCorrection();
     correctionDiagnostics_ = {};
     // Pure numeric diagnostics; never carries input or candidate text.

@@ -216,6 +216,7 @@ private:
     void clearSession();
     void bindSession(bool noLearning, bool reuse, bool resetAscii = false);
     void configureLog(bool enable);
+    void refreshLogPolicy(); // Owner-only Rime reads; callbacks consume atomics only.
     void initialize(bool fullCheck);
     void acceptUsableDeployment();
     bool deploymentUsable();
@@ -248,7 +249,21 @@ private:
     ScoredDecodeCache scoredDecode_;
     bool started_ = false, setup_ = false, active_ = false, settingsSession_ = false;
     // Current input-type learning policy; it may change within one editor generation.
-    std::atomic<bool> sessionNoLearning_{false}; // Also read on librime log callback threads.
+    std::atomic<bool> sessionNoLearning_{false};
+    std::atomic<bool> logSuppressed_{false};
+    std::atomic<int64_t> logPolicyRevision_{-1};
+    bool logPrivateMode_ = false, logNoLearning_ = false; // Owner-only option cache.
+    // Cover creation, queries, destruction and exception unwinding of private probes.
+    std::atomic<unsigned> logSuppressionDepth_{0};
+    class PrivateLogScope {
+    public:
+        explicit PrivateLogScope(Engine& engine) : depth_(engine.logSuppressionDepth_) { ++depth_; }
+        ~PrivateLogScope() { --depth_; }
+        PrivateLogScope(const PrivateLogScope&) = delete;
+        PrivateLogScope& operator=(const PrivateLogScope&) = delete;
+    private:
+        std::atomic<unsigned>& depth_;
+    };
     bool hostContextAllowed_ = false;
     int64_t hostContextPolicyRevision_ = 0;
     int64_t hostContextOptionsRevision_ = -1;

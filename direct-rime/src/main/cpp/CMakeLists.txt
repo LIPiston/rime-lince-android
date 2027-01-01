@@ -86,7 +86,7 @@ if(rime_log_handler)
     add_compile_definitions(DIRECT_RIME_HAS_LOG_HANDLER=1)
 endif()
 # Prefer the forked SDK's own lince header once the lock advances; the compat copy above
-# stays byte-identical to ABI v1 and keeps builds working with the pinned older SDK.
+# preserves ABI v1 layouts and constants for builds using the pinned older SDK.
 if(EXISTS "${rime_include}/lince_scored_decode.h")
     add_compile_definitions(DIRECT_RIME_HAS_LINCE_SCORED_DECODE=1)
 endif()

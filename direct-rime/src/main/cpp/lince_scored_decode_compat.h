@@ -54,6 +54,7 @@ extern "C" {
 #define LINCE_SCORED_CAND_KNOWN_MASK 0x01u
 
 /* ---- v1 limits (hard caps; query values must be within these ranges) ---- */
+#define LINCE_SCORED_MAX_GRAMMAR_BONUS        100.0
 #define LINCE_SCORED_MAX_RAW_LEN              64u
 #define LINCE_SCORED_MAX_KEYS                 64u
 #define LINCE_SCORED_MAX_KEY_CANDIDATES       512u /* 64 keys * 8 per key */
