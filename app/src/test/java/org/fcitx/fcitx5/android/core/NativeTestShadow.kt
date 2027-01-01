@@ -21,6 +21,7 @@ internal interface NativeTestDelegate {
     fun key(value: Long, sym: Int, mask: Int, release: Boolean, statistics: Boolean): Snapshot = key(value, sym, mask, release)
     fun action(value: Long, previous: Long, action: Int, index: Int, name: String): Snapshot = error("Unexpected native action")
     fun action(value: Long, previous: Long, action: Int, index: Int, name: String, statistics: Boolean): Snapshot = action(value, previous, action, index, name)
+    fun scoredCorrection(value: Long, previous: Long, payload: String): Snapshot = error("Unexpected native scoredCorrection")
     fun sequenceKeys(evo: Boolean): Array<String> = error("Unexpected native sequenceKeys")
     fun beginSettings(): Snapshot = error("Unexpected native beginSettings")
     fun endSettings(): Unit = error("Unexpected native endSettings")
@@ -61,6 +62,8 @@ internal class NativeTestShadow {
     @Implementation fun key(value: Long, sym: Int, mask: Int, release: Boolean, statistics: Boolean) = delegate.key(value, sym, mask, release, statistics)
     @Implementation fun action(value: Long, previous: Long, action: Int, index: Int, name: String, statistics: Boolean) =
         delegate.action(value, previous, action, index, name, statistics)
+    @Implementation fun scoredCorrection(value: Long, previous: Long, payload: String) =
+        delegate.scoredCorrection(value, previous, payload)
     @Implementation fun sequenceKeys(evo: Boolean) = delegate.sequenceKeys(evo)
     @Implementation fun beginSettings() = delegate.beginSettings()
     @Implementation fun endSettings() = delegate.endSettings()

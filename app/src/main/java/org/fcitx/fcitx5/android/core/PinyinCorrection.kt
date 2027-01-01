@@ -313,6 +313,79 @@ internal object PinyinCorrection {
 
     data class Variant(val input: String, val cost: Double, val editCost: Double = cost)
 
+    // Private scored-decode key candidate flags (C ABI v1).
+    const val KEY_FLAG_ACTUAL = 1
+    const val KEY_FLAG_ADJACENT = 2
+    const val KEY_FLAG_EXPLICIT = 4
+    const val KEY_FLAG_RESIDUAL = 8
+
+    data class KeyCandidate(val char: Char, val cost: Double, val flags: Int)
+
+    fun fullPinyinEditCosts(): DoubleArray = doubleArrayOf(
+        fullPinyinCosts.duplicate, fullPinyinCosts.deletion, fullPinyinCosts.insertion,
+        fullPinyinCosts.nearbyDeletion, fullPinyinCosts.transposition,
+    )
+
+    private fun residualProjected(
+        from: Char,
+        to: Char,
+        residual: TapResidual?,
+        layout: CorrectionKeyLayout?,
+    ): Boolean {
+        if (residual == null) return false
+        val vector = keyDelta(from, to, layout) ?: return false
+        val lengthSquared = vector.first * vector.first + vector.second * vector.second
+        if (!(lengthSquared > 0.0) || !lengthSquared.isFinite()) return false
+        val projection = (residual.dx.toDouble() * vector.first +
+            residual.dy.toDouble() * vector.second) / lengthSquared
+        return projection.isFinite()
+    }
+
+    /**
+     * Per-key candidates for the private scored decoder. Uses the same layout, residual and
+     * explicit-substitution costs as [rankedVariants]; actual key costs 0, at most 4 per key.
+     * Returns emptyList when raw is not a bounded pure a-z spelling.
+     */
+    fun keyCandidates(
+        raw: String,
+        layout: CorrectionKeyLayout?,
+        tapResiduals: List<TapResidual>?,
+        diagonalSlope: Double,
+    ): List<List<KeyCandidate>> {
+        if (raw.isEmpty() || raw.length > 24 || raw.any { it !in 'a'..'z' }) return emptyList()
+        val residuals = validatedResiduals(raw, tapResiduals)
+        val slope = if (diagonalSlope.isFinite() && diagonalSlope >= 0.0) diagonalSlope
+            else DEFAULT_DIAGONAL_SLOPE
+        val keys = ArrayList<List<KeyCandidate>>(raw.length)
+        for (i in raw.indices) {
+            val from = raw[i]
+            val residual = residuals?.getOrNull(i)
+            val best = HashMap<Char, KeyCandidate>(8)
+            fun offer(char: Char, cost: Double, flags: Int) {
+                if (!cost.isFinite()) return
+                val clamped = cost.coerceIn(0.0, 100.0)
+                val existing = best[char]
+                if (existing == null || clamped < existing.cost)
+                    best[char] = KeyCandidate(char, clamped, flags)
+            }
+            offer(from, 0.0, KEY_FLAG_ACTUAL)
+            for (to in 'a'..'z') {
+                if (to == from) continue
+                val d = distance(from, to, layout)
+                if (d <= 2.0) {
+                    val cost = substitutionCost(1.0 + (d - 1.0) * slope, from, to, residual, layout)
+                    var flags = KEY_FLAG_ADJACENT
+                    if (residualProjected(from, to, residual, layout)) flags = flags or KEY_FLAG_RESIDUAL
+                    offer(to, cost, flags)
+                } else if (explicitSubstitutions[from] == to) {
+                    offer(to, EXPLICIT_SUBSTITUTION_COST, KEY_FLAG_EXPLICIT)
+                }
+            }
+            keys += best.values.sortedWith(compareBy({ it.cost }, { it.char })).take(4)
+        }
+        return keys
+    }
+
     fun variants(raw: String, schema: String): List<String> = rankedVariants(raw, schema).map { it.input }
 
     // Keep the search's keyboard/syllable cost when comparing decoded Chinese

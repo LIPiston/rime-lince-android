@@ -148,6 +148,8 @@ internal object Native {
     external fun key(generation: Long, sym: Int, mask: Int, release: Boolean, statistics: Boolean = false): Snapshot
     /** Actions 16 (single h/s/p/n/z) and 17 (0 clear, 1 undo) publish an invalidating handled snapshot. */
     external fun action(generation: Long, revision: Long, action: Int, index: Int, value: String, statistics: Boolean = false): Snapshot
+    /** Private scored-decode entry; atomic legacy fallback is handled natively. */
+    external fun scoredCorrection(generation: Long, revision: Long, payload: String): Snapshot
     /** Opt-in sample [raw, selected, correction, index, offered, top correction input/text, original top]. */
     external fun candidateUsageKey(generation: Long, revision: Long, sym: Int, mask: Int): Array<String>
     external fun candidateUsage(generation: Long, revision: Long, index: Int, pageLocal: Boolean): Array<String>

@@ -1,4 +1,7 @@
 /* SPDX-License-Identifier: LGPL-2.1-or-later */
+// Builtin scored-decode symbols are weak references into the WHOLE_ARCHIVE librime.a;
+// -Wl,--exclude-libs,ALL hides them from .dynsym, so bind them directly instead of dlsym.
+#define DIRECT_RIME_WEAK_SCORED_DECODE 1
 #include "engine-library.h"
 
 #include <android/dlext.h>
@@ -311,6 +314,30 @@ RimeApi* selectedRimeApi() {
     const auto selected = externalSlots.find(selectedIdentity);
     if (selected == externalSlots.end()) throw std::logic_error("所选外部引擎槽位不存在");
     return selected->second.api;
+}
+
+ScoredDecodeApi selectedScoredDecodeBinding() {
+    if (selectedIdentity.empty()) {
+        // Weak references resolve to zero when the pinned builtin archive lacks the symbols.
+        ScoredDecodeApi api{&lince_scored_decode_abi_version, &lince_scored_decode_query,
+                            &lince_scored_decode_free};
+        if (!api.abi_version || !api.query || !api.free_result) return {};
+        return api;
+    }
+    const auto selected = externalSlots.find(selectedIdentity);
+    if (selected == externalSlots.end()) return {};
+    void* handle = selected->second.handle;
+    ScoredDecodeApi api{};
+    dlerror();
+    api.abi_version = reinterpret_cast<uint32_t (*)()>(
+        dlsym(handle, "lince_scored_decode_abi_version"));
+    api.query = reinterpret_cast<int32_t (*)(const lince_scored_query_v1*, lince_scored_result_v1*)>(
+        dlsym(handle, "lince_scored_decode_query"));
+    api.free_result = reinterpret_cast<void (*)(lince_scored_result_v1*)>(
+        dlsym(handle, "lince_scored_decode_free"));
+    dlerror();
+    if (!api.abi_version || !api.query || !api.free_result) return {};
+    return api;
 }
 
 #ifdef DIRECT_RIME_HAS_LOG_HANDLER

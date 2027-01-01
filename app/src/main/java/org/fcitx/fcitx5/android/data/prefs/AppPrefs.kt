@@ -47,6 +47,8 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
         // Owner-authorized local prediction bigrams; never enabled by a resource update.
         val spatialTouchEnabled = bool("spatial_touch_enabled", true)
         val predictionLearningEnabled = bool("prediction_learning_enabled", false)
+        // Private scored decode prototype; no UI, default false.
+        val scoredLatticeEnabled = bool("scored_lattice_enabled", false)
         // librime reads its min_log_level once per process; see DirectRimeEngineLog.
         val rimeEngineLog = bool("rime_engine_log", false)
         val pid = int("pid", 0)

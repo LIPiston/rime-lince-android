@@ -15,6 +15,9 @@ constexpr size_t maxCorrections = 3;
 constexpr int competitionLimit = 32;
 // Single-pass K=2 probe: read the top two native candidates per variant spelling.
 constexpr int variantCandidateLimit = 2;
+// Private scored-decode results are validated against the global replay window used by
+// selectCorrection; legacy builds keep their K=2 replay window unchanged.
+constexpr int scoredCorrectionScanLimit = 32;
 // A rank-2 candidate is an alternative explanation of the same probe spelling.
 // It pays a fixed penalty so it only surfaces when the primary is absent or
 // weaker, never outranks the primary of its own spelling, and never takes the
@@ -108,6 +111,27 @@ bool outranksOriginal(double correctionScore, double originalWeight, double flip
     return correctionScore > originalWeight +
         (std::isfinite(originalWeight) ? flipMargin : 0.0);
 }
+// Owns one temporary private probe session; destroyed before any legacy fallback probe exists.
+struct CorrectionProbeOwner {
+    RimeApi* api = nullptr;
+    RimeSessionId id = 0;
+    std::atomic<RimeSessionId>* active = nullptr;
+    CorrectionProbeOwner() = default;
+    CorrectionProbeOwner(RimeApi* api, RimeSessionId id, std::atomic<RimeSessionId>* active)
+        : api(api), id(id), active(active) {}
+    CorrectionProbeOwner(const CorrectionProbeOwner&) = delete;
+    CorrectionProbeOwner& operator=(const CorrectionProbeOwner&) = delete;
+    ~CorrectionProbeOwner() { reset(); }
+    void reset() {
+        if (api && id) {
+            api->destroy_session(id);
+            active->store(0);
+        }
+        api = nullptr;
+        id = 0;
+        active = nullptr;
+    }
+};
 }
 void Engine::clearCorrection() {
     corrections_.clear(); correctionPositions_.clear(); correctionPromoted_.clear();
@@ -121,52 +145,51 @@ bool Engine::correctionRootMatches() const {
     const char* input = api_->get_input(session_);
     return input && correctionInput_ == input && api_->get_caret_pos(session_) == correctionInput_.size();
 }
-void Engine::buildCorrection(const std::string& variants) {
-    clearCorrection();
-    correctionDiagnostics_ = {};
-    if (variants.empty() || variants.size() > 4096 || sessionNoLearning_ || !strokeSequence_.empty() ||
+bool Engine::correctionPrecondition(CorrectionContext& context) {
+    if (sessionNoLearning_ || !strokeSequence_.empty() ||
         !RIME_API_AVAILABLE(api_, set_input) || !RIME_API_AVAILABLE(api_, get_input) ||
         !RIME_API_AVAILABLE(api_, get_caret_pos) || !RIME_API_AVAILABLE(api_, select_candidate) ||
         !RIME_API_AVAILABLE(api_, candidate_list_from_index) || !RIME_API_AVAILABLE(api_, candidate_list_next) ||
         !RIME_API_AVAILABLE(api_, candidate_list_end) || api_->get_option(session_, "ascii_mode") ||
-        api_->get_option(session_, "private_mode") || api_->get_option(session_, "_no_learning")) return;
+        api_->get_option(session_, "private_mode") || api_->get_option(session_, "_no_learning")) return false;
     char schema[1024]{};
-    if (!api_->get_current_schema(session_, schema, sizeof(schema)) || !correctionSchemaSupported(schema)) return;
-    const auto original = text(api_->get_input(session_));
-    if (!correctionSpelling(original) || original.size() > 24 || api_->get_caret_pos(session_) != original.size()) return;
+    if (!api_->get_current_schema(session_, schema, sizeof(schema)) || !correctionSchemaSupported(schema))
+        return false;
+    context.schema = schema;
+    context.original = text(api_->get_input(session_));
+    if (!correctionSpelling(context.original) || context.original.size() > 24 ||
+        api_->get_caret_pos(session_) != context.original.size()) return false;
     RimeContext root{}; RIME_STRUCT_INIT(RimeContext, root);
-    if (!api_->get_context(session_, &root)) return;
+    if (!api_->get_context(session_, &root)) return false;
     // Invalid trailing spelling can leave the original menu covering only a prefix.
     // The probe must still produce a whole-input candidate before we offer a correction.
     const bool eligible = root.menu.page_no == 0 && root.composition.sel_start == 0 &&
         root.composition.cursor_pos == root.composition.length && root.menu.highlighted_candidate_index <= 0;
     api_->free_context(&root);
-    if (!eligible) return;
-    const bool modelActive = contextualModelActive(schema);
-    const double activeKeyboardCostWeight = modelActive ? contextualKeyboardCostWeight : keyboardCostWeight;
-    const double activeFlipMargin = modelActive ? contextualWholeOriginalFlipMargin : wholeOriginalFlipMargin;
-    const std::optional<double> activeDropWindow = modelActive ?
+    if (!eligible) return false;
+    context.modelActive = contextualModelActive(context.schema);
+    context.keyboardCostWeight = context.modelActive ? contextualKeyboardCostWeight : keyboardCostWeight;
+    context.flipMargin = context.modelActive ? contextualWholeOriginalFlipMargin : wholeOriginalFlipMargin;
+    context.dropWindow = context.modelActive ?
         std::optional<double>(contextualMaxScoreDropFromOriginalTop) : std::nullopt;
-    const auto originals = rawCandidates(0, competitionLimit);
-    std::map<std::string, int> originalIndices;
-    for (size_t i = 0; i + 1 < originals.size(); i += 2) {
-        originalIndices.emplace(originals[i], static_cast<int>(i / 2));
+    context.originals = rawCandidates(0, competitionLimit);
+    context.originalIndices.clear();
+    for (size_t i = 0; i + 1 < context.originals.size(); i += 2) {
+        context.originalIndices.emplace(context.originals[i], static_cast<int>(i / 2));
     }
-    const auto optionState = options();
+    context.optionState = options();
+    return true;
+}
+RimeSessionId Engine::openCorrectionProbe(const std::string& schema,
+                                         const std::vector<std::string>& optionState) {
     const auto probe = api_->create_session();
-    if (!probe) return;
+    if (!probe) return 0;
     correctionProbe_.store(probe);
     // One temporary, non-learning session per idle query; never an additional owner/thread.
-    struct Cleanup {
-        Engine* unused;
-        RimeApi* api;
-        RimeSessionId id;
-        std::atomic<RimeSessionId>& active;
-        ~Cleanup() { api->destroy_session(id); active.store(0); }
-    } cleanup{this, api_, probe, correctionProbe_};
+    CorrectionProbeOwner cleanup{api_, probe, &correctionProbe_};
     api_->set_option(probe, "private_mode", true);
     api_->set_option(probe, "_no_learning", true);
-    if (!api_->select_schema(probe, schema)) return;
+    if (!api_->select_schema(probe, schema.c_str())) return 0;
     for (size_t i = 0; i + 3 < optionState.size(); i += 4) {
         if (optionState[i] != "private_mode" && optionState[i] != "_no_learning")
             api_->set_option(probe, optionState[i].c_str(), optionState[i + 2] == "1");
@@ -175,15 +198,22 @@ void Engine::buildCorrection(const std::string& variants) {
     api_->set_option(probe, "private_mode", true);
     api_->set_option(probe, "_no_learning", true);
     api_->set_option(probe, "_lince_correction_probe", true);
+    cleanup.api = nullptr;
+    cleanup.id = 0;
+    cleanup.active = nullptr;
+    return probe;
+}
+bool Engine::prepareCorrectionOriginals(RimeSessionId probe, CorrectionContext& context) {
     // Obtain comparable original-spelling weights in the same private session.
     // Match text, not indices: probe-only filters may change which items appear.
     std::map<std::string, double> originalWeights;
     const auto originalProbeStart = std::chrono::steady_clock::now();
-    if (!api_->set_input(probe, original.c_str()) || text(api_->get_input(probe)) != original) return;
+    if (!api_->set_input(probe, context.original.c_str()) ||
+        text(api_->get_input(probe)) != context.original) return false;
     const auto probedOriginals = rawCandidates(0, competitionLimit, probe);
     std::set<std::string> explicitDictionaryWords;
     for (size_t i = 0; i + 1 < probedOriginals.size(); i += 2) {
-        const auto weight = probeWeight(probedOriginals[i + 1], original.size(), false);
+        const auto weight = probeWeight(probedOriginals[i + 1], context.original.size(), false);
         if (weight) {
             const auto found = originalWeights.find(probedOriginals[i]);
             if (found == originalWeights.end()) originalWeights.emplace(probedOriginals[i], *weight);
@@ -192,30 +222,169 @@ void Engine::buildCorrection(const std::string& variants) {
         // LC1/LC2 metadata is emitted only for genuine Phrase/Sentence objects. Requiring
         // full coverage distinguishes "gists" from a plain raw-code echo and
         // rejects prefix dictionary matches even if their text happens to fit.
-        if (explicitAsciiMatch(probedOriginals[i], original) &&
-            probeWeight(probedOriginals[i + 1], original.size(), true))
+        if (explicitAsciiMatch(probedOriginals[i], context.original) &&
+            probeWeight(probedOriginals[i + 1], context.original.size(), true))
             explicitDictionaryWords.insert(probedOriginals[i]);
     }
     correctionDiagnostics_.originalProbeUs = std::chrono::duration_cast<std::chrono::microseconds>(
         std::chrono::steady_clock::now() - originalProbeStart).count();
-    std::vector<int> protectedOriginals;
-    bool hasWholeOriginal = false;
-    for (size_t i = 0; i + 1 < originals.size(); i += 2) {
-        if (explicitDictionaryWords.count(originals[i])) protectedOriginals.push_back(static_cast<int>(i / 2));
-        const auto weight = originalWeights.find(originals[i]);
-        if (weight != originalWeights.end() && std::isfinite(weight->second)) hasWholeOriginal = true;
+    context.originalWeights = std::move(originalWeights);
+    context.protectedOriginals.clear();
+    context.hasWholeOriginal = false;
+    for (size_t i = 0; i + 1 < context.originals.size(); i += 2) {
+        if (explicitDictionaryWords.count(context.originals[i]))
+            context.protectedOriginals.push_back(static_cast<int>(i / 2));
+        const auto weight = context.originalWeights.find(context.originals[i]);
+        if (weight != context.originalWeights.end() && std::isfinite(weight->second))
+            context.hasWholeOriginal = true;
     }
-    std::optional<double> originalTopWeight;
-    if (activeDropWindow && hasWholeOriginal && originals.size() >= 2) {
-        const auto top = originalWeights.find(originals[0]);
-        if (top != originalWeights.end() && std::isfinite(top->second)) originalTopWeight = top->second;
+    context.originalTopWeight.reset();
+    if (context.dropWindow && context.hasWholeOriginal && context.originals.size() >= 2) {
+        const auto top = context.originalWeights.find(context.originals[0]);
+        if (top != context.originalWeights.end() && std::isfinite(top->second))
+            context.originalTopWeight = top->second;
     }
     // Keep a full English dictionary match at the top; lower matches form a
     // barrier before which no corrections can be inserted. This does not skip
     // segmentable Chinese pinyin: “我们在聊一会／我们再聊一会” still competes.
-    if (!protectedOriginals.empty() && protectedOriginals.front() == 0) return;
+    if (!context.protectedOriginals.empty() && context.protectedOriginals.front() == 0) return false;
     // External profiles without metadata have no defensible common score scale.
-    if (!originals.empty() && originalWeights.empty()) return;
+    if (!context.originals.empty() && context.originalWeights.empty()) return false;
+    return true;
+}
+std::optional<double> Engine::considerCorrectionCandidate(const CorrectionContext& context,
+        const std::string& spelling, const std::string& word, double weight,
+        double spellingCost, bool secondary, const std::optional<double>& primaryScore) {
+    const auto existing = context.originalIndices.find(word);
+    const bool prefixTruncation = context.original.size() > spelling.size() &&
+        context.original.compare(0, spelling.size(), spelling) == 0;
+    double score = weight - context.keyboardCostWeight *
+        (spellingCost + (prefixTruncation ? prefixTruncationPenalty : 0.0));
+    if (secondary) score -= secondaryCandidatePenalty;
+    // A rank-2 candidate never replaces or promotes the original top candidate.
+    if (secondary && existing != context.originalIndices.end() && existing->second == 0)
+        return std::nullopt;
+    const auto originalWeight = context.originalWeights.find(word);
+    // Same-text promotion must pass the same margin as insertion:
+    // hiding the original duplicate must not bypass its protection.
+    // A partial duplicate still yields to a complete correction.
+    if (existing != context.originalIndices.end() &&
+        (originalWeight == context.originalWeights.end() ||
+         !outranksOriginal(score, originalWeight->second, context.flipMargin))) return std::nullopt;
+    if (context.dropWindow && context.originalTopWeight &&
+        score < *context.originalTopWeight - *context.dropWindow) return std::nullopt;
+    // Same-spelling guard: a rank-2 candidate may never outrank the
+    // rank-1 candidate from its own probe spelling in final ordering.
+    double orderScore = score;
+    if (secondary && primaryScore)
+        orderScore = std::min(orderScore, *primaryScore - sameSpellingOrderGap);
+    CorrectionCandidate candidate{spelling, word, "纠错 · " + spelling,
+        existing == context.originalIndices.end() ? -1 : existing->second, score, secondary, orderScore};
+    const auto duplicate = std::find_if(corrections_.begin(), corrections_.end(),
+        [&](const auto& item) { return item.text == word; });
+    if (duplicate == corrections_.end()) {
+        corrections_.push_back(std::move(candidate));
+        if (secondary) ++correctionDiagnostics_.secondaryHits;
+    } else {
+        // Cross-spelling dedupe keeps the higher score; an exact tie keeps rank-1.
+        const bool better = score > *duplicate->score ||
+            (score == *duplicate->score && duplicate->secondary && !secondary);
+        if (better) {
+            *duplicate = std::move(candidate);
+            if (secondary) ++correctionDiagnostics_.secondaryHits;
+        }
+    }
+    return score;
+}
+void Engine::finalizeCorrection(const CorrectionContext& context, int scanLimit) {
+    if (corrections_.empty()) return;
+    const bool fullPinyin = context.schema == "lince";
+    // An explicit apostrophe boundary is a deliberate whole-spelling hint: keep
+    // originals[0] first while still allowing corrections from slot 2 onward.
+    const bool protectApostropheTop = fullPinyin && context.hasWholeOriginal &&
+        context.original.find('\'') != std::string::npos;
+    const auto& originals = context.originals;
+    const auto& originalWeights = context.originalWeights;
+    const auto& protectedOriginals = context.protectedOriginals;
+    const auto& activeFlipMargin = context.flipMargin;
+    std::stable_sort(corrections_.begin(), corrections_.end(),
+        [](const auto& a, const auto& b) {
+            if (a.orderScore != b.orderScore) return a.orderScore > b.orderScore;
+            if (a.secondary != b.secondary) return !a.secondary;
+            return false;
+        });
+    if (corrections_.size() > maxCorrections) corrections_.resize(maxCorrections);
+    std::vector<int> promoted;
+    for (const auto& item : corrections_)
+        if (item.originalIndex >= 0 &&
+            !(protectApostropheTop && item.originalIndex == 0))
+            promoted.push_back(item.originalIndex);
+    std::sort(promoted.begin(), promoted.end());
+    std::vector<size_t> remaining(corrections_.size());
+    for (size_t k = 0; k < remaining.size(); ++k) remaining[k] = k;
+    std::vector<CorrectionCandidate> ordered;
+    ordered.reserve(corrections_.size());
+    std::vector<int> placed;
+    int position = 0;
+    // Preserve Rime's original order, require a clear lead over complete
+    // candidates, and interleave corrections instead of flooding a menu
+    // that already has a complete path. Prefix-only input keeps full recall.
+    for (size_t i = 0; i + 1 < originals.size(); i += 2) {
+        const int originalIndex = static_cast<int>(i / 2);
+        if (std::binary_search(promoted.begin(), promoted.end(), originalIndex)) continue;
+        const auto weight = originalWeights.find(originals[i]);
+        const bool beforeProtected = std::any_of(protectedOriginals.begin(), protectedOriginals.end(),
+            [originalIndex](int protectedIndex) { return originalIndex <= protectedIndex; });
+        size_t inserted = 0;
+        const auto insertionLimit = context.hasWholeOriginal ? maxCorrectionsBeforeWholeOriginal : maxCorrections;
+        // Unscored schema items keep their native priority.
+        while (!(protectApostropheTop && i == 0) && !beforeProtected &&
+               !remaining.empty() && weight != originalWeights.end() && inserted < insertionLimit) {
+            // A rank-2 candidate never occupies the top menu slot or moves
+            // ahead of original[0] (including a promoted original[0]).
+            const bool requirePrimary = (position == 0 || i == 0);
+            size_t pick = remaining.size();
+            for (size_t k = 0; k < remaining.size(); ++k) {
+                if (requirePrimary && corrections_[remaining[k]].secondary) continue;
+                pick = k;
+                break;
+            }
+            if (pick == remaining.size()) break;
+            const auto& candidate = corrections_[remaining[pick]];
+            if (!outranksOriginal(*candidate.score, weight->second, activeFlipMargin)) break;
+            const size_t slot = remaining[pick];
+            remaining.erase(remaining.begin() + static_cast<std::ptrdiff_t>(pick));
+            ordered.push_back(std::move(corrections_[slot]));
+            placed.push_back(position++);
+            ++inserted;
+        }
+        ++position;
+    }
+    for (const size_t slot : remaining) {
+        ordered.push_back(std::move(corrections_[slot]));
+        placed.push_back(position++);
+    }
+    corrections_ = std::move(ordered);
+    correctionPositions_ = std::move(placed);
+    for (const auto& item : corrections_)
+        if (item.originalIndex >= 0 && !(protectApostropheTop && item.originalIndex == 0))
+            correctionPromoted_.push_back(item.originalIndex);
+    std::sort(correctionPromoted_.begin(), correctionPromoted_.end());
+    correctionInput_ = context.original;
+    correctionOptions_ = optionsRevision_.load();
+    correctionScanLimit_ = scanLimit;
+    clearStroke();
+}
+void Engine::buildCorrection(const std::string& variants) {
+    clearCorrection();
+    correctionDiagnostics_ = {};
+    if (variants.empty() || variants.size() > 4096) return;
+    CorrectionContext context;
+    if (!correctionPrecondition(context)) return;
+    const auto probe = openCorrectionProbe(context.schema, context.optionState);
+    if (!probe) return;
+    CorrectionProbeOwner cleanup{api_, probe, &correctionProbe_};
+    if (!prepareCorrectionOriginals(probe, context)) return;
     // Budget variant probing separately so original-spelling lookup does not consume the 24ms window.
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(24);
     const auto variantProbeStart = std::chrono::steady_clock::now();
@@ -239,14 +408,11 @@ void Engine::buildCorrection(const std::string& variants) {
         lines.seekg(0);
     }
     int count = 0;
-    const bool fullPinyin = std::string(schema) == "lince";
+    const bool fullPinyin = context.schema == "lince";
     const double activeMaxFullPinyinProbeEditCost =
-        (relaxHeader && modelActive && fullPinyin &&
-         original.size() >= contextualRelaxedMinInputLength) ?
+        (relaxHeader && context.modelActive && fullPinyin &&
+         context.original.size() >= contextualRelaxedMinInputLength) ?
         contextualRelaxedFullPinyinProbeEditCost : maxFullPinyinProbeEditCost;
-    // An explicit apostrophe boundary is a deliberate whole-spelling hint: keep
-    // originals[0] first while still allowing corrections from slot 2 onward.
-    const bool protectApostropheTop = fullPinyin && hasWholeOriginal && original.find('\'') != std::string::npos;
     while (count++ < 96 && std::getline(lines, variant)) {
         if (std::chrono::steady_clock::now() >= deadline) {
             correctionDiagnostics_.budgetExhausted = true;
@@ -264,7 +430,7 @@ void Engine::buildCorrection(const std::string& variants) {
             variant.resize(delimiter);
         }
         if (fullPinyin && searchCost && *searchCost > activeMaxFullPinyinProbeEditCost) continue;
-        if (!correctionSpelling(variant) || variant == original) continue;
+        if (!correctionSpelling(variant) || variant == context.original) continue;
         ++correctionDiagnostics_.variantsTried;
         api_->clear_composition(probe);
         if (!api_->set_input(probe, variant.c_str()) || text(api_->get_input(probe)) != variant) continue;
@@ -279,8 +445,7 @@ void Engine::buildCorrection(const std::string& variants) {
             const auto variantCandidates = rawCandidates(0, variantCandidateLimit, probe);
             correctionDiagnostics_.candidateReadUs += std::chrono::duration_cast<std::chrono::microseconds>(
                 std::chrono::steady_clock::now() - readStart).count();
-            bool hasPrimaryForVariant = false;
-            double primaryScoreForVariant = 0.0;
+            std::optional<double> primaryScoreForVariant;
             for (size_t slot = 0; slot * 2 + 1 < variantCandidates.size(); ++slot) {
                 const bool secondary = slot > 0;
                 const auto& word = variantCandidates[slot * 2];
@@ -289,48 +454,11 @@ void Engine::buildCorrection(const std::string& variants) {
                 // Do not offer an English/raw-code echo as a Chinese correction.
                 if (word.empty() || word.size() > 512 || !utf16(word, decoded) ||
                     !std::all_of(decoded.begin(), decoded.end(), [](char16_t c) { return c >= 0x2e80; })) continue;
-                const auto existing = originalIndices.find(word);
                 const auto weight = probeWeight(comment, variant.size(), true);
                 if (!weight) continue;
-                const bool prefixTruncation = original.size() > variant.size() &&
-                    original.compare(0, variant.size(), variant) == 0;
-                double score = *weight - activeKeyboardCostWeight *
-                    (searchCost.value_or(editCount(original, variant)) +
-                     (prefixTruncation ? prefixTruncationPenalty : 0.0));
-                if (secondary) score -= secondaryCandidatePenalty;
-                // A rank-2 candidate never replaces or promotes the original top candidate.
-                if (secondary && existing != originalIndices.end() && existing->second == 0) continue;
-                const auto originalWeight = originalWeights.find(word);
-                // Same-text promotion must pass the same margin as insertion:
-                // hiding the original duplicate must not bypass its protection.
-                // A partial duplicate still yields to a complete correction.
-                if (existing != originalIndices.end() &&
-                    (originalWeight == originalWeights.end() ||
-                     !outranksOriginal(score, originalWeight->second, activeFlipMargin))) continue;
-                if (activeDropWindow && originalTopWeight &&
-                    score < *originalTopWeight - *activeDropWindow) continue;
-                // Same-spelling guard: a rank-2 candidate may never outrank the
-                // rank-1 candidate from its own probe spelling in final ordering.
-                double orderScore = score;
-                if (secondary && hasPrimaryForVariant)
-                    orderScore = std::min(orderScore, primaryScoreForVariant - sameSpellingOrderGap);
-                CorrectionCandidate candidate{variant, word, "纠错 · " + variant,
-                    existing == originalIndices.end() ? -1 : existing->second, score, secondary, orderScore};
-                const auto duplicate = std::find_if(corrections_.begin(), corrections_.end(),
-                    [&](const auto& item) { return item.text == word; });
-                if (duplicate == corrections_.end()) {
-                    corrections_.push_back(std::move(candidate));
-                    if (secondary) ++correctionDiagnostics_.secondaryHits;
-                } else {
-                    // Cross-spelling dedupe keeps the higher score; an exact tie keeps rank-1.
-                    const bool better = score > *duplicate->score ||
-                        (score == *duplicate->score && duplicate->secondary && !secondary);
-                    if (better) {
-                        *duplicate = std::move(candidate);
-                        if (secondary) ++correctionDiagnostics_.secondaryHits;
-                    }
-                }
-                if (!secondary) { hasPrimaryForVariant = true; primaryScoreForVariant = score; }
+                const auto accepted = considerCorrectionCandidate(context, variant, word, *weight,
+                    searchCost.value_or(editCount(context.original, variant)), secondary, primaryScoreForVariant);
+                if (accepted && !secondary) primaryScoreForVariant = *accepted;
             }
         }
         api_->free_context(&ctx);
@@ -351,75 +479,243 @@ void Engine::buildCorrection(const std::string& variants) {
     }
 #endif
 #endif
-    if (!corrections_.empty()) {
-        std::stable_sort(corrections_.begin(), corrections_.end(),
-            [](const auto& a, const auto& b) {
-                if (a.orderScore != b.orderScore) return a.orderScore > b.orderScore;
-                if (a.secondary != b.secondary) return !a.secondary;
-                return false;
-            });
-        if (corrections_.size() > maxCorrections) corrections_.resize(maxCorrections);
-        std::vector<int> promoted;
-        for (const auto& item : corrections_)
-            if (item.originalIndex >= 0 &&
-                !(protectApostropheTop && item.originalIndex == 0))
-                promoted.push_back(item.originalIndex);
-        std::sort(promoted.begin(), promoted.end());
-        std::vector<size_t> remaining(corrections_.size());
-        for (size_t k = 0; k < remaining.size(); ++k) remaining[k] = k;
-        std::vector<CorrectionCandidate> ordered;
-        ordered.reserve(corrections_.size());
-        std::vector<int> placed;
-        int position = 0;
-        // Preserve Rime's original order, require a clear lead over complete
-        // candidates, and interleave corrections instead of flooding a menu
-        // that already has a complete path. Prefix-only input keeps full recall.
-        for (size_t i = 0; i + 1 < originals.size(); i += 2) {
-            const int originalIndex = static_cast<int>(i / 2);
-            if (std::binary_search(promoted.begin(), promoted.end(), originalIndex)) continue;
-            const auto weight = originalWeights.find(originals[i]);
-            const bool beforeProtected = std::any_of(protectedOriginals.begin(), protectedOriginals.end(),
-                [originalIndex](int protectedIndex) { return originalIndex <= protectedIndex; });
-            size_t inserted = 0;
-            const auto insertionLimit = hasWholeOriginal ? maxCorrectionsBeforeWholeOriginal : maxCorrections;
-            // Unscored schema items keep their native priority.
-            while (!(protectApostropheTop && i == 0) && !beforeProtected &&
-                   !remaining.empty() && weight != originalWeights.end() && inserted < insertionLimit) {
-                // A rank-2 candidate never occupies the top menu slot or moves
-                // ahead of original[0] (including a promoted original[0]).
-                const bool requirePrimary = (position == 0 || i == 0);
-                size_t pick = remaining.size();
-                for (size_t k = 0; k < remaining.size(); ++k) {
-                    if (requirePrimary && corrections_[remaining[k]].secondary) continue;
-                    pick = k;
-                    break;
-                }
-                if (pick == remaining.size()) break;
-                const auto& candidate = corrections_[remaining[pick]];
-                if (!outranksOriginal(*candidate.score, weight->second, activeFlipMargin)) break;
-                const size_t slot = remaining[pick];
-                remaining.erase(remaining.begin() + static_cast<std::ptrdiff_t>(pick));
-                ordered.push_back(std::move(corrections_[slot]));
-                placed.push_back(position++);
-                ++inserted;
-            }
-            ++position;
+    finalizeCorrection(context, variantCandidateLimit);
+}
+Engine::ScoredBindingState Engine::resolveScoredDecode() {
+    if (scoredDecode_.state != ScoredBindingState::Unresolved) return scoredDecode_.state;
+    ScoredDecodeApi api{};
+    if (scoredDecodeResolver_) {
+        try {
+            api = scoredDecodeResolver_();
+        } catch (...) {
+            api = {};
         }
-        for (const size_t slot : remaining) {
-            ordered.push_back(std::move(corrections_[slot]));
-            placed.push_back(position++);
-        }
-        corrections_ = std::move(ordered);
-        correctionPositions_ = std::move(placed);
-        for (const auto& item : corrections_)
-            if (item.originalIndex >= 0 && !(protectApostropheTop && item.originalIndex == 0))
-                correctionPromoted_.push_back(item.originalIndex);
-        std::sort(correctionPromoted_.begin(), correctionPromoted_.end());
-        correctionInput_ = original;
-        correctionOptions_ = optionsRevision_.load();
-        correctionScanLimit_ = variantCandidateLimit;
-        clearStroke();
     }
+    if (!api.abi_version || !api.query || !api.free_result) {
+        scoredDecode_.state = ScoredBindingState::Unavailable;
+        return scoredDecode_.state;
+    }
+    uint32_t abiVersion = 0;
+    try {
+        abiVersion = api.abi_version();
+    } catch (...) {
+        abiVersion = 0;
+    }
+    scoredDecode_.api = api;
+    scoredDecode_.abiVersion = abiVersion;
+    if (abiVersion != LINCE_SCORED_DECODE_ABI_VERSION) {
+        scoredDecode_.state = ScoredBindingState::VersionMismatch;
+        return scoredDecode_.state;
+    }
+    scoredDecode_.state = ScoredBindingState::Ready;
+    return scoredDecode_.state;
+}
+void Engine::buildScoredCorrection(const std::string& payload) {
+    clearCorrection();
+    correctionDiagnostics_ = {};
+    // Pure numeric diagnostics; never carries input or candidate text.
+    struct ScoredRun {
+        int status = -1, fallback = 0, queried = 0, candidates = 0, accepted = 0;
+        int64_t elapsedUs = 0;
+        int expansions = 0, grammarActive = -1;
+    } run;
+    const auto applyRun = [&] {
+        correctionDiagnostics_.scoredStatus = run.status;
+        correctionDiagnostics_.scoredFallback = run.fallback;
+        correctionDiagnostics_.scoredQueried = run.queried;
+        correctionDiagnostics_.scoredCandidates = run.candidates;
+        correctionDiagnostics_.scoredAccepted = run.accepted;
+        correctionDiagnostics_.scoredElapsedUs = run.elapsedUs;
+        correctionDiagnostics_.scoredExpansions = run.expansions;
+        correctionDiagnostics_.scoredGrammarActive = run.grammarActive;
+    };
+    auto parsed = parseScoredPayload(payload);
+    CorrectionProbeOwner probe;
+    const auto fallbackLegacy = [&](int code) {
+        run.fallback = code;
+        // Drop every partial scored state before re-entering the legacy builder so
+        // the presentation can never mix residual scored rows with fallback rows.
+        probe.reset();
+        if (parsed.hasLegacy) buildCorrection(parsed.legacy);
+        else clearCorrection();
+        applyRun();
+    };
+    if (!parsed.valid) {
+        fallbackLegacy(parsed.hasLegacy ? ScoredFallbackPayloadInvalid : ScoredFallbackPayloadNoLegacy);
+        return;
+    }
+    CorrectionContext context;
+    if (!correctionPrecondition(context)) {
+        fallbackLegacy(ScoredFallbackPrecondition);
+        return;
+    }
+    if (context.schema != "lince" || context.original.size() < 3 || context.original.size() > 24 ||
+        !std::all_of(context.original.begin(), context.original.end(),
+            [](char c) { return c >= 'a' && c <= 'z'; })) {
+        fallbackLegacy(ScoredFallbackUnsupportedMode);
+        return;
+    }
+    if (parsed.raw != context.original) {
+        fallbackLegacy(ScoredFallbackPayloadInvalid);
+        return;
+    }
+    if (((parsed.flags & LINCE_SCORED_QUERY_MODEL_ACTIVE) != 0) != context.modelActive) {
+        fallbackLegacy(ScoredFallbackPayloadInvalid);
+        return;
+    }
+    const auto binding = resolveScoredDecode();
+    if (binding != ScoredBindingState::Ready) {
+        fallbackLegacy(binding == ScoredBindingState::VersionMismatch ?
+            ScoredFallbackAbiMismatch : ScoredFallbackMissingSymbol);
+        return;
+    }
+    const auto probeSession = openCorrectionProbe(context.schema, context.optionState);
+    if (!probeSession) {
+        fallbackLegacy(ScoredFallbackPrecondition);
+        return;
+    }
+    probe.api = api_;
+    probe.id = probeSession;
+    probe.active = &correctionProbe_;
+    if (!prepareCorrectionOriginals(probeSession, context)) {
+        probe.reset();
+        clearCorrection();
+        run.fallback = ScoredFallbackPrecondition;
+        applyRun();
+        return;
+    }
+    std::vector<uint32_t> keyOffsets;
+    std::vector<uint8_t> keyChars;
+    std::vector<double> keyCosts;
+    std::vector<uint32_t> keyFlags;
+    keyOffsets.reserve(parsed.keys.size() + 1);
+    keyOffsets.push_back(0);
+    for (const auto& key : parsed.keys) {
+        for (const auto& candidate : key.candidates) {
+            keyChars.push_back(static_cast<uint8_t>(candidate.ch));
+            keyCosts.push_back(candidate.cost);
+            keyFlags.push_back(candidate.flags);
+        }
+        keyOffsets.push_back(static_cast<uint32_t>(keyChars.size()));
+    }
+    lince_scored_query_v1 query{};
+    query.data_size = static_cast<int32_t>(sizeof(query) - sizeof(int32_t));
+    query.abi_version = LINCE_SCORED_DECODE_ABI_VERSION;
+    query.flags = parsed.flags;
+    query.raw_len = static_cast<uint32_t>(context.original.size());
+    query.key_count = static_cast<uint32_t>(parsed.keys.size());
+    query.key_candidate_count = static_cast<uint32_t>(keyChars.size());
+    query.max_spellings = parsed.maxSpellings;
+    query.max_sentences = parsed.maxSentences;
+    query.beam_width = parsed.beamWidth;
+    query.budget_ms = parsed.budgetMs;
+    query.session = static_cast<uintptr_t>(probeSession);
+    query.raw = context.original.data();
+    query.key_offsets = keyOffsets.data();
+    query.key_chars = keyChars.data();
+    query.key_costs = keyCosts.data();
+    query.key_flags = keyFlags.data();
+    query.edit_cost_duplicate = parsed.editDuplicate;
+    query.edit_cost_deletion = parsed.editDeletion;
+    query.edit_cost_insertion = parsed.editInsertion;
+    query.edit_cost_nearby_deletion = parsed.editNearbyDeletion;
+    query.edit_cost_transposition = parsed.editTransposition;
+
+    lince_scored_result_v1 result = LINCE_SCORED_RESULT_V1_INIT;
+    // Exactly one free_result call for every entered query, paired with the same binding.
+    struct ResultGuard {
+        void (*free_result)(lince_scored_result_v1*) = nullptr;
+        lince_scored_result_v1* value = nullptr;
+        void release() {
+            if (free_result && value) free_result(value);
+            free_result = nullptr;
+            value = nullptr;
+        }
+        ~ResultGuard() { release(); }
+    } guard{scoredDecode_.api.free_result, &result};
+    int32_t returned = LINCE_SCORED_STATUS_OK;
+    bool threw = false;
+    const auto queryStart = std::chrono::steady_clock::now();
+    try {
+        returned = scoredDecode_.api.query(&query, &result);
+    } catch (...) {
+        threw = true;
+    }
+    run.elapsedUs = std::chrono::duration_cast<std::chrono::microseconds>(
+        std::chrono::steady_clock::now() - queryStart).count();
+    run.queried = 1;
+    run.status = threw ? LINCE_SCORED_STATUS_INTERNAL : static_cast<int>(returned);
+    run.candidates = static_cast<int>(std::min<uint32_t>(result.candidate_count, 1000000u));
+    run.expansions = static_cast<int>(std::min<uint32_t>(result.expansions, 1000000u));
+    run.grammarActive = threw ? -1 : static_cast<int>(std::min<uint32_t>(result.grammar_active, 2u));
+    if (threw) {
+        guard.release();
+        fallbackLegacy(ScoredFallbackException);
+        return;
+    }
+    if (returned != result.status) {
+        guard.release();
+        fallbackLegacy(ScoredFallbackResultInvalid);
+        return;
+    }
+    if (returned != LINCE_SCORED_STATUS_OK) {
+        const int code = returned == LINCE_SCORED_STATUS_UNSUPPORTED ? ScoredFallbackUnsupported :
+            returned == LINCE_SCORED_STATUS_INVALID_ARGUMENT ? ScoredFallbackInvalidArgument :
+            returned == LINCE_SCORED_STATUS_PRIVACY_REQUIRED ? ScoredFallbackPrivacy :
+            returned == LINCE_SCORED_STATUS_BUDGET_EXHAUSTED ? ScoredFallbackBudget :
+            returned == LINCE_SCORED_STATUS_INTERNAL ? ScoredFallbackInternal :
+            ScoredFallbackResultInvalid;
+        guard.release();
+        fallbackLegacy(code);
+        return;
+    }
+    const int validation = validateScoredResult(query, result);
+    if (validation != ScoredFallbackNone) {
+        guard.release();
+        fallbackLegacy(validation);
+        return;
+    }
+    struct DecodedCandidate {
+        std::string spelling, text;
+        double totalWeight = 0.0, spellingCost = 0.0;
+        uint32_t flags = 0;
+    };
+    std::vector<DecodedCandidate> decoded;
+    decoded.reserve(result.candidate_count);
+    for (uint32_t index = 0; index < result.candidate_count; ++index) {
+        const auto& candidate = result.candidates[index];
+        DecodedCandidate item;
+        item.spelling.assign(result.strings + candidate.spelling_off, candidate.spelling_len);
+        item.text.assign(result.strings + candidate.text_off, candidate.text_len);
+        item.totalWeight = candidate.total_weight;
+        item.spellingCost = candidate.spelling_cost;
+        item.flags = candidate.flags;
+        decoded.push_back(std::move(item));
+    }
+    guard.release();
+    probe.reset();
+    if (decoded.empty()) {
+        clearCorrection();
+        applyRun();
+        return;
+    }
+    // Reuse exactly the legacy competition, dedupe, protection, and finalize rules.
+    std::map<std::string, double> primaryScores;
+    for (const auto& candidate : decoded) {
+        if (candidate.spelling == context.original) continue;
+        const bool secondary = (candidate.flags & LINCE_SCORED_CAND_SECONDARY) != 0;
+        std::optional<double> primaryScore;
+        const auto known = primaryScores.find(candidate.spelling);
+        if (known != primaryScores.end()) primaryScore = known->second;
+        const auto accepted = considerCorrectionCandidate(context, candidate.spelling,
+            candidate.text, candidate.totalWeight, candidate.spellingCost, secondary, primaryScore);
+        if (accepted) {
+            ++run.accepted;
+            if (!secondary) primaryScores.emplace(candidate.spelling, *accepted);
+        }
+    }
+    finalizeCorrection(context, scoredCorrectionScanLimit);
+    applyRun();
 }
 int Engine::correctionIndex(int64_t global) const {
     const auto found = std::lower_bound(correctionPositions_.begin(), correctionPositions_.end(), global);
@@ -516,14 +812,12 @@ bool Engine::selectCorrection(int index, bool pageLocal, bool forget) {
     RimeContext ctx{}; RIME_STRUCT_INIT(RimeContext, ctx);
     bool wholeComposition = false, inputMatches = false, verified = false;
     std::string commitPreview;
-    int menuCandidates = 0;
     if (api_->get_context(session_, &ctx)) {
         wholeComposition = ctx.composition.sel_start == 0 &&
             ctx.composition.sel_end == ctx.composition.length &&
             ctx.composition.cursor_pos == ctx.composition.length && ctx.composition.length > 0;
         inputMatches = text(api_->get_input(session_)) == target.input;
         commitPreview = text(ctx.commit_text_preview);
-        menuCandidates = ctx.menu.num_candidates;
         api_->free_context(&ctx);
     }
     if (wholeComposition && inputMatches) {
@@ -532,8 +826,10 @@ bool Engine::selectCorrection(int index, bool pageLocal, bool forget) {
         for (int i = 0; i + 1 < static_cast<int>(candidates.size()); i += 2) {
             if (candidates[i] == target.text) { targetIdx = i / 2; break; }
         }
-        if (targetIdx == 0) verified = commitPreview == target.text;
-        else if (targetIdx > 0) verified = targetIdx < menuCandidates;
+        // Global menu index: context pages may truncate num_candidates, but select_candidate
+        // resolves any index in the scanned menu; trust its return value (and commitPreview at 0).
+        verified = targetIdx >= 0 && targetIdx < scanLimit &&
+            (targetIdx > 0 || commitPreview == target.text);
         if (verified && api_->select_candidate(session_, static_cast<size_t>(targetIdx))) return true;
     }
     api_->set_input(session_, original.c_str());

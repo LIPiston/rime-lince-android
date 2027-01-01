@@ -730,6 +730,20 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
         }
     }
 
+    private fun actScored(payload: String): Snapshot? {
+        val previous = snapshot ?: return null
+        if (!started || maintenance || previous.generation != inputSession) return null
+        syncPredictionLearning(previous)
+        val before = CandidateActionContext(previous.generation, publicationState.candidateVersion)
+        return interactivePriority.run {
+            Native.scoredCorrection(previous.generation, previous.revision, payload).also {
+                publish(it, forceCandidates = false)
+                if (it.ready && it.generation == inputSession)
+                    publicationState.recordCorrectionTransition(before, it.generation)
+            }
+        }
+    }
+
     private fun publish(
         value: Snapshot,
         release: Boolean = false,
@@ -1003,6 +1017,17 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
                 )
                 val payload = CorrectionVariantPolicy.formatPayload(latest.schema, variants, relaxed)
                 if (payload.isEmpty()) return@launch
+                if (AppPrefs.isInitialized() &&
+                    AppPrefs.getInstance().internal.scoredLatticeEnabled.getValue() &&
+                    ScoredCorrection.eligible(latest.schema, raw.text)) {
+                    val keys = PinyinCorrection.keyCandidates(
+                        raw.text, correctionLayout, tapResiduals, diagonalSlope)
+                    val scored = ScoredCorrection.formatPayload(raw.text, keys, payload, modelActive)
+                    if (scored != null) {
+                        actScored(scored)
+                        return@launch
+                    }
+                }
                 act(19, value = payload)
             } catch (cancelled: CancellationException) {
                 throw cancelled

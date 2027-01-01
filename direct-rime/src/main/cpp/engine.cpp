@@ -603,7 +603,7 @@ bool Snapshot::canCachePresentation() const {
     return true;
 }
 
-Engine::Engine(RimeApi* api, EngineLog log) : api_(api), log_(log), owner_(std::this_thread::get_id()) {}
+Engine::Engine(RimeApi* api, EngineLog log, ScoredDecodeResolver scoredDecode) : api_(api), log_(log), owner_(std::this_thread::get_id()), scoredDecodeResolver_(scoredDecode) {}
 void Engine::configureLog(bool enable) {
 #ifdef DIRECT_RIME_HAS_LOG_HANDLER
     if (!log_.setHandler || !log_.write) return;
@@ -738,6 +738,9 @@ void Engine::initialize(bool fullCheck) {
 void Engine::stop() {
     owner();
     contextualModelCache_.clear();
+    // Scored-decode symbol bindings are resolved lazily for the current engine identity;
+    // stop clears them so a later start (or identity switch) re-resolves from scratch.
+    scoredDecode_ = {};
     clearCorrection();
     correctionSuppressedReleases_.clear();
     clearStroke();
@@ -1143,6 +1146,21 @@ Snapshot Engine::action(int64_t generation, int64_t revision, int action, int in
       } }
     flushNotifiedSaveOptions();
     return snapshot(generation, action != 13, inputStatistics);
+}
+Snapshot Engine::scoredCorrection(int64_t generation, int64_t revision, const std::string& payload) {
+    Trace trace("rime.direct.scored_correction");
+    owner();
+    timing_.fill(0);
+    if (gate(generation) != Ready) return snapshot(generation);
+    if (revision != revision_) { Snapshot s; s.generation = generation; s.gate = Stale; return s; }
+    try {
+        buildScoredCorrection(payload);
+    } catch (...) {
+        clearCorrection();
+        correctionDiagnostics_ = {};
+        correctionDiagnostics_.scoredFallback = ScoredFallbackInternal;
+    }
+    return snapshot(generation);
 }
 int64_t Engine::captureInputStatistics(bool requested) const {
     if (!requested || sessionNoLearning_ || !RIME_API_AVAILABLE(api_, get_input)) return -1;
