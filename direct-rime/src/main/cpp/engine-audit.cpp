@@ -67,6 +67,7 @@ size_t correctionUtf16Units(const std::string& value) {
 std::vector<std::string> Engine::auditCorrectionCoverage(
     int64_t generation, int64_t revision, int timeoutMs) {
     owner();
+    PrivateLogScope privateLogs(*this);
     using Clock = std::chrono::steady_clock;
     const auto started = Clock::now();
     timeoutMs = std::clamp(timeoutMs, 0, 5000);

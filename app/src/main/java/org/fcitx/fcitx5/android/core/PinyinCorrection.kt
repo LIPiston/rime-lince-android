@@ -189,6 +189,9 @@ internal object PinyinCorrection {
     private const val SYLLABLE_COST = 1.25
     private const val MIN_SUBSTITUTION_COST = 0.5
     private const val MAX_SUBSTITUTION_COST = 2.0
+    // Fixed non-adjacent single-letter confusions typed -> intended; layout-independent.
+    private const val EXPLICIT_SUBSTITUTION_COST = 1.25
+    private val explicitSubstitutions = mapOf('h' to 'f', 'l' to 'n', 'n' to 'l')
     private const val RESIDUAL_PROJECTION_LIMIT = 0.5
     private const val RESIDUAL_COST_WEIGHT = 0.5
     private data class EditCosts(
@@ -288,7 +291,100 @@ internal object PinyinCorrection {
         return if (adjusted.isFinite()) adjusted.coerceIn(MIN_SUBSTITUTION_COST, MAX_SUBSTITUTION_COST) else base
     }
 
+    /**
+     * Substitution cost from [from] to [to]: nearby keyboard geometry wins when d <= 2.0,
+     * otherwise a fixed non-adjacent confusion applies without residual projection.
+     */
+    private fun substitutionEditCost(
+        from: Char,
+        to: Char,
+        layout: CorrectionKeyLayout?,
+        residuals: List<TapResidual>?,
+        sourceIndex: Int,
+        diagonalSlope: Double,
+    ): Double? {
+        val d = distance(from, to, layout)
+        if (d <= 2.0) {
+            return substitutionCost(1.0 + (d - 1.0) * diagonalSlope, from, to,
+                residuals?.getOrNull(sourceIndex), layout)
+        }
+        return if (explicitSubstitutions[from] == to) EXPLICIT_SUBSTITUTION_COST else null
+    }
+
     data class Variant(val input: String, val cost: Double, val editCost: Double = cost)
+
+    // Private scored-decode key candidate flags (C ABI v1).
+    const val KEY_FLAG_ACTUAL = 1
+    const val KEY_FLAG_ADJACENT = 2
+    const val KEY_FLAG_EXPLICIT = 4
+    const val KEY_FLAG_RESIDUAL = 8
+
+    data class KeyCandidate(val char: Char, val cost: Double, val flags: Int)
+
+    fun fullPinyinEditCosts(): DoubleArray = doubleArrayOf(
+        fullPinyinCosts.duplicate, fullPinyinCosts.deletion, fullPinyinCosts.insertion,
+        fullPinyinCosts.nearbyDeletion, fullPinyinCosts.transposition,
+    )
+
+    private fun residualProjected(
+        from: Char,
+        to: Char,
+        residual: TapResidual?,
+        layout: CorrectionKeyLayout?,
+    ): Boolean {
+        if (residual == null) return false
+        val vector = keyDelta(from, to, layout) ?: return false
+        val lengthSquared = vector.first * vector.first + vector.second * vector.second
+        if (!(lengthSquared > 0.0) || !lengthSquared.isFinite()) return false
+        val projection = (residual.dx.toDouble() * vector.first +
+            residual.dy.toDouble() * vector.second) / lengthSquared
+        return projection.isFinite()
+    }
+
+    /**
+     * Per-key candidates for the private scored decoder. Uses the same layout, residual and
+     * explicit-substitution costs as [rankedVariants]; actual key costs 0, at most 8 per key.
+     * Returns emptyList when raw is not a bounded pure a-z spelling.
+     */
+    fun keyCandidates(
+        raw: String,
+        layout: CorrectionKeyLayout?,
+        tapResiduals: List<TapResidual>?,
+        diagonalSlope: Double,
+    ): List<List<KeyCandidate>> {
+        if (raw.isEmpty() || raw.length > 24 || raw.any { it !in 'a'..'z' }) return emptyList()
+        val residuals = validatedResiduals(raw, tapResiduals)
+        val slope = if (diagonalSlope.isFinite() && diagonalSlope >= 0.0) diagonalSlope
+            else DEFAULT_DIAGONAL_SLOPE
+        val keys = ArrayList<List<KeyCandidate>>(raw.length)
+        for (i in raw.indices) {
+            val from = raw[i]
+            val residual = residuals?.getOrNull(i)
+            val best = HashMap<Char, KeyCandidate>(8)
+            fun offer(char: Char, cost: Double, flags: Int) {
+                if (!cost.isFinite()) return
+                val clamped = cost.coerceIn(0.0, 100.0)
+                val existing = best[char]
+                if (existing == null || clamped < existing.cost)
+                    best[char] = KeyCandidate(char, clamped, flags)
+            }
+            offer(from, 0.0, KEY_FLAG_ACTUAL)
+            for (to in 'a'..'z') {
+                if (to == from) continue
+                val d = distance(from, to, layout)
+                if (d <= 2.0) {
+                    val cost = substitutionCost(1.0 + (d - 1.0) * slope, from, to, residual, layout)
+                    var flags = KEY_FLAG_ADJACENT
+                    if (residualProjected(from, to, residual, layout)) flags = flags or KEY_FLAG_RESIDUAL
+                    offer(to, cost, flags)
+                } else if (explicitSubstitutions[from] == to) {
+                    offer(to, EXPLICIT_SUBSTITUTION_COST, KEY_FLAG_EXPLICIT)
+                }
+            }
+            keys += best.values.sortedWith(compareBy({ it.cost }, { it.char })).take(8)
+        }
+        return keys
+    }
 
     fun variants(raw: String, schema: String): List<String> = rankedVariants(raw, schema).map { it.input }
 
@@ -385,12 +481,10 @@ internal object PinyinCorrection {
                 add(raw.take(i) + next + c + raw.drop(i + 2), costs.transposition, false)
             }
             for (replacement in alphabet) {
-                val d = distance(c, replacement, layout)
-                if (replacement != c && d <= 2.0) {
-                    val base = 1.0 + (d - 1.0) * diagonalSlope
-                    add(raw.take(i) + replacement + raw.drop(i + 1),
-                        substitutionCost(base, c, replacement, residuals?.getOrNull(i), layout), false)
-                }
+                if (replacement == c) continue
+                val cost = substitutionEditCost(c, replacement, layout, residuals, i,
+                    diagonalSlope) ?: continue
+                add(raw.take(i) + replacement + raw.drop(i + 1), cost, false)
             }
         }
         for (i in 0..raw.length) for (c in alphabet) {
@@ -572,10 +666,9 @@ internal object PinyinCorrection {
         return when (raw.length - target.length) {
             0 -> {
                 if (first == common) return null // Already added as an unedited syllable.
-                val d = distance(raw[first], target[first], layout)
-                if (d <= 2.0 && sameTail(first + 1, first + 1))
-                    substitutionCost(1.0 + (d - 1.0) * diagonalSlope, raw[first], target[first],
-                        residuals?.getOrNull(offset + first), layout)
+                if (sameTail(first + 1, first + 1))
+                    substitutionEditCost(raw[first], target[first], layout, residuals,
+                        offset + first, diagonalSlope)
                 else if (first + 1 < common && raw[first] == target[first + 1] &&
                     raw[first + 1] == target[first] && sameTail(first + 2, first + 2)) fullPinyinCosts.transposition
                 else null
@@ -629,13 +722,10 @@ internal object PinyinCorrection {
                     val suffix = part.substring(i + 1)
                     for (c in alphabet) {
                         if (c == from) continue
-                        val d = distance(from, c, layout)
-                        if (d > 2.0) continue
                         val candidate = prefix + c + suffix
                         if (candidate !in syllables) continue
-                        val base = 1.0 + (d - 1.0) * diagonalSlope
-                        val cost = substitutionCost(base, from, c,
-                            residuals?.getOrNull(start + i), layout)
+                        val cost = substitutionEditCost(from, c, layout, residuals, start + i,
+                            diagonalSlope) ?: continue
                         matches.add(editableMatch(part, partIsSyllable, candidate, end, cost, prior, cachePriorId))
                     }
                     if (i + 1 < length) {
@@ -813,11 +903,8 @@ internal object PinyinCorrection {
             if (i < rawLength && j < targetLength) {
                 val same = raw[i] == target[j]
                 val substitution = if (same) 0.0 else {
-                    val d = distance(raw[i], target[j], layout)
-                    if (d <= 2.0)
-                        substitutionCost(1.0 + (d - 1.0) * diagonalSlope, raw[i], target[j],
-                            residuals?.getOrNull(i), layout)
-                    else Double.POSITIVE_INFINITY
+                    substitutionEditCost(raw[i], target[j], layout, residuals, i, diagonalSlope)
+                        ?: Double.POSITIVE_INFINITY
                 }
                 dp[i + 1][j + 1] = minOf(dp[i + 1][j + 1], cost + substitution)
                 if (i + 1 < rawLength && j + 1 < targetLength && raw[i] != '\'' && raw[i + 1] != '\'' &&

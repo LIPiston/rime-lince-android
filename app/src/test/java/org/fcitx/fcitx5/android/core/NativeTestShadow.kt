@@ -21,6 +21,7 @@ internal interface NativeTestDelegate {
     fun key(value: Long, sym: Int, mask: Int, release: Boolean, statistics: Boolean): Snapshot = key(value, sym, mask, release)
     fun action(value: Long, previous: Long, action: Int, index: Int, name: String): Snapshot = error("Unexpected native action")
     fun action(value: Long, previous: Long, action: Int, index: Int, name: String, statistics: Boolean): Snapshot = action(value, previous, action, index, name)
+    fun scoredCorrection(value: Long, previous: Long, payload: String): Snapshot = error("Unexpected native scoredCorrection")
     fun sequenceKeys(evo: Boolean): Array<String> = error("Unexpected native sequenceKeys")
     fun beginSettings(): Snapshot = error("Unexpected native beginSettings")
     fun endSettings(): Unit = error("Unexpected native endSettings")
@@ -29,6 +30,7 @@ internal interface NativeTestDelegate {
     fun candidates(value: Long, offset: Int, limit: Int): Array<String> = error("Unexpected native candidates")
     fun rawInput(value: Long, previous: Long): RawInputState? = error("Unexpected native rawInput")
     fun contextualModelActive(schema: String): Boolean = false
+    fun supportsScoredCorrection(): Boolean = false
     fun end(value: Long): Snapshot = error("Unexpected native end")
     fun selectBuiltin(): Unit = error("Unexpected native selectBuiltin")
     fun configureExternal(fd: Int, entrySymbol: String, identity: String): Unit = error("Unexpected native configureExternal")
@@ -61,6 +63,8 @@ internal class NativeTestShadow {
     @Implementation fun key(value: Long, sym: Int, mask: Int, release: Boolean, statistics: Boolean) = delegate.key(value, sym, mask, release, statistics)
     @Implementation fun action(value: Long, previous: Long, action: Int, index: Int, name: String, statistics: Boolean) =
         delegate.action(value, previous, action, index, name, statistics)
+    @Implementation fun scoredCorrection(value: Long, previous: Long, payload: String) =
+        delegate.scoredCorrection(value, previous, payload)
     @Implementation fun sequenceKeys(evo: Boolean) = delegate.sequenceKeys(evo)
     @Implementation fun beginSettings() = delegate.beginSettings()
     @Implementation fun endSettings() = delegate.endSettings()
@@ -69,6 +73,7 @@ internal class NativeTestShadow {
     @Implementation fun candidates(value: Long, offset: Int, limit: Int) = delegate.candidates(value, offset, limit)
     @Implementation fun rawInput(value: Long, previous: Long) = delegate.rawInput(value, previous)
     @Implementation fun contextualModelActive(schema: String) = delegate.contextualModelActive(schema)
+    @Implementation fun supportsScoredCorrection() = delegate.supportsScoredCorrection()
     @Implementation fun end(value: Long) = delegate.end(value)
     @Implementation fun selectBuiltin() = delegate.selectBuiltin()
     @Implementation fun configureExternal(fd: Int, entrySymbol: String, identity: String) = delegate.configureExternal(fd, entrySymbol, identity)

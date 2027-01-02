@@ -247,4 +247,46 @@ class PinyinCorrectionTest {
             assertTrue(raw, PinyinCorrection.variants(raw, "lince").isEmpty())
         }
     }
+
+    @Test fun `explicit substitutions produce full pinyin candidates`() {
+        for ((raw, expected) in listOf(
+            "han" to "fan",
+            "lai" to "nai",
+            "nai" to "lai",
+        )) {
+            val variant = PinyinCorrection.rankedVariants(raw, "lince")
+                .single { it.input == expected }
+            assertEquals(raw, 1.25, variant.editCost, 0.0)
+        }
+    }
+
+    @Test fun `explicit substitutions are directional`() {
+        assertFalse(PinyinCorrection.variants("fan", "lince").contains("han"))
+        assertFalse(PinyinCorrection.variants("ff", "double_pinyin_flypy").contains("hf"))
+    }
+
+    @Test fun `explicit substitutions require a valid resulting syllable`() {
+        // h->f of hai would be fai, which is not a valid syllable.
+        assertFalse(PinyinCorrection.variants("hai", "lince").contains("fai"))
+        assertFalse(PinyinCorrection.variants("hui", "lince").contains("fui"))
+    }
+
+    @Test fun `double pinyin single edits include explicit substitutions`() {
+        val lh = PinyinCorrection.rankedVariants("lh", "double_pinyin_flypy")
+        assertEquals(1.25, lh.single { it.input == "nh" }.cost, 0.0)
+        assertEquals(1.25, lh.single { it.input == "lf" }.cost, 0.0)
+        val nh = PinyinCorrection.rankedVariants("nh", "double_pinyin_flypy")
+        assertEquals(1.25, nh.single { it.input == "lh" }.cost, 0.0)
+        assertEquals(1.25, nh.single { it.input == "nf" }.cost, 0.0)
+    }
+
+    @Test fun `explicit substitutions keep finite ranked keyboard costs`() {
+        val variants = PinyinCorrection.rankedVariants("han", "lince")
+        val fan = variants.single { it.input == "fan" }
+        val nan = variants.single { it.input == "nan" }
+        assertTrue(fan.editCost.isFinite())
+        assertEquals(1.25, fan.editCost, 0.0)
+        assertEquals(1.375, nan.editCost, 0.0)
+        assertTrue(variants.indexOf(fan) < variants.indexOf(nan))
+    }
 }

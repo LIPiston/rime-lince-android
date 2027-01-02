@@ -259,7 +259,8 @@ extern "C" JNIEXPORT void JNICALL JNI_METHOD(start)(JNIEnv* env, jobject, jstrin
 #ifdef DIRECT_RIME_HAS_LOG_HANDLER
             log = {direct_rime::selectedLogHandler(), writeEngineLog};
 #endif
-            slot = std::make_unique<Engine>(direct_rime::selectedRimeApi(), log);
+            slot = std::make_unique<Engine>(direct_rime::selectedRimeApi(), log,
+                &direct_rime::selectedScoredDecodeBinding);
         }
         engine = slot.get();
         instance().start(string(env, shared), string(env, user), string(env, version), fullCheck,
@@ -387,6 +388,10 @@ extern "C" JNIEXPORT jobject JNICALL JNI_METHOD(action)(JNIEnv* env, jobject, jl
     try { return snapshot(env, instance().action(generation, revision, action, index, string(env, value), statistics)); }
     catch (const std::exception& e) { error(env, e); return nullptr; }
 }
+extern "C" JNIEXPORT jobject JNICALL JNI_METHOD(scoredCorrection)(JNIEnv* env, jobject, jlong generation, jlong revision, jstring value) {
+    try { return snapshot(env, instance().scoredCorrection(generation, revision, string(env, value))); }
+    catch (const std::exception& e) { error(env, e); return nullptr; }
+}
 extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(deploy)(JNIEnv* env, jobject) {
     try { const bool ok = instance().deploy(); clearSnapshotCache(env); return ok; }
     catch (const std::exception& e) { error(env, e); return false; }
@@ -413,6 +418,10 @@ extern "C" JNIEXPORT jobjectArray JNICALL JNI_METHOD(candidateUsageEnter)(JNIEnv
 }
 extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(contextualModelActive)(JNIEnv* env, jobject, jstring schema) {
     try { return instance().contextualModelActive(string(env, schema)); }
+    catch (const std::exception& e) { error(env, e); return false; }
+}
+extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(supportsScoredCorrection)(JNIEnv* env, jobject) {
+    try { return instance().supportsScoredCorrection(); }
     catch (const std::exception& e) { error(env, e); return false; }
 }
 extern "C" JNIEXPORT jobject JNICALL JNI_METHOD(rawInput)(JNIEnv* env, jobject, jlong generation, jlong revision) {

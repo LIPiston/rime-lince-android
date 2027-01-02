@@ -30,6 +30,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.appbar.MaterialToolbar
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -243,7 +244,8 @@ class SettingsEntryNavigationTest {
             .map(activity::getString), preferences.filterIsInstance<PreferenceCategory>().map { it.title })
         assertEquals(listOf(R.string.keyboard_category_candidate, R.string.direct_rime_preedit_mode,
             R.string.candidates_window, R.string.pinyin_auto_correction, R.string.lince_fuzzy_settings)
-            .map(activity::getString), preferences.filterNot { it is PreferenceCategory }.map { it.title })
+            .map(activity::getString), preferences.filter { it.isVisible && it !is PreferenceCategory }.map { it.title })
+        assertFalse(requireNotNull(fragment.findPreference<Preference>("scored_lattice_enabled")).isVisible)
         assertNull(fragment.findPreference<Preference>("rime_switches"))
         assertNull(fragment.findPreference<Preference>("personal_context_preference_enabled"))
         assertEquals(activity.getString(R.string.candidates_window_summary),
@@ -269,6 +271,127 @@ class SettingsEntryNavigationTest {
             assertEquals(section, current().requireArguments().getString("section"))
             assertTrue(host.navController.popBackStack())
             current()
+        }
+    }
+
+    @Test fun experimentalCorrectionRequiresEngineCapabilityAndKeepsItsOptInAcrossSwitches() {
+        val events = MutableSharedFlow<FcitxEvent<*>>(extraBufferCapacity = 8)
+        var supported = true
+        val api = Proxy.newProxyInstance(FcitxAPI::class.java.classLoader,
+            arrayOf(FcitxAPI::class.java)) { _, method, _ ->
+            when (method.name) {
+                "getEventFlow" -> events
+                "supportsScoredCorrection" -> supported
+                "rimeSwitchSettings" -> null
+                "getInputSession" -> 0L
+                else -> error("Unexpected engine read: ${method.name}")
+            }
+        } as FcitxAPI
+        FcitxDaemonTestShadow.install(SettingsNavigationDaemonDelegate(api))
+        val prefs = AppPrefs.getInstance()
+        prefs.internal.scoredLatticeEnabled.setValue(false)
+        prefs.keyboard.autoCorrection.setValue(true)
+        page { activity, current ->
+            current().preferenceScreen.find(activity.getString(R.string.settings_group_input)).performClick()
+            val input = current()
+            shadowOf(Looper.getMainLooper()).idle()
+            val toggle = requireNotNull(input.findPreference<SwitchPreferenceCompat>("scored_lattice_enabled"))
+            assertTrue(toggle.isVisible)
+            assertFalse(toggle.isChecked)
+            toggle.performClick()
+            assertTrue(prefs.internal.scoredLatticeEnabled.getValue())
+
+            val auto = requireNotNull(input.findPreference<SwitchPreferenceCompat>("pinyin_auto_correction"))
+            auto.performClick()
+            assertFalse(toggle.isEnabled)
+            auto.performClick()
+            assertTrue(toggle.isEnabled)
+
+            supported = false
+            assertTrue(events.tryEmit(FcitxEvent.RimeSettingsEvent(false)))
+            shadowOf(Looper.getMainLooper()).idle()
+            assertFalse(toggle.isVisible)
+            assertTrue(events.tryEmit(FcitxEvent.RimeSettingsEvent(true)))
+            shadowOf(Looper.getMainLooper()).idle()
+            assertFalse(toggle.isVisible)
+            assertTrue(prefs.internal.scoredLatticeEnabled.getValue())
+
+            supported = true
+            assertTrue(events.tryEmit(FcitxEvent.RimeSettingsEvent(true)))
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue(toggle.isVisible)
+            assertTrue(toggle.isChecked)
+            toggle.performClick()
+            assertFalse(prefs.internal.scoredLatticeEnabled.getValue())
+        }
+    }
+
+    @Test fun experimentalCorrectionCapabilityQueryIgnoresUnrelatedEventsButCancelsOnInvalidation() {
+        val events = MutableSharedFlow<FcitxEvent<*>>(extraBufferCapacity = 8)
+        var supported = true
+        var queryGate = CompletableDeferred<Boolean>()
+        var queryStarted = CompletableDeferred<Unit>()
+        var queryCancelled = CompletableDeferred<Unit>()
+        val delegatedApi = Proxy.newProxyInstance(FcitxAPI::class.java.classLoader,
+            arrayOf(FcitxAPI::class.java)) { _, method, _ ->
+            when (method.name) {
+                "getEventFlow" -> events
+                "getInputSession" -> 0L
+                "rimeSwitchSettings" -> null
+                else -> error("Unexpected engine read: ${method.name}")
+            }
+        } as FcitxAPI
+        val api = object : FcitxAPI by delegatedApi {
+            override suspend fun supportsScoredCorrection(): Boolean {
+                queryStarted.complete(Unit)
+                return try {
+                    queryGate.await()
+                } catch (cancelled: CancellationException) {
+                    queryCancelled.complete(Unit)
+                    throw cancelled
+                }
+            }
+        }
+        FcitxDaemonTestShadow.install(SettingsNavigationDaemonDelegate(api))
+        val prefs = AppPrefs.getInstance()
+        prefs.internal.scoredLatticeEnabled.setValue(false)
+        prefs.keyboard.autoCorrection.setValue(true)
+        page { activity, current ->
+            current().preferenceScreen.find(activity.getString(R.string.settings_group_input)).performClick()
+            val input = current()
+            val toggle = requireNotNull(input.findPreference<SwitchPreferenceCompat>("scored_lattice_enabled"))
+            fun awaitUi(condition: () -> Boolean, message: String) {
+                val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+                do {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    if (condition()) return
+                    Thread.sleep(10)
+                } while (System.nanoTime() < deadline)
+                assertTrue(message, condition())
+            }
+
+            awaitUi({ queryStarted.isCompleted }, "Initial capability query did not start")
+            assertFalse(toggle.isVisible)
+            assertTrue(events.tryEmit(FcitxEvent.CandidateListEvent(FcitxEvent.CandidateListEvent.Data())))
+            assertTrue(events.tryEmit(FcitxEvent.CommitStringEvent(
+                FcitxEvent.CommitStringEvent.Data("unrelated", 0))))
+            shadowOf(Looper.getMainLooper()).idle()
+            assertFalse("Unrelated events must not cancel the capability query", queryCancelled.isCompleted)
+            queryGate.complete(supported)
+            awaitUi({ toggle.isVisible }, "Capability query result was lost after unrelated events")
+
+            queryGate = CompletableDeferred()
+            queryStarted = CompletableDeferred()
+            queryCancelled = CompletableDeferred()
+            assertTrue(events.tryEmit(FcitxEvent.RimeSettingsEvent(true)))
+            awaitUi({ queryStarted.isCompleted }, "Related capability query did not start")
+            assertFalse(toggle.isVisible)
+            assertTrue(events.tryEmit(FcitxEvent.CandidateListEvent(FcitxEvent.CandidateListEvent.Data())))
+            shadowOf(Looper.getMainLooper()).idle()
+            assertFalse("Unrelated event must not cancel the replacement query", queryCancelled.isCompleted)
+            assertTrue(events.tryEmit(FcitxEvent.RimeSettingsEvent(false)))
+            awaitUi({ queryCancelled.isCompleted }, "Invalidation did not cancel the capability query")
+            assertFalse(toggle.isVisible)
         }
     }
 

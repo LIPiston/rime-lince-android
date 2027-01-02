@@ -48,6 +48,8 @@ internal class SpatialHitResolver(geometries: List<KeyHitGeometry>, val config: 
         val minimumScoreDifference: Float = 0.025f,
         val letterPriorBonus: Float = 0.02f,
         val maximumGap: Float = 0.12f,
+        val confusionBonus: Float = 0.03f,
+        val confusionSaturation: Int = 8,
     ) {
         init {
             require(boundaryBand.isFinite() && boundaryBand in 0f..0.25f)
@@ -55,6 +57,8 @@ internal class SpatialHitResolver(geometries: List<KeyHitGeometry>, val config: 
             require(minimumScoreDifference.isFinite() && minimumScoreDifference > 0f)
             require(letterPriorBonus.isFinite() && letterPriorBonus in 0f..0.03f)
             require(maximumGap.isFinite() && maximumGap in 0f..0.15f)
+            require(confusionBonus.isFinite() && confusionBonus in 0f..0.03f)
+            require(confusionSaturation in 1..64)
         }
     }
 
@@ -104,9 +108,14 @@ internal class SpatialHitResolver(geometries: List<KeyHitGeometry>, val config: 
             val candidate = keys[id] ?: continue
             if (!candidate.isLetter || !model.isActive(profile, id) || !nearSharedBoundary(base, candidate, x, y)) continue
             val offset = model.offset(profile, id)
-            // A prior alone cannot turn an unshifted layout into a different keyboard.
-            if (baseOffset.dx == 0f && baseOffset.dy == 0f && offset.dx == 0f && offset.dy == 0f) continue
-            val score = score(candidate, offset, x, y) - bonus(candidate.character, mask)
+            val confusions = model.confusionCount(profile, base.keyId, id)
+            // Unshifted layouts need learned confusion evidence before a neighbor can compete.
+            if (baseOffset.dx == 0f && baseOffset.dy == 0f &&
+                offset.dx == 0f && offset.dy == 0f && confusions == 0
+            ) continue
+            val confusionPrior = config.confusionBonus *
+                min(confusions, config.confusionSaturation).toFloat() / config.confusionSaturation
+            val score = score(candidate, offset, x, y) - bonus(candidate.character, mask) - confusionPrior
             if (score < bestScore) {
                 best = candidate
                 bestScore = score

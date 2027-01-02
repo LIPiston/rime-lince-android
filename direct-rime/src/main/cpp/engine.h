@@ -2,6 +2,7 @@
 #include <rime_api.h>
 #include "stroke-filter.h"
 #include "correction-audit.h"
+#include "scored-decode.h"
 #include <atomic>
 #include <array>
 #include <cstdint>
@@ -51,7 +52,7 @@ struct EngineLog {
 
 class Engine {
 public:
-    explicit Engine(RimeApi* api, EngineLog log = {});
+    explicit Engine(RimeApi* api, EngineLog log = {}, ScoredDecodeResolver scoredDecode = nullptr);
     // minLogLevel is librime's min_log_level (0=INFO, 2=ERROR). The logger is process-wide,
     // so only the first start after a process launch can change it.
     void start(const std::string& shared, const std::string& user,
@@ -68,6 +69,9 @@ public:
     // Candidate/tab indices belong to a particular snapshot, never a later composition.
     Snapshot action(int64_t generation, int64_t revision, int action, int index,
                     const std::string& value, bool statistics = false);
+    // Independent private scored-decode entry (no action code 21). Falls back atomically
+    // to the legacy buildCorrection path on any non-OK result or contract failure.
+    Snapshot scoredCorrection(int64_t generation, int64_t revision, const std::string& payload);
     std::optional<RawInput> rawInput(int64_t generation, int64_t revision);
     // Opt-in observation before a candidate commit; returns raw, chosen, correction,
     // absolute index and the current correction context.
@@ -79,6 +83,8 @@ public:
     // True only when the live schema enables translator/contextual_suggestions and its
     // grammar/language <lang>.gram exists in the user or shared data directory.
     bool contextualModelActive(const std::string& schema);
+    // Owner-only capability read for the selected engine; no session or decode query.
+    bool supportsScoredCorrection();
     // True when the last forced deployment reported failures but left a usable workspace.
     bool deploymentDegraded() const;
     // Strict result for committing a bundled resource transaction; does not create a session.
@@ -130,6 +136,15 @@ public:
         int64_t originalProbeUs = 0, variantProbeUs = 0, candidateReadUs = 0;
         int variantsTried = 0, secondaryHits = 0;
         bool budgetExhausted = false;
+        // Private scored-decode diagnostics: pure numbers only, never input or candidate text.
+        int scoredStatus = -1;        // -1 not attempted; else query/status or local code
+        int scoredFallback = 0;       // ScoredFallback enum value (0 = none)
+        int scoredQueried = 0;        // 0/1: C ABI query was called
+        int scoredCandidates = 0;     // returned candidate_count
+        int scoredAccepted = 0;       // survived validation + competition admission
+        int64_t scoredElapsedUs = 0;  // measured around query()
+        int scoredExpansions = 0;     // from result
+        int scoredGrammarActive = -1; // result grammar_active or -1 when not queried
     };
     CorrectionDiagnostics correctionDiagnostics() const { return correctionDiagnostics_; }
 private:
@@ -159,6 +174,35 @@ private:
     // Frontend correction menu. All queries and selections stay on this Engine's owner.
     void clearCorrection();
     void buildCorrection(const std::string& variants);
+    void buildScoredCorrection(const std::string& payload);
+    struct CorrectionContext {
+        std::string schema, original;
+        std::vector<std::string> originals;
+        std::map<std::string, int> originalIndices;
+        std::map<std::string, double> originalWeights;
+        std::vector<int> protectedOriginals;
+        std::optional<double> originalTopWeight;
+        std::vector<std::string> optionState;
+        bool modelActive = false;
+        bool hasWholeOriginal = false;
+        double keyboardCostWeight = 0.0;
+        double flipMargin = 0.0;
+        std::optional<double> dropWindow;
+    };
+    bool correctionPrecondition(CorrectionContext& context);
+    RimeSessionId openCorrectionProbe(const std::string& schema, const std::vector<std::string>& optionState);
+    bool prepareCorrectionOriginals(RimeSessionId probe, CorrectionContext& context);
+    std::optional<double> considerCorrectionCandidate(const CorrectionContext& context,
+        const std::string& spelling, const std::string& word, double weight,
+        double spellingCost, bool secondary, const std::optional<double>& primaryScore);
+    void finalizeCorrection(const CorrectionContext& context, int scanLimit);
+    enum class ScoredBindingState { Unresolved, Unavailable, VersionMismatch, Ready };
+    struct ScoredDecodeCache {
+        ScoredDecodeApi api{};
+        uint32_t abiVersion = 0;
+        ScoredBindingState state = ScoredBindingState::Unresolved;
+    };
+    ScoredBindingState resolveScoredDecode();
     bool correctionRootMatches() const;
     int correctionIndex(int64_t global) const;
     int64_t correctionOriginalIndex(int64_t index) const;
@@ -174,6 +218,7 @@ private:
     void clearSession();
     void bindSession(bool noLearning, bool reuse, bool resetAscii = false);
     void configureLog(bool enable);
+    void refreshLogPolicy(); // Owner-only Rime reads; callbacks consume atomics only.
     void initialize(bool fullCheck);
     void acceptUsableDeployment();
     bool deploymentUsable();
@@ -202,9 +247,25 @@ private:
     RimeApi* api_;
     EngineLog log_;
     const std::thread::id owner_;
+    const ScoredDecodeResolver scoredDecodeResolver_ = nullptr;
+    ScoredDecodeCache scoredDecode_;
     bool started_ = false, setup_ = false, active_ = false, settingsSession_ = false;
     // Current input-type learning policy; it may change within one editor generation.
-    std::atomic<bool> sessionNoLearning_{false}; // Also read on librime log callback threads.
+    std::atomic<bool> sessionNoLearning_{false};
+    std::atomic<bool> logSuppressed_{false};
+    std::atomic<int64_t> logPolicyRevision_{-1};
+    bool logPrivateMode_ = false, logNoLearning_ = false; // Owner-only option cache.
+    // Cover creation, queries, destruction and exception unwinding of private probes.
+    std::atomic<unsigned> logSuppressionDepth_{0};
+    class PrivateLogScope {
+    public:
+        explicit PrivateLogScope(Engine& engine) : depth_(engine.logSuppressionDepth_) { ++depth_; }
+        ~PrivateLogScope() { --depth_; }
+        PrivateLogScope(const PrivateLogScope&) = delete;
+        PrivateLogScope& operator=(const PrivateLogScope&) = delete;
+    private:
+        std::atomic<unsigned>& depth_;
+    };
     bool hostContextAllowed_ = false;
     int64_t hostContextPolicyRevision_ = 0;
     int64_t hostContextOptionsRevision_ = -1;
@@ -240,6 +301,8 @@ private:
         std::string input, text, comment;
         int originalIndex = -1; // Hidden original duplicate; also used for stale checks and deletion.
         std::optional<double> score;
+        bool secondary = false; // Native rank-2 candidate of this probe spelling; never exposed.
+        double orderScore = 0.0; // Final ordering score (same-spelling rank-1 clamp); not the menu score.
     };
     std::vector<CorrectionCandidate> corrections_;
     std::vector<int> correctionPositions_, correctionPromoted_;
@@ -247,6 +310,10 @@ private:
     CorrectionDiagnostics correctionDiagnostics_;
     int64_t correctionOptions_ = 0;
     int correctionPage_ = 0, correctionPageSize_ = 5, correctionHighlight_ = 0;
+    // Native candidate scan width used by selectCorrection to verify a replay.
+    int correctionScanLimit_ = 1;
+    // Host contract tests inspect the scan-width reset invariant.
+    friend struct EngineCorrectionTestPeer;
     // Probe notifications must never invalidate/persist the real editor's options.
     std::atomic<RimeSessionId> correctionProbe_{0};
     // Diagnostic-only coverage audit; disabled unless an explicit test/diagnostic call enables it.

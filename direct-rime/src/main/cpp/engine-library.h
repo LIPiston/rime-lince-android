@@ -2,6 +2,7 @@
 #pragma once
 
 #include <rime_api.h>
+#include "scored-decode.h"
 #include <string>
 #include <vector>
 
@@ -27,6 +28,9 @@ EngineLibraryInfo probeExternalEngine(int fd, const std::string& entry,
 bool externalEngineConfiguredFor(const std::string& identity);
 const std::string& selectedEngineIdentity();
 RimeApi* selectedRimeApi();
+// Private scored-decode binding: builtin weak-linked symbols or external slot dlsym.
+// Any missing symbol makes the whole binding unavailable; query/free always stay paired.
+ScoredDecodeApi selectedScoredDecodeBinding();
 #ifdef DIRECT_RIME_HAS_LOG_HANDLER
 decltype(&RimeSetLogHandler) selectedLogHandler();
 #endif

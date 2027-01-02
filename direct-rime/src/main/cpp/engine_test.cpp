@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstring>
 #include <iostream>
+#include <limits>
 #include <new>
 #include <stdexcept>
 #include <thread>
@@ -19,6 +20,14 @@
 
 using namespace direct_rime;
 #define CHECK(condition) do { if (!(condition)) throw std::runtime_error(#condition); } while (0)
+namespace direct_rime {
+struct EngineCorrectionTestPeer {
+    static int correctionScanLimit(const Engine& engine) { return engine.correctionScanLimit_; }
+    static std::vector<int> correctionPositions(const Engine& engine) { return engine.correctionPositions_; }
+    static size_t correctionCount(const Engine& engine) { return engine.corrections_.size(); }
+    static std::string correctionInput(const Engine& engine) { return engine.correctionInput_; }
+};
+}
 namespace {
 class TemporaryDirectory {
 public:
@@ -655,19 +664,52 @@ void testEngineLogLevel() {
     logged.start("shared", "user");
     CHECK(handler && context);
     handler(context, RIME_LOG_WARNING, "engine.cc", 1, "ordinary warning");
-    logged.begin(1, "password-editor", true);
+    auto value = logged.begin(1, "password-editor", true);
     std::thread worker([] { handler(context, RIME_LOG_ERROR, "plugin.cc", 2, "private fixture"); });
     worker.join();
     handler(context, RIME_LOG_FATAL, "plugin.cc", 3, "private fatal fixture");
-    logged.begin(2, "ordinary-editor", false);
+    value = logged.action(1, value.revision, 8, 0, "private_mode");
+    CHECK(f.privateMode); // The editor's no-learning policy cannot be overridden.
+    f.privateMode = false; // Model a schema reset before the next owner snapshot.
+    handler(context, RIME_LOG_INFO, "plugin.cc", 3, "sensitive candidate");
+    value = logged.begin(2, "ordinary-editor", false);
     handler(context, RIME_LOG_INFO, "engine.cc", 4, "resumed");
     CHECK(records.size() == 3);
     CHECK(records[0].first == RIME_LOG_WARNING && records[0].second == "ordinary warning");
     CHECK(records[1].first == RIME_LOG_FATAL && records[1].second == "Fatal engine error during private input");
     CHECK(records[2].first == RIME_LOG_INFO && records[2].second == "resumed");
+    value = logged.action(2, value.revision, 8, 1, "private_mode");
+    CHECK(f.privateMode && !f.noLearning);
+    const auto readsBeforeCallback = f.hostPermissionReads;
+    std::thread privateCandidate([] {
+        handler(context, RIME_LOG_INFO, "poet.cc", 4, "schema private candidate");
+    });
+    privateCandidate.join();
+    CHECK(records.size() == 3 && f.hostPermissionReads == readsBeforeCallback);
+    value = logged.action(2, value.revision, 8, 0, "private_mode");
+    handler(context, RIME_LOG_INFO, "poet.cc", 4, "public candidate");
+    CHECK(records.size() == 4 && records.back().second == "public candidate");
+    // Schema/key notifications close the logging gate immediately; only the
+    // owner may read options and reopen it. The callback never queries Rime.
+    f.noLearning = true;
+    f.callback(f.context, 7, "option", "_no_learning");
+    handler(context, RIME_LOG_INFO, "poet.cc", 4, "notification candidate");
+    value = logged.action(2, value.revision, 13, 0, "");
+    handler(context, RIME_LOG_INFO, "poet.cc", 4, "no-learning candidate");
+    CHECK(records.size() == 4);
+    value = logged.action(2, value.revision, 8, 0, "_no_learning");
+    CHECK(f.noLearning); // UI option writes cannot disable no-learning.
+    value = logged.action(2, value.revision, 8, 0, "private_mode");
+    handler(context, RIME_LOG_INFO, "poet.cc", 4, "still no-learning candidate");
+    CHECK(records.size() == 4);
+    f.noLearning = false;
+    f.callback(f.context, 7, "option", "!_no_learning");
+    value = logged.action(2, value.revision, 13, 0, "");
+    handler(context, RIME_LOG_INFO, "poet.cc", 4, "learning resumed");
+    CHECK(records.size() == 5 && records.back().second == "learning resumed");
     logged.end(2);
-    handler(context, RIME_LOG_ERROR, "engine.cc", 5, "idle error");
-    CHECK(records.size() == 4 && records.back().second == "idle error");
+    handler(context, RIME_LOG_ERROR, "engine.cc", 5, "unfinished idle candidate");
+    CHECK(records.size() == 5); // clearSession leaves _no_learning enabled.
     logged.stop(); CHECK(!handler && !context);
 #endif
 }
@@ -1600,9 +1642,10 @@ void testCorrectionMenu() {
     static bool confirmedPrefix;
     static std::string currentSchema;
     static bool slowOriginalProbe;
+    static bool shortRealMenu;
     inputs.clear(); options.clear(); metadata.clear(); selectedInput.clear();
     multiMenus.clear(); realMenus.clear(); previewOverrides.clear(); rootInput.clear();
-    rejectSelection = middleCaret = confirmedPrefix = slowOriginalProbe = false;
+    rejectSelection = middleCaret = confirmedPrefix = slowOriginalProbe = shortRealMenu = false;
     currentSchema = "lince";
     f = {}; f.schema = "lince"; f.schemas = {{"lince", "Lince"}};
     auto a = api();
@@ -1635,6 +1678,9 @@ void testCorrectionMenu() {
         const int menuSize = multi != activeMenus.end() ? static_cast<int>(multi->second.size()) :
             found != decoded.end() ? 1 : std::min(3, static_cast<int>(originals.size()));
         ctx->menu.num_candidates = input.empty() ? 0 : menuSize;
+        // Models a live menu whose declared candidate count is shorter than the
+        // iterator-visible list, so a rank-2 replay can still fall outside it.
+        if (!probe && shortRealMenu && ctx->menu.num_candidates > 1) ctx->menu.num_candidates = 1;
         ctx->menu.is_last_page = corrected;
         for (int i = 0; i < ctx->menu.num_candidates && i < 8; ++i) {
             const char* word = multi != activeMenus.end() ? multi->second[i].first.c_str() :
@@ -1691,7 +1737,52 @@ void testCorrectionMenu() {
     a.select_candidate = [](RimeSessionId id, size_t index) -> Bool {
         selectedInput = inputs[id]; f.selectedGlobal = index; return !rejectSelection;
     };
-    Engine engine(&a); engine.start("shared", "user");
+    EngineLog probeLog{};
+#ifdef DIRECT_RIME_HAS_LOG_HANDLER
+    static RimeLogHandler probeHandler;
+    static void* probeContext;
+    static int probeAttempts, deliveredLogs;
+    static bool throwProbeInput;
+    probeAttempts = deliveredLogs = 0; throwProbeInput = false;
+    static const auto emitProbeLog = [](RimeSessionId id) {
+        if (id != 7 && probeHandler) {
+            ++probeAttempts;
+            probeHandler(probeContext, RIME_LOG_INFO, "probe.cc", 1, "private probe candidate");
+        }
+    };
+    static decltype(a.create_session) createProbeSession;
+    static decltype(a.set_input) setProbeInput;
+    static decltype(a.destroy_session) destroyProbeSession;
+    createProbeSession = a.create_session;
+    setProbeInput = a.set_input;
+    destroyProbeSession = a.destroy_session;
+    a.create_session = []() -> RimeSessionId {
+        emitProbeLog(7 + f.created); // Log before a private probe ID is available.
+        return createProbeSession();
+    };
+    a.set_input = [](RimeSessionId id, const char* text) -> Bool {
+        emitProbeLog(id);
+        if (id != 7 && throwProbeInput) {
+            throwProbeInput = false;
+            throw std::runtime_error("probe input failure");
+        }
+        return setProbeInput(id, text);
+    };
+    a.destroy_session = [](RimeSessionId id) -> Bool {
+        emitProbeLog(id);
+        return destroyProbeSession(id);
+    };
+    probeLog = {
+        [](RimeLogHandler next, void* data) { probeHandler = next; probeContext = data; },
+        [](RimeLogLevel, const char* text) {
+            // INPUT_DIAGNOSTICS also emits an allowed, text-free numeric summary.
+            // Count the private/public canaries rather than that separate diagnostic.
+            if (!std::strcmp(text, "private probe candidate") ||
+                !std::strcmp(text, "public after probe") ||
+                !std::strcmp(text, "public after probe failure")) ++deliveredLogs;
+        }};
+#endif
+    Engine engine(&a, probeLog); engine.start("shared", "user");
     auto value = engine.begin(1, "editor");
     auto offer = [&](const std::string& raw, const std::string& corrected) {
         rootInput = raw;
@@ -1725,6 +1816,20 @@ void testCorrectionMenu() {
     };
     resetScores();
     offer("numenhao", variants);
+#ifdef DIRECT_RIME_HAS_LOG_HANDLER
+    CHECK(probeAttempts >= 3);
+    CHECK(deliveredLogs == 0);
+    probeHandler(probeContext, RIME_LOG_INFO, "engine.cc", 1, "public after probe");
+    CHECK(deliveredLogs == 1);
+    throwProbeInput = true;
+    bool probeThrew = false;
+    try { offer("numenhao", variants); }
+    catch (const std::runtime_error&) { probeThrew = true; }
+    CHECK(probeThrew && f.destroyed == f.created - 1 && deliveredLogs == 1);
+    probeHandler(probeContext, RIME_LOG_INFO, "engine.cc", 1, "public after probe failure");
+    CHECK(deliveredLogs == 2);
+    offer("numenhao", variants);
+#endif
     // All three remain available at their actual scores (-8, -18, -28).
     // Each clears the complete original it precedes by four points.
     const std::vector<std::string> menu{originals[0], "", "你们好", "纠错 · nimenhao", originals[1], "",
@@ -2054,43 +2159,48 @@ void testCorrectionMenu() {
     value = engine.action(1, value.revision, 19, 0, "nimenhao");
     CHECK(f.created == created && value.candidates[1] == originals[1]);
 
-    // K=1 variant probing: only the highest native candidate is read. A slot-1
-    // complete Chinese word never displaces a slot-0 prefix, non-Chinese echo,
-    // or invalid metadata.
+    // K=2 variant probing: each probe reads the top two native candidates. A
+    // slot-1 complete Chinese word pays the fixed rank-2 penalty and stays
+    // behind original[0] even when slot 0 is a prefix, non-Chinese echo, or
+    // invalid metadata.
     options[7]["private_mode"] = false;
     resetScores();
     multiMenus["nimenhao"] = {{"前缀词", "LC1:0:7:-2"}, {"你们好", "LC1:0:8:-2"}};
     offer("numenhao", "nimenhao\t1");
-    CHECK(value.candidates[0] == originals[0] && value.candidates[1] == originals[1]);
+    CHECK(engine.candidates(1, 0, 4) == std::vector<std::string>({originals[0], "", originals[1], "",
+        "你们好", "纠错 · nimenhao", originals[2], ""}));
     CHECK(engine.correctionDiagnostics().variantsTried == 1);
-    CHECK(engine.correctionDiagnostics().secondaryHits == 0);
+    CHECK(engine.correctionDiagnostics().secondaryHits == 1);
     CHECK(!engine.correctionDiagnostics().budgetExhausted);
     resetScores();
     multiMenus["nimenhao"] = {{"abc", "LC1:0:8:-2"}, {"你们好", "LC1:0:8:-2"}};
     offer("numenhao", "nimenhao\t1");
-    CHECK(value.candidates[0] == originals[0] && value.candidates[1] == originals[1]);
+    CHECK(engine.candidates(1, 0, 4) == std::vector<std::string>({originals[0], "", originals[1], "",
+        "你们好", "纠错 · nimenhao", originals[2], ""}));
     CHECK(engine.correctionDiagnostics().variantsTried == 1);
     resetScores();
     multiMenus["nimenhao"] = {{"坏词", "LC1:0:9:-2"}, {"你们好", "LC1:0:8:-2"}};
     offer("numenhao", "nimenhao\t1");
-    CHECK(value.candidates[0] == originals[0] && value.candidates[1] == originals[1]);
+    CHECK(engine.candidates(1, 0, 4) == std::vector<std::string>({originals[0], "", originals[1], "",
+        "你们好", "纠错 · nimenhao", originals[2], ""}));
     resetScores();
-    // Slot 0 is the only native candidate read, even when later slots hold words.
+    // Only the first two native candidates are read; a third slot is never probed.
     multiMenus["nimenhao"] = {{"前缀甲", "LC1:0:7:-2"}, {"前缀乙", "LC1:0:7:-2"}, {"你们好", "LC1:0:8:-2"}};
     offer("numenhao", "nimenhao\t1");
     CHECK(value.candidates[0] == originals[0] && value.candidates[1] == originals[1]);
     CHECK(engine.correctionDiagnostics().secondaryHits == 0);
+    CHECK(engine.candidates(1, 0, 64).size() == originals.size() * 2);
     resetScores();
-    // Duplicate text in slot 1 is not read; slot 0's score (-5 -> -11) stays
-    // behind the -12 original instead of promoting at slot 1's -8.
+    // Duplicate text in slot 1 is read too. Its penalized score (-10) beats slot
+    // 0's -11 and replaces it; the correction still lands before original[2].
     multiMenus["nimenhao"] = {{"你们好", "LC1:0:8:-5"}, {"你们好", "LC1:0:8:-2"}};
     offer("numenhao", "nimenhao\t1");
     CHECK(value.candidates == std::vector<std::string>({originals[0], originals[1], "你们好"}));
     CHECK(value.comments[2] == "纠错 · nimenhao");
-    CHECK(engine.correctionDiagnostics().secondaryHits == 0);
+    CHECK(engine.correctionDiagnostics().secondaryHits == 1);
 
-    // Replay verifies the real session's slot-0 candidate and commit preview
-    // before selecting the single probed correction.
+    // Replay verifies the real session's probed candidate and commit preview
+    // before selecting the correction.
     resetScores();
     multiMenus["nimenhao"] = {{"你们好", "LC1:0:8:-2"}, {"前缀词", "LC1:0:7:-2"}};
     realMenus["nimenhao"] = multiMenus["nimenhao"];
@@ -2102,13 +2212,13 @@ void testCorrectionMenu() {
     CHECK(selectedInput == "nimenhao" && f.selectedGlobal == 0);
     CHECK(inputs[7] == "nimenhao");
 
-    // Replay must not select a wrong item when the real session's slot 0 differs
-    // from the probed correction text, even if that word appears later.
+    // Replay must not select a wrong item when the real session holds neither
+    // probed slot of the correction.
     resetScores();
     multiMenus["nimenhao"] = {{"你们好", "LC1:0:8:-2"}, {"前缀词", "LC1:0:7:-2"}};
     offer("numenhao", "nimenhao\t1");
     CHECK(value.candidates[1] == "你们好");
-    realMenus["nimenhao"] = {{"别的词", ""}, {"你们好", ""}};
+    realMenus["nimenhao"] = {{"别的词", ""}, {"另一个", ""}};
     selectedInput.clear();
     f.selectedGlobal = -1;
     value = engine.action(1, value.revision, 11, 1, "");
@@ -2125,6 +2235,901 @@ void testCorrectionMenu() {
     value = engine.action(1, value.revision, 11, 1, "");
     CHECK(selectedInput.empty() && f.selectedGlobal == static_cast<size_t>(-1));
     CHECK(inputs[7] == "numenhao");
+
+    // Rank-2 pays the fixed 2.0 penalty before competition. With original[0] at
+    // -11 and original[1] at -13 (flip margin 3), a weight of -3 scores -9 as a
+    // primary and -11 as a rank-2; only the primary clears original[1].
+    resetScores();
+    originalMetadata[0] = "LC1:0:8:-11";
+    originalMetadata[1] = "LC1:0:8:-13";
+    multiMenus["nimenhao"] = {{"你们好", "LC1:0:8:-3"}};
+    offer("numenhao", "nimenhao\t1");
+    CHECK(engine.candidates(1, 0, 4) == std::vector<std::string>({originals[0], "", "你们好",
+        "纠错 · nimenhao", originals[1], "", originals[2], ""}));
+    resetScores();
+    originalMetadata[0] = "LC1:0:8:-11";
+    originalMetadata[1] = "LC1:0:8:-13";
+    multiMenus["nimenhao"] = {{"前缀词", "LC1:0:7:-2"}, {"你们好", "LC1:0:8:-3"}};
+    offer("numenhao", "nimenhao\t1");
+    CHECK(engine.candidates(1, 0, 4) == std::vector<std::string>({originals[0], "", originals[1], "",
+        "你们好", "纠错 · nimenhao", originals[2], ""}));
+
+    // A rank-2 candidate can outscore original[0] by a wide margin but still
+    // never occupies the top menu slot or displaces original[0].
+    resetScores();
+    originalMetadata.assign(7, "LC1:0:8:-50");
+    multiMenus["nimenhao"] = {{"前缀词", "LC1:0:7:-2"}, {"你们好", "LC1:0:8:0"}};
+    offer("numenhao", "nimenhao\t1");
+    CHECK(value.candidates[0] == originals[0] && value.comments[0].empty());
+    CHECK(value.preview == originals[0]);
+    CHECK(engine.candidates(1, 0, 2) == std::vector<std::string>({originals[0], "", "你们好", "纠错 · nimenhao"}));
+
+    // Rank-2 text identical to original[0] is skipped outright, even with a
+    // higher weight and a low original weight (no same-text promotion).
+    resetScores();
+    originals[0] = "你们好";
+    originalMetadata.assign(7, "LC1:0:8:-50");
+    multiMenus["nimenhao"] = {{"前缀词", "LC1:0:7:-2"}, {"你们好", "LC1:0:8:0"}};
+    offer("numenhao", "nimenhao\t1");
+    CHECK(value.candidates[0] == originals[0] && value.comments[0].empty());
+    CHECK(engine.candidates(1, 0, 64).size() == originals.size() * 2);
+
+    // Same-spelling ordering keeps the primary ahead of rank-2 even when the
+    // rank-2 raw weight would otherwise give a higher penalized score.
+    resetScores();
+    originalMetadata[0] = "LC1:0:8:-11";
+    originalMetadata[1] = "LC1:0:8:-50";
+    multiMenus["nimenhao"] = {{"你们好", "LC1:0:8:-10"}, {"你们吗", "LC1:0:8:-2"}};
+    offer("numenhao", "nimenhao\t1");
+    CHECK(engine.candidates(1, 0, 4) == std::vector<std::string>({originals[0], "", "你们好",
+        "纠错 · nimenhao", originals[1], "", "你们吗", "纠错 · nimenhao"}));
+    CHECK(engine.correctionDiagnostics().secondaryHits == 1);
+
+    // Cross-spelling dedupe keeps the higher score and prefers a primary on an
+    // exact tie; the surviving primary may lead the menu while rank-2 may not.
+    for (const char* order : {"nimenhao\t1\nnimehhao\t1", "nimehhao\t1\nnimenhao\t1"}) {
+        resetScores();
+        originalMetadata.assign(7, "LC1:0:8:-100");
+        multiMenus["nimenhao"] = {{"前缀词", "LC1:0:7:-2"}, {"你们好", "LC1:0:8:-2"}};
+        multiMenus["nimehhao"] = {{"你们好", "LC1:0:8:-4"}};
+        offer("numenhao", order);
+        CHECK(engine.candidates(1, 0, 1) == std::vector<std::string>({"你们好", "纠错 · nimehhao"}));
+    }
+
+    // Replay scans the K=2 window: a rank-2 target at real menu index 1 is
+    // accepted when it lies inside the live menu's candidate count.
+    resetScores();
+    originalMetadata.assign(7, "LC1:0:8:-50");
+    multiMenus["nimenhao"] = {{"前缀词", "LC1:0:7:-2"}, {"你们好", "LC1:0:8:-2"}};
+    realMenus["nimenhao"] = {{"其它词", ""}, {"你们好", ""}};
+    offer("numenhao", "nimenhao\t1");
+    CHECK(engine.candidates(1, 0, 2) == std::vector<std::string>({originals[0], "", "你们好", "纠错 · nimenhao"}));
+    selectedInput.clear();
+    f.selectedGlobal = 999;
+    value = engine.action(1, value.revision, 11, 1, "");
+    CHECK(selectedInput == "nimenhao" && f.selectedGlobal == 1);
+    CHECK(inputs[7] == "nimenhao");
+
+    // A rank-2 target matched in the scan window is selected even when the live
+    // context reports a shorter current-page candidate count; select_candidate
+    // resolves the global index across pages. A rejected selection still restores.
+    resetScores();
+    originalMetadata.assign(7, "LC1:0:8:-50");
+    multiMenus["nimenhao"] = {{"前缀词", "LC1:0:7:-2"}, {"你们好", "LC1:0:8:-2"}};
+    realMenus["nimenhao"] = {{"其它词", ""}, {"你们好", ""}};
+    offer("numenhao", "nimenhao\t1");
+    selectedInput.clear();
+    f.selectedGlobal = 999;
+    shortRealMenu = true;
+    value = engine.action(1, value.revision, 11, 1, "");
+    shortRealMenu = false;
+    CHECK(selectedInput == "nimenhao" && f.selectedGlobal == 1);
+    CHECK(inputs[7] == "nimenhao");
+
+    // Failure in api_->select_candidate restores the original input and selects nothing.
+    resetScores();
+    originalMetadata.assign(7, "LC1:0:8:-50");
+    multiMenus["nimenhao"] = {{"前缀词", "LC1:0:7:-2"}, {"你们好", "LC1:0:8:-2"}};
+    realMenus["nimenhao"] = {{"其它词", ""}, {"你们好", ""}};
+    offer("numenhao", "nimenhao\t1");
+    selectedInput.clear();
+    f.selectedGlobal = 999;
+    rejectSelection = true;
+    value = engine.action(1, value.revision, 11, 1, "");
+    rejectSelection = false;
+    CHECK(inputs[7] == "numenhao" && EngineCorrectionTestPeer::correctionScanLimit(engine) == 1);
+    CHECK(f.selectedGlobal == 1);
+
+    // A missing rank-2 target restores the original input and selects nothing.
+    resetScores();
+    originalMetadata.assign(7, "LC1:0:8:-50");
+    multiMenus["nimenhao"] = {{"前缀词", "LC1:0:7:-2"}, {"你们好", "LC1:0:8:-2"}};
+    realMenus["nimenhao"] = {{"其它词", ""}, {"别的词", ""}};
+    offer("numenhao", "nimenhao\t1");
+    selectedInput.clear();
+    f.selectedGlobal = 999;
+    value = engine.action(1, value.revision, 11, 1, "");
+    CHECK(selectedInput.empty() && f.selectedGlobal == 999);
+    CHECK(inputs[7] == "numenhao");
+
+    // A broken whole-composition replay restores the original input safely.
+    resetScores();
+    originalMetadata.assign(7, "LC1:0:8:-50");
+    multiMenus["nimenhao"] = {{"前缀词", "LC1:0:7:-2"}, {"你们好", "LC1:0:8:-2"}};
+    realMenus["nimenhao"] = {{"其它词", ""}, {"你们好", ""}};
+    offer("numenhao", "nimenhao\t1");
+    selectedInput.clear();
+    f.selectedGlobal = 999;
+    confirmedPrefix = true;
+    value = engine.action(1, value.revision, 11, 1, "");
+    confirmedPrefix = false;
+    CHECK(selectedInput.empty() && f.selectedGlobal == 999);
+    CHECK(inputs[7] == "numenhao");
+
+    // A successful build records the K=2 scan width; clearCorrection resets it to 1.
+    resetScores();
+    multiMenus["nimenhao"] = {{"你们好", "LC1:0:8:-2"}};
+    offer("numenhao", "nimenhao\t1");
+    CHECK(EngineCorrectionTestPeer::correctionScanLimit(engine) == 2);
+    value = engine.action(1, value.revision, 20, 0, "");
+    CHECK(EngineCorrectionTestPeer::correctionScanLimit(engine) == 1);
+    value = engine.action(1, value.revision, 19, 0, "");
+    CHECK(EngineCorrectionTestPeer::correctionScanLimit(engine) == 1);
+    engine.stop();
+}
+struct ScoredFakeCandidate {
+    std::string spelling, text;
+    double total = 0.0, dictionary = 0.0, grammar = 0.0, spellingCost = 0.0;
+    uint32_t flags = 0;
+};
+std::vector<ScoredFakeCandidate> scoredFakeCandidates;
+uint32_t scoredFakeGrammarActive = 0, scoredFakeExpansions = 0, scoredFakeBudgetExhausted = 0;
+
+struct ScoredFakeBindingState {
+    uint32_t abi = LINCE_SCORED_DECODE_ABI_VERSION;
+    bool omitAbi = false, omitQuery = false, omitFree = false;
+    int resolverCalls = 0, abiCalls = 0, queryCalls = 0, freeCalls = 0;
+    int32_t returnStatus = LINCE_SCORED_STATUS_OK;
+    bool throwQuery = false, returnMismatch = false;
+    uintptr_t lastSession = 0;
+    uint32_t lastFlags = 0, lastRawLen = 0, lastKeyCount = 0, lastKeyCandidateCount = 0;
+    uint32_t lastMaxSpellings = 0, lastMaxSentences = 0, lastBeamWidth = 0, lastBudgetMs = 0;
+    std::string lastRaw;
+    std::vector<uint32_t> lastKeyOffsets;
+    std::vector<uint8_t> lastKeyChars;
+    std::vector<double> lastKeyCosts;
+    std::vector<uint32_t> lastKeyFlags;
+    double lastEditCosts[5] = {};
+    void reset() {
+        abi = LINCE_SCORED_DECODE_ABI_VERSION;
+        omitAbi = omitQuery = omitFree = false;
+        resolverCalls = abiCalls = queryCalls = freeCalls = 0;
+        returnStatus = LINCE_SCORED_STATUS_OK;
+        throwQuery = returnMismatch = false;
+        clearCapture();
+    }
+    void clearCapture() {
+        lastSession = 0;
+        lastFlags = lastRawLen = lastKeyCount = lastKeyCandidateCount = 0;
+        lastMaxSpellings = lastMaxSentences = lastBeamWidth = lastBudgetMs = 0;
+        lastRaw.clear();
+        lastKeyOffsets.clear();
+        lastKeyChars.clear();
+        lastKeyCosts.clear();
+        lastKeyFlags.clear();
+        for (double& value : lastEditCosts) value = 0.0;
+    }
+};
+ScoredFakeBindingState scoredFakeA, scoredFakeB;
+
+void scoredFakeFillResult(const lince_scored_query_v1* query, lince_scored_result_v1* result) {
+    *result = LINCE_SCORED_RESULT_V1_INIT;
+    result->grammar_active = scoredFakeGrammarActive;
+    result->budget_exhausted = scoredFakeBudgetExhausted;
+    result->expansions = scoredFakeExpansions;
+    result->elapsed_us = 42;
+    result->candidate_stride = sizeof(lince_scored_candidate_v1);
+    std::string blob;
+    std::vector<lince_scored_candidate_v1> items;
+    for (const auto& candidate : scoredFakeCandidates) {
+        lince_scored_candidate_v1 item{};
+        item.spelling_off = static_cast<uint32_t>(blob.size());
+        item.spelling_len = static_cast<uint32_t>(candidate.spelling.size());
+        blob += candidate.spelling;
+        item.text_off = static_cast<uint32_t>(blob.size());
+        item.text_len = static_cast<uint32_t>(candidate.text.size());
+        blob += candidate.text;
+        item.covered_len = query->raw_len;
+        item.flags = candidate.flags;
+        item.total_weight = candidate.total;
+        item.dictionary_weight = candidate.dictionary;
+        item.grammar_weight = candidate.grammar;
+        item.spelling_cost = candidate.spellingCost;
+        items.push_back(item);
+    }
+    if (!items.empty()) {
+        auto* copy = static_cast<lince_scored_candidate_v1*>(
+            std::malloc(sizeof(lince_scored_candidate_v1) * items.size()));
+        if (!copy) throw std::bad_alloc();
+        std::memcpy(copy, items.data(), sizeof(lince_scored_candidate_v1) * items.size());
+        result->candidates = copy;
+        result->candidate_count = static_cast<uint32_t>(items.size());
+    }
+    if (!blob.empty()) {
+        auto* copy = static_cast<char*>(std::malloc(blob.size()));
+        if (!copy) throw std::bad_alloc();
+        std::memcpy(copy, blob.data(), blob.size());
+        result->strings = copy;
+        result->strings_bytes = static_cast<uint32_t>(blob.size());
+    }
+}
+
+int32_t scoredFakeQueryImpl(ScoredFakeBindingState& state, const lince_scored_query_v1* query,
+                            lince_scored_result_v1* result) {
+    ++state.queryCalls;
+    state.clearCapture();
+    if (query) {
+        state.lastSession = query->session;
+        state.lastFlags = query->flags;
+        state.lastRawLen = query->raw_len;
+        state.lastKeyCount = query->key_count;
+        state.lastKeyCandidateCount = query->key_candidate_count;
+        state.lastMaxSpellings = query->max_spellings;
+        state.lastMaxSentences = query->max_sentences;
+        state.lastBeamWidth = query->beam_width;
+        state.lastBudgetMs = query->budget_ms;
+        state.lastEditCosts[0] = query->edit_cost_duplicate;
+        state.lastEditCosts[1] = query->edit_cost_deletion;
+        state.lastEditCosts[2] = query->edit_cost_insertion;
+        state.lastEditCosts[3] = query->edit_cost_nearby_deletion;
+        state.lastEditCosts[4] = query->edit_cost_transposition;
+        if (query->raw && query->raw_len <= LINCE_SCORED_MAX_RAW_LEN)
+            state.lastRaw.assign(query->raw, query->raw_len);
+        if (query->key_offsets && query->key_count <= LINCE_SCORED_MAX_KEYS)
+            state.lastKeyOffsets.assign(query->key_offsets, query->key_offsets + query->key_count + 1);
+        if (query->key_chars && query->key_candidate_count <= LINCE_SCORED_MAX_KEY_CANDIDATES)
+            state.lastKeyChars.assign(query->key_chars, query->key_chars + query->key_candidate_count);
+        if (query->key_costs && query->key_candidate_count <= LINCE_SCORED_MAX_KEY_CANDIDATES)
+            state.lastKeyCosts.assign(query->key_costs, query->key_costs + query->key_candidate_count);
+        if (query->key_flags && query->key_candidate_count <= LINCE_SCORED_MAX_KEY_CANDIDATES)
+            state.lastKeyFlags.assign(query->key_flags, query->key_flags + query->key_candidate_count);
+    }
+    if (state.throwQuery) throw std::runtime_error("fake scored query failure");
+    if (!query || !result) return LINCE_SCORED_STATUS_INVALID_ARGUMENT;
+    scoredFakeFillResult(query, result);
+    result->status = state.returnStatus;
+    return state.returnMismatch ? LINCE_SCORED_STATUS_OK : state.returnStatus;
+}
+
+void scoredFakeFreeImpl(ScoredFakeBindingState& state, lince_scored_result_v1* result) {
+    ++state.freeCalls;
+    if (!result) return;
+    std::free(const_cast<char*>(result->strings));
+    std::free(const_cast<lince_scored_candidate_v1*>(result->candidates));
+    result->strings = nullptr;
+    result->candidates = nullptr;
+    result->strings_bytes = 0;
+    result->candidate_count = 0;
+}
+
+uint32_t scoredFakeAbiImpl(ScoredFakeBindingState& state) {
+    ++state.abiCalls;
+    return state.abi;
+}
+
+uint32_t scoredFakeAbiA() { return scoredFakeAbiImpl(scoredFakeA); }
+uint32_t scoredFakeAbiB() { return scoredFakeAbiImpl(scoredFakeB); }
+int32_t scoredFakeQueryA(const lince_scored_query_v1* query, lince_scored_result_v1* result) {
+    return scoredFakeQueryImpl(scoredFakeA, query, result);
+}
+int32_t scoredFakeQueryB(const lince_scored_query_v1* query, lince_scored_result_v1* result) {
+    return scoredFakeQueryImpl(scoredFakeB, query, result);
+}
+void scoredFakeFreeA(lince_scored_result_v1* result) { scoredFakeFreeImpl(scoredFakeA, result); }
+void scoredFakeFreeB(lince_scored_result_v1* result) { scoredFakeFreeImpl(scoredFakeB, result); }
+
+ScoredDecodeApi scoredFakeResolveImpl(ScoredFakeBindingState& state, bool primary) {
+    ++state.resolverCalls;
+    ScoredDecodeApi api{};
+    if (!state.omitAbi) api.abi_version = primary ? &scoredFakeAbiA : &scoredFakeAbiB;
+    if (!state.omitQuery) api.query = primary ? &scoredFakeQueryA : &scoredFakeQueryB;
+    if (!state.omitFree) api.free_result = primary ? &scoredFakeFreeA : &scoredFakeFreeB;
+    return api;
+}
+ScoredDecodeApi scoredFakeResolveA() { return scoredFakeResolveImpl(scoredFakeA, true); }
+ScoredDecodeApi scoredFakeResolveB() { return scoredFakeResolveImpl(scoredFakeB, false); }
+
+void testScoredDecodeContract() {
+    TemporaryDirectory dir;
+    const auto shared = dir.path() / "shared";
+    const auto user = dir.path() / "user";
+    std::filesystem::create_directories(shared);
+    std::filesystem::create_directories(user);
+    static std::map<RimeSessionId, std::string> inputs;
+    static std::map<RimeSessionId, std::map<std::string, bool>> options;
+    static std::vector<std::string> originals, originalMetadata;
+    static std::map<std::string, std::string> decoded;
+    static std::map<std::string, std::vector<std::pair<std::string, std::string>>> multiMenus, realMenus;
+    static std::string rootInput, currentSchema, selectedInput;
+    static RimeSessionId liveSession = 0;
+    static int menuPageSize = 3;
+    static bool pageLimited = false, rejectSelection = false;
+    static std::map<RimeSessionId, int> writeCounts;
+
+    f = {};
+    f.schema = "lince";
+    f.schemas = {{"lince", "Lince"}};
+    auto a = api();
+    a.create_session = []() -> RimeSessionId {
+        const RimeSessionId id = 6 + ++f.created;
+        if (!liveSession) liveSession = id;
+        return id;
+    };
+    a.select_schema = [](RimeSessionId id, const char*) -> Bool {
+        if (liveSession && id == liveSession) ++writeCounts[id];
+        return true;
+    };
+    a.get_current_schema = [](RimeSessionId, char* id, size_t size) -> Bool {
+        std::strncpy(id, currentSchema.c_str(), size);
+        id[size - 1] = '\0';
+        return true;
+    };
+    a.set_option = [](RimeSessionId id, const char* key, Bool value) {
+        options[id][key] = value;
+        if (liveSession && id == liveSession) ++writeCounts[id];
+    };
+    a.get_option = [](RimeSessionId id, const char* key) -> Bool { return options[id][key]; };
+    a.get_input = [](RimeSessionId id) -> const char* { return inputs[id].c_str(); };
+    a.get_caret_pos = [](RimeSessionId id) -> size_t { return inputs[id].size(); };
+    a.set_input = [](RimeSessionId id, const char* value) -> Bool {
+        inputs[id] = value;
+        if (liveSession && id == liveSession) ++writeCounts[id];
+        return true;
+    };
+    a.clear_composition = [](RimeSessionId id) {
+        inputs[id].clear();
+        if (liveSession && id == liveSession) ++writeCounts[id];
+    };
+    a.get_context = [](RimeSessionId id, RimeContext* ctx) -> Bool {
+        static RimeCandidate words[8];
+        auto& input = inputs[id];
+        const bool probe = options[id]["_lince_correction_probe"];
+        const bool variantInput = input != rootInput;
+        const auto& activeMenus = probe ? multiMenus : realMenus;
+        const auto multi = variantInput ? activeMenus.find(input) : activeMenus.end();
+        const auto found = variantInput ? decoded.find(input) : decoded.end();
+        const bool corrected = multi != activeMenus.end() || found != decoded.end();
+        ctx->composition.preedit = input.data();
+        ctx->composition.length = ctx->composition.sel_end = ctx->composition.cursor_pos =
+            static_cast<int>(input.size());
+        ctx->menu.page_size = menuPageSize;
+        const int menuSize = multi != activeMenus.end() ? static_cast<int>(multi->second.size()) :
+            found != decoded.end() ? 1 : std::min(3, static_cast<int>(originals.size()));
+        ctx->menu.num_candidates = input.empty() ? 0 : menuSize;
+        if (!probe && pageLimited && ctx->menu.num_candidates > menuPageSize)
+            ctx->menu.num_candidates = menuPageSize;
+        ctx->menu.is_last_page = corrected;
+        for (int i = 0; i < ctx->menu.num_candidates && i < 8; ++i) {
+            const char* word = multi != activeMenus.end() ? multi->second[i].first.c_str() :
+                found != decoded.end() ? found->second.c_str() : originals[i].c_str();
+            words[i] = {const_cast<char*>(word), nullptr, nullptr};
+        }
+        if (probe) {
+            if (multi != activeMenus.end()) {
+                for (int i = 0; i < ctx->menu.num_candidates && i < 8; ++i)
+                    words[i].comment = const_cast<char*>(multi->second[i].second.c_str());
+            } else if (found != decoded.end() && !variantInput) {
+                for (int i = 0; i < ctx->menu.num_candidates && i < 8; ++i)
+                    if (static_cast<size_t>(i) < originalMetadata.size())
+                        words[i].comment = const_cast<char*>(originalMetadata[i].c_str());
+            } else {
+                for (int i = 0; i < ctx->menu.num_candidates && i < 8; ++i)
+                    if (static_cast<size_t>(i) < originalMetadata.size())
+                        words[i].comment = const_cast<char*>(originalMetadata[i].c_str());
+            }
+        }
+        ctx->menu.candidates = words;
+        ctx->commit_text_preview = ctx->menu.num_candidates ? words[0].text : nullptr;
+        return true;
+    };
+    a.candidate_list_from_index = [](RimeSessionId id, RimeCandidateListIterator* it, int offset) -> Bool {
+        it->ptr = reinterpret_cast<void*>(id);
+        it->index = offset - 1;
+        return true;
+    };
+    a.candidate_list_next = [](RimeCandidateListIterator* it) -> Bool {
+        const auto id = reinterpret_cast<RimeSessionId>(it->ptr);
+        const auto& input = inputs[id];
+        const bool probe = options[id]["_lince_correction_probe"];
+        const bool variantInput = input != rootInput;
+        const auto& activeMenus = probe ? multiMenus : realMenus;
+        const auto multi = variantInput ? activeMenus.find(input) : activeMenus.end();
+        if (multi != activeMenus.end()) {
+            if (++it->index >= static_cast<int>(multi->second.size())) return false;
+            it->candidate = {const_cast<char*>(multi->second[it->index].first.c_str()),
+                const_cast<char*>(multi->second[it->index].second.c_str()), nullptr};
+            return true;
+        }
+        const auto found = variantInput ? decoded.find(input) : decoded.end();
+        if (found != decoded.end()) {
+            if (++it->index >= 1) return false;
+            it->candidate = {const_cast<char*>(found->second.c_str()), nullptr, nullptr};
+            return true;
+        }
+        if (++it->index >= static_cast<int>(originals.size())) return false;
+        it->candidate = {originals[it->index].data(), nullptr, nullptr};
+        if (probe && static_cast<size_t>(it->index) < originalMetadata.size())
+            it->candidate.comment = originalMetadata[it->index].data();
+        return true;
+    };
+    a.select_candidate = [](RimeSessionId id, size_t index) -> Bool {
+        selectedInput = inputs[id];
+        f.selectedGlobal = index;
+        if (liveSession && id == liveSession) ++writeCounts[id];
+        return !rejectSelection;
+    };
+
+    scoredFakeA.reset();
+    scoredFakeB.reset();
+    Engine engine(&a, {}, &scoredFakeResolveA);
+    engine.start(shared.string(), user.string());
+    int64_t generation = 0;
+    Snapshot value;
+    auto freshFor = [&](Engine& target) -> Snapshot {
+        liveSession = 0;
+        inputs.clear();
+        options.clear();
+        writeCounts.clear();
+        selectedInput.clear();
+        f.selectedGlobal = 999;
+        ++generation;
+        return target.begin(generation, "editor-" + std::to_string(generation));
+    };
+    auto setDefaultCandidates = [&] {
+        scoredFakeCandidates = {
+            {"nimenhao", "你们好", -2, -2, 0, 1.0, 0},
+            {"nimehhao", "你们号", -2, -2, 0, 1.0, 0},
+            {"nimenha", "你们哈", -2, -2, 0, 1.0, 0},
+            {"nimenma", "你们吗", -20, -20, 0, 1.0, 0},
+            {"nimenba", "你们吧", -30, -30, 0, 1.0, 0},
+        };
+        scoredFakeGrammarActive = 0;
+        scoredFakeExpansions = 7;
+        scoredFakeBudgetExhausted = 0;
+    };
+    auto resetFixture = [&] {
+        originals = {"原始首选", "原始次选", "原始三选", "原始四选", "原始五选", "原始六选", "原始七选"};
+        originalMetadata.assign(7, "LC1:0:8:-50");
+        decoded = {{"nimenhao", "你们好"}};
+        multiMenus = {{"nimenhao", {{"前缀词", "LC1:0:7:-2"}, {"你们好", "LC1:0:8:-2"}}}};
+        realMenus = {{"nimenhao", {{"其它词", ""}, {"别的词", ""}, {"另一个", ""}, {"你们好", ""}}}};
+        rootInput = "numenhao";
+        currentSchema = "lince";
+        menuPageSize = 2;
+        pageLimited = false;
+        rejectSelection = false;
+        setDefaultCandidates();
+    };
+    const std::string legacyPayload = "nimenhao\t1";
+    auto makePayload = [&](const std::string& raw, const std::string& legacy, bool modelActive) {
+        std::string result = "LSD1\nlegacy_bytes=" + std::to_string(legacy.size()) +
+            "\nraw=" + raw + "\nparams=32,16,16,24," + std::string(modelActive ? "1" : "0") +
+            ",1.0,1.5,1.75,1.25,1.25\nkeys=" + std::to_string(raw.size()) + "\n";
+        for (size_t i = 0; i < raw.size(); ++i)
+            result += "k=" + std::to_string(i) + ";" + raw[i] + ":0.0:1\n";
+        result += legacy;
+        return result;
+    };
+    const auto payload = makePayload("numenhao", legacyPayload, false);
+    // Per-key key candidate cap is 8 (actual key + up to 7 substitutions).
+    auto makeKeyPayload = [&](int perKey) {
+        static const std::string extras = "bcdfgjk";
+        std::string result = "LSD1\nlegacy_bytes=" + std::to_string(legacyPayload.size()) +
+            "\nraw=numenhao\nparams=32,16,16,24,0,1.0,1.5,1.75,1.25,1.25\nkeys=8\n";
+        for (size_t i = 0; i < 8; ++i) {
+            result += "k=" + std::to_string(i) + ";" + "numenhao"[i] + ":0.0:1";
+            for (int extra = 1; extra < perKey; ++extra)
+                result += "," + std::string(1, extras[extra - 1]) + ":" +
+                    std::to_string(extra) + ".0:2";
+            result += "\n";
+        }
+        result += legacyPayload;
+        return result;
+    };
+    const auto eightPerKey = parseScoredPayload(makeKeyPayload(8));
+    CHECK(eightPerKey.valid && eightPerKey.keys.size() == 8);
+    CHECK(std::all_of(eightPerKey.keys.begin(), eightPerKey.keys.end(),
+        [](const auto& key) { return key.candidates.size() == 8; }));
+    CHECK(!parseScoredPayload(makeKeyPayload(9)).valid);
+    auto freshEditor = [&](Engine& target) {
+        resetFixture();
+        value = freshFor(target);
+        CHECK(value.gate == Ready);
+        inputs[liveSession] = rootInput;
+        writeCounts.clear();
+    };
+    auto runScored = [&](Engine& target, const std::string& body) {
+        writeCounts.clear();
+        selectedInput.clear();
+        f.selectedGlobal = 999;
+        value = target.scoredCorrection(generation, value.revision, body);
+        CHECK(value.gate == Ready);
+    };
+    auto assertLegacyFallback = [&](Engine& target, const std::vector<std::string>& baseline, int code) {
+        const auto diag = target.correctionDiagnostics();
+        CHECK(diag.scoredFallback == code);
+        CHECK(target.candidates(generation, 0, 64) == baseline);
+        CHECK(EngineCorrectionTestPeer::correctionScanLimit(target) == 2);
+        CHECK(writeCounts[liveSession] == 0);
+    };
+
+    // Legacy action(19) must never touch the scored resolver or query symbols (flag-off contract).
+    freshEditor(engine);
+    const auto legacyBefore = engine.correctionDiagnostics();
+    value = engine.action(generation, value.revision, 19, 0, legacyPayload);
+    const auto legacyBaseline = engine.candidates(generation, 0, 64);
+    CHECK(!legacyBaseline.empty());
+    CHECK(engine.correctionDiagnostics().scoredFallback == 0);
+    CHECK(engine.correctionDiagnostics().scoredStatus == -1 && engine.correctionDiagnostics().scoredQueried == 0);
+    CHECK(legacyBefore.scoredStatus == -1);
+    CHECK(scoredFakeA.resolverCalls == 0 && scoredFakeA.abiCalls == 0 &&
+          scoredFakeA.queryCalls == 0 && scoredFakeA.freeCalls == 0);
+    CHECK(EngineCorrectionTestPeer::correctionScanLimit(engine) == 2);
+
+    // Valid scored result: diagnostics, K=32 scan, maxCorrections=3, cross-page selection.
+    freshEditor(engine);
+    scoredFakeA.abiCalls = scoredFakeA.resolverCalls = 0;
+    // A settings capability read resolves only symbols/ABI, without a decode or session change.
+    CHECK(engine.supportsScoredCorrection());
+    CHECK(scoredFakeA.queryCalls == 0 && scoredFakeA.freeCalls == 0);
+    CHECK(engine.supportsScoredCorrection());
+    CHECK(scoredFakeA.resolverCalls == 1 && scoredFakeA.abiCalls == 1);
+    setDefaultCandidates();
+    runScored(engine, payload);
+    auto diag = engine.correctionDiagnostics();
+    CHECK(diag.scoredStatus == LINCE_SCORED_STATUS_OK && diag.scoredFallback == 0);
+    CHECK(diag.scoredQueried == 1 && diag.scoredCandidates == 5 && diag.scoredAccepted == 5);
+    CHECK(diag.scoredExpansions == 7 && diag.scoredGrammarActive == 0 && diag.scoredElapsedUs >= 0);
+    CHECK(scoredFakeA.queryCalls == 1 && scoredFakeA.freeCalls == 1 && scoredFakeA.resolverCalls == 1 &&
+          scoredFakeA.abiCalls == 1);
+    CHECK(scoredFakeA.lastSession != 0 && scoredFakeA.lastSession != static_cast<uintptr_t>(liveSession));
+    CHECK(options[scoredFakeA.lastSession]["private_mode"] == true);
+    CHECK(options[scoredFakeA.lastSession]["_no_learning"] == true);
+    CHECK(options[scoredFakeA.lastSession]["_lince_correction_probe"] == true);
+    CHECK(scoredFakeA.lastRaw == "numenhao" && scoredFakeA.lastRawLen == 8);
+    CHECK(scoredFakeA.lastFlags == 0 && scoredFakeA.lastKeyCount == 8 && scoredFakeA.lastKeyCandidateCount == 8);
+    CHECK(scoredFakeA.lastMaxSpellings == 32 && scoredFakeA.lastMaxSentences == 16);
+    CHECK(scoredFakeA.lastBeamWidth == 16 && scoredFakeA.lastBudgetMs == 24);
+    CHECK(scoredFakeA.lastKeyOffsets.size() == 9 && scoredFakeA.lastKeyOffsets.back() == 8);
+    CHECK(scoredFakeA.lastKeyChars.size() == 8 && scoredFakeA.lastKeyFlags.size() == 8 &&
+          scoredFakeA.lastKeyCosts.size() == 8);
+    for (size_t i = 0; i < 8; ++i) {
+        CHECK(scoredFakeA.lastKeyChars[i] == static_cast<uint8_t>("numenhao"[i]));
+        CHECK(scoredFakeA.lastKeyFlags[i] == LINCE_KEY_FLAG_ACTUAL && scoredFakeA.lastKeyCosts[i] == 0.0);
+    }
+    CHECK(scoredFakeA.lastEditCosts[0] == 1.0 && scoredFakeA.lastEditCosts[1] == 1.5 &&
+          scoredFakeA.lastEditCosts[2] == 1.75 && scoredFakeA.lastEditCosts[3] == 1.25 &&
+          scoredFakeA.lastEditCosts[4] == 1.25);
+    CHECK(writeCounts[liveSession] == 0);
+    CHECK(EngineCorrectionTestPeer::correctionScanLimit(engine) == 32);
+    CHECK(EngineCorrectionTestPeer::correctionCount(engine) == 3);
+    CHECK(EngineCorrectionTestPeer::correctionPositions(engine) == std::vector<int>({0, 2, 4}));
+    CHECK(EngineCorrectionTestPeer::correctionInput(engine) == "numenhao");
+    const auto scoredMenu = engine.candidates(generation, 0, 64);
+    CHECK(scoredMenu.size() == 20);
+    CHECK(scoredMenu[0] == "你们好" && scoredMenu[1] == "纠错 · nimenhao");
+    CHECK(scoredMenu[4] == "你们号" && scoredMenu[5] == "纠错 · nimehhao");
+    CHECK(scoredMenu[8] == "你们哈" && scoredMenu[9] == "纠错 · nimenha");
+    pageLimited = true;
+    menuPageSize = 2;
+    writeCounts.clear();
+    selectedInput.clear();
+    f.selectedGlobal = 999;
+    value = engine.action(generation, value.revision, 11, 0, "");
+    CHECK(selectedInput == "nimenhao" && f.selectedGlobal == 3);
+    CHECK(inputs[liveSession] == "nimenhao");
+    CHECK(EngineCorrectionTestPeer::correctionScanLimit(engine) == 1);
+    CHECK(EngineCorrectionTestPeer::correctionCount(engine) == 0);
+
+    // Missing target across pages restores the original raw input and selects nothing.
+    freshEditor(engine);
+    realMenus["nimenhao"] = {{"其它词", ""}, {"别的词", ""}, {"另一个", ""}};
+    pageLimited = true;
+    menuPageSize = 2;
+    runScored(engine, payload);
+    selectedInput.clear();
+    f.selectedGlobal = 999;
+    value = engine.action(generation, value.revision, 11, 0, "");
+    CHECK(selectedInput.empty() && f.selectedGlobal == 999);
+    CHECK(inputs[liveSession] == "numenhao");
+    CHECK(EngineCorrectionTestPeer::correctionScanLimit(engine) == 1);
+    CHECK(scoredFakeA.queryCalls == 2 && scoredFakeA.freeCalls == 2);
+
+    // Out-of-window target (index 39 beyond correctionScanLimit=32) restores safely.
+    freshEditor(engine);
+    realMenus["nimenhao"].clear();
+    for (int i = 0; i < 39; ++i)
+        realMenus["nimenhao"].push_back({"其它词" + std::to_string(i), ""});
+    realMenus["nimenhao"].push_back({"你们好", ""});
+    pageLimited = true;
+    menuPageSize = 2;
+    runScored(engine, payload);
+    selectedInput.clear();
+    f.selectedGlobal = 999;
+    value = engine.action(generation, value.revision, 11, 0, "");
+    CHECK(selectedInput.empty() && f.selectedGlobal == 999);
+    CHECK(inputs[liveSession] == "numenhao");
+    CHECK(scoredFakeA.queryCalls == 3 && scoredFakeA.freeCalls == 3);
+
+    // select_candidate failure restores the original input; corrections are cleared.
+    freshEditor(engine);
+    pageLimited = true;
+    menuPageSize = 2;
+    runScored(engine, payload);
+    selectedInput.clear();
+    f.selectedGlobal = 999;
+    rejectSelection = true;
+    value = engine.action(generation, value.revision, 11, 0, "");
+    rejectSelection = false;
+    CHECK(inputs[liveSession] == "numenhao" && f.selectedGlobal == 3);
+    CHECK(EngineCorrectionTestPeer::correctionScanLimit(engine) == 1);
+
+    // Missing symbols (partial binding and empty resolver): cached Unavailable + legacy fallback.
+    engine.stop();
+    scoredFakeA.reset();
+    scoredFakeA.omitFree = true;
+    engine.start(shared.string(), user.string());
+    freshEditor(engine);
+    const auto resolverBefore = scoredFakeA.resolverCalls;
+    runScored(engine, payload);
+    assertLegacyFallback(engine, legacyBaseline, ScoredFallbackMissingSymbol);
+    CHECK(!engine.supportsScoredCorrection());
+    CHECK(scoredFakeA.resolverCalls == resolverBefore + 1 && scoredFakeA.queryCalls == 0 &&
+          scoredFakeA.freeCalls == 0);
+    const auto cachedCalls = scoredFakeA.resolverCalls;
+    freshEditor(engine);
+    runScored(engine, payload);
+    CHECK(scoredFakeA.resolverCalls == cachedCalls); // cached Unavailable until stop
+    assertLegacyFallback(engine, legacyBaseline, ScoredFallbackMissingSymbol);
+    engine.stop();
+    scoredFakeA.reset();
+    scoredFakeA.omitAbi = scoredFakeA.omitQuery = scoredFakeA.omitFree = true;
+    engine.start(shared.string(), user.string());
+    freshEditor(engine);
+    runScored(engine, payload);
+    assertLegacyFallback(engine, legacyBaseline, ScoredFallbackMissingSymbol);
+    CHECK(scoredFakeA.queryCalls == 0 && scoredFakeA.freeCalls == 0);
+
+    // ABI version mismatch caches VersionMismatch and falls back without calling query.
+    engine.stop();
+    scoredFakeA.reset();
+    scoredFakeA.abi = LINCE_SCORED_DECODE_ABI_VERSION + 1;
+    engine.start(shared.string(), user.string());
+    freshEditor(engine);
+    runScored(engine, payload);
+    assertLegacyFallback(engine, legacyBaseline, ScoredFallbackAbiMismatch);
+    CHECK(!engine.supportsScoredCorrection());
+    CHECK(scoredFakeA.resolverCalls == 1 && scoredFakeA.abiCalls == 1);
+    CHECK(scoredFakeA.queryCalls == 0 && scoredFakeA.freeCalls == 0);
+    engine.stop();
+    scoredFakeA.reset();
+    engine.start(shared.string(), user.string());
+
+    // Every non-OK status discards the whole result (including returned candidates) and frees it.
+    const std::pair<int32_t, int> statusMatrix[] = {
+        {LINCE_SCORED_STATUS_UNSUPPORTED, ScoredFallbackUnsupported},
+        {LINCE_SCORED_STATUS_INVALID_ARGUMENT, ScoredFallbackInvalidArgument},
+        {LINCE_SCORED_STATUS_PRIVACY_REQUIRED, ScoredFallbackPrivacy},
+        {LINCE_SCORED_STATUS_BUDGET_EXHAUSTED, ScoredFallbackBudget},
+        {LINCE_SCORED_STATUS_INTERNAL, ScoredFallbackInternal},
+    };
+    int totalQueries = scoredFakeA.queryCalls;
+    int totalFrees = scoredFakeA.freeCalls;
+    for (const auto& [status, fallback] : statusMatrix) {
+        freshEditor(engine);
+        scoredFakeCandidates = {{"nimenhao", "你们好", -2, -2, 0, 1.0, 0}};
+        scoredFakeA.returnStatus = status;
+        runScored(engine, payload);
+        assertLegacyFallback(engine, legacyBaseline, fallback);
+        CHECK(engine.correctionDiagnostics().scoredStatus == status);
+        CHECK(scoredFakeA.queryCalls == ++totalQueries && scoredFakeA.freeCalls == ++totalFrees);
+        scoredFakeA.returnStatus = LINCE_SCORED_STATUS_OK;
+    }
+
+    // Returned status diverging from result.status is an invalid result, not OK.
+    freshEditor(engine);
+    scoredFakeCandidates = {{"nimenhao", "你们好", -2, -2, 0, 1.0, 0}};
+    scoredFakeA.returnStatus = LINCE_SCORED_STATUS_INTERNAL;
+    scoredFakeA.returnMismatch = true;
+    runScored(engine, payload);
+    assertLegacyFallback(engine, legacyBaseline, ScoredFallbackResultInvalid);
+    CHECK(scoredFakeA.queryCalls == ++totalQueries && scoredFakeA.freeCalls == ++totalFrees);
+    scoredFakeA.returnStatus = LINCE_SCORED_STATUS_OK;
+    scoredFakeA.returnMismatch = false;
+
+    // A throwing query is caught, freed once, and falls back atomically.
+    freshEditor(engine);
+    scoredFakeA.throwQuery = true;
+    runScored(engine, payload);
+    assertLegacyFallback(engine, legacyBaseline, ScoredFallbackException);
+    CHECK(scoredFakeA.queryCalls == ++totalQueries && scoredFakeA.freeCalls == ++totalFrees);
+    scoredFakeA.throwQuery = false;
+
+    // NaN/Inf/out-of-range weights reject the whole package.
+    const auto runInvalid = [&](const ScoredFakeCandidate& candidate, int expected, uint32_t grammarActive = 0) {
+        freshEditor(engine);
+        scoredFakeCandidates = {candidate};
+        scoredFakeGrammarActive = grammarActive;
+        runScored(engine, payload);
+        assertLegacyFallback(engine, legacyBaseline, expected);
+        CHECK(scoredFakeA.queryCalls == ++totalQueries && scoredFakeA.freeCalls == ++totalFrees);
+        scoredFakeGrammarActive = 0;
+    };
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const double inf = std::numeric_limits<double>::infinity();
+    runInvalid({"nimenhao", "你们好", nan, -2, 0, 1.0, 0}, ScoredFallbackResultInvalid);
+    runInvalid({"nimenhao", "你们好", inf, -2, 0, 1.0, 0}, ScoredFallbackResultInvalid);
+    runInvalid({"nimenhao", "你们好", -2, inf, 0, 1.0, 0}, ScoredFallbackResultInvalid);
+    runInvalid({"nimenhao", "你们好", 1.0, 0, 0, 1.0, 0}, ScoredFallbackResultInvalid);
+    runInvalid({"nimenhao", "你们好", -10000.0, -10000.0, 0, 1.0, 0}, ScoredFallbackResultInvalid);
+    runInvalid({"nimenhao", "你们好", -2, -2, -1, 1.0, 0}, ScoredFallbackResultInvalid);
+    runInvalid({"nimenhao", "abc", -2, -2, 0, 1.0, 0}, ScoredFallbackResultInvalid);
+    runInvalid({"nimenhao", "你们好", -3, -2, -1, 1.0, 0}, ScoredFallbackResultInvalid, 2);
+    // grammar_active == 0 requires grammar_weight == 0.0 even when total equals dictionary.
+    runInvalid({"nimenhao", "你们好", -2.0, -2.0, 0.5, 1.0, 0}, ScoredFallbackResultInvalid);
+    // grammar_active must equal contextualModelActive(schema): inactive decoder claims grammar.
+    runInvalid({"nimenhao", "你们好", -3, -2, -1, 1.0, 0}, ScoredFallbackGrammarMismatch, 1);
+
+    // Successful empty result does not fall back to legacy and leaves no corrections.
+    freshEditor(engine);
+    scoredFakeCandidates.clear();
+    runScored(engine, payload);
+    CHECK(engine.correctionDiagnostics().scoredFallback == 0);
+    CHECK(engine.correctionDiagnostics().scoredStatus == LINCE_SCORED_STATUS_OK);
+    CHECK(engine.correctionDiagnostics().scoredCandidates == 0);
+    CHECK(EngineCorrectionTestPeer::correctionCount(engine) == 0);
+    CHECK(EngineCorrectionTestPeer::correctionScanLimit(engine) == 1);
+    CHECK(scoredFakeA.queryCalls == ++totalQueries && scoredFakeA.freeCalls == ++totalFrees);
+
+    // OK but every candidate loses the original-duplicate protection: empty result without fallback.
+    freshEditor(engine);
+    scoredFakeCandidates = {{"nimenhao", "原始首选", -5000, -5000, 0, 0.0, 0}};
+    runScored(engine, payload);
+    CHECK(engine.correctionDiagnostics().scoredFallback == 0);
+    CHECK(engine.correctionDiagnostics().scoredAccepted == 0);
+    CHECK(EngineCorrectionTestPeer::correctionCount(engine) == 0);
+    CHECK(EngineCorrectionTestPeer::correctionScanLimit(engine) == 1);
+    CHECK(scoredFakeA.queryCalls == ++totalQueries && scoredFakeA.freeCalls == ++totalFrees);
+
+    // Malformed header with recoverable legacy tail falls back; missing tail clears.
+    freshEditor(engine);
+    std::string badParams = payload;
+    badParams.replace(badParams.find("params=32,"), 10, "params=999");
+    runScored(engine, badParams);
+    assertLegacyFallback(engine, legacyBaseline, ScoredFallbackPayloadInvalid);
+    CHECK(scoredFakeA.queryCalls == totalQueries && scoredFakeA.freeCalls == totalFrees);
+    freshEditor(engine);
+    std::string badMagic = payload;
+    badMagic.replace(0, 4, "LSD2");
+    runScored(engine, badMagic);
+    assertLegacyFallback(engine, legacyBaseline, ScoredFallbackPayloadInvalid);
+    CHECK(scoredFakeA.queryCalls == totalQueries && scoredFakeA.freeCalls == totalFrees);
+    freshEditor(engine);
+    scoredFakeCandidates = {};
+    runScored(engine, "LSD1\nlegacy_bytes=0\nraw=NUMENHAO\n");
+    CHECK(engine.correctionDiagnostics().scoredFallback == ScoredFallbackPayloadNoLegacy);
+    CHECK(EngineCorrectionTestPeer::correctionCount(engine) == 0);
+    CHECK(EngineCorrectionTestPeer::correctionScanLimit(engine) == 1);
+    CHECK(scoredFakeA.queryCalls == totalQueries && scoredFakeA.freeCalls == totalFrees);
+
+    // Native precondition failure (private_mode) and unsupported schema fall back without query.
+    freshEditor(engine);
+    options[liveSession]["private_mode"] = true;
+    runScored(engine, payload);
+    CHECK(engine.correctionDiagnostics().scoredFallback == ScoredFallbackPrecondition);
+    CHECK(EngineCorrectionTestPeer::correctionCount(engine) == 0);
+    CHECK(scoredFakeA.queryCalls == totalQueries && scoredFakeA.freeCalls == totalFrees);
+    freshEditor(engine);
+    currentSchema = "double_pinyin";
+    runScored(engine, payload);
+    assertLegacyFallback(engine, legacyBaseline, ScoredFallbackUnsupportedMode);
+    CHECK(scoredFakeA.queryCalls == totalQueries && scoredFakeA.freeCalls == totalFrees);
+    freshEditor(engine);
+    runScored(engine, makePayload("nimenhao", legacyPayload, false)); // raw mismatch
+    assertLegacyFallback(engine, legacyBaseline, ScoredFallbackPayloadInvalid);
+    freshEditor(engine);
+    runScored(engine, makePayload("numenhao", legacyPayload, true)); // model flag mismatch
+    assertLegacyFallback(engine, legacyBaseline, ScoredFallbackPayloadInvalid);
+    CHECK(scoredFakeA.queryCalls == totalQueries && scoredFakeA.freeCalls == totalFrees);
+
+    // Binding cache survives repeated calls and is cleared by Engine::stop().
+    engine.stop();
+    scoredFakeA.reset();
+    engine.start(shared.string(), user.string());
+    freshEditor(engine);
+    runScored(engine, payload);
+    CHECK(scoredFakeA.resolverCalls == 1 && scoredFakeA.abiCalls == 1);
+    CHECK(scoredFakeA.queryCalls == 1 && scoredFakeA.freeCalls == 1);
+    freshEditor(engine);
+    runScored(engine, payload);
+    CHECK(scoredFakeA.resolverCalls == 1 && scoredFakeA.abiCalls == 1);
+    CHECK(scoredFakeA.queryCalls == 2 && scoredFakeA.freeCalls == 2);
+    engine.stop();
+    engine.start(shared.string(), user.string());
+    freshEditor(engine);
+    runScored(engine, payload);
+    CHECK(scoredFakeA.resolverCalls == 2 && scoredFakeA.abiCalls == 2);
+    CHECK(scoredFakeA.queryCalls == 3 && scoredFakeA.freeCalls == 3);
+
+    // A second binding (B) keeps query/free pairing per source; A counters stay untouched.
+    engine.stop();
+    scoredFakeB.reset();
+    const int aResolver = scoredFakeA.resolverCalls;
+    const int aQueries = scoredFakeA.queryCalls;
+    const int aFrees = scoredFakeA.freeCalls;
+    Engine engineB(&a, {}, &scoredFakeResolveB);
+    engineB.start(shared.string(), user.string());
+    freshEditor(engineB);
+    runScored(engineB, payload);
+    CHECK(scoredFakeB.resolverCalls == 1 && scoredFakeB.queryCalls == 1 && scoredFakeB.freeCalls == 1);
+    CHECK(scoredFakeA.resolverCalls == aResolver && scoredFakeA.queryCalls == aQueries &&
+          scoredFakeA.freeCalls == aFrees);
+    CHECK(EngineCorrectionTestPeer::correctionCount(engineB) == 3);
+    engineB.stop();
+
+    // Contextual model active: payload flag matches native detection; grammar_active mismatches fallback.
+    const auto userGram = dir.path() / "user" / "qwen-zh-hans.gram";
+    std::ofstream(userGram) << "gram";
+    f.contextualSuggestionsPresent = true;
+    f.contextualSuggestions = true;
+    f.grammarLanguage = "qwen-zh-hans";
+    scoredFakeA.reset();
+    engine.start(shared.string(), user.string());
+    freshEditor(engine);
+    scoredFakeCandidates = {
+        {"nimenhao", "你们好", -3, -2, -1, 1.0, 0},
+        {"nimehhao", "你们号", -3, -2, -1, 1.0, 0},
+        {"nimenha", "你们哈", -3, -2, -1, 1.0, 0},
+    };
+    scoredFakeGrammarActive = 1;
+    runScored(engine, makePayload("numenhao", legacyPayload, true));
+    CHECK(scoredFakeA.lastFlags == LINCE_SCORED_QUERY_MODEL_ACTIVE);
+    diag = engine.correctionDiagnostics();
+    CHECK(diag.scoredFallback == 0 && diag.scoredGrammarActive == 1);
+    CHECK(EngineCorrectionTestPeer::correctionCount(engine) == 3);
+    CHECK(EngineCorrectionTestPeer::correctionPositions(engine) == std::vector<int>({0, 2, 4}));
+    CHECK(scoredFakeA.queryCalls == 1 && scoredFakeA.freeCalls == 1);
+    // A positive grammar collocation sum is valid while total/dictionary stay <= 0.
+    freshEditor(engine);
+    scoredFakeCandidates = {{"nimenhao", "你们好", -9.8352, -10.0, 0.1648, 1.0, 0}};
+    scoredFakeGrammarActive = 1;
+    runScored(engine, makePayload("numenhao", legacyPayload, true));
+    diag = engine.correctionDiagnostics();
+    CHECK(diag.scoredFallback == 0 && diag.scoredAccepted == 1);
+    CHECK(scoredFakeA.queryCalls == 2 && scoredFakeA.freeCalls == 2);
+    // Active legacy baseline for the matching fallback comparison.
+    freshEditor(engine);
+    value = engine.action(generation, value.revision, 19, 0, legacyPayload);
+    const auto activeLegacyBaseline = engine.candidates(generation, 0, 64);
+    freshEditor(engine);
+    scoredFakeCandidates = {{"nimenhao", "你们好", -3, -2, -1, 1.0, 0}};
+    scoredFakeGrammarActive = 0; // wrong for active model
+    runScored(engine, makePayload("numenhao", legacyPayload, true));
+    assertLegacyFallback(engine, activeLegacyBaseline, ScoredFallbackGrammarMismatch);
+    CHECK(scoredFakeA.queryCalls == 3 && scoredFakeA.freeCalls == 3);
+    // Grammar above +100 and positive total weights still reject the whole package.
+    freshEditor(engine);
+    scoredFakeCandidates = {{"nimenhao", "你们好", -99.999, -200.0, 100.001, 1.0, 0}};
+    scoredFakeGrammarActive = 1;
+    runScored(engine, makePayload("numenhao", legacyPayload, true));
+    assertLegacyFallback(engine, activeLegacyBaseline, ScoredFallbackResultInvalid);
+    CHECK(scoredFakeA.queryCalls == 4 && scoredFakeA.freeCalls == 4);
+    freshEditor(engine);
+    scoredFakeCandidates = {{"nimenhao", "你们好", 1.0, -2.0, 3.0, 1.0, 0}};
+    scoredFakeGrammarActive = 1;
+    runScored(engine, makePayload("numenhao", legacyPayload, true));
+    assertLegacyFallback(engine, activeLegacyBaseline, ScoredFallbackResultInvalid);
+    CHECK(scoredFakeA.queryCalls == 5 && scoredFakeA.freeCalls == 5);
     engine.stop();
 }
 void testContextualModelDetection() {
@@ -3652,6 +4657,7 @@ int main(int argc, char** argv) {
         testInitialOptionsPreserveSavedChoices();
         testSettingsSessionPreservesEditorGenerationAndRejectsActiveEditors();
         testRawInputRespectsPrivacyBoundary(); testCandidateUsageObservation(); testCorrectionCoverageRules(); testCorrectionCoverageAudit(); testCorrectionMenu();
+        testScoredDecodeContract();
         testContextualModelDetection(); testContextualModelCorrectionPolicy();
         testRelaxUnsegmentableProbeContract();
         testStrokeContract();
