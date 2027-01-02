@@ -540,8 +540,14 @@ run {
     listOf("debug", "release").forEach { buildType ->
         val capitalized = buildType.replaceFirstChar { it.uppercase() }
         val descriptor = descriptorTasks.getValue(buildType)
-        tasks.matching { it.name == "merge${capitalized}Assets" }
-            .configureEach { dependsOn(descriptor) }
+        tasks.matching {
+            it.name == "merge${capitalized}Assets" ||
+                it.name == "generate${capitalized}LintVitalReportModel" ||
+                it.name == "generate${capitalized}LintReportModel" ||
+                it.name == "generate${capitalized}LintModel" ||
+                it.name == "lintVitalAnalyze${capitalized}" ||
+                it.name == "lintAnalyze${capitalized}"
+        }.configureEach { dependsOn(descriptor) }
     }
     // The convention plugin wires this legacy shared task into both merge tasks. It is not used
     // once variant-generated assets are registered; leave it skipped rather than allowing it to
