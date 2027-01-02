@@ -44,7 +44,7 @@ base64 -w 0 "$HOME/.local/share/rime-lince-signing/lince-release.jks" > "$HOME/.
 
 **发版前必做**：打标并推送触发 Release 前，对照本版改动文件做一次文档整理，判断是否需修改、修正或新增文档并核对链接（不写手工更新日志），详见 [RELEASE-11](RULES.zh-CN.md#许可签名与发行)。
 
-涉及实验性 scored decoder 时，发行准备还需核对四 ABI 的 CI 结果、能力不支持时设置开关保持隐藏且旧纠错路径可用；确认 APK／应用资源包不含 GRU 或 `.gram` 权重，并保留 Qwen `.gram` 的可选下载来源、大小／SHA-256 校验和许可声明。
+涉及实验性 scored decoder 时，发行准备还需核对四 ABI 的 CI 结果、能力不支持时设置开关保持隐藏且旧纠错路径可用；确认 APK／应用资源包及发行附件不含 GRU、`.gram` 权重或可选 `U1` `u1-lm.bin` 模型（`u1-lm.bin` 仅由用户放入应用私有 `files/scored-lm/`，不随包），并保留 Qwen `.gram` 的可选下载来源、大小／SHA-256 校验和许可声明。
 
 | 工作流 | 触发方式 | 标签示例 | 行为 |
 | --- | --- | --- | --- |
