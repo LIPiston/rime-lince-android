@@ -91,8 +91,10 @@ present a modified build as the original release. Debug replacement/relinking ab
 the delivered sources and does not require modifying the original release policy.
 These instructions enable modification/relinking and independent signing; reproducibility of
 four ABI builds and installation remain CI/recipient acceptance checks, not a claim of byte-for-byte
-reproduction of the original APK. Desugar configuration source delivery remains release-blocked
-until its exact R8 source and generation inputs have been established (SOURCE_DELIVERY.md).
+reproduction of the original APK. The desugar configuration package is pinned to R8 commit
+c331a820ddae7dea41f41a04375b784486d0f705 with all 29 classes, source files and generation inputs
+verified; its desugar.json is canonically equivalent rather than byte-reproducible due to R8
+ordering nondeterminism (SOURCE_DELIVERY.md).
 '''
 
 

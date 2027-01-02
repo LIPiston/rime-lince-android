@@ -23,4 +23,4 @@ python3 tools/source_delivery.py psl \
   --output /tmp/publicsuffixes.gz
 ```
 
-比较解压后字节；gzip 元数据／压缩器版本可能不同。发行 prepare／publish 均执行此验证，输入、版本或实际资源错配会失败。本轮已用真实 4.12.0 JAR 完成该核对；整套发行仍受 desugar 配置包源码缺件阻断。本资料是网络依赖中的域名后缀规则，不是 Rime 词库。
+比较解压后字节；gzip 元数据／压缩器版本可能不同。发行 prepare／publish 均执行此验证，输入、版本或实际资源错配会失败。本轮已用真实 4.12.0 JAR 完成该核对；desugar 配置包来源已按固定 R8 提交与生成输入验证，`desugar.json` 非逐字节重建限制见 [SOURCE_DELIVERY](../SOURCE_DELIVERY.md)。本资料是网络依赖中的域名后缀规则，不是 Rime 词库。

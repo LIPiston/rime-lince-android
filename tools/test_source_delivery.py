@@ -232,12 +232,76 @@ class RealInputTest(unittest.TestCase):
     def test_desugar_and_psl_real_upstream_binary_and_source(self):
         root = self.root / 'maven-all-real'
         components = delivery.component_map(delivery.read_manifest(root))
-        for coordinate in (delivery.DESUGAR_COORDINATE, delivery.PSL_COORDINATE):
+        for coordinate in (delivery.DESUGAR_COORDINATE, delivery.CONFIG_COORDINATE,
+                           delivery.PSL_COORDINATE):
             delivery.verify_upstreams(root, components, lambda name: (root / name).read_bytes(), {coordinate})
 
-    def test_real_complete_inventory_fails_on_unsourced_r8_classes(self):
-        with self.assertRaisesRegex(ValueError, 'SOURCE DELIVERY BLOCKED.*compiled R8'):
-            delivery.validate_tree(self.root / 'maven-all-real')
+    def test_real_complete_inventory_with_r8_sources(self):
+        manifest = delivery.validate_tree(self.root / 'maven-all-real')
+        component = delivery.component_map(manifest)[delivery.CONFIG_COORDINATE]
+        forms = {form['kind']: form for form in component['sourceForms']}
+        self.assertEqual(set(forms), {
+            'configuration-resource', 'r8-source-archive',
+            'r8-commit-configuration-archive', 'configuration-conversion-archive',
+            'configuration-implementation-archive', 'r8-release-jar',
+            'android-sdk-33', 'android-sdk-34'})
+        record = delivery.UPSTREAM[delivery.CONFIG_COORDINATE]
+        self.assertEqual(len(record['classSources']), 29)
+        self.assertEqual(len(record['classSourceFiles']), 17)
+        self.assertEqual(forms['r8-source-archive']['commit'], record['r8Commit'])
+
+    def test_pinned_r8_sources_reject_changed_classes_sources_inputs_or_resources(self):
+        root = self.root / 'maven-all-real'
+        components = delivery.component_map(delivery.read_manifest(root))
+        component = components[delivery.CONFIG_COORDINATE]
+        record = delivery.UPSTREAM[delivery.CONFIG_COORDINATE]
+        def get(name):
+            return (root / name).read_bytes()
+        source_data = get(record['r8SourceFile'])
+        for mutation in ('member', 'class-source', 'source-manifest', 'source-content', 'input-pin'):
+            with self.subTest(mutation=mutation):
+                changed = copy.deepcopy(record)
+                if mutation == 'member':
+                    changed['r8SourceFiles']['LICENSE'] = '0' * 64
+                elif mutation == 'class-source':
+                    changed['classSourceFiles']['src/library_desugar/java/java/time/TimeConversions.java'] = '0' * 64
+                elif mutation == 'source-manifest':
+                    changed['libraryDesugarSourceManifestSha256'] = '0' * 64
+                elif mutation == 'source-content':
+                    changed['r8SourceContentSha256'] = '0' * 64
+                else:
+                    changed['r8InputPins']['third_party/android_jar/lib-v33.tar.gz.sha1'] = '0' * 40
+                with self.assertRaises(ValueError):
+                    delivery.check_r8_source_archive(source_data, changed)
+        binary = get(next(item['file'] for item in component['binaries']))
+        for mutation in ('resource', 'class', 'conversion', 'android', 'implementation', 'forms'):
+            with self.subTest(mutation=mutation):
+                changed = copy.deepcopy(record)
+                changed_component = copy.deepcopy(component)
+                if mutation == 'resource':
+                    key = 'META-INF/desugar/d8/lint/compile_api_level_30/desugared_apis_30_1.txt'
+                    changed['resources'][key] = '0' * 64
+                elif mutation == 'class':
+                    changed['classSources']['java/time/TimeConversions.class'] = ('0' * 64, changed['classSources']['java/time/TimeConversions.class'][1])
+                elif mutation == 'conversion':
+                    changed['conversionSha1'] = '0' * 40
+                elif mutation == 'android':
+                    changed['android34Sha1'] = '0' * 40
+                elif mutation == 'implementation':
+                    changed['implementationCommit'] = '0' * 40
+                else:
+                    changed_component['sourceForms'] = changed_component['sourceForms'][:-1]
+                with self.assertRaises(ValueError):
+                    delivery.verify_configuration(changed_component, binary, changed, get)
+        with zipfile.ZipFile(io.BytesIO(binary)) as jar:
+            entries = {name: jar.read(name) for name in jar.namelist() if not name.endswith('/')}
+        entries['java/time/Extra.class'] = b'extra'
+        with self.assertRaises(ValueError):
+            delivery.verify_configuration(component, zip_bytes(entries), record, get)
+        entries = {name: data for name, data in entries.items() if name != 'java/time/Extra.class'}
+        entries['java/time/TimeConversions.class'] = b'changed'
+        with self.assertRaises(ValueError):
+            delivery.verify_configuration(component, zip_bytes(entries), record, get)
 
     def test_real_native_materials(self):
         materials, _ = release.verify_native_sources(self.root / 'native-real.tar.gz',
