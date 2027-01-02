@@ -3,6 +3,7 @@
 #include "stroke-filter.h"
 #include "correction-audit.h"
 #include "scored-decode.h"
+#include "scored-lm.h"
 #include <atomic>
 #include <array>
 #include <cstdint>
@@ -85,6 +86,10 @@ public:
     bool contextualModelActive(const std::string& schema);
     // Owner-only capability read for the selected engine; no session or decode query.
     bool supportsScoredCorrection();
+    // Owner-only Debug neural reranker configuration. Loads or releases the app-private
+    // weight blob; returns the numeric stats array (see ScoredLmStats).
+    std::array<int64_t, 16> configureScoredLm(bool enabled, const std::string& path);
+    std::array<int64_t, 16> scoredLmStats() const;
     // True when the last forced deployment reported failures but left a usable workspace.
     bool deploymentDegraded() const;
     // Strict result for committing a bundled resource transaction; does not create a session.
@@ -203,6 +208,7 @@ private:
         ScoredBindingState state = ScoredBindingState::Unresolved;
     };
     ScoredBindingState resolveScoredDecode();
+    ScoredLm scoredLm_;
     bool correctionRootMatches() const;
     int correctionIndex(int64_t global) const;
     int64_t correctionOriginalIndex(int64_t index) const;

@@ -85,6 +85,7 @@ class DirectRimeEngineOperationsTest {
         override fun clearStartupError() { calls += "clear-error"; startupError = "" }
         override fun refreshSchemas() { calls += "schemas"; onRefresh() }
         override fun resetSlotPresentationCaches() { calls += "reset-slot-caches" }
+        override fun configureScoredLm() {}
     }
 
     private inner class EngineNative : NativeTestDelegate {

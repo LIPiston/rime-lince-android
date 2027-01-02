@@ -10,6 +10,7 @@ import androidx.annotation.Keep
 import androidx.annotation.RequiresApi
 import androidx.core.content.edit
 import androidx.preference.PreferenceManager
+import org.fcitx.fcitx5.android.BuildConfig
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.InputFeedbacks.InputFeedbackMode
 import org.fcitx.fcitx5.android.input.candidates.CandidateIndexBadgeContent
@@ -48,7 +49,8 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
         val spatialTouchEnabled = bool("spatial_touch_enabled", true)
         val predictionLearningEnabled = bool("prediction_learning_enabled", false)
         // Experimental opt-in; the settings entry requires the active engine's private ABI.
-        val scoredLatticeEnabled = bool("scored_lattice_enabled", false)
+        // Debug builds ship a local neural reranker (model stays out of the APK); Release is lean.
+        val scoredLatticeEnabled = bool("scored_lattice_enabled", BuildConfig.DEBUG)
         // librime reads its min_log_level once per process; see DirectRimeEngineLog.
         val rimeEngineLog = bool("rime_engine_log", false)
         val pid = int("pid", 0)

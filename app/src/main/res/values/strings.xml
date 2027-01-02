@@ -1168,7 +1168,7 @@
     <string name="settings_home_stats_summary">近 30 天输入字数与汇总</string>
     <string name="pinyin_auto_correction">自动纠错</string>
     <string name="scored_correction_enabled">增强纠错（实验性）</string>
-    <string name="scored_correction_summary">默认关闭。在支持的引擎上尝试更完整的全拼纠错，可能改变候选顺序；关闭即可恢复原纠错方式。Qwen 长句模型可另行下载，下载后仍需在模型页启用。</string>
+    <string name="scored_correction_summary">Debug 版默认开启本地神经重排（模型不打包进 APK，缺失时自动回退）。在支持的引擎上尝试更完整的全拼纠错，可能改变候选顺序；关闭即可恢复原纠错方式。Qwen 长句模型可另行下载，下载后仍需在模型页启用。</string>
     <string name="pinyin_auto_correction_summary">默认开启，随输入纠错。结合 QWERTY 邻键位置修正漏打、多打和颠倒字母，全拼支持多处误触；最多显示 3 个纠错词，最佳结果在第 2 位，其余从第 7 位开始。纠错词用虚线下划线标记，预输入栏中涉及纠正的字母显示为斜体；选中后才替换。</string>
     <string name="settings_group_keyboard">键盘</string>
     <string name="settings_group_keyboard_summary">尺寸、形态、按键反馈与布局编辑</string>

@@ -16,10 +16,13 @@ set(rime_include "${PREBUILT}/librime/${header_abi}/include")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${rime_include}/rime_api.h")
 file(STRINGS "${rime_include}/rime_api.h" rime_log_handler REGEX "^RIME_API void RimeSetLogHandler\\(")
 
+# The neural reranker is a pure-C++ hot loop; Android Debug adds no -O at all.
+set_source_files_properties(scored-lm.cpp PROPERTIES COMPILE_OPTIONS "-O3;-ffp-contract=off")
+
 if(ANDROID)
     add_library(rime STATIC IMPORTED)
     set_target_properties(rime PROPERTIES IMPORTED_LOCATION "${PREBUILT}/librime/${ANDROID_ABI}/lib/librime.a")
-    add_library(direct-rime SHARED bridge.cpp engine.cpp engine-stroke.cpp engine-correction.cpp engine-audit.cpp scored-decode.cpp stroke-filter.cpp engine-library.cpp leveldb-open.cpp)
+    add_library(direct-rime SHARED bridge.cpp engine.cpp engine-stroke.cpp engine-correction.cpp engine-audit.cpp scored-decode.cpp scored-lm.cpp stroke-filter.cpp engine-library.cpp leveldb-open.cpp)
     target_compile_definitions(direct-rime PRIVATE INPUT_DIAGNOSTICS=$<BOOL:${INPUT_DIAGNOSTICS}>)
     target_include_directories(direct-rime PRIVATE "${PREBUILT}/leveldb/${ANDROID_ABI}/include")
     execute_process(COMMAND "${CMAKE_NM}" --defined-only "${PREBUILT}/leveldb/${ANDROID_ABI}/lib/libleveldb.a"
@@ -68,7 +71,7 @@ if(ANDROID)
     target_link_options(direct-rime PRIVATE "-Wl,--exclude-libs,ALL" "-Wl,-z,max-page-size=16384")
 else()
     enable_testing()
-    add_executable(engine-test engine.cpp engine-stroke.cpp engine-correction.cpp engine-audit.cpp scored-decode.cpp stroke-filter.cpp engine_test.cpp stroke-filter-test.cpp)
+    add_executable(engine-test engine.cpp engine-stroke.cpp engine-correction.cpp engine-audit.cpp scored-decode.cpp scored-lm.cpp stroke-filter.cpp engine_test.cpp stroke-filter-test.cpp)
     target_compile_definitions(engine-test PRIVATE INPUT_DIAGNOSTICS=$<BOOL:${INPUT_DIAGNOSTICS}>)
     target_include_directories(engine-test PRIVATE "${rime_include}")
     if(MSVC)

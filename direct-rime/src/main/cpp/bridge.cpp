@@ -376,6 +376,23 @@ extern "C" JNIEXPORT jlongArray JNICALL JNI_METHOD(operationTiming)(JNIEnv* env,
         return result;
     } catch (const std::exception& e) { error(env, e); return nullptr; }
 }
+namespace {
+jlongArray statsArray(JNIEnv* env, const std::array<int64_t, 16>& values) {
+    jlong data[16];
+    std::copy(values.begin(), values.end(), data);
+    auto result = env->NewLongArray(16);
+    if (result) env->SetLongArrayRegion(result, 0, 16, data);
+    return result;
+}
+}
+extern "C" JNIEXPORT jlongArray JNICALL JNI_METHOD(configureScoredLm)(JNIEnv* env, jobject, jboolean enabled, jstring path) {
+    try { return statsArray(env, instance().configureScoredLm(enabled == JNI_TRUE, string(env, path))); }
+    catch (const std::exception& e) { error(env, e); return nullptr; }
+}
+extern "C" JNIEXPORT jlongArray JNICALL JNI_METHOD(scoredLmStats)(JNIEnv* env, jobject) {
+    try { return statsArray(env, instance().scoredLmStats()); }
+    catch (const std::exception& e) { error(env, e); return nullptr; }
+}
 extern "C" JNIEXPORT jobject JNICALL JNI_METHOD(end)(JNIEnv* env, jobject, jlong generation) {
     try { return snapshot(env, instance().end(generation)); }
     catch (const std::exception& e) { error(env, e); return nullptr; }

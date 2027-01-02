@@ -486,6 +486,15 @@ bool Engine::supportsScoredCorrection() {
     owner();
     return started_ && resolveScoredDecode() == ScoredBindingState::Ready;
 }
+std::array<int64_t, 16> Engine::configureScoredLm(bool enabled, const std::string& path) {
+    owner();
+    scoredLm_.configure(enabled, path);
+    return scoredLmStatsArray(scoredLm_.stats());
+}
+std::array<int64_t, 16> Engine::scoredLmStats() const {
+    owner();
+    return scoredLmStatsArray(scoredLm_.stats());
+}
 Engine::ScoredBindingState Engine::resolveScoredDecode() {
     if (scoredDecode_.state != ScoredBindingState::Unresolved) return scoredDecode_.state;
     ScoredDecodeApi api{};
@@ -683,7 +692,7 @@ void Engine::buildScoredCorrection(const std::string& payload) {
     }
     struct DecodedCandidate {
         std::string spelling, text;
-        double totalWeight = 0.0, spellingCost = 0.0;
+        double totalWeight = 0.0, dictionaryWeight = 0.0, grammarWeight = 0.0, spellingCost = 0.0;
         uint32_t flags = 0;
     };
     std::vector<DecodedCandidate> decoded;
@@ -694,6 +703,8 @@ void Engine::buildScoredCorrection(const std::string& payload) {
         item.spelling.assign(result.strings + candidate.spelling_off, candidate.spelling_len);
         item.text.assign(result.strings + candidate.text_off, candidate.text_len);
         item.totalWeight = candidate.total_weight;
+        item.dictionaryWeight = candidate.dictionary_weight;
+        item.grammarWeight = candidate.grammar_weight;
         item.spellingCost = candidate.spelling_cost;
         item.flags = candidate.flags;
         decoded.push_back(std::move(item));
@@ -705,16 +716,72 @@ void Engine::buildScoredCorrection(const std::string& payload) {
         applyRun();
         return;
     }
+    // Optional local neural rerank (U1) over the same decoded candidates. Missing,
+    // malformed, over-budget or non-finite results fall back atomically to the
+    // legacy total weights; diagnostics stay numeric only.
+    std::vector<double> u1Scores(decoded.size(), 0.0);
+    bool u1Applied = false;
+    if (run.grammarActive == 1 && context.modelActive && scoredLm_.enabled() && scoredLm_.loaded()) {
+        auto& lmStats = scoredLm_.mutableStats();
+        ++lmStats.queries;
+        const auto queryStart = std::chrono::steady_clock::now();
+        std::vector<std::string> texts;
+        std::vector<size_t> textIndices;
+        texts.reserve(decoded.size());
+        textIndices.reserve(decoded.size());
+        for (size_t index = 0; index < decoded.size(); ++index) {
+            const auto found = std::find(texts.begin(), texts.end(), decoded[index].text);
+            if (found == texts.end()) {
+                texts.push_back(decoded[index].text);
+                textIndices.push_back(texts.size() - 1);
+            } else {
+                textIndices.push_back(static_cast<size_t>(found - texts.begin()));
+            }
+        }
+        std::vector<double> localScores;
+        const int scoreCode = scoredLm_.scoreTexts(texts, scoredLmBudgetMs, localScores);
+        bool valid = scoreCode == ScoredLmScoreOk && localScores.size() == texts.size();
+        if (valid) {
+            for (size_t index = 0; index < decoded.size(); ++index)
+                u1Scores[index] = localScores[textIndices[index]];
+            std::vector<ScoredLmCandidate> lmCandidates;
+            lmCandidates.reserve(decoded.size());
+            for (const auto& candidate : decoded) {
+                ScoredLmCandidate item;
+                item.totalWeight = candidate.totalWeight;
+                item.dictionaryWeight = candidate.dictionaryWeight;
+                item.grammarWeight = candidate.grammarWeight;
+                item.spellingCost = candidate.spellingCost;
+                lmCandidates.push_back(item);
+            }
+            std::vector<double> totals;
+            valid = unifiedTotals(lmCandidates, u1Scores, totals) && totals.size() == decoded.size();
+            if (valid) {
+                u1Scores.swap(totals);
+                u1Applied = true;
+                ++lmStats.applied;
+            }
+        }
+        lmStats.lastQueryUs = std::chrono::duration_cast<std::chrono::microseconds>(
+            std::chrono::steady_clock::now() - queryStart).count();
+        if (!u1Applied) {
+            ++lmStats.fallbacks;
+            if (scoreCode == ScoredLmScoreBudget) ++lmStats.budgetFallbacks;
+            else ++lmStats.invalidFallbacks;
+        }
+    }
     // Reuse exactly the legacy competition, dedupe, protection, and finalize rules.
     std::map<std::string, double> primaryScores;
-    for (const auto& candidate : decoded) {
-        if (candidate.spelling == context.original) continue;
+    for (size_t index = 0; index < decoded.size(); ++index) {
+        const auto& candidate = decoded[index];
+        if (!u1Applied && candidate.spelling == context.original) continue;
         const bool secondary = (candidate.flags & LINCE_SCORED_CAND_SECONDARY) != 0;
         std::optional<double> primaryScore;
         const auto known = primaryScores.find(candidate.spelling);
         if (known != primaryScores.end()) primaryScore = known->second;
+        const double weight = u1Applied ? u1Scores[index] : candidate.totalWeight;
         const auto accepted = considerCorrectionCandidate(context, candidate.spelling,
-            candidate.text, candidate.totalWeight, candidate.spellingCost, secondary, primaryScore);
+            candidate.text, weight, candidate.spellingCost, secondary, primaryScore);
         if (accepted) {
             ++run.accepted;
             if (!secondary) primaryScores.emplace(candidate.spelling, *accepted);

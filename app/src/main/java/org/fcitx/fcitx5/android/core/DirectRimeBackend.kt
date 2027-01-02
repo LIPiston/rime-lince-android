@@ -63,8 +63,41 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
     private val correctionPreferenceListener = ManagedPreference.OnChangeListener<Boolean> { _, _ ->
         engineScope.launch {
             correctionJob?.cancel()
+            configureScoredLmOnOwner()
             if (started && !maintenance) act(20)
         }
+    }
+    private var lastScoredLmQueries = -1L
+    private fun scoredLmPath() = File(context.filesDir, "scored-lm/u1-lm.bin")
+    /** Numeric-only; never logs the model path, candidate text or raw input. */
+    private fun scoredLmLog(event: String, stats: LongArray): String {
+        if (stats.size < 16) return "scored_lm event=$event stats=absent"
+        return "scored_lm event=$event enabled=${stats[0]} loaded=${stats[1]} reason=${stats[2]} " +
+            "bytes=${stats[3]} load_us=${stats[4]} rss_before_kb=${stats[5]} rss_after_kb=${stats[6]} " +
+            "queries=${stats[7]} applied=${stats[8]} fallbacks=${stats[9]} budget=${stats[10]} " +
+            "invalid=${stats[11]} query_us=${stats[12]} infer_us=${stats[13]} texts=${stats[14]} nodes=${stats[15]}"
+    }
+    private fun configureScoredLmOnOwner() {
+        if (!started) return
+        val enabled = !directBootMode && AppPrefs.isInitialized() &&
+            AppPrefs.getInstance().internal.scoredLatticeEnabled.getValue()
+        val stats = try {
+            Native.configureScoredLm(enabled, if (enabled) scoredLmPath().absolutePath else "")
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return
+        }
+        lastScoredLmQueries = stats.getOrElse(7) { 0L }
+        if (BuildConfig.DEBUG) Logx.i(LogTag.RimeInputTiming, scoredLmLog("configure", stats))
+    }
+    private fun logScoredLmQuery() {
+        if (!BuildConfig.DEBUG) return
+        val stats = try { Native.scoredLmStats() } catch (_: Exception) { return }
+        val queries = stats.getOrElse(7) { 0L }
+        if (queries <= 0L || queries == lastScoredLmQueries) return
+        lastScoredLmQueries = queries
+        Logx.i(LogTag.RimeInputTiming, scoredLmLog("query", stats))
     }
     override suspend fun supportsScoredCorrection(): Boolean = onOwner {
         if (directBootMode || !started || maintenance) return@onOwner false
@@ -274,6 +307,7 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
             override fun clearStartupError() { startupError = "" }
             override fun refreshSchemas() = this@DirectRimeBackend.refreshSchemas()
             override fun resetSlotPresentationCaches() = this@DirectRimeBackend.resetEngineSlotPresentationCaches()
+            override fun configureScoredLm() = this@DirectRimeBackend.configureScoredLmOnOwner()
         },
     )
     @Volatile private var started = false
@@ -744,6 +778,7 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
         val before = CandidateActionContext(previous.generation, publicationState.candidateVersion)
         return interactivePriority.run {
             Native.scoredCorrection(previous.generation, previous.revision, payload).also {
+                logScoredLmQuery()
                 publish(it, forceCandidates = false)
                 if (it.ready && it.generation == inputSession)
                     publicationState.recordCorrectionTransition(before, it.generation)

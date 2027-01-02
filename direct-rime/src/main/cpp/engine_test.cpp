@@ -2539,6 +2539,160 @@ ScoredDecodeApi scoredFakeResolveImpl(ScoredFakeBindingState& state, bool primar
 ScoredDecodeApi scoredFakeResolveA() { return scoredFakeResolveImpl(scoredFakeA, true); }
 ScoredDecodeApi scoredFakeResolveB() { return scoredFakeResolveImpl(scoredFakeB, false); }
 
+uint64_t scoredLmFixtureChecksum(const std::vector<uint8_t>& data) {
+    uint64_t value = 1469598103934665603ull;
+    for (const uint8_t byte : data) { value ^= byte; value *= 1099511628211ull; }
+    return value;
+}
+
+// Deterministic zero-weight RLU1 fixture: every head logit equals the per-token bias,
+// so scores are exactly -n*log(5483) when the bias map is empty. Only test code builds it.
+std::vector<uint8_t> scoredLmFixtureBlob(const std::vector<uint32_t>& codepoints,
+                                         const std::map<uint32_t, float>& headBias) {
+    constexpr uint32_t hidden = 256, layers = 3, vocab = 5483, input = 768;
+    std::vector<uint8_t> payload;
+    const auto appendZeros = [&](size_t count) { payload.resize(payload.size() + count); };
+    const auto appendF32 = [&](float value) {
+        const size_t offset = payload.size();
+        payload.resize(offset + 4);
+        std::memcpy(payload.data() + offset, &value, 4);
+    };
+    const auto appendI32 = [&](int32_t value) {
+        const size_t offset = payload.size();
+        payload.resize(offset + 4);
+        std::memcpy(payload.data() + offset, &value, 4);
+    };
+    const auto appendU32 = [&](uint32_t value) {
+        const size_t offset = payload.size();
+        payload.resize(offset + 4);
+        std::memcpy(payload.data() + offset, &value, 4);
+    };
+    appendZeros(static_cast<size_t>(vocab) * hidden);
+    auto entries = codepoints;
+    std::sort(entries.begin(), entries.end());
+    entries.erase(std::unique(entries.begin(), entries.end()), entries.end());
+    for (const uint32_t cp : entries) appendU32(cp);
+    for (size_t i = 0; i < entries.size(); ++i) appendU32(static_cast<uint32_t>(3 + i));
+    const auto appendWeight = [&](uint32_t outputs, bool head) {
+        appendZeros(static_cast<size_t>(outputs) * hidden);
+        for (uint32_t j = 0; j < outputs; ++j) appendF32(1.0f);
+        for (uint32_t j = 0; j < outputs; ++j) {
+            const auto found = head ? headBias.find(j) : headBias.end();
+            appendF32(found == headBias.end() ? 0.0f : found->second);
+        }
+        for (uint32_t j = 0; j < outputs; ++j) appendI32(0);
+    };
+    appendWeight(input, false);
+    for (uint32_t layer = 0; layer < layers; ++layer) {
+        if (layer > 0) appendWeight(input, false);
+        appendWeight(input, false);
+    }
+    appendWeight(vocab, true);
+
+    std::vector<uint8_t> header(64, 0);
+    const auto setU32 = [&](size_t offset, uint32_t value) {
+        std::memcpy(header.data() + offset, &value, 4);
+    };
+    const auto setU64 = [&](size_t offset, uint64_t value) {
+        std::memcpy(header.data() + offset, &value, 8);
+    };
+    std::memcpy(header.data(), "RLU1", 4);
+    setU32(4, 1); setU32(8, hidden); setU32(12, layers); setU32(16, vocab);
+    setU32(20, input); setU32(24, 129);
+    setU32(28, static_cast<uint32_t>(entries.size()));
+    setU64(40, header.size() + payload.size());
+    setU64(48, scoredLmFixtureChecksum(payload));
+    const float embScale = 1.0f;
+    std::memcpy(header.data() + 56, &embScale, 4);
+    std::vector<uint8_t> blob = header;
+    blob.insert(blob.end(), payload.begin(), payload.end());
+    return blob;
+}
+
+void testScoredLmContract() {
+    TemporaryDirectory dir;
+    const auto good = dir.path() / "u1-good.bin";
+    const auto missing = dir.path() / "u1-missing.bin";
+    const auto malformed = dir.path() / "u1-malformed.bin";
+    const auto corrupt = dir.path() / "u1-corrupt.bin";
+    const auto blob = scoredLmFixtureBlob({0x4F60, 0x4EEC, 0x597D}, {});
+    {
+        std::ofstream(good, std::ios::binary).write(
+            reinterpret_cast<const char*>(blob.data()), static_cast<std::streamsize>(blob.size()));
+        std::ofstream(malformed, std::ios::binary) << "RLU1";
+        auto damaged = blob;
+        damaged.back() ^= 0x5A;
+        std::ofstream(corrupt, std::ios::binary).write(
+            reinterpret_cast<const char*>(damaged.data()), static_cast<std::streamsize>(damaged.size()));
+    }
+    direct_rime::ScoredLm empty;
+    std::vector<double> scores;
+    CHECK(empty.scoreTexts({"你好"}, 20, scores) == direct_rime::ScoredLmScoreNotLoaded);
+    empty.configure(false, "");
+    CHECK(!empty.enabled() && !empty.loaded());
+    CHECK(empty.stats().loadReason == direct_rime::ScoredLmLoadDisabled);
+    empty.configure(true, missing.string());
+    CHECK(!empty.loaded() && empty.stats().loadReason == direct_rime::ScoredLmLoadMissing);
+    empty.configure(true, malformed.string());
+    CHECK(!empty.loaded() && empty.stats().loadReason == direct_rime::ScoredLmLoadMalformed);
+    empty.configure(true, corrupt.string());
+    CHECK(!empty.loaded() && empty.stats().loadReason == direct_rime::ScoredLmLoadChecksum);
+    empty.configure(true, good.string());
+    CHECK(empty.loaded() && empty.stats().loadReason == direct_rime::ScoredLmLoadOk);
+    CHECK(empty.stats().modelBytes == static_cast<int64_t>(blob.size()));
+    CHECK(empty.scoreTexts({"你好"}, 20, scores) == direct_rime::ScoredLmScoreOk);
+    CHECK(scores.size() == 1);
+    const double expected = -2.0 * std::log(5483.0);
+    CHECK(std::fabs(scores[0] - expected) < 1e-3);
+    CHECK(empty.stats().lastTexts == 1 && empty.stats().lastNodes >= 3);
+    CHECK(empty.scoreTexts({"你好"}, 0, scores) == direct_rime::ScoredLmScoreBudget);
+    CHECK(empty.scoreTexts({std::string(1, static_cast<char>(0xFF))}, 20, scores) ==
+          direct_rime::ScoredLmScoreInvalid);
+    CHECK(empty.scoreTexts({}, 20, scores) == direct_rime::ScoredLmScoreOk && scores.empty());
+    const auto statsArray = direct_rime::scoredLmStatsArray(empty.stats());
+    CHECK(statsArray.size() == 16 && statsArray[1] == 1 && statsArray[3] ==
+          static_cast<int64_t>(blob.size()));
+    // Reloading the same path reuses the buffer; a different path reloads.
+    empty.configure(true, good.string());
+    CHECK(empty.stats().loadUs == 0 && empty.loaded());
+    // U1 anchoring, Phrase preservation, edit term and range fallback.
+    {
+        std::vector<direct_rime::ScoredLmCandidate> candidates = {
+            {.totalWeight = -2.0, .dictionaryWeight = -1.0, .grammarWeight = -1.0, .spellingCost = 0.0},
+            {.totalWeight = -2.0, .dictionaryWeight = -1.0, .grammarWeight = -1.0, .spellingCost = 0.5},
+            {.totalWeight = -1.5, .dictionaryWeight = -1.5, .grammarWeight = 0.0, .spellingCost = 0.0},
+        };
+        std::vector<double> scores = {0.0, 2.0, 100.0};
+        std::vector<double> totals;
+        CHECK(direct_rime::unifiedTotals(candidates, scores, totals));
+        CHECK(totals.size() == 3);
+        // Sentence grammar stays mean-preserving (-1 each); Phrase keeps dictionary exactly.
+        CHECK(std::fabs(totals[0] - (-2.1)) < 1e-9);
+        CHECK(std::fabs(totals[1] - (-2.15)) < 1e-9);
+        CHECK(std::fabs(totals[2] - (-1.5)) < 1e-9);
+        CHECK(totals[0] <= 0.0 && totals[1] <= 0.0 && totals[2] <= 0.0);
+        // A Phrase candidate ignores its LM score; a Sentence score must be finite.
+        scores[2] = std::numeric_limits<double>::quiet_NaN();
+        CHECK(direct_rime::unifiedTotals(candidates, scores, totals));
+        scores[2] = 0.0;
+        scores[0] = std::numeric_limits<double>::quiet_NaN();
+        CHECK(!direct_rime::unifiedTotals(candidates, scores, totals));
+        scores[0] = 0.0;
+        candidates[0].totalWeight = std::numeric_limits<double>::infinity();
+        CHECK(!direct_rime::unifiedTotals(candidates, scores, totals));
+        candidates[0].totalWeight = -2.0;
+        // A positive total after anchoring uses the original total fallback, never crashes.
+        candidates[0] = {.totalWeight = -0.001, .dictionaryWeight = -0.001,
+                         .grammarWeight = -0.001, .spellingCost = 0.0};
+        candidates[1] = {.totalWeight = -3.0, .dictionaryWeight = -1.0,
+                         .grammarWeight = -2.0, .spellingCost = 0.0};
+        scores = {-100.0, 100.0};
+        candidates.pop_back();
+        CHECK(direct_rime::unifiedTotals(candidates, scores, totals));
+        CHECK(totals[0] <= 0.0 && totals[1] <= 0.0);
+    }
+}
+
 void testScoredDecodeContract() {
     TemporaryDirectory dir;
     const auto shared = dir.path() / "shared";
@@ -3130,6 +3284,58 @@ void testScoredDecodeContract() {
     runScored(engine, makePayload("numenhao", legacyPayload, true));
     assertLegacyFallback(engine, activeLegacyBaseline, ScoredFallbackResultInvalid);
     CHECK(scoredFakeA.queryCalls == 5 && scoredFakeA.freeCalls == 5);
+
+    // U1 local reranker: missing model keeps the legacy path; a loaded synthetic model
+    // enables include_raw, while Phrase candidates stay on dictionary and stats stay numeric.
+    const auto lmPath = dir.path() / "u1-synthetic.bin";
+    {
+        const auto blob = scoredLmFixtureBlob({0x4F60, 0x4EEC, 0x597D}, {});
+        std::ofstream(lmPath, std::ios::binary).write(
+            reinterpret_cast<const char*>(blob.data()), static_cast<std::streamsize>(blob.size()));
+    }
+    auto lmStats = engine.configureScoredLm(false, "");
+    CHECK(lmStats[0] == 0 && lmStats[1] == 0 && lmStats[2] == direct_rime::ScoredLmLoadDisabled);
+    lmStats = engine.configureScoredLm(true, (dir.path() / "u1-absent.bin").string());
+    CHECK(lmStats[0] == 1 && lmStats[1] == 0 && lmStats[2] == direct_rime::ScoredLmLoadMissing);
+    lmStats = engine.configureScoredLm(true, lmPath.string());
+    CHECK(lmStats[1] == 1 && lmStats[2] == direct_rime::ScoredLmLoadOk && lmStats[3] > 0);
+    // Raw-spelling candidate is skipped by the legacy path but admitted by U1 include_raw.
+    freshEditor(engine);
+    scoredFakeCandidates = {{"numenhao", "你们好", -2, -2, 0, 0, 0}};
+    scoredFakeGrammarActive = 1;
+    runScored(engine, makePayload("numenhao", legacyPayload, true));
+    lmStats = engine.scoredLmStats();
+    CHECK(engine.correctionDiagnostics().scoredFallback == 0);
+    CHECK(engine.correctionDiagnostics().scoredAccepted == 1);
+    CHECK(EngineCorrectionTestPeer::correctionCount(engine) >= 1);
+    CHECK(lmStats[7] >= 1 && lmStats[8] >= 1 && lmStats[13] >= 0);
+    // Disabling the model restores the legacy skip; the same raw candidate is not admitted.
+    engine.configureScoredLm(false, "");
+    freshEditor(engine);
+    scoredFakeCandidates = {{"numenhao", "你们好", -2, -2, 0, 0, 0}};
+    scoredFakeGrammarActive = 1;
+    runScored(engine, makePayload("numenhao", legacyPayload, true));
+    CHECK(engine.correctionDiagnostics().scoredFallback == 0);
+    CHECK(engine.correctionDiagnostics().scoredAccepted == 0);
+    CHECK(EngineCorrectionTestPeer::correctionCount(engine) == 0);
+    // A secondary candidate may never take original position 0 even when its total would win.
+    engine.configureScoredLm(true, lmPath.string());
+    freshEditor(engine);
+    scoredFakeCandidates = {{"numenhao", "原始首选", -2, -2, 0, 0, LINCE_SCORED_CAND_SECONDARY}};
+    scoredFakeGrammarActive = 1;
+    runScored(engine, makePayload("numenhao", legacyPayload, true));
+    CHECK(engine.correctionDiagnostics().scoredFallback == 0);
+    CHECK(engine.correctionDiagnostics().scoredAccepted == 0);
+    // A missing blob after enabling falls back without attempting inference.
+    engine.configureScoredLm(true, (dir.path() / "u1-gone.bin").string());
+    const auto queriesBefore = engine.scoredLmStats()[7];
+    freshEditor(engine);
+    scoredFakeCandidates = {{"numenhao", "你们好", -2, -2, 0, 0, 0}};
+    scoredFakeGrammarActive = 1;
+    runScored(engine, makePayload("numenhao", legacyPayload, true));
+    CHECK(engine.correctionDiagnostics().scoredFallback == 0);
+    CHECK(engine.correctionDiagnostics().scoredAccepted == 0);
+    CHECK(engine.scoredLmStats()[7] == queriesBefore);
     engine.stop();
 }
 void testContextualModelDetection() {
@@ -4658,6 +4864,7 @@ int main(int argc, char** argv) {
         testSettingsSessionPreservesEditorGenerationAndRejectsActiveEditors();
         testRawInputRespectsPrivacyBoundary(); testCandidateUsageObservation(); testCorrectionCoverageRules(); testCorrectionCoverageAudit(); testCorrectionMenu();
         testScoredDecodeContract();
+        testScoredLmContract();
         testContextualModelDetection(); testContextualModelCorrectionPolicy();
         testRelaxUnsegmentableProbeContract();
         testStrokeContract();

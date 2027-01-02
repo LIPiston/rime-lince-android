@@ -42,6 +42,7 @@ internal class DirectRimeEngineOperations(
         fun clearStartupError()
         fun refreshSchemas()
         fun resetSlotPresentationCaches()
+        fun configureScoredLm()
     }
 
     var activeSelection = RimeEngineSelection.Builtin
@@ -295,6 +296,7 @@ internal class DirectRimeEngineOperations(
             Native.start(shared().absolutePath, config.user.absolutePath, versionName,
                 fullCheck = fullCheck, minLogLevel = DirectRimeEngineLog.minLevel())
             owner.started = true
+            owner.configureScoredLm()
         }
         // No CE metadata or bundle IO before first unlock. External engines keep their own
         // profiles; only recover an interrupted local file transaction before opening one.
@@ -311,6 +313,7 @@ internal class DirectRimeEngineOperations(
                 Native.start(shared().absolutePath, config.user.absolutePath, versionName,
                     fullCheck = fullCheck || changed, minLogLevel = DirectRimeEngineLog.minLevel())
                 owner.started = true
+                owner.configureScoredLm()
             },
             stop = { Native.stop(); owner.started = false },
             verify = { manifest, firstInstall ->

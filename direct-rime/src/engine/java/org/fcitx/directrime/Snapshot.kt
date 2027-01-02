@@ -159,6 +159,13 @@ internal object Native {
     external fun contextualModelActive(schema: String): Boolean
     /** Selected engine has all three private scored-decode symbols and the supported ABI. */
     external fun supportsScoredCorrection(): Boolean
+    /**
+     * Debug-only local neural reranker. Loads an app-private RLU1 blob when [enabled];
+     * returns the fixed 16-slot numeric stats array. Never accepts or returns user text.
+     */
+    external fun configureScoredLm(enabled: Boolean, path: String): LongArray
+    /** Numeric-only reranker counters/timings for the latest query. */
+    external fun scoredLmStats(): LongArray
     external fun deploy(): Boolean
     /** Strict deployment result without creating an editor session or consuming an input epoch. */
     external fun deploymentSucceeded(): Boolean
