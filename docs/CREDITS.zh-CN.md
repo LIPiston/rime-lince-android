@@ -2,7 +2,7 @@
 
 导航：[文档索引](DOCUMENTATION.zh-CN.md) · [许可审计](LICENSE_AUDIT.zh-CN.md) · [发行规则](RULES.zh-CN.md#许可签名与发行)
 
-更新日期：2026-12-31。本文列出作者、许可、来源及包内声明；资源明细见固定子模块的 [Credits.md](../rime/rime-lince/others/docs/Credits.md)。
+更新日期：2027-01-02。本文列出作者、许可、来源及包内声明；资源明细见固定子模块的 [Credits.md](../rime/rime-lince/others/docs/Credits.md)。
 
 ## 贡献者说明
 
@@ -65,11 +65,11 @@ Android 前端及其修改沿用 [LGPL-2.1-or-later](../LICENSE)。Android 侧�
 
 ## 原生组件
 
-本表记录锁定 SDK 的组件许可种类；实际版权人、双重许可选项和免责声明以随 SDK 提供的完整文本为准。[显示元数据](../app/licenses/libraries)不替代源码清单，SDK 升级时须同时核对。
+当前 SDK 为 [LIPiston/librime 的 android-sdk-20270102-1](https://github.com/LIPiston/librime/releases/tag/android-sdk-20270102-1)，源码提交 `a8159a3abe5242fa28daaf99a108322b5c2f966e`，基于上游 librime 1.19.2 `4e056fe1ee3bf55b92c53835f661919c499e98c2`，继承 [SandyYuR/librime](https://github.com/SandyYuR/librime) 的 Android 适配。本表记录锁定 SDK 的组件许可种类；实际版权人、双重许可选项和免责声明以随 SDK 提供的完整文本为准。[显示元数据](../app/licenses/libraries)不替代源码清单，SDK 升级时须同时核对。
 
 | 组件 | 许可 | SDK 声明位置（相对 `native/rime-sdk/licenses/`） |
 | --- | --- | --- |
-| [librime](https://github.com/rime/librime)／[下游 Android 适配](https://github.com/SandyYuR/librime) | BSD-3-Clause | `librime-LICENSE` |
+| [librime](https://github.com/rime/librime)／[当前 Android SDK](https://github.com/LIPiston/librime)／[原 Android 适配](https://github.com/SandyYuR/librime) | BSD-3-Clause | `librime-LICENSE` |
 | [librime-lua](https://github.com/hchunhui/librime-lua) | BSD-3-Clause | `librime-lua/LICENSE` |
 | [librime-octagram](https://github.com/lotem/librime-octagram) | BSD-3-Clause | `librime-octagram/LICENSE` |
 | [librime-predict-leveldb](https://github.com/fxliang/librime-predict-leveldb) | BSD-3-Clause | `librime-predict/LICENSE` |

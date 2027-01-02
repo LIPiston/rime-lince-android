@@ -23,7 +23,7 @@ Windows 使用 `gradlew.bat` 与 Python 3；无 Bash 时先初始化子模块，
 
 | 资产 | 来源与说明 |
 | --- | --- |
-| SDK | [rime-sdk.lock.json](../../native/rime-sdk.lock.json) 固定 [SandyYuR/librime](https://github.com/SandyYuR/librime) tag／commit／SHA-256；`prepareRimeSdk` 校验解包至 `native/rime-sdk/`（缓存于 `GRADLE_USER_HOME/caches/rime-sdk/`）。 |
+| SDK | [rime-sdk.lock.json](../../native/rime-sdk.lock.json) 固定 [LIPiston/librime](https://github.com/LIPiston/librime) 正式四 ABI 版本 `android-sdk-20270102-1`（`a8159a3abe5242fa28daaf99a108322b5c2f966e`，上游 librime 1.19.2 `4e056fe1ee3bf55b92c53835f661919c499e98c2`）与 ZIP SHA-256；`prepareRimeSdk` 校验解包至 `native/rime-sdk/`（缓存于 `GRADLE_USER_HOME/caches/rime-sdk/`）。Android 适配继承自 [SandyYuR/librime](https://github.com/SandyYuR/librime)。 |
 | 预设 | `native/rime-prelude` 提供共享标点与按键预设。 |
 | 方案资源 | `rime/rime-lince` Gitlink 当前为 `72c05601a6507b353da4dfb100721c7653b10a8a`，[bundle-policy.json](../../rime/bundle-policy.json) 基线 `resourceEpoch` 为 `30`。当前方案节点见[方案与资源节点](../architecture/backend/schemas.md)。 |
 | 英语词库 | 固定 SCOWL 输出，见 `rime/rime-lince/others/docs/English-Dictionary.md`（与 `SCOWL-Copyright.txt` 随 APK 打包）。 |
