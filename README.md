@@ -12,7 +12,7 @@
 - **双拼预编辑开关**：双拼默认显示实际按键原码（如 `yr ui bm ma`）；在“日常输入 → 方案与开关 → 方案开关”开启“双拼显示拼音编码”后显示对应全拼（`yuan shi bian ma`）。共享选择，仅影响双拼内容。
 - **混输、反查与符号**：支持简繁转换和 Emoji；26 键方案提供中英文混输和部件拆字反查，拼音状态下可配合大小写锁定输入「周五给 Alex 发 PDF」。紧凑布局的英文使用中英切换。
 - **整段自动纠错**：26 键全拼与双拼默认开启自动纠错（可在设置中关闭）。支持误触、漏打、多打与字母颠倒（如 `mekiyou → meiyou`），纠错词按词句分数与编辑代价参与候选竞争，最多 3 个；候选以虚线下划线标记，预输入涉及纠正的字母显示斜体。实现边界见[输入纠错](docs/native/README.md#输入纠错)。
-- **实验性增强纠错**：由 [LIPiston/librime](https://github.com/LIPiston/librime) 正式四 ABI SDK（`android-sdk-20270102-1`）提供 scored decoder，活动引擎在“输入与纠错”中显示“增强纠错（实验性）”开关；`scored_lattice_enabled` 在 Release 默认关闭、Debug 默认开启，引擎不支持时开关隐藏并回退现有纠错路径。可选纯 C++ `U1` 神经重排（`u1-lm.bin`，4.15 MB，零 `libonnxruntime.so`）不随 APK 打包，放入应用私有 `files/scored-lm/u1-lm.bin` 才加载，缺失时无缝回退 `.gram`；模型见 [lince-ime-models](https://github.com/LIPiston/lince-ime-models/releases)。Qwen 长句 `.gram` 模型继续按需下载，不随 APK 内置。
+- **实验性增强纠错**：由 [LIPiston/librime](https://github.com/LIPiston/librime) 正式四 ABI SDK（`android-sdk-20270102-1`）提供 scored decoder，活动引擎在“输入与纠错”中显示“增强纠错（实验性）”开关；`scored_lattice_enabled` 在 Release 默认关闭、Debug 默认开启，引擎不支持时开关隐藏并回退现有纠错路径。可选纯 C++ `U1` 神经重排（`u1-lm.bin`，4.15 MB，零 `libonnxruntime.so`）不随 APK 打包，放入应用私有 `files/scored-lm/u1-lm.bin` 才加载，缺失时无缝回退 `.gram`；模型见 [lince-ime-models v2.2.0](https://github.com/LIPiston/lince-ime-models/releases/tag/v2.2.0)（SHA-256 `4ca5ee2d8e2b9c6e5f09e3dce394b7dc05561edfa588a515795c557df6c71b9d`）。Qwen 长句 `.gram` 模型继续按需下载，不随 APK 内置。
 - **离线联想与个人上下文偏好**：内置离线联想，中文上屏后提供接续词，退格可收起联想并直接删字，右侧叉号可收起联想。支持默认关闭的个人联想学习、默认开启且仅在同音同码候选间生效的本机个人上下文偏好（可在“智能增强”中清空；见[个人上下文候选定序](docs/architecture/backend/rerank.md)）与按需下载的 Qwen 长句模型。
 - **候选展开动画**：展开／收起采用右／左箭头，左侧滑入不透明抽屉覆盖键盘、底层键盘不渐隐；26 键翻页按钮自退格／回车处向上弹出，九键退格键带翻页键自顶部同步落至回车上方。
 - **主题与布局**：默认使用 Material 主题（浅色／深色跟随系统，不覆盖已有用户的选择），支持自定义键盘布局与配色、单手与悬浮键盘。
