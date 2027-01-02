@@ -48,7 +48,7 @@ abstract class ClipboardAdapter(
         private val thumbnailCache = object : LruCache<String, Bitmap>(24) {}
         private val cnMainlandMobilePattern = Regex("^1[3-9]\\d{9}$")
 
-        private val diffCallback = object : DiffUtil.ItemCallback<ClipboardEntry>() {
+        internal val diffCallback = object : DiffUtil.ItemCallback<ClipboardEntry>() {
             override fun areItemsTheSame(
                 oldItem: ClipboardEntry,
                 newItem: ClipboardEntry
@@ -60,8 +60,25 @@ abstract class ClipboardAdapter(
                 oldItem: ClipboardEntry,
                 newItem: ClipboardEntry
             ): Boolean {
-                return oldItem == newItem
+                return sameRenderedContent(oldItem, newItem)
             }
+        }
+
+        /**
+         * [ClipboardEntry.timestamp] only orders rows; tapping an entry bumps it via markUsed
+         * without changing any rendered field. Treating that as a content change dispatches
+         * onChanged after onMoved, which rebinds the card (cancelling/reloading thumbnails) and
+         * makes StaggeredGridLayoutManager invalidate spans and relayout again.
+         */
+        internal fun sameRenderedContent(oldItem: ClipboardEntry, newItem: ClipboardEntry): Boolean {
+            return oldItem.text == newItem.text &&
+                oldItem.originalText == newItem.originalText &&
+                oldItem.originalRootUri == newItem.originalRootUri &&
+                oldItem.pinned == newItem.pinned &&
+                oldItem.type == newItem.type &&
+                oldItem.source == newItem.source &&
+                oldItem.deleted == newItem.deleted &&
+                oldItem.sensitive == newItem.sensitive
         }
 
         /**

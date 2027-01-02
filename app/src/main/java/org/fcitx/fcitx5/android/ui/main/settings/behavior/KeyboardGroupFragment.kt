@@ -10,6 +10,7 @@ import org.fcitx.fcitx5.android.utils.copyBoundedTo
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 
 import android.content.Intent
+import android.content.SharedPreferences
 import android.net.Uri
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.fragment.app.activityViewModels
@@ -21,6 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.fcitx.fcitx5.android.R
+import org.fcitx.fcitx5.android.data.HapticAmplitudeAvailability
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.prefs.ManagedPreferenceFragment
 import org.fcitx.fcitx5.android.data.prefs.ManagedPreferenceUi
@@ -29,6 +31,7 @@ import org.fcitx.fcitx5.android.input.config.ConfigProviders
 import org.fcitx.fcitx5.android.input.keyboard.NumericLayoutResolver
 import org.fcitx.fcitx5.android.input.config.UserConfigFiles
 import org.fcitx.fcitx5.android.ui.main.MainViewModel
+import org.fcitx.fcitx5.android.ui.main.settings.TwinSeekBarPreference
 import org.fcitx.fcitx5.android.ui.main.settings.group.SettingsGroupAction
 import org.fcitx.fcitx5.android.ui.main.settings.group.SettingsGroupSpecs
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.data.LayoutDataManager
@@ -50,6 +53,20 @@ class KeyboardGroupFragment : ManagedPreferenceFragment(AppPrefs.getInstance().k
     private var webEditorBridgePreference: Preference? = null
     private var numericLayoutOverridePreference: Preference? = null
     private var customKeySoundPreference: Preference? = null
+    private var vibrationAmplitudePreference: TwinSeekBarPreference? = null
+
+    private val feedbackPreferenceListener =
+        SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            val keyboard = AppPrefs.getInstance().keyboard
+            if (key == keyboard.hapticOnKeyPress.key ||
+                key == keyboard.buttonPressVibrationMilliseconds.key ||
+                key == keyboard.buttonLongPressVibrationMilliseconds.key
+            ) {
+                // Reasons can change without isEnabled changing (both HapticDisabled and
+                // DurationDefault keep the row disabled), so refresh the summary explicitly.
+                vibrationAmplitudePreference?.notifySummaryChanged()
+            }
+        }
 
     private val customKeySoundLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -113,6 +130,16 @@ class KeyboardGroupFragment : ManagedPreferenceFragment(AppPrefs.getInstance().k
                 R.string.custom_key_sound,
                 buildCustomKeySoundSummary()
             ) { showCustomKeySoundDialog() }
+
+            val keyboard = AppPrefs.getInstance().keyboard
+            findPreference<TwinSeekBarPreference>(keyboard.buttonPressVibrationAmplitude.key)?.apply {
+                vibrationAmplitudePreference = this
+                summaryProvider = Preference.SummaryProvider<TwinSeekBarPreference> { preference ->
+                    HapticAmplitudeAvailability.currentBlocker()?.let {
+                        preference.context.getString(it.messageRes)
+                    } ?: TwinSeekBarPreference.SimpleSummaryProvider.provideSummary(preference)
+                }
+            }
         }
 
         if (group == GROUP_TOOLBAR) {
@@ -144,12 +171,23 @@ class KeyboardGroupFragment : ManagedPreferenceFragment(AppPrefs.getInstance().k
         }
         if (group == GROUP_FEEDBACK) {
             customKeySoundPreference?.summary = buildCustomKeySoundSummary()
+            preferenceManager.sharedPreferences
+                ?.registerOnSharedPreferenceChangeListener(feedbackPreferenceListener)
+            vibrationAmplitudePreference?.notifySummaryChanged()
         }
         if (group == GROUP_EDITORS) {
             updateTextLayoutManagerSummary()
             numericLayoutOverridePreference?.summary = buildNumericLayoutOverrideSummary()
             updateWebEditorBridgeStatus()
         }
+    }
+
+    override fun onPause() {
+        if (group == GROUP_FEEDBACK) {
+            preferenceManager.sharedPreferences
+                ?.unregisterOnSharedPreferenceChangeListener(feedbackPreferenceListener)
+        }
+        super.onPause()
     }
 
     // ---- helpers ----

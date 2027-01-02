@@ -27,6 +27,9 @@
     <string name="button_press">短按</string>
     <string name="button_long_press">长按</string>
     <string name="button_vibration_amplitude">按键振动幅度</string>
+    <string name="button_vibration_amplitude_unavailable_device">当前设备不支持调节振动幅度，只能使用系统默认强度</string>
+    <string name="button_vibration_amplitude_unavailable_haptic_disabled">按键振动已关闭；开启「按键时振动」后可调节幅度</string>
+    <string name="button_vibration_amplitude_unavailable_duration_default">需先将「按键振动时长」设为非零时长（当前为系统默认）</string>
     <string name="add">添加</string>
     <string name="edit">编辑</string>
     <string name="edit_color">编辑颜色</string>
