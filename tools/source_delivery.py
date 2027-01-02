@@ -19,15 +19,15 @@ ROOT = Path(__file__).resolve().parents[1]
 
 # Verified against the cached official ZIP selected by native/rime-sdk.lock.json.
 SDK_PROVENANCE = {
-    'commit': 'a0d695cce223efb8ee21b8f14cf08fbbb507bcbe',
-    'archiveSha256': 'c42cdc2276715a50526de926d2259c84de714800221c8da6562d045d500c4da3',
-    'coreSourceSha256': '6b01728c172d0628739453ab555a001953472f28b6191c4d621e6cfa6f6cadad',
-    'manifestSha256': '447df9fcbfc3f47e464d2099b247bf17f7eab79032a58ff4fcb0977da4d76e56',
+    'commit': 'a8159a3abe5242fa28daaf99a108322b5c2f966e',
+    'archiveSha256': '77a9ad007f3a54b4d6d7eab773bb8bdc06cf0120225b5b204348397f5fc7d258',
+    'coreSourceSha256': 'c9d44fbb678ce0204a1a4af57f39e6c68b14e2d738fc683bee371bcd792dff1f',
+    'manifestSha256': '8b50bce0c44cac8245202742bdc7b89559402e1a5eb06e7bb45814fae7c6e5ba',
     'sourceManifestSha256': {
-        'armeabi-v7a': '10127d4e8bcfc0fb98ea4026b00c0d4ea8d6a1c658ff738350535982c13b35ec',
-        'arm64-v8a': '1b3b4222f7e497e984f50927a627497c989a1c1a322e708497068b8f62bf1b2e',
-        'x86': 'c54248bef418fe9bd9d4f29eae105b8916ccd71a370a0391c2db80770b45603c',
-        'x86_64': '86717986803b98446855b5bec0b3f80dfbc22a1a73763d96f9c4704e73176786',
+        'armeabi-v7a': 'af7d163c25ce73604af8a70f90bdb3db54eb862f44c8b40cd2108e97776995ff',
+        'arm64-v8a': 'e8efbea8eec8ae65adad06b0a556b5a7081ad85df15d1602345c531686e577e2',
+        'x86': 'ff23c342b4239685a0ed61292846ec761f9b157b6f3cd7d7b001123c5231726f',
+        'x86_64': 'd756c81640151724b1e0aa8f58315c043c744d84e87257738352ab14bc8dc107',
     },
 }
 

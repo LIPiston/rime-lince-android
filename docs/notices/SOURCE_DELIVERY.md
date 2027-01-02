@@ -8,6 +8,8 @@
 
 ## 如何取得和核对本次来源
 
+当前内置 SDK 固定为 [LIPiston/librime 的 android-sdk-20270102-1](https://github.com/LIPiston/librime/releases/tag/android-sdk-20270102-1)，源码提交 `a8159a3abe5242fa28daaf99a108322b5c2f966e`，上游 librime 1.19.2 提交 `4e056fe1ee3bf55b92c53835f661919c499e98c2`；ZIP 摘要及四 ABI 列表见 [SDK 锁](../../native/rime-sdk.lock.json)。该 SDK 继承 [SandyYuR/librime](https://github.com/SandyYuR/librime) 的 Android 适配；实际原生组件来源仍须核对配套 `source-manifest.json` 与来源材料。
+
 请从提供 APK 的同一发行渠道取得与该 APK 配套的来源材料，至少核对版本、Android 基线提交、未提交修改清单、资源／SDK 固定提交及 APK 和源码包 SHA-256。关于页显示版本与构建提交；提交号本身不能标识未提交改动。
 
 需要的材料包括 Android 工作树与展开的实际资源快照、固定预设子模块、SDK 原生源码和补丁、构建输入与说明、实际随包 Maven 组件的对应来源，以及适用的安装／替换或重链接材料。发行来源不能用一个源码网址或“已收集”标记替代。

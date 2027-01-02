@@ -112,6 +112,14 @@ def source_fixture(directory, commit):
                 android_files=android_files)
 
 
+class SdkProvenanceTest(unittest.TestCase):
+    def test_trusted_sdk_pin_matches_current_lock(self):
+        lock = json.loads((delivery.ROOT / 'native/rime-sdk.lock.json').read_bytes())
+        self.assertEqual(delivery.SDK_PROVENANCE['commit'], lock['librime_commit'])
+        self.assertEqual(delivery.SDK_PROVENANCE['archiveSha256'], lock['sha256'])
+        self.assertEqual(set(delivery.SDK_PROVENANCE['sourceManifestSha256']), set(lock['abis']))
+
+
 class ArchiveValidationTest(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
