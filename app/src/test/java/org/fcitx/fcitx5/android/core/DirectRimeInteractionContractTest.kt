@@ -60,6 +60,13 @@ class DirectRimeInteractionContractTest {
     }
 
     private inner class InteractionNative : NativeTestDelegate {
+        var scoredSupported = false
+        var scoredCapabilityReads = 0
+        override fun supportsScoredCorrection(): Boolean {
+            checkOwner()
+            scoredCapabilityReads++
+            return scoredSupported
+        }
         var revision = 0L
         var schema = "fixture"
         var gate = 0
@@ -343,6 +350,22 @@ class DirectRimeInteractionContractTest {
         val context = backend.inputPanelCached.stroke.context
         assertFalse(backend.triggerStrokeActionIfCurrent(StrokeActionTarget(context, StrokeOperation.HORIZONTAL)))
         assertTrue(native.actions.isEmpty())
+    }
+
+    @Test fun scoredCapabilityUsesTheOwnerAndRejectsUnavailableLifecycleStates() = runBlocking {
+        assertFalse(backend.supportsScoredCorrection())
+        native.scoredSupported = true
+        assertTrue(backend.supportsScoredCorrection())
+        assertEquals(2, native.scoredCapabilityReads)
+        ReflectionHelpers.setField(backend, "maintenance", true)
+        assertFalse(backend.supportsScoredCorrection())
+        ReflectionHelpers.setField(backend, "maintenance", false)
+        ReflectionHelpers.setField(backend, "started", false)
+        assertFalse(backend.supportsScoredCorrection())
+        ReflectionHelpers.setField(backend, "started", true)
+        ReflectionHelpers.setField(backend, "directBootMode", true)
+        assertFalse(backend.supportsScoredCorrection())
+        assertEquals(2, native.scoredCapabilityReads)
     }
 
     private fun evoBindings(vararg bindings: String) = arrayOf("evo-editor-bindings-v1", *bindings)

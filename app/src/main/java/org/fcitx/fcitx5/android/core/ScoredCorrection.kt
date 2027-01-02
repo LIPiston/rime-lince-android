@@ -3,7 +3,7 @@ package org.fcitx.fcitx5.android.core
 
 /**
  * Kotlin glue for the private lince scored-decode C ABI (LSD1 payload).
- * Not a user-visible feature: guarded by AppPrefs.Internal.scoredLatticeEnabled (default false).
+ * Exposed only as a default-off experimental setting on engines that advertise the ABI.
  */
 internal object ScoredCorrection {
     const val MAX_SPELLINGS = 32

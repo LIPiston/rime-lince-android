@@ -2779,6 +2779,11 @@ void testScoredDecodeContract() {
     // Valid scored result: diagnostics, K=32 scan, maxCorrections=3, cross-page selection.
     freshEditor(engine);
     scoredFakeA.abiCalls = scoredFakeA.resolverCalls = 0;
+    // A settings capability read resolves only symbols/ABI, without a decode or session change.
+    CHECK(engine.supportsScoredCorrection());
+    CHECK(scoredFakeA.queryCalls == 0 && scoredFakeA.freeCalls == 0);
+    CHECK(engine.supportsScoredCorrection());
+    CHECK(scoredFakeA.resolverCalls == 1 && scoredFakeA.abiCalls == 1);
     setDefaultCandidates();
     runScored(engine, payload);
     auto diag = engine.correctionDiagnostics();
@@ -2878,6 +2883,7 @@ void testScoredDecodeContract() {
     const auto resolverBefore = scoredFakeA.resolverCalls;
     runScored(engine, payload);
     assertLegacyFallback(engine, legacyBaseline, ScoredFallbackMissingSymbol);
+    CHECK(!engine.supportsScoredCorrection());
     CHECK(scoredFakeA.resolverCalls == resolverBefore + 1 && scoredFakeA.queryCalls == 0 &&
           scoredFakeA.freeCalls == 0);
     const auto cachedCalls = scoredFakeA.resolverCalls;
@@ -2902,6 +2908,7 @@ void testScoredDecodeContract() {
     freshEditor(engine);
     runScored(engine, payload);
     assertLegacyFallback(engine, legacyBaseline, ScoredFallbackAbiMismatch);
+    CHECK(!engine.supportsScoredCorrection());
     CHECK(scoredFakeA.resolverCalls == 1 && scoredFakeA.abiCalls == 1);
     CHECK(scoredFakeA.queryCalls == 0 && scoredFakeA.freeCalls == 0);
     engine.stop();

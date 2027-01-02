@@ -83,6 +83,8 @@ public:
     // True only when the live schema enables translator/contextual_suggestions and its
     // grammar/language <lang>.gram exists in the user or shared data directory.
     bool contextualModelActive(const std::string& schema);
+    // Owner-only capability read for the selected engine; no session or decode query.
+    bool supportsScoredCorrection();
     // True when the last forced deployment reported failures but left a usable workspace.
     bool deploymentDegraded() const;
     // Strict result for committing a bundled resource transaction; does not create a session.

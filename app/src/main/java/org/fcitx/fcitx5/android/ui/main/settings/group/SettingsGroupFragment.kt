@@ -14,13 +14,19 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.fragment.app.activityViewModels
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.onSubscription
 import androidx.preference.Preference
 import androidx.preference.PreferenceCategory
 import androidx.preference.PreferenceViewHolder
 import org.fcitx.fcitx5.android.R
+import org.fcitx.fcitx5.android.core.FcitxEvent
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.prefs.ManagedPreferenceUi
 import org.fcitx.fcitx5.android.ui.common.PaddingPreferenceFragment
@@ -75,6 +81,13 @@ class SettingsGroupFragment : PaddingPreferenceFragment() {
                         addPreference(keyboard.managedPreferencesUi.single {
                             it.key == keyboard.autoCorrection.key
                         }.createUi(context))
+                        val scored = AppPrefs.getInstance().internal.scoredLatticeEnabled
+                        addPreference(ManagedPreferenceUi.Switch(
+                            R.string.scored_correction_enabled, scored.key, scored.defaultValue,
+                            R.string.scored_correction_summary,
+                        ).createUi(context).apply {
+                            isVisible = false
+                        })
                     }
                     activeSection = entry.sectionTitle
                 }
@@ -221,7 +234,36 @@ class SettingsGroupFragment : PaddingPreferenceFragment() {
         }
         schemeSelection?.bind(viewLifecycleOwner)
         rimeSwitches?.bind(viewLifecycleOwner)
+        if (args.id == SettingsGroupSpecs.ID_INPUT) bindScoredCorrection()
         scrollToPendingPreference(viewModel)
+    }
+
+    private fun bindScoredCorrection() {
+        val option = findPreference<Preference>(AppPrefs.getInstance().internal.scoredLatticeEnabled.key)
+            ?: return
+        // Preference dependency lookup requires both preferences to be attached to the
+        // screen; bind after the complete screen has been assembled.
+        option.dependency = AppPrefs.getInstance().keyboard.autoCorrection.key
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                viewModel.fcitx.runImmediately { eventFlow }
+                    .onSubscription { emit(FcitxEvent.ReadyEvent()) }
+                    .filter { event ->
+                        event is FcitxEvent.ReadyEvent || event is FcitxEvent.RimeSettingsEvent
+                    }
+                    .collectLatest { event ->
+                        option.isVisible = false
+                        if (event is FcitxEvent.RimeSettingsEvent && !event.data) return@collectLatest
+                        option.isVisible = try {
+                            viewModel.fcitx.runOnReady { supportsScoredCorrection() }
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            false
+                        }
+                    }
+            }
+        }
     }
 
     override fun onDestroyView() {

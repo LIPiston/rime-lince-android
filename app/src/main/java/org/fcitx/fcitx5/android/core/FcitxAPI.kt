@@ -101,6 +101,9 @@ interface FcitxAPI : FcitxImmediateState {
     /** Explicitly confirmed maintenance through the native owner. */
     suspend fun clearPredictionLearning(): Boolean = false
 
+    /** Owner-checked capability of the current engine; unsupported engines fail closed. */
+    suspend fun supportsScoredCorrection(): Boolean = false
+
     /** Call in the existing key FIFO immediately before sendKey, with the ACTION_DOWN permit. */
     suspend fun recordSpatialTouch(
         origin: TouchOrigin, profile: SpatialProfileKey, neighbors: List<SpatialKeyId>,

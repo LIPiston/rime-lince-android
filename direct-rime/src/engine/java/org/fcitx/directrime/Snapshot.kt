@@ -157,6 +157,8 @@ internal object Native {
     external fun rawInput(generation: Long, revision: Long): RawInputState?
     /** True only when the live schema enables contextual suggestions and its .gram file exists. */
     external fun contextualModelActive(schema: String): Boolean
+    /** Selected engine has all three private scored-decode symbols and the supported ABI. */
+    external fun supportsScoredCorrection(): Boolean
     external fun deploy(): Boolean
     /** Strict deployment result without creating an editor session or consuming an input epoch. */
     external fun deploymentSucceeded(): Boolean

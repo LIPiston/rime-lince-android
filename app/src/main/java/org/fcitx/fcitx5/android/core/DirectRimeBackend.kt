@@ -66,6 +66,12 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
             if (started && !maintenance) act(20)
         }
     }
+    override suspend fun supportsScoredCorrection(): Boolean = onOwner {
+        if (directBootMode || !started || maintenance) return@onOwner false
+        try { Native.supportsScoredCorrection() }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { false }
+    }
     private val predictionLearningPreferenceListener = ManagedPreference.OnChangeListener<Boolean> { _, _ ->
         engineScope.launch {
             syncPredictionLearning()
@@ -455,6 +461,7 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
     init {
         if (AppPrefs.isInitialized()) {
             AppPrefs.getInstance().keyboard.autoCorrection.registerOnChangeListener(correctionPreferenceListener)
+            AppPrefs.getInstance().internal.scoredLatticeEnabled.registerOnChangeListener(correctionPreferenceListener)
             AppPrefs.getInstance().internal.predictionLearningEnabled.registerOnChangeListener(predictionLearningPreferenceListener)
             AppPrefs.getInstance().internal.spatialTouchEnabled.registerOnChangeListener(spatialPreferenceListener)
         }
@@ -1019,7 +1026,7 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
                 if (payload.isEmpty()) return@launch
                 if (AppPrefs.isInitialized() &&
                     AppPrefs.getInstance().internal.scoredLatticeEnabled.getValue() &&
-                    ScoredCorrection.eligible(latest.schema, raw.text)) {
+                    ScoredCorrection.eligible(latest.schema, raw.text) && Native.supportsScoredCorrection()) {
                     val keys = PinyinCorrection.keyCandidates(
                         raw.text, correctionLayout, tapResiduals, diagonalSlope)
                     val scored = ScoredCorrection.formatPayload(raw.text, keys, payload, modelActive)

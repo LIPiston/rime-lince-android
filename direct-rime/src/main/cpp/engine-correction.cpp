@@ -482,6 +482,10 @@ void Engine::buildCorrection(const std::string& variants) {
 #endif
     finalizeCorrection(context, variantCandidateLimit);
 }
+bool Engine::supportsScoredCorrection() {
+    owner();
+    return started_ && resolveScoredDecode() == ScoredBindingState::Ready;
+}
 Engine::ScoredBindingState Engine::resolveScoredDecode() {
     if (scoredDecode_.state != ScoredBindingState::Unresolved) return scoredDecode_.state;
     ScoredDecodeApi api{};

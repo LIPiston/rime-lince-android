@@ -30,6 +30,7 @@ internal interface NativeTestDelegate {
     fun candidates(value: Long, offset: Int, limit: Int): Array<String> = error("Unexpected native candidates")
     fun rawInput(value: Long, previous: Long): RawInputState? = error("Unexpected native rawInput")
     fun contextualModelActive(schema: String): Boolean = false
+    fun supportsScoredCorrection(): Boolean = false
     fun end(value: Long): Snapshot = error("Unexpected native end")
     fun selectBuiltin(): Unit = error("Unexpected native selectBuiltin")
     fun configureExternal(fd: Int, entrySymbol: String, identity: String): Unit = error("Unexpected native configureExternal")
@@ -72,6 +73,7 @@ internal class NativeTestShadow {
     @Implementation fun candidates(value: Long, offset: Int, limit: Int) = delegate.candidates(value, offset, limit)
     @Implementation fun rawInput(value: Long, previous: Long) = delegate.rawInput(value, previous)
     @Implementation fun contextualModelActive(schema: String) = delegate.contextualModelActive(schema)
+    @Implementation fun supportsScoredCorrection() = delegate.supportsScoredCorrection()
     @Implementation fun end(value: Long) = delegate.end(value)
     @Implementation fun selectBuiltin() = delegate.selectBuiltin()
     @Implementation fun configureExternal(fd: Int, entrySymbol: String, identity: String) = delegate.configureExternal(fd, entrySymbol, identity)

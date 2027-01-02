@@ -420,6 +420,10 @@ extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(contextualModelActive)(JNIEnv* 
     try { return instance().contextualModelActive(string(env, schema)); }
     catch (const std::exception& e) { error(env, e); return false; }
 }
+extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(supportsScoredCorrection)(JNIEnv* env, jobject) {
+    try { return instance().supportsScoredCorrection(); }
+    catch (const std::exception& e) { error(env, e); return false; }
+}
 extern "C" JNIEXPORT jobject JNICALL JNI_METHOD(rawInput)(JNIEnv* env, jobject, jlong generation, jlong revision) {
     try {
         auto value = instance().rawInput(generation, revision);
