@@ -11,6 +11,7 @@ import androidx.annotation.RequiresApi
 import androidx.core.content.edit
 import androidx.preference.PreferenceManager
 import org.fcitx.fcitx5.android.R
+import org.fcitx.fcitx5.android.data.HapticAmplitudeAvailability
 import org.fcitx.fcitx5.android.data.InputFeedbacks.InputFeedbackMode
 import org.fcitx.fcitx5.android.input.candidates.CandidateIndexBadgeContent
 import org.fcitx.fcitx5.android.input.candidates.CandidateIndexBadgePosition
@@ -31,7 +32,6 @@ import org.fcitx.fcitx5.android.input.picker.SymbolCatalogType
 import org.fcitx.fcitx5.android.input.popup.EmojiModifier
 import org.fcitx.fcitx5.android.utils.DeviceUtil
 import org.fcitx.fcitx5.android.utils.appContext
-import org.fcitx.fcitx5.android.utils.vibrator
 
 class AppPrefs(private val sharedPreferences: SharedPreferences) {
 
@@ -184,10 +184,12 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
                 255,
                 defaultLabel = R.string.system_default
             ) {
-                (hapticOnKeyPress.getValue() != InputFeedbackMode.Disabled)
-                        // hide this if using default duration
-                        && (buttonPressVibrationMilliseconds.getValue() != 0 || buttonLongPressVibrationMilliseconds.getValue() != 0)
-                        && (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && appContext.vibrator.hasAmplitudeControl())
+                HapticAmplitudeAvailability.blocker(
+                    hapticEnabled = hapticOnKeyPress.getValue() != InputFeedbackMode.Disabled,
+                    pressDurationMs = buttonPressVibrationMilliseconds.getValue(),
+                    longPressDurationMs = buttonLongPressVibrationMilliseconds.getValue(),
+                    supportsAmplitudeControl = HapticAmplitudeAvailability.deviceSupportsAmplitudeControl(),
+                ) == null
             }
             buttonPressVibrationAmplitude = primary
             buttonLongPressVibrationAmplitude = secondary

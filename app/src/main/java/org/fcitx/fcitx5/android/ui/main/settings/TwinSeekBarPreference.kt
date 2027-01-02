@@ -171,6 +171,9 @@ class TwinSeekBarPreference @JvmOverloads constructor(
         }
     }
 
+    /** Re-read [summaryProvider] after an external preference changed the disabled reason. */
+    fun notifySummaryChanged() = notifyChanged()
+
     private fun progressForValue(value: Int) = (value - min) / step
 
     private fun valueForProgress(progress: Int) = (progress * step) + min
