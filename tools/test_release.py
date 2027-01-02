@@ -6,12 +6,14 @@ import json
 import os
 import re
 import subprocess
-import tarfile
 import tempfile
 import unittest
+import zipfile
 from unittest.mock import patch
 
 import release
+import source_delivery
+from test_source_delivery import source_fixture, zip_bytes
 
 
 @patch.dict(os.environ, GITHUB_REPOSITORY='test/repo')
@@ -24,31 +26,40 @@ class ReleaseTest(unittest.TestCase):
         self.tag = self.version + '-rc.1'
         self.commit = 'a' * 40
         self.certificate = 'b' * 64
+        upstream = patch.object(source_delivery, 'UPSTREAM', {})
+        upstream.start()
+        self.addCleanup(upstream.stop)
 
     def fixture(self, prerelease=True):
         self.tag = self.version + '-rc.1' if prerelease else self.version
         (self.directory / 'CHANGELOG.md').write_text(
             '## 更新日志\n\n- 提交记录\n\n## 本次更新贡献者\n\nAlice、Test\n', encoding='utf-8')
-        selected = dict(commit='d' * 40, resourceEpoch=8000002)
+        fixture = source_fixture(self.directory, self.commit)
+        selected = fixture['selected']
+        context = patch.object(source_delivery, 'SDK_PROVENANCE', fixture['pin'])
+        context.start()
+        self.addCleanup(context.stop)
+        context = patch.object(release, 'tracked_source_records', return_value=fixture['tracked'])
+        context.start()
+        self.addCleanup(context.stop)
         release.write(self.directory / 'resource-selection.json', selected)
         for abi, index in release.ABI_IDS.items():
             apk = self.directory / f'rime-lince-{self.tag}-{abi}.apk'
-            apk.write_bytes(('apk-' + abi).encode())
+            runtime = json.dumps(dict(formatVersion=1, androidCommit=self.commit,
+                components=source_delivery.runtime_components(fixture['maven']))).encode()
+            apk.write_bytes(zip_bytes({
+                'assets/bundled/maven-licenses/runtime-components.json': runtime,
+                'assets/bundled/rime-sdk-manifest.json': fixture['sdk'],
+                'assets/bundled/rime-lince/manifest.json': json.dumps(selected, ensure_ascii=False, indent=2, sort_keys=True).encode() + b'\n',
+                **{f'assets/bundled/rime-sdk-sources/{a}/source-manifest.json': fixture['sdk_sources'] for a in release.ABI_IDS}}))
             manifest = self.directory / f'resources-{abi}.json'
             release.write(manifest, selected)
             release.write(self.directory / f'apk-{abi}.json', dict(abi=abi, version=self.tag,
                 versionCode=int(release.versions()('baseVersionCode')) * 10 + index, commit=self.commit,
                 certificateSha256=self.certificate, file=apk.name, sha256=release.digest(apk),
+                mavenRuntimeSha256=source_delivery.sha(runtime), sdkManifestSha256=fixture['pin']['manifestSha256'],
+                sdkSourceManifestSha256=fixture['pin']['sourceManifestSha256'],
                 resourceManifestSha256=release.digest(manifest), resourceCommit=selected['commit']))
-        for name in ('native-sources', 'maven-sources'):
-            (self.directory / (name + '.tar.gz')).write_bytes(b'source fixture')
-        with tarfile.open(self.directory / 'android-sources.tar.gz', 'w:gz') as archive:
-            content = json.dumps(dict(androidHead=self.commit, resourceSelection=selected,
-                submodules={'rime/rime-lince': dict(commit=selected['commit'])})).encode()
-            entry = tarfile.TarInfo('rime-lince-android/SOURCE_ARCHIVE.json')
-            entry.size = len(content)
-            archive.addfile(entry, io.BytesIO(content))
-        release.write(self.directory / 'source-coverage.json', dict(commit=self.commit, resourceSelection=selected))
 
     def test_version_manifest_prerelease_flag(self):
         self.assertFalse(release.version_manifest(Path('.'), '0.3.2', [], '')['prerelease'])
@@ -169,6 +180,34 @@ class ReleaseTest(unittest.TestCase):
         release.write(self.directory / 'source-coverage.json', dict(commit='d' * 40))
         with self.assertRaises(ValueError):
             release.validate_assets(self.directory, self.tag, self.commit)
+
+    def test_prepare_and_publish_reject_actual_apk_component_omission(self):
+        for operation in ('finalize', 'verify'):
+            with self.subTest(operation=operation):
+                self.fixture()
+                if operation == 'verify':
+                    with patch.object(release, 'run', return_value=self.commit):
+                        release.finalize(self.directory, self.tag)
+                # Change actual APK inventories and update every self-reported digest.
+                for abi in release.ABI_IDS:
+                    path = self.directory / f'apk-{abi}.json'
+                    report = release.read(path)
+                    apk = self.directory / report['file']
+                    with zipfile.ZipFile(apk) as archive:
+                        contents = {name: archive.read(name) for name in archive.namelist()}
+                    name = 'assets/bundled/maven-licenses/runtime-components.json'
+                    runtime = json.loads(contents[name])
+                    runtime['components'] = []
+                    contents[name] = json.dumps(runtime).encode()
+                    apk.write_bytes(zip_bytes(contents))
+                    report['sha256'] = release.digest(apk)
+                    report['mavenRuntimeSha256'] = source_delivery.sha(contents[name])
+                    release.write(path, report)
+                with patch.object(release, 'run', return_value=self.commit), self.assertRaisesRegex(ValueError, 'component/version/hash coverage'):
+                    if operation == 'finalize':
+                        release.finalize(self.directory, self.tag)
+                    else:
+                        release.verify(self.directory, self.tag, self.commit)
 
     def test_checksum_inventory_cannot_hide_extra_file(self):
         self.fixture()

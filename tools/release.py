@@ -5,7 +5,7 @@ import argparse
 import hashlib
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 import shutil
 import subprocess
@@ -13,6 +13,10 @@ import sys
 import tarfile
 import time
 import zipfile
+import io
+
+import source_delivery
+from lince.rebuild_native import guide as rebuild_guide
 
 ROOT = Path(__file__).resolve().parents[1]
 ABI_IDS = {'armeabi-v7a': 1, 'arm64-v8a': 2, 'x86': 3, 'x86_64': 4}
@@ -332,6 +336,16 @@ def normalized_certificate(value):
     return value
 
 
+def apk_source_identity(path):
+    with zipfile.ZipFile(path) as archive:
+        runtime_bytes = archive.read('assets/bundled/maven-licenses/runtime-components.json')
+        sdk_bytes = archive.read('assets/bundled/rime-sdk-manifest.json')
+        sdk_sources = {abi: archive.read(f'assets/bundled/rime-sdk-sources/{abi}/source-manifest.json')
+                       for abi in ABI_IDS}
+        resource_bytes = archive.read('assets/bundled/rime-lince/manifest.json')
+    return runtime_bytes, sdk_bytes, sdk_sources, resource_bytes
+
+
 def stage_apk(abi, output):
     version = os.environ['BUILD_VERSION_NAME']
     tag_version(version)
@@ -358,6 +372,12 @@ def stage_apk(abi, output):
         manifest_bytes = archive.read('assets/bundled/rime-lince/manifest.json')
     if abis != {abi}:
         raise ValueError('APK ABI differs from matrix entry')
+    runtime_bytes, sdk_bytes, sdk_sources, _ = apk_source_identity(apk)
+    runtime = json.loads(runtime_bytes)
+    if runtime.get('androidCommit') != commit:
+        raise ValueError('APK Maven inventory differs from build commit')
+    if source_delivery.sha(sdk_bytes) != source_delivery.SDK_PROVENANCE['manifestSha256']:
+        raise ValueError('APK SDK provenance differs from verified source-delivery pin')
     manifest = json.loads(manifest_bytes)
     if manifest['dirty']:
         raise ValueError('APK contains dirty resource provenance')
@@ -367,6 +387,8 @@ def stage_apk(abi, output):
     (output / f'resources-{abi}.json').write_bytes(manifest_bytes)
     write(output / f'apk-{abi}.json', dict(abi=abi, version=version, versionCode=code, commit=commit,
         applicationId=APPLICATION_ID, certificateSha256=expected, file=target.name, sha256=digest(target),
+        mavenRuntimeSha256=source_delivery.sha(runtime_bytes), sdkManifestSha256=source_delivery.sha(sdk_bytes),
+        sdkSourceManifestSha256={abi: source_delivery.sha(data) for abi, data in sdk_sources.items()},
         resourceManifestSha256=hashlib.sha256(manifest_bytes).hexdigest(),
         resourceCommit=manifest['commit'], resourceContentSha256=manifest['contentSha256']))
 
@@ -377,23 +399,267 @@ def pack(directory, target):
         archive.add(directory, arcname=directory.name)
 
 
+def archive_entries(path):
+    with tarfile.open(path, 'r:gz') as archive:
+        entries = {}
+        roots = set()
+        for member in archive.getmembers():
+            name = member.name
+            parts = PurePosixPath(name)
+            if parts.is_absolute() or any(part in ('', '.', '..') for part in parts.parts):
+                raise ValueError('Unsafe path in source archive')
+            if member.issym() or member.islnk() or not (member.isfile() or member.isdir()):
+                raise ValueError('Unsupported entry in source archive')
+            if member.isfile():
+                if name in entries:
+                    raise ValueError('Duplicate file in source archive: ' + name)
+                entries[name] = archive.extractfile(member).read()
+                roots.add(parts.parts[0])
+        if len(roots) != 1:
+            raise ValueError('Source archive must have one root directory')
+        return next(iter(roots)) + '/', entries
+
+
+def tracked_source_records(commit):
+    raw = subprocess.check_output(['git', 'ls-tree', '-rz', commit], cwd=ROOT)
+    return {path.decode(): metadata.decode().split() for metadata, path in
+            (entry.split(b'\t', 1) for entry in raw.split(b'\0') if entry)}
+
+
+def blob_id(data):
+    return hashlib.sha1(b'blob ' + str(len(data)).encode() + b'\0' + data).hexdigest()
+
+
+def git_object_id(kind, data):
+    return hashlib.sha1(kind.encode() + b' ' + str(len(data)).encode() + b'\0' + data).hexdigest()
+
+
+def git_tree_id(records):
+    tree = {}
+    for path, record in records.items():
+        source_delivery.safe_path(path)
+        node = tree
+        parts = path.split('/')
+        for part in parts[:-1]:
+            node = node.setdefault(part, {})
+        node[parts[-1]] = (record['mode'], record['object'])
+    def encode(node):
+        result = []
+        for name, value in node.items():
+            mode, object_id = ('40000', encode(value)) if isinstance(value, dict) else value
+            result.append((name + ('/' if mode == '40000' else ''),
+                           mode.encode() + b' ' + name.encode() + b'\0' + bytes.fromhex(object_id)))
+        return git_object_id('tree', b''.join(data for _, data in sorted(result)))
+    return encode(tree)
+
+
+def verify_android_sources(path, commit, selected):
+    prefix, entries = archive_entries(path)
+    marker_name = prefix + 'SOURCE_ARCHIVE.json'
+    if marker_name not in entries:
+        raise ValueError('Android source archive has no SOURCE_ARCHIVE.json')
+    marker_bytes = entries[marker_name]
+    marker = json.loads(marker_bytes)
+    if marker.get('androidHead') != commit or marker.get('resourceSelection') != selected:
+        raise ValueError('Android source archive differs from the tagged checkout/snapshot')
+    files = marker.get('files')
+    if not isinstance(files, dict) or set(entries) != {marker_name} | {prefix + name for name in files}:
+        raise ValueError('Android source archive file inventory differs from its manifest')
+    for name, record in files.items():
+        data = entries[prefix + name]
+        if hashlib.sha256(data).hexdigest() != record.get('sha256') or len(data) != record.get('size'):
+            raise ValueError('Android source archive file/hash mismatch: ' + name)
+    tagged = tracked_source_records(commit)
+    expected_files = {name for name, record in tagged.items() if record[1] == 'blob'}
+    actual_files = {name for name in files if not any(name.startswith(sub + '/')
+                    for sub, record in tagged.items() if record[1] == 'commit')}
+    if actual_files != expected_files:
+        raise ValueError('Android source archive omits/adds tagged files')
+    for name in expected_files:
+        data = entries[prefix + name]
+        if blob_id(data) == tagged[name][2]:
+            continue
+        if tagged[name][0] == '120000':
+            import posixpath
+            target = posixpath.normpath(posixpath.join(posixpath.dirname(name), run('git', 'show', commit + ':' + name)))
+            if target not in tagged or tagged[target][1] != 'blob' or blob_id(data) != tagged[target][2]:
+                raise ValueError('Materialized source alias differs from tagged target: ' + name)
+        elif name == 'rime/bundle-policy.json':
+            original = json.loads(run('git', 'show', commit + ':' + name))
+            expected = dict(original, resourceEpoch=selected['resourceEpoch'])
+            if json.loads(data) != expected:
+                raise ValueError('Android source policy has changes beyond frozen resource epoch')
+        elif blob_id(data) != tagged[name][2]:
+            raise ValueError('Android source differs from tagged Git object: ' + name)
+    submodules = marker.get('submodules', {})
+    if set(submodules) != {name for name, record in tagged.items() if record[1] == 'commit'}:
+        raise ValueError('Android source submodule inventory differs from tagged Gitlinks')
+    policy = json.loads(entries[prefix + 'rime/bundle-policy.json'])
+    for name, record in submodules.items():
+        expected_commit = selected['commit'] if name == RESOURCE_SUBMODULE else tagged[name][2]
+        raw_commit = record.get('gitCommit', '').encode()
+        if record.get('commit') != expected_commit or git_object_id('commit', raw_commit) != expected_commit:
+            raise ValueError('Submodule commit object does not match expected commit: ' + name)
+        tree = record.get('gitFiles', {})
+        if not raw_commit.startswith(('tree ' + git_tree_id(tree) + '\n').encode()):
+            raise ValueError('Submodule source tree differs from its commit: ' + name)
+        omitted = record.get('omittedFiles', {})
+        if set(omitted) != (set(policy['excludedFiles']) & set(tree) if name == RESOURCE_SUBMODULE else set()):
+            raise ValueError('Submodule omission policy mismatch: ' + name)
+        expanded = {path[len(name) + 1:] for path in files if path.startswith(name + '/')}
+        if expanded != set(tree) - set(omitted):
+            raise ValueError('Submodule source file coverage mismatch: ' + name)
+        for relative in expanded:
+            data = entries[prefix + name + '/' + relative]
+            if tree[relative]['kind'] != 'blob' or blob_id(data) != tree[relative]['object']:
+                raise ValueError('Submodule source differs from Git object: ' + name + '/' + relative)
+    lock_bytes = entries.get(prefix + 'native/rime-sdk.lock.json')
+    if lock_bytes is None:
+        raise ValueError('Android source archive lacks the native SDK lock')
+    return marker, hashlib.sha256(marker_bytes).hexdigest(), lock_bytes
+
+
+def verify_native_sources(path, android_lock_bytes):
+    prefix, entries = archive_entries(path)
+    sums_name = prefix + 'SHA256SUMS'
+    materials_name = prefix + 'SOURCE_MATERIALS.json'
+    if sums_name not in entries or materials_name not in entries:
+        raise ValueError('Native source archive lacks its inventory')
+    records = {}
+    for line in entries[sums_name].decode('utf-8').splitlines():
+        match = re.fullmatch(r'([a-f0-9]{64})  ([A-Za-z0-9_./-]+)', line)
+        if match is None or match[2] in records:
+            raise ValueError('Invalid native source checksum inventory')
+        safe = PurePosixPath(match[2])
+        if safe.is_absolute() or any(part in ('', '.', '..') for part in safe.parts):
+            raise ValueError('Unsafe native source checksum path')
+        records[match[2]] = match[1]
+    actual = {name[len(prefix):]: hashlib.sha256(data).hexdigest() for name, data in entries.items()
+              if name not in (sums_name,)}
+    if records != actual:
+        raise ValueError('Native source inventory/checksums differ')
+    materials_bytes = entries[materials_name]
+    materials = json.loads(materials_bytes)
+    lock_path = 'android-sdk.lock.json'
+    lock = entries.get(prefix + lock_path)
+    if lock is None or lock != android_lock_bytes:
+        raise ValueError('Native source SDK lock differs from Android source lock')
+    if materials.get('formatVersion') != 2:
+        raise ValueError('Native source schema is not finalized')
+    lock_manifest = json.loads(lock)
+    pinned = source_delivery.SDK_PROVENANCE
+    if lock_manifest.get('sha256') != pinned['archiveSha256'] or lock_manifest.get('librime_commit') != pinned['commit']:
+        raise ValueError('Native SDK lock differs from verified source-delivery pin')
+    if (hashlib.sha256(lock).hexdigest() != materials.get('sdkLockSha256') or
+            lock_manifest.get('librime_commit') != materials.get('sdkCommit')):
+        raise ValueError('Native source lock/commit identity mismatch')
+    source_manifest_bytes = entries.get(prefix + 'sdk-source-manifest.json')
+    if (source_manifest_bytes is None or
+            hashlib.sha256(source_manifest_bytes).hexdigest() != materials.get('sourceManifestSha256')):
+        raise ValueError('Native SDK source manifest hash mismatch')
+    if source_delivery.sha(source_manifest_bytes) != pinned['sourceManifestSha256']['arm64-v8a']:
+        raise ValueError('Native SDK source inventory differs from locked ARM64 provenance')
+    source_manifest = json.loads(source_manifest_bytes)
+    prepared_bytes = entries[prefix + 'prepared-sdk-manifest.json']
+    if source_delivery.sha(prepared_bytes) != pinned['manifestSha256']:
+        raise ValueError('Native prepared SDK manifest differs from verified locked asset')
+    prepared_manifest = json.loads(prepared_bytes)
+    for abi, expected in pinned['sourceManifestSha256'].items():
+        data = entries.get(prefix + 'sdk-source-manifests/' + abi + '.json')
+        if data is None or source_delivery.sha(data) != expected:
+            raise ValueError('Native per-ABI provenance differs from locked SDK: ' + abi)
+    for name, expected in prepared_manifest['files'].items():
+        if name.startswith('licenses/'):
+            data = entries.get(prefix + 'sdk-licenses/' + name[len('licenses/'):])
+            if data is None or source_delivery.sha(data) != expected:
+                raise ValueError('Native original license is missing/changed: ' + name)
+    if (source_manifest.get('librime_commit') != materials['sdkCommit'] or
+            prepared_manifest.get('librime_commit') != materials['sdkCommit'] or
+            source_manifest.get('sources_lock_sha256') != prepared_manifest.get('sources_lock_sha256')):
+        raise ValueError('Prepared SDK provenance differs from source manifest')
+    guide = entries.get(prefix + materials.get('rebuildGuide', ''))
+    if (guide is None or source_delivery.sha(guide) != materials.get('rebuildGuideSha256') or
+            guide != rebuild_guide(lock_manifest).encode('utf-8')):
+        raise ValueError('Native rebuild instructions changed')
+    script = entries.get(prefix + materials.get('rebuildScript', ''))
+    if script is None or source_delivery.sha(script) != materials.get('rebuildScriptSha256') or script != (ROOT / 'tools/lince/rebuild_native.py').read_bytes():
+        raise ValueError('Native executable rebuild recipe is missing/changed')
+    archive_records = {item['component']: item for item in materials.get('archives', [])}
+    if len(archive_records) != len(materials.get('archives', [])) or set(archive_records) != {'librime-and-downstream-build'} | set(source_manifest['sources']):
+        raise ValueError('Native source component coverage mismatch')
+    for item in materials.get('archives', []):
+        data = entries.get(prefix + item['file'])
+        if data is None or hashlib.sha256(data).hexdigest() != item.get('sha256'):
+            raise ValueError('Native upstream source archive hash mismatch: ' + item.get('component', 'unknown'))
+    core = archive_records.get('librime-and-downstream-build')
+    expected_url = f'https://codeload.github.com/{lock_manifest["repository"]}/tar.gz/{pinned["commit"]}'
+    if core is None or core['sha256'] != pinned['coreSourceSha256'] or core['url'] != expected_url:
+        raise ValueError('Native source archive lacks the pinned librime source identity')
+    with tarfile.open(fileobj=io.BytesIO(entries[prefix + core['file']]), mode='r:gz') as archive:
+        lock_members = [item for item in archive.getmembers() if item.isfile() and
+                        item.name.endswith('/downstream/android/sources.lock.json')]
+        if len(lock_members) != 1 or hashlib.sha256(archive.extractfile(lock_members[0]).read()).hexdigest() != source_manifest.get('sources_lock_sha256'):
+            raise ValueError('Pinned librime downstream source lock mismatch')
+        for source in source_manifest.get('sources', {}).values():
+            for patch in source.get('patches', []):
+                matches = [item for item in archive.getmembers() if item.isfile() and
+                           item.name.endswith('/downstream/android/patches/' + patch['file'])]
+                if len(matches) != 1 or hashlib.sha256(archive.extractfile(matches[0]).read()).hexdigest() != patch['sha256']:
+                    raise ValueError('Pinned native patch mismatch: ' + patch['file'])
+    for component, source in source_manifest.get('sources', {}).items():
+        item = archive_records.get(component)
+        if item is None or item.get('sha256') != source.get('sha256') or item.get('url') != source.get('url'):
+            raise ValueError('Native dependency source is missing or mismatched: ' + component)
+    return materials, hashlib.sha256(materials_bytes).hexdigest()
+
+
+def source_coverage(commit, selected, android_sha, native_sha, maven_sha,
+                    android_manifest_sha, native_manifest_sha, maven_manifest, maven_manifest_bytes,
+                    native_manifest):
+    missing = [item['coordinate'] for item in maven_manifest['components']
+               if not item.get('sources') and not item.get('sourceForms')]
+    count = len(maven_manifest['components'])
+    return dict(
+        commit=commit, resourceSelection=selected,
+        androidSourcesSha256=android_sha, nativeSourcesSha256=native_sha, mavenSourcesSha256=maven_sha,
+        androidSourceManifestSha256=android_manifest_sha,
+        nativeSourceMaterialsSha256=native_manifest_sha,
+        mavenManifestSha256=hashlib.sha256(maven_manifest_bytes).hexdigest(),
+        mavenComponents=count, sourceCoveredMavenComponents=count,
+        componentsWithoutCorrespondingSource=missing,
+        desugarUpstreamCommit=source_delivery.UPSTREAM.get(source_delivery.DESUGAR_COORDINATE, {}).get('commit'),
+        okhttpUpstreamCommit=source_delivery.UPSTREAM.get(source_delivery.PSL_COORDINATE, {}).get('commit'),
+        sdkCommit=native_manifest['sdkCommit'],
+        scope='Android sources and expanded submodules; exact SDK sources, patches, build guide; '
+              'all Maven runtime binaries and corresponding published or pinned upstream source forms')
+
+
 def source_materials(output):
     output.mkdir(parents=True, exist_ok=True)
     subprocess.run([sys.executable, '-B', str(ROOT / 'tools/lince/source_archive.py'), 'create',
                     str(output / 'android-sources.tar.gz')], check=True, cwd=ROOT)
     maven = ROOT / 'app/build/release-maven-sources'
     native = ROOT / 'build/release-native-sources'
-    coverage = read(maven / 'manifest.json')
-    if not coverage['components'] or not (native / 'SOURCE_MATERIALS.json').is_file():
+    if not (native / 'SOURCE_MATERIALS.json').is_file():
         raise ValueError('Source collection did not produce an inventory')
+    subprocess.run([sys.executable, '-B', str(ROOT / 'tools/source_delivery.py'), 'collect',
+                    '--directory', str(maven)], check=True, cwd=ROOT)
     pack(maven, output / 'maven-sources.tar.gz')
     pack(native, output / 'native-sources.tar.gz')
-    missing = [item['coordinate'] for item in coverage['components'] if not item['sources']]
-    write(output / 'source-coverage.json', dict(commit=run('git', 'rev-parse', 'HEAD'),
-        resourceSelection=read(ROOT / 'build/lince/resource-selection.json'),
-        mavenComponents=len(coverage['components']), missingPublishedMavenSources=missing,
-        scope='Android plus fixed expanded submodules, SDK sources/patches, available Maven source publications; '
-              'missing publications and source/relink obligations require review against docs/notices/SOURCE_DELIVERY.md'))
+    selection = read(ROOT / 'build/lince/resource-selection.json')
+    android = output / 'android-sources.tar.gz'
+    android_manifest, android_manifest_sha, android_lock = verify_android_sources(
+        android, run('git', 'rev-parse', 'HEAD'), selection)
+    native_report, native_manifest_sha = verify_native_sources(output / 'native-sources.tar.gz', android_lock)
+    maven_report, maven_manifest_bytes = source_delivery.verify_tar(output / 'maven-sources.tar.gz')
+    coverage = source_coverage(
+        run('git', 'rev-parse', 'HEAD'), selection, digest(android), digest(output / 'native-sources.tar.gz'),
+        digest(output / 'maven-sources.tar.gz'), android_manifest_sha, native_manifest_sha,
+        maven_report, maven_manifest_bytes, native_report)
+    if coverage['componentsWithoutCorrespondingSource']:
+        raise ValueError('Maven corresponding source is missing: ' +
+                         ', '.join(coverage['componentsWithoutCorrespondingSource']))
+    write(output / 'source-coverage.json', coverage)
 
 
 def validate_assets(directory, tag, commit):
@@ -404,6 +670,7 @@ def validate_assets(directory, tag, commit):
     reports = [read(directory / f'apk-{abi}.json') for abi in ABI_IDS]
     certificates = set()
     manifests = set()
+    runtime_sets = []
     for abi, report in zip(ABI_IDS, reports):
         if report['abi'] != abi or report['version'] != version or report['commit'] != commit:
             raise ValueError('APK matrix has inconsistent identity')
@@ -413,7 +680,20 @@ def validate_assets(directory, tag, commit):
         expected_name = f'rime-lince-{version}-{abi}.apk'
         if report['file'] != expected_name or digest(directory / expected_name) != report['sha256']:
             raise ValueError('Staged APK changed')
+        runtime_bytes, sdk_bytes, sdk_sources, resource_bytes = apk_source_identity(directory / expected_name)
+        if (source_delivery.sha(runtime_bytes) != report.get('mavenRuntimeSha256') or
+                source_delivery.sha(sdk_bytes) != report.get('sdkManifestSha256') or
+                source_delivery.sha(sdk_bytes) != source_delivery.SDK_PROVENANCE['manifestSha256'] or
+                {a: source_delivery.sha(data) for a, data in sdk_sources.items()} != report.get('sdkSourceManifestSha256') or
+                report.get('sdkSourceManifestSha256') != source_delivery.SDK_PROVENANCE['sourceManifestSha256']):
+            raise ValueError('APK source provenance changed or differs from pinned SDK')
+        runtime = json.loads(runtime_bytes)
+        if runtime.get('formatVersion') != 1 or runtime.get('androidCommit') != commit:
+            raise ValueError('APK runtime inventory differs from tagged commit')
+        runtime_sets.append(runtime['components'])
         manifest_path = directory / f'resources-{abi}.json'
+        if resource_bytes != manifest_path.read_bytes():
+            raise ValueError('APK resources differ from staged resource manifest')
         if digest(manifest_path) != report['resourceManifestSha256']:
             raise ValueError('Staged resource manifest changed')
         resource = read(manifest_path)
@@ -428,11 +708,21 @@ def validate_assets(directory, tag, commit):
     coverage = read(directory / 'source-coverage.json')
     if coverage['commit'] != commit or coverage['resourceSelection'] != selected:
         raise ValueError('Source materials do not match APK commit')
-    with tarfile.open(directory / 'android-sources.tar.gz', 'r:gz') as archive:
-        with archive.extractfile('rime-lince-android/SOURCE_ARCHIVE.json') as source:
-            source_manifest = json.load(source)
-    if source_manifest['androidHead'] != commit or source_manifest['resourceSelection'] != selected or source_manifest['submodules']['rime/rime-lince']['commit'] != selected['commit']:
+    source_manifest, source_manifest_sha, android_lock = verify_android_sources(
+        directory / 'android-sources.tar.gz', commit, selected)
+    if source_manifest['submodules']['rime/rime-lince']['commit'] != selected['commit']:
         raise ValueError('Android source archive differs from the selected release snapshot')
+    native_manifest, native_manifest_sha = verify_native_sources(directory / 'native-sources.tar.gz', android_lock)
+    maven_manifest, maven_manifest_bytes = source_delivery.verify_tar(directory / 'maven-sources.tar.gz')
+    if maven_manifest.get('androidCommit') != commit or any(
+            runtime != source_delivery.runtime_components(maven_manifest) for runtime in runtime_sets):
+        raise ValueError('APK Maven component/version/hash coverage differs from source archive')
+    expected_coverage = source_coverage(
+        commit, selected, digest(directory / 'android-sources.tar.gz'),
+        digest(directory / 'native-sources.tar.gz'), digest(directory / 'maven-sources.tar.gz'),
+        source_manifest_sha, native_manifest_sha, maven_manifest, maven_manifest_bytes, native_manifest)
+    if coverage != expected_coverage or coverage['componentsWithoutCorrespondingSource']:
+        raise ValueError('Source coverage does not match archive contents and component obligations')
     return reports, coverage
 
 
@@ -486,7 +776,7 @@ def finalize(directory, tag):
     notes = (changes + '\n\n---\n\n' + f'猞猁拼音 {tag}，用于非商业自用与免费分享。\n\n'
              f'源码提交：`{commit}`。按设备 ABI 选择 APK，使用 `SHA256SUMS` 核对附件。\n\n'
              f'资源提交：`{coverage["resourceSelection"]["commit"]}`；资源序号：{coverage["resourceSelection"]["resourceEpoch"]}。\n\n'
-             '随附 Android、固定资源子模块、SDK 原生源码／补丁及已取得的 Maven source JAR；'
+             '随附 Android、固定资源子模块、SDK 原生源码／补丁／重建重链接材料及全部 Maven 对应源形式；'
              '来源覆盖见 `source-coverage.json`，许可及交付说明见源码包 `docs/CREDITS.zh-CN.md`、'
              '`docs/notices/SOURCE_DELIVERY.md`。自动构建不包含真实设备验收。\n\n'
              f'{credits}{apk_downloads(tag, reports)}\n')

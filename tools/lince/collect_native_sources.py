@@ -11,8 +11,12 @@ import json
 import shutil
 import tarfile
 import urllib.request
+import sys
 from pathlib import Path
-from bundle import ROOT, encoded, safe, sha
+from bundle import ROOT, encoded, sha
+sys.path.insert(0, str(ROOT / "tools"))
+from source_delivery import SDK_PROVENANCE
+from rebuild_native import guide as rebuild_guide
 
 
 def digest(path):
@@ -38,15 +42,26 @@ def fetch(url, target, expected=None):
     return actual
 
 
-def collect(output):
+
+
+def collect(output, sdk_root=None):
     output.mkdir(parents=True, exist_ok=True)
     lock = json.loads((ROOT / 'native/rime-sdk.lock.json').read_bytes())
-    record = ROOT / 'native/rime-sdk/librime/arm64-v8a/share/rime/source-manifest.json'
+    sdk_root = Path(sdk_root).resolve() if sdk_root else ROOT / 'native/rime-sdk'
+    record = sdk_root / 'librime/arm64-v8a/share/rime/source-manifest.json'
     manifest = json.loads(record.read_bytes())
-    if manifest['librime_commit'] != lock['librime_commit']:
-        raise ValueError('Prepared SDK differs from lock')
+    if (lock['librime_commit'] != SDK_PROVENANCE['commit'] or lock['sha256'] != SDK_PROVENANCE['archiveSha256']
+            or digest(sdk_root / 'sdk-manifest.json') != SDK_PROVENANCE['manifestSha256']
+            or manifest['librime_commit'] != lock['librime_commit']):
+        raise ValueError('Prepared SDK differs from native/rime-sdk.lock.json')
     for abi in lock['abis']:
-        other = json.loads((ROOT / f'native/rime-sdk/librime/{abi}/share/rime/source-manifest.json').read_bytes())
+        abi_path = sdk_root / f'librime/{abi}/share/rime/source-manifest.json'
+        if digest(abi_path) != SDK_PROVENANCE['sourceManifestSha256'][abi]:
+            raise ValueError('SDK ABI source provenance mismatch: ' + abi)
+        destination = output / 'sdk-source-manifests' / (abi + '.json')
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(abi_path, destination)
+        other = json.loads(abi_path.read_bytes())
         if other['sources'] != manifest['sources'] or other['librime_commit'] != manifest['librime_commit']:
             raise ValueError('SDK ABI source mismatch: ' + abi)
     records = []
@@ -54,7 +69,7 @@ def collect(output):
     # and every patch are checked against the hashes recorded in the built SDK.
     url = f'https://codeload.github.com/{lock["repository"]}/tar.gz/{lock["librime_commit"]}'
     target = output / ('librime-' + lock['librime_commit'] + '.tar.gz')
-    actual = fetch(url, target)
+    actual = fetch(url, target, SDK_PROVENANCE['coreSourceSha256'])
     with tarfile.open(target) as archive:
         members = {m.name.split('/', 1)[-1]: m for m in archive.getmembers() if m.isfile()}
         prefix = 'downstream/android/'
@@ -79,18 +94,27 @@ def collect(output):
         print(name + ': verified ' + actual, flush=True)
     shutil.copyfile(record, output / 'sdk-source-manifest.json')
     shutil.copyfile(ROOT / 'native/rime-sdk.lock.json', output / 'android-sdk.lock.json')
-    shutil.copyfile(ROOT / 'native/rime-sdk/sdk-manifest.json', output / 'prepared-sdk-manifest.json')
+    shutil.copyfile(sdk_root / 'sdk-manifest.json', output / 'prepared-sdk-manifest.json')
     licenses = output / 'sdk-licenses'
-    shutil.copytree(ROOT / 'native/rime-sdk/licenses', licenses, dirs_exist_ok=True)
-    (output / 'SOURCE_MATERIALS.json').write_bytes(encoded(dict(formatVersion=1, archives=records,
-        remaining=['Maven source jars and transitive license/source obligation review',
-                   'Android toolchain/NDK availability and build instructions',
-                   'final product license and device acceptance gates'])))
-    (output / 'SHA256SUMS').write_text(''.join(f'{digest(p)}  {p.name}\n' for p in sorted(output.iterdir())
-        if p.is_file() and p.name != 'SHA256SUMS'))
+    shutil.copytree(sdk_root / 'licenses', licenses, dirs_exist_ok=True)
+    shutil.copyfile(Path(__file__).with_name('rebuild_native.py'), output / 'REBUILD_NATIVE.py')
+    (output / 'REBUILD.md').write_text(rebuild_guide(lock), encoding='utf-8')
+    (output / 'SOURCE_MATERIALS.json').write_bytes(encoded(dict(formatVersion=2, archives=records,
+        sdkLockSha256=digest(ROOT / 'native/rime-sdk.lock.json'),
+        sourceManifestSha256=digest(record),
+        sdkCommit=manifest['librime_commit'],
+        rebuildScript='REBUILD_NATIVE.py', rebuildScriptSha256=digest(output / 'REBUILD_NATIVE.py'),
+        rebuildGuide='REBUILD.md',
+        rebuildGuideSha256=digest(output / 'REBUILD.md'))))
+    listed = sorted(p for p in output.rglob('*') if p.is_file() and p.name != 'SHA256SUMS')
+    (output / 'SHA256SUMS').write_text(''.join(
+        f'{digest(p)}  {p.relative_to(output).as_posix()}\n' for p in listed))
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
-    collect(parser.parse_args().output.resolve())
+    parser.add_argument('--sdk-root', type=Path,
+                        help='Prepared SDK directory; defaults to native/rime-sdk')
+    args = parser.parse_args()
+    collect(args.output.resolve(), args.sdk_root)

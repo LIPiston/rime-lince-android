@@ -230,10 +230,7 @@ fun packageMavenLicenseNoticesFor(configurationName: String, outputRoot: File) {
     check(outputRoot.mkdirs()) { "Could not create Maven license output directory" }
     val artifacts = (listOf(configurationName, "coreLibraryDesugaring")
         .flatMap { mavenRuntimeArtifactViews[it]?.artifacts.orEmpty() })
-        .filter { artifact ->
-            val id = artifact.id.componentIdentifier as? ModuleComponentIdentifier ?: return@filter false
-            id.module != "desugar_jdk_libs_configuration"
-        }.distinctBy { artifact ->
+        .distinctBy { artifact ->
         val id = artifact.id.componentIdentifier as ModuleComponentIdentifier
         "${id.group}:${id.module}:${id.version}:${artifact.file.name}"
     }.sortedBy { artifact -> artifact.id.componentIdentifier.displayName }
@@ -280,6 +277,21 @@ fun packageMavenLicenseNoticesFor(configurationName: String, outputRoot: File) {
         collectArchive(archive.readBytes(), archive.name, outputRoot,
             "${id.group}:${id.module}", id.version)
     }
+    // Capture every resolved binary, including desugaring configuration, in the APK.
+    // This shares the same resolution as license extraction and source collection.
+    val runtimeComponents = artifacts.groupBy { artifact ->
+        val id = artifact.id.componentIdentifier as ModuleComponentIdentifier
+        "${id.group}:${id.module}:${id.version}"
+    }.toSortedMap().map { (coordinate, resolved) ->
+        mapOf("coordinate" to coordinate, "binaries" to resolved.map { artifact ->
+            mapOf("file" to artifact.file.name, "sha256" to MessageDigest.getInstance("SHA-256")
+                .digest(artifact.file.readBytes()).joinToString("") { "%02x".format(it.toInt() and 0xff) })
+        }.distinct().sortedBy { it["file"] })
+    }
+    outputRoot.resolve("runtime-components.json").writeText(JsonOutput.prettyPrint(JsonOutput.toJson(mapOf(
+        "formatVersion" to 1, "androidCommit" to (System.getenv("BUILD_COMMIT_HASH") ?: "local"),
+        "components" to runtimeComponents
+    ))))
     outputRoot.resolve("manifest.json").writeText(JsonOutput.prettyPrint(JsonOutput.toJson(mapOf(
         "schemaVersion" to 1,
         "artifacts" to manifestEntries.sortedWith(compareBy({ it["coordinate"] }, { it["version"] }, { it["entry"] }))
@@ -308,6 +320,7 @@ listOf("debug" to "debugRuntimeClasspath", "release" to "releaseRuntimeClasspath
         group = "verification"
         description = "Package $buildType runtime Maven license and notice files"
         dependsOn(verify)
+        inputs.property("androidCommit", providers.environmentVariable("BUILD_COMMIT_HASH").getOrElse("local"))
         outputs.dir(output)
         doLast { packageMavenLicenseNoticesFor(configurationName, output.get().asFile) }
     }
@@ -354,6 +367,7 @@ tasks.register("exportReleaseSources") {
             .execute()
         fun digest(file: File) = MessageDigest.getInstance("SHA-256").digest(file.readBytes())
             .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        fun relative(file: File) = file.relativeTo(output).invariantSeparatorsPath
         val sources = result.resolvedComponents.associate { component ->
             component.id to component.getArtifacts(org.gradle.language.base.artifact.SourcesArtifact::class.java)
                 .filterIsInstance<org.gradle.api.artifacts.result.ResolvedArtifactResult>()
@@ -364,17 +378,28 @@ tasks.register("exportReleaseSources") {
                 val target = output.resolve("$directory/${artifact.file.name}")
                 target.parentFile.mkdirs()
                 artifact.file.copyTo(target, overwrite = true)
-                mapOf("file" to target.relativeTo(output).invariantSeparatorsPath, "sha256" to digest(target))
+                mapOf("file" to relative(target), "sha256" to digest(target))
             }
             val binaries = runtime.filter { it.id.componentIdentifier == id }.map { artifact ->
-                mapOf("file" to artifact.file.name, "sha256" to digest(artifact.file))
+                val target = output.resolve("binaries/$directory/${artifact.file.name}")
+                target.parentFile.mkdirs()
+                artifact.file.copyTo(target, overwrite = true)
+                mapOf("file" to relative(target), "sha256" to digest(target))
             }.distinct()
+            val pom = configurations.detachedConfiguration(
+                dependencies.create("${id.group}:${id.module}:${id.version}@pom")
+            ).singleFile
+            val pomTarget = output.resolve("poms/$directory/${pom.name}")
+            pomTarget.parentFile.mkdirs()
+            pom.copyTo(pomTarget, overwrite = true)
             mapOf("coordinate" to "${id.group}:${id.module}:${id.version}",
+                "pom" to mapOf("file" to relative(pomTarget), "sha256" to digest(pomTarget)),
                 "binaries" to binaries, "sources" to published,
                 "status" to if (published.isEmpty()) "not-published-or-unresolved" else "collected")
         }
         output.resolve("manifest.json").writeText(JsonOutput.prettyPrint(JsonOutput.toJson(mapOf(
-            "formatVersion" to 1, "configuration" to "releaseRuntimeClasspath + coreLibraryDesugaring",
+            "formatVersion" to 1, "androidCommit" to System.getenv("BUILD_COMMIT_HASH"),
+            "configuration" to "releaseRuntimeClasspath + coreLibraryDesugaring",
             "components" to entries
         ))))
         logger.lifecycle("Collected published sources for ${entries.count { it["status"] == "collected" }}/${entries.size} Release components")

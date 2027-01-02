@@ -36,6 +36,7 @@ jobs:
           python3 tools/lince/check_source.py --check-upstream
           python3 -B -m unittest discover -s tools/lince -p 'test_*.py' -v
           python3 -B -m unittest discover -s tools -p 'test_release.py' -v
+          python3 -B -m unittest discover -s tools -p 'test_source_delivery.py' -v
       - name: Test build conventions
         run: |
           ./gradlew --no-daemon -p build-logic :convention:test

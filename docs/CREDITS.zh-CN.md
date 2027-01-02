@@ -2,7 +2,7 @@
 
 导航：[文档索引](DOCUMENTATION.zh-CN.md) · [许可审计](LICENSE_AUDIT.zh-CN.md) · [发行规则](RULES.zh-CN.md#许可签名与发行)
 
-更新日期：2026-12-31。本文列出作者、许可、来源及包内声明；资源明细见固定子模块的 [Credits.md](../rime/rime-lince/others/docs/Credits.md)。
+更新日期：2027-01-02。本文列出作者、许可、来源及包内声明；资源明细见固定子模块的 [Credits.md](../rime/rime-lince/others/docs/Credits.md)。
 
 ## 贡献者说明
 
@@ -54,7 +54,7 @@ Android 前端及其修改沿用 [LGPL-2.1-or-later](../LICENSE)。Android 侧�
 | Maven 运行时组件 | 当前变体实际解析的 AboutLibraries 清单；保留 SPDX 标识、开发者／来源元数据和每个 JAR／AAR 内的原始许可文件 | `aboutlibraries.json`、`bundled/maven-licenses/<group>/<artifact>/<version>/` |
 | 离线许可正文 | 九份 SPDX 标准文本和一份 desugaring 上游完整许可；固定来源及 SHA-256 见 [正文索引](notices/spdx/README.md) | `bundled/spdx-licenses/<SPDX-ID或表达式>.txt`；许可页离线显示 |
 | Core library desugaring | `com.android.tools:desugar_jdk_libs:2.1.5`，GPL-2.0-only WITH Classpath-exception-2.0；[固定来源与原文](notices/desugar/NOTICE.md) | `aboutlibraries.json`、`bundled/project-licenses/desugar/`，完整许可另供组件页离线显示 |
-| OkHttp 内 Public Suffix List | [原始 NOTICE、MPL-2.0 与来源待办](notices/okhttp/NOTICE.md)；独立于 OkHttp 的 Apache-2.0 代码许可 | `bundled/maven-licenses/com/squareup/okhttp3/okhttp/4.12.0/`、`bundled/spdx-licenses/MPL-2.0.txt` |
+| OkHttp 内 Public Suffix List | [原始 NOTICE、MPL-2.0 与已匹配的源形式／转换证据](notices/okhttp/NOTICE.md)；独立于 OkHttp 的 Apache-2.0 代码许可 | `bundled/maven-licenses/com/squareup/okhttp3/okhttp/4.12.0/`、`bundled/spdx-licenses/MPL-2.0.txt` |
 | 设置配色生成 | Google Material Color Utilities，[固定来源、参数](tools/settings-ui-palettes/README.md)及 [Apache-2.0 正文](../tools/settings-ui-palettes/LICENSE-Material-Color-Utilities.txt)；普通构建不运行生成器 | `bundled/project-licenses/LICENSE-Material-Color-Utilities.txt` |
 | 应用与工具栏图标 | Gemini 应用图、Material 图形；中／英切换使用 Fcitx5 Android 继承的 Material 地球图标（Apache-2.0）。[图标来源](branding/NOTICE.md)；不套用历史图标的 CC0 声明 | 图标资源及 `bundled/project-licenses/branding-NOTICE.md` |
 | 本次修改对应源码 | [交付状态、获取与核对说明](notices/SOURCE_DELIVERY.md)；公开仓库为 [LIPiston/rime-lince-android](https://github.com/LIPiston/rime-lince-android) | `bundled/project-licenses/SOURCE_DELIVERY.md`；关于页“Android 修改源码” |

@@ -12,4 +12,6 @@
 | [ADDITIONAL_LICENSE_INFO](ADDITIONAL_LICENSE_INFO) | `a69bce275ba7a3570af6579cb0f55682cd75fedfcd49e0e8e9022270c447c916` |
 | [ASSEMBLY_EXCEPTION](ASSEMBLY_EXCEPTION) | `a44eb7b5caf5534c6ef536b21edb40b4d6babf91bf97d9d45596868618b2c6fb` |
 
-三份原文和本说明随包放在 `bundled/project-licenses/desugar/`；许可对话框还可离线打开相同的完整 LICENSE。组件源码不是本仓库根 LICENSE 的一部分。固定提交为来源定位证据，尚未通过从此提交重建、逐字节对照 Google Maven JAR；最终发行仍须交付该库准确对应的源码及构建材料。
+三份原文和本说明随包放在 `bundled/project-licenses/desugar/`；许可对话框还可离线打开相同的完整 LICENSE。组件源码不是本仓库根 LICENSE 的一部分。发行收集器实际取得该固定提交的完整归档（含 `BUILD`、`jdk11/src/BUILD`、`tools/build_maven_artifact.py`），校验版本与三份原文，随 Maven 来源归档交付；归档摘要和二进制／POM 绑定见[源码交付说明](../SOURCE_DELIVERY.md)。此证据不是逐字节重建 Google JAR 的声明。
+
+传递组件 `com.android.tools:desugar_jdk_libs_configuration:2.1.5` 的 POM 与包内 LICENSE 为 BSD-3-Clause，来自 R8。它除准确 JSON 配置外还有 `java/time/TimeConversions.class`、`java/util/OptionalConversions.class`、包装／转换 class 和 lint API 资料，不能用仅提取 JSON 的方式宣称其源码完整。两组件官方 sources classifier 均不可取得；主库用上述完整源码形式，配置包仍缺固定 R8 修订、class 源码及配置生成输入，发行收集和最终发布验收均明确失败。当前 R8 main 脚本的线索不是 2.1.5 的可信对应证据，不能用于放行。

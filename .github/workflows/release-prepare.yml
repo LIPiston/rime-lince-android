@@ -75,7 +75,7 @@ jobs:
       source_ref: ${{ needs.identity.outputs.commit }}
       resource_snapshot: lince-resource-selection
   apk:
-    needs: [identity, checks]
+    needs: [identity, checks, sources]
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -178,7 +178,7 @@ jobs:
         with:
           name: lince-release-changelog
           path: build/release
-      - name: Verify complete matrix and create checksums
+      - name: Verify source archive contents, APK component coverage and complete matrix
         run: python3 tools/release.py finalize --directory build/release --tag "$RELEASE_TAG"
       - uses: actions/upload-artifact@v7
         with:

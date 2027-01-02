@@ -33,6 +33,8 @@ NEW_FILES = {
     '.github/workflows/release-publish.yml',
     '.github/workflows/release-prepare.yml',
     'tools/release.py',
+    'tools/source_delivery.py',
+    'tools/test_source_delivery.py',
     'tools/test_release.py',
     'tools/test_check_junit_results.py',
     'docs/RELEASING.zh-CN.md',
@@ -133,7 +135,15 @@ def create(output):
         source = ROOT / path
         if git('rev-parse', 'HEAD', cwd=source) != commit or git('status', '--porcelain', '--untracked-files=all', cwd=source):
             raise ValueError('Source archive requires clean, fixed submodule: ' + path)
-        submodules[path] = dict(commit=commit, files={}, omittedFiles={})
+        raw_commit = subprocess.check_output(['git', '-C', str(source), 'cat-file', 'commit', commit])
+        tree = {}
+        raw_tree = subprocess.check_output(['git', '-C', str(source), 'ls-tree', '-rz', commit])
+        for item in raw_tree.split(b'\0'):
+            if item:
+                metadata, name = item.split(b'\t', 1)
+                mode, kind, object_id = metadata.decode().split()
+                tree[name.decode()] = dict(mode=mode, kind=kind, object=object_id)
+        submodules[path] = dict(commit=commit, gitCommit=raw_commit.decode(), gitFiles=tree, files={}, omittedFiles={})
         for relative in paths(source):
             file = source / relative
             if file.is_symlink() or not file.is_file():

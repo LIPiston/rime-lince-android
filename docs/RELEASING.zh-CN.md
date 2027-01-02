@@ -66,9 +66,14 @@ base64 -w 0 "$HOME/.local/share/rime-lince-signing/lince-release.jks" > "$HOME/.
 - `android-sources.tar.gz`、`native-sources.tar.gz`、`maven-sources.tar.gz`、`source-coverage.json`、`resource-selection.json`、`release-manifest.json`；
 - `version.json`（由 `tools/release.py finalize` 生成，供客户端经 `releases/latest/download/version.json` 检查正式版更新）、`CHANGELOG.md`、`RELEASE_NOTES.md`、`SHA256SUMS`。
 
-`release-publish.yml` 复核附件、校验和与标签后先建 draft 上传，完成后公开（不覆盖已有 Release）。本地核查工具：
+来源 job 逐组件收集实际 Maven 二进制／POM／source JAR，补入固定上游 desugar 主库和 PSL 输入／转换器／许可；原生包包含完整构建／替换脚本。签名 job 仅在来源校验通过后运行。finalize 与 `release-publish.yml` 的 verify 都重新核对归档内每个文件、可信上游摘要、Android 提交、资源 Git 对象、全部 ABI SDK 来源及 APK 的实际 Maven 组件清单；不是只验证文件存在或自报覆盖数。
+
+**当前正式发行阻塞**：desugar 2.1.5 配置包包含未建立源码对应关系的 R8 转换／包装 class，来源步骤将失败；最低补齐条件见 [SOURCE_DELIVERY](notices/SOURCE_DELIVERY.md)。不得删检查或以 JSON／豁免替代。普通离线 Debug 不执行这些来源任务。真实 Release 导出、四 ABI 重建、签名与安装仍须获授权后由 CI 验收。
+
+通过后 `release-publish.yml` 再复核附件内容、校验和与标签，先建 draft 上传、再公开（不覆盖已有 Release）。可在本地运行纯 Python 检查；下列命令不构建 Release：
 
 ```sh
 actionlint
 python3 -B -m unittest discover -s tools -p 'test_release.py' -v
+python3 -B -m unittest discover -s tools -p 'test_source_delivery.py' -v
 ```

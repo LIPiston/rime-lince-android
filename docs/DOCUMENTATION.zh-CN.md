@@ -46,7 +46,7 @@
 | [LICENSE_AUDIT.zh-CN.md](LICENSE_AUDIT.zh-CN.md) | 许可实证、排除范围与待办 |
 | [PRIVACY.zh-CN.md](PRIVACY.zh-CN.md) | 离线隐私政策 |
 | [branding/NOTICE.md](branding/NOTICE.md) | 应用图标与历史素材出处 |
-| [notices/SOURCE_DELIVERY.md](notices/SOURCE_DELIVERY.md) | 对应源码交付状态与核对方式 |
+| [notices/SOURCE_DELIVERY.md](notices/SOURCE_DELIVERY.md) | 对应源码归集与内容门禁、LGPL 替换重链接、PSL 证据及 R8 阻塞 |
 | [notices/long-sentence-model/NOTICE.md](notices/long-sentence-model/NOTICE.md) | Qwen 长句模型来源、摘要与上游许可 |
 | [notices/spdx/README.md](notices/spdx/README.md) | APK 离线 SPDX 正文来源与 SHA-256 |
 | [notices/material-icons/NOTICE.md](notices/material-icons/NOTICE.md) · [notices/ndk/NOTICE.md](notices/ndk/NOTICE.md) · [notices/desugar/NOTICE.md](notices/desugar/NOTICE.md) · [notices/native-headers/NOTICE.md](notices/native-headers/NOTICE.md) · [notices/okhttp/NOTICE.md](notices/okhttp/NOTICE.md) · [notices/clearurls/NOTICE.md](notices/clearurls/NOTICE.md) | 随包第三方组件 NOTICE |
