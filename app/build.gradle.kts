@@ -365,11 +365,19 @@ tasks.register("exportReleaseSources") {
             .forComponents(components)
             .withArtifacts(org.gradle.jvm.JvmLibrary::class.java, org.gradle.language.base.artifact.SourcesArtifact::class.java)
             .execute()
+        val pomResult = dependencies.createArtifactResolutionQuery()
+            .forComponents(components)
+            .withArtifacts(org.gradle.maven.MavenModule::class.java, org.gradle.maven.MavenPomArtifact::class.java)
+            .execute()
         fun digest(file: File) = MessageDigest.getInstance("SHA-256").digest(file.readBytes())
             .joinToString("") { "%02x".format(it.toInt() and 0xff) }
         fun relative(file: File) = file.relativeTo(output).invariantSeparatorsPath
         val sources = result.resolvedComponents.associate { component ->
             component.id to component.getArtifacts(org.gradle.language.base.artifact.SourcesArtifact::class.java)
+                .filterIsInstance<org.gradle.api.artifacts.result.ResolvedArtifactResult>()
+        }
+        val poms = pomResult.resolvedComponents.associate { component ->
+            component.id to component.getArtifacts(org.gradle.maven.MavenPomArtifact::class.java)
                 .filterIsInstance<org.gradle.api.artifacts.result.ResolvedArtifactResult>()
         }
         val entries = components.sortedBy { it.displayName }.map { id ->
@@ -386,9 +394,8 @@ tasks.register("exportReleaseSources") {
                 artifact.file.copyTo(target, overwrite = true)
                 mapOf("file" to relative(target), "sha256" to digest(target))
             }.distinct()
-            val pom = configurations.detachedConfiguration(
-                dependencies.create("${id.group}:${id.module}:${id.version}@pom")
-            ).singleFile
+            val pom = poms[id].orEmpty().singleOrNull()?.file
+                ?: error("Missing published POM for ${id.displayName}")
             val pomTarget = output.resolve("poms/$directory/${pom.name}")
             pomTarget.parentFile.mkdirs()
             pom.copyTo(pomTarget, overwrite = true)
